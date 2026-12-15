@@ -20,6 +20,96 @@ import (
 
 const maxProjectBytes = 1 << 30
 const maxProjectEntries = 12000
+const maxOptInProjectBytes = 4 << 30
+const maxOptInProjectEntries = 150000
+
+// ProjectBorrowOptions configures optional inclusions when borrowing a project folder
+// (such as .git history, package folders like node_modules/vendor, generated build folders,
+// and external signing/keystore references).
+type ProjectBorrowOptions struct {
+	IncludeGit          bool     `json:"include_git,omitempty"`
+	IncludePaths        []string `json:"include_paths,omitempty"`
+	ExcludePaths        []string `json:"exclude_paths,omitempty"`
+	IncludeExternalRefs []string `json:"include_external_refs,omitempty"`
+}
+
+func (o ProjectBorrowOptions) hasHeavyIncludes() bool {
+	return o.IncludeGit || len(o.IncludePaths) > 0
+}
+
+func (o ProjectBorrowOptions) normalized() ProjectBorrowOptions {
+	cleanList := func(in []string) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, raw := range in {
+			p := path.Clean(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(raw)), "/"))
+			if p == "" || p == "." || filesproviders.ValidPath(p) != nil || seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+		slices.Sort(out)
+		return out
+	}
+	var refs []string
+	seenRef := map[string]bool{}
+	for _, r := range o.IncludeExternalRefs {
+		c := filepath.Clean(strings.TrimSpace(r))
+		if c == "" || !filepath.IsAbs(c) || seenRef[c] {
+			continue
+		}
+		seenRef[c] = true
+		refs = append(refs, c)
+	}
+	slices.Sort(refs)
+	return ProjectBorrowOptions{
+		IncludeGit:          o.IncludeGit,
+		IncludePaths:        cleanList(o.IncludePaths),
+		ExcludePaths:        cleanList(o.ExcludePaths),
+		IncludeExternalRefs: refs,
+	}
+}
+
+func pathMatchesAny(rel string, patterns []string) bool {
+	for _, p := range patterns {
+		if rel == p || strings.HasPrefix(rel, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func pathIsAncestorOfAny(rel string, patterns []string) bool {
+	for _, p := range patterns {
+		if strings.HasPrefix(p, rel+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (o ProjectBorrowOptions) omits(rel, name string, directory bool) bool {
+	if name == ".agent-session-lock" || name == ".agent-session-lock.guard" ||
+		strings.HasPrefix(name, ".covey-sync-") || name == ".covey-borrowed" {
+		return true
+	}
+	if len(o.ExcludePaths) > 0 && pathMatchesAny(rel, o.ExcludePaths) {
+		return true
+	}
+	if rel == ".git" || strings.HasPrefix(rel, ".git/") {
+		return !o.IncludeGit
+	}
+	if len(o.IncludePaths) > 0 {
+		if pathMatchesAny(rel, o.IncludePaths) {
+			return false
+		}
+		if directory && pathIsAncestorOfAny(rel, o.IncludePaths) {
+			return false
+		}
+	}
+	return omitProjectEntry(name, directory)
+}
 
 var generatedProjectDirs = []string{
 	".git", ".covey-borrowed", ".dart_tool", ".gradle", ".kotlin", ".next", ".nuxt",
@@ -53,6 +143,7 @@ func validProjectPath(relative string) bool {
 type projectView struct {
 	filesproviders.Provider
 	only map[string]bool // nil means the full filtered tree
+	opts ProjectBorrowOptions
 }
 
 func (p projectView) List(ctx context.Context, relative, token string, limit int) (protocol.Listing, error) {
@@ -64,22 +155,35 @@ func (p projectView) List(ctx context.Context, relative, token string, limit int
 		// Project archives contain regular files. A symlink can reference the
 		// owner's installed dependencies or credentials outside this directory.
 		return e.Kind != "file" && e.Kind != "directory" ||
-			omitProjectEntry(e.Name, e.Kind == "directory") || p.only != nil && !p.only[e.Path]
+			p.opts.omits(e.Path, e.Name, e.Kind == "directory") || p.only != nil && !p.only[e.Path]
 	})
 	return list, nil
 }
 
-// openProject walks directory components without following symlinks, then pins
-// the final directory for all subsequent manifest, archive and import operations.
+// openProject walks directory components under ~/@Projects without following symlinks,
+// then pins the final directory for all subsequent manifest, archive and import operations.
 func openProject(home, relative string) (*os.File, error) {
 	if !validProjectPath(relative) {
 		return nil, fmt.Errorf("%w: choose a directory under @Projects", ErrBadRequest)
 	}
+	return openHomeSubdir(home, append([]string{"@Projects"}, strings.Split(relative, "/")...))
+}
+
+// openProjectAt opens any valid non-protected project directory under home without following symlinks.
+func openProjectAt(home, homeRelative string) (*os.File, error) {
+	clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(homeRelative)), "/"))
+	if !validHomeBorrowPath(clean) {
+		return nil, fmt.Errorf("%w: choose a valid project folder inside home", ErrBadRequest)
+	}
+	return openHomeSubdir(home, strings.Split(clean, "/"))
+}
+
+func openHomeSubdir(home string, parts []string) (*os.File, error) {
 	dir, err := os.OpenRoot(home)
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range append([]string{"@Projects"}, strings.Split(relative, "/")...) {
+	for _, part := range parts {
 		info, err := dir.Lstat(part)
 		if err == nil && !info.IsDir() {
 			err = errors.New("project folders must be real directories")
@@ -107,12 +211,23 @@ type projectSnapshot struct {
 }
 
 func projectManifest(ctx context.Context, folder string) (projectSnapshot, error) {
+	return projectManifestWithOptions(ctx, folder, ProjectBorrowOptions{})
+}
+
+func projectManifestWithOptions(ctx context.Context, folder string, opts ProjectBorrowOptions) (projectSnapshot, error) {
+	opts = opts.normalized()
 	p, err := filesproviders.NewNative("project", folder)
 	if err != nil {
 		return projectSnapshot{}, err
 	}
 	defer p.Close()
-	m, err := files.ManifestWithin(ctx, projectView{Provider: p}, ".", maxProjectEntries, maxProjectBytes, func(int64) error { return ctx.Err() })
+	entriesLimit := maxProjectEntries
+	bytesLimit := int64(maxProjectBytes)
+	if opts.hasHeavyIncludes() {
+		entriesLimit = maxOptInProjectEntries
+		bytesLimit = int64(maxOptInProjectBytes)
+	}
+	m, err := files.ManifestWithin(ctx, projectView{Provider: p, opts: opts}, ".", entriesLimit, bytesLimit, func(int64) error { return ctx.Err() })
 	if err != nil {
 		return projectSnapshot{}, err
 	}
@@ -195,9 +310,20 @@ func projectPaths(paths []string) map[string]bool {
 }
 
 func validProjectSnapshot(s projectSnapshot) bool {
+	return validProjectSnapshotWithOptions(s, ProjectBorrowOptions{})
+}
+
+func validProjectSnapshotWithOptions(s projectSnapshot, opts ProjectBorrowOptions) bool {
+	opts = opts.normalized()
 	m := s.Manifest
+	entriesLimit := maxProjectEntries
+	bytesLimit := int64(maxProjectBytes)
+	if opts.hasHeavyIncludes() {
+		entriesLimit = maxOptInProjectEntries
+		bytesLimit = int64(maxOptInProjectBytes)
+	}
 	if m.Root != "project" || m.Path != "." || len(m.Excludes) != 0 ||
-		len(m.Entries) > maxProjectEntries || m.Bytes > maxProjectBytes ||
+		len(m.Entries) > entriesLimit || m.Bytes > bytesLimit ||
 		transfer.ValidateManifest(m) != nil || !m.Entries[0].Directory {
 		return false
 	}
@@ -205,9 +331,13 @@ func validProjectSnapshot(s projectSnapshot) bool {
 		if e.Path == "." {
 			continue
 		}
-		parent := path.Dir(e.Path)
-		if parent != "." && !validProjectPath(parent) || omitProjectEntry(path.Base(e.Path), e.Directory) {
+		if filesproviders.ValidPath(e.Path) != nil || opts.omits(e.Path, path.Base(e.Path), e.Directory) {
 			return false
+		}
+		for cur := path.Dir(e.Path); cur != "." && cur != ""; cur = path.Dir(cur) {
+			if opts.omits(cur, path.Base(cur), true) {
+				return false
+			}
 		}
 	}
 	entries := projectEntries(m)
@@ -220,12 +350,16 @@ func validProjectSnapshot(s projectSnapshot) bool {
 }
 
 func writeProjectTar(ctx context.Context, folder string, only map[string]bool, out io.Writer) error {
+	return writeProjectTarWithOptions(ctx, folder, only, ProjectBorrowOptions{}, out)
+}
+
+func writeProjectTarWithOptions(ctx context.Context, folder string, only map[string]bool, opts ProjectBorrowOptions, out io.Writer) error {
 	src, err := filesproviders.NewNative("project", folder)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	return transfer.WriteTar(ctx, projectView{Provider: src, only: only}, ".", "gzip", out,
+	return transfer.WriteTar(ctx, projectView{Provider: src, only: only, opts: opts.normalized()}, ".", "gzip", out,
 		func(int64) error { return ctx.Err() })
 }
 

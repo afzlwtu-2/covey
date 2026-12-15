@@ -2074,10 +2074,12 @@ void main() {
     expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
         isEmpty);
 
-    // When the Android app is opened in the foreground, refresh shows live route & battery.
+    // Tapping the per-device Wake button runs `peer-status phone refresh` to wake via FCM.
     core.awake = true;
-    await tester.tap(find.byKey(const ValueKey('home-refresh')));
+    await tester.tap(find.byKey(const ValueKey('home-quick-terminal-wake-phone')));
     await tester.pumpAndSettle();
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
+        hasLength(1));
     expect(find.descendant(of: phone, matching: find.text('Sleeping or offline')),
         findsNothing);
     expect(find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),

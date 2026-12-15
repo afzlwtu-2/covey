@@ -11,6 +11,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/netgw"
+	"covey/internal/peerlink"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
@@ -66,10 +67,16 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 		preference = saved
 	case peerStatusCheck:
 		preference = saved
-		ctx = netgw.NoPushWake(ctx)
+		// If this peer's OS is already known, never send an FCM push wake on a Home refresh:
+		// check LAN, overlays, and already-online relay presence only. When OS has never
+		// been recorded yet (e.g. first refresh after upgrade), allow one wake handshake
+		// to learn OS and verify whether the device is on local LAN or remote relay.
+		if last.OS != "" {
+			ctx = netgw.NoPushWake(ctx)
+		}
 	default: // peerStatusLocal
 		if saved != "" && saved != "lan" {
-			if last.OS == "android" {
+			if last.OS == "android" || last.LastHandshakeAt > 0 {
 				return last, nil
 			}
 			return peerReading{}, errors.New("peer prefers a non-LAN route")
@@ -86,8 +93,10 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 		return conn, err
 	}, peer, http.MethodGet, "/v1/device", nil, &device)
 	if err != nil {
-		if mode != peerStatusRefresh && last.OS == "android" && !errors.Is(err, netgw.ErrBlocked) {
-			return last, nil
+		if mode != peerStatusRefresh && !errors.Is(err, netgw.ErrBlocked) {
+			if last.OS == "android" || (mode == peerStatusLocal && last.LastHandshakeAt > 0) {
+				return last, nil
+			}
 		}
 		return peerReading{}, err
 	}
@@ -114,7 +123,11 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	if device.Capabilities != nil {
 		os = device.Capabilities.OS
 	}
-	s.RecordPeerContact(peer, use.cand.Transport, os, handshake)
+	normTransport := peerlink.NormalizeTransport(use.cand.Transport)
+	if normTransport == "" {
+		normTransport = use.cand.Transport
+	}
+	s.RecordPeerContact(peer, normTransport, os, handshake)
 	_ = s.RecordPeerSSHName(peer, device.SSHName)
 	recordPeerSSHHostKey(s, state, peer, device.SSHHostKey)
 	if connection.LastMiBPerSecond > 0 {
@@ -124,7 +137,7 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	return peerReading{
 		Candidate: &use.cand, Capabilities: device.Capabilities, Software: device.Software,
 		Features: device.Features, DesktopReason: device.DesktopUnavailable,
-		LastHandshakeAt: handshake.Unix(), LastTransport: use.cand.Transport, OS: os,
+		LastHandshakeAt: handshake.Unix(), LastTransport: normTransport, OS: os,
 	}, nil
 }
 
@@ -172,5 +185,6 @@ func verifyAdvertisedLAN(ctx context.Context, s *storage.Store, id *auth.Identit
 	}
 	network := dp.Interface + ":" + dp.Address.String() + ":" + dp.Prefix.String()
 	_ = s.CacheEndpoint(peer, network, ep)
+	_ = s.RecordVerifiedEndpoint(peer, "lan", ep)
 	return result.route, result.dev, true
 }

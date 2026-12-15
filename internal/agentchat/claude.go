@@ -729,13 +729,15 @@ func (d *claudeDriver) readCompactPoint() {
 	}
 	d.m.rememberCompactPoint(d.p.ID, size, at)
 	d.s.update(func(i *Info) {
-		if i.Usage == nil {
-			i.Usage = &Usage{}
+		var u Usage
+		if i.Usage != nil {
+			u = *i.Usage
 		}
-		i.Usage.ContextCompactAt = at
+		u.ContextCompactAt = at
 		if r.Max > 0 {
-			i.Usage.ContextSize = r.Max
+			u.ContextSize = r.Max
 		}
+		i.Usage = &u
 	})
 }
 

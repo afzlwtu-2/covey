@@ -649,6 +649,8 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, Map> _deviceReadings = {};
   // Paired devices the last check could reach on no route at all.
   Set<String> _unreachableDevices = {};
+  // Paired devices currently running a manual wake/refresh probe.
+  final Set<String> _wakingDevices = {};
   Map _terminalUsage = {};
   Set<String> _lastProbedDevices = {};
   DateTime? _lastDeviceProbe;
@@ -661,6 +663,51 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool _androidReading(Map? reading) {
     final caps = reading?['capabilities'];
     return reading?['os'] == 'android' || (caps is Map && caps['os'] == 'android');
+  }
+
+  Future<void> _wakeDevice(Map<String, dynamic> peer) async {
+    final id = '${peer['id'] ?? ''}';
+    if (id.isEmpty || _wakingDevices.contains(id)) return;
+    setState(() => _wakingDevices.add(id));
+    try {
+      final reading = await widget.core.run([
+        'peer-status',
+        id,
+        'refresh',
+      ]) as Map;
+      if (!mounted) return;
+      setState(() {
+        _deviceReadings = {
+          ..._deviceReadings,
+          id: {
+            ...reading,
+            'received_at': DateTime.now().millisecondsSinceEpoch,
+          },
+        };
+        _lastDeviceNetwork = _deviceNetwork;
+        _unreachableDevices = {..._unreachableDevices}..remove(id);
+      });
+      AppCache.of(widget.core).put('devices', {
+        'network': _deviceNetwork,
+        'readings': _deviceReadings,
+        'unreachable': _unreachableDevices.toList(),
+        'usage': _terminalUsage,
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(
+            '${peer['name'] ?? 'Device'} did not answer — it may be powered off or offline.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _wakingDevices.remove(id));
+      }
+    }
   }
 
   Future<Map> _probeDeviceReading(String id, {required bool force}) async {
@@ -2417,6 +2464,10 @@ class _BridgeHomeState extends State<BridgeHome> {
               unawaited(_openQuickTerminal(item.target, isPeer: item.isPeer)),
           onClose: () =>
               unawaited(_closeQuickTerminal(item.target, item.isPeer)),
+          waking: item.isPeer && _wakingDevices.contains(item.target['id']),
+          onWake: item.isPeer
+              ? () => unawaited(_wakeDevice(item.target))
+              : null,
         ),
     ];
   }
@@ -2543,6 +2594,9 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   String _pairedConnectionLabel(Map? reading, {bool unreachable = false}) {
     if (reading?['status'] == 'sleeping') return 'Sleeping or offline';
+    if (reading?['status'] == 'unverified') {
+      return unreachable ? 'Not reachable' : 'Sleeping or offline';
+    }
     if (reading == null) {
       return unreachable ? 'Not reachable' : 'Route unverified';
     }
@@ -2985,6 +3039,35 @@ class _BridgeHomeState extends State<BridgeHome> {
           _isWaitingForApproval(p['id'] as String)
               ? 'Waiting for approval'
               : 'Check approval',
+        ),
+        'paired' => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_wakingDevices.contains(p['id']))
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              IconButton(
+                key: ValueKey('device-wake-${p['id']}'),
+                tooltip: 'Wake and refresh link',
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.bolt_outlined, size: 20),
+                onPressed: () => unawaited(
+                  _wakeDevice(Map<String, dynamic>.from(p)),
+                ),
+              ),
+            const Icon(Icons.chevron_right),
+          ],
         ),
         _ => const Icon(Icons.chevron_right),
       },

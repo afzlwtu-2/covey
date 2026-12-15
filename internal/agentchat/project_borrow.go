@@ -30,18 +30,21 @@ const projectAPI = Prefix + "/projects"
 const projectFrameLimit = 4 << 20
 
 type projectItem struct {
-	Relative string `json:"relative"`
-	Path     string `json:"path,omitempty"`
-	Peer     string `json:"peer,omitempty"`
-	PeerName string `json:"peer_name,omitempty"`
-	ID       string `json:"id,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Secrets  string `json:"secrets_dir,omitempty"`
+	Relative     string `json:"relative"`
+	HomeRelative string `json:"home_relative,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Peer         string `json:"peer,omitempty"`
+	PeerName     string `json:"peer_name,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Status       string `json:"status,omitempty"`
+	Secrets      string `json:"secrets_dir,omitempty"`
+	BorrowedAt   int64  `json:"borrowed_at,omitempty"`
 }
 
 type projectCheckout struct {
 	projectItem
-	SecretFiles []string `json:"secret_files,omitempty"`
+	SecretFiles []string             `json:"secret_files,omitempty"`
+	Options     ProjectBorrowOptions `json:"options,omitempty"`
 }
 
 type projectLoan struct {
@@ -110,20 +113,201 @@ func (m *Manager) projectList(local bool) []projectItem {
 }
 
 func (m *Manager) localProjectLoans() []projectLoan {
+	return m.readProjectLoansDir(filepath.Dir(m.projectLocalFile("")))
+}
+
+func (m *Manager) ownerProjectLoans() []projectLoan {
+	return m.readProjectLoansDir(filepath.Dir(m.projectOwnerFile("")))
+}
+
+func (m *Manager) readProjectLoansDir(dir string) []projectLoan {
 	var result []projectLoan
-	entries, _ := os.ReadDir(filepath.Dir(m.projectLocalFile("")))
+	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
 		id := strings.TrimSuffix(entry.Name(), ".json")
 		if !loanID(id) {
 			continue
 		}
 		var loan projectLoan
-		readJSON(m.projectLocalFile(id), &loan)
+		readJSON(filepath.Join(dir, id+".json"), &loan)
 		if loan.ID == id {
 			result = append(result, loan)
 		}
 	}
 	return result
+}
+
+func (m *Manager) loanOwnerPath(loan projectLoan) string {
+	if loan.HomeRelative != "" {
+		return filepath.Clean(filepath.Join(m.home(), filepath.FromSlash(loan.HomeRelative)))
+	}
+	if loan.Relative != "" {
+		return filepath.Clean(filepath.Join(m.home(), "@Projects", filepath.FromSlash(loan.Relative)))
+	}
+	return ""
+}
+
+func sameOrUnderFolder(cwd, folder string) bool {
+	if cwd == "" || folder == "" {
+		return false
+	}
+	a, b := filepath.Clean(cwd), filepath.Clean(folder)
+	if a == b || strings.HasPrefix(a, b+string(os.PathSeparator)) {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	if errA == nil && errB == nil {
+		return ra == rb || strings.HasPrefix(ra, rb+string(os.PathSeparator))
+	}
+	return false
+}
+
+// folderLentTo returns the active owner loan locking cwd (or any ancestor folder), if any.
+func (m *Manager) folderLentTo(cwd string) *projectLoan {
+	if strings.TrimSpace(cwd) == "" {
+		return nil
+	}
+	for _, loan := range m.ownerProjectLoans() {
+		if loan.Status != "lent" {
+			continue
+		}
+		ownerDir := m.loanOwnerPath(loan)
+		if sameOrUnderFolder(cwd, ownerDir) {
+			cp := loan
+			if cp.PeerName == "" {
+				cp.PeerName = m.deviceName(cp.Peer)
+			}
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (m *Manager) folderLoanState(dir string) ProjectLoanState {
+	if loan := m.folderLentTo(dir); loan != nil {
+		return ProjectLoanState{
+			ID:         loan.ID,
+			Status:     "lent",
+			Relative:   firstNonEmpty(loan.HomeRelative, loan.Relative),
+			Path:       m.loanOwnerPath(*loan),
+			Peer:       loan.Peer,
+			PeerName:   firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer)),
+			BorrowedAt: loan.BorrowedAt,
+			Options:    loan.Options,
+		}
+	}
+	for _, loan := range m.localProjectLoans() {
+		if loan.Status == "returned" {
+			continue
+		}
+		if sameOrUnderFolder(dir, loan.Path) {
+			return ProjectLoanState{
+				ID:         loan.ID,
+				Status:     loan.Status,
+				Relative:   firstNonEmpty(loan.HomeRelative, loan.Relative),
+				Path:       loan.Path,
+				Peer:       loan.Peer,
+				PeerName:   firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer)),
+				SecretsDir: loan.Secrets,
+				BorrowedAt: loan.BorrowedAt,
+				Options:    loan.Options,
+			}
+		}
+	}
+	return ProjectLoanState{Status: "none"}
+}
+
+func (m *Manager) projectLoansSummary() []ProjectLoanState {
+	out := []ProjectLoanState{}
+	for _, loan := range m.ownerProjectLoans() {
+		if loan.Status != "lent" {
+			continue
+		}
+		out = append(out, ProjectLoanState{
+			ID:         loan.ID,
+			Status:     "lent",
+			Relative:   firstNonEmpty(loan.HomeRelative, loan.Relative),
+			Path:       m.loanOwnerPath(loan),
+			Peer:       loan.Peer,
+			PeerName:   firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer)),
+			BorrowedAt: loan.BorrowedAt,
+			Options:    loan.Options,
+		})
+	}
+	for _, loan := range m.localProjectLoans() {
+		if loan.Status == "returned" {
+			continue
+		}
+		out = append(out, ProjectLoanState{
+			ID:         loan.ID,
+			Status:     loan.Status,
+			Relative:   firstNonEmpty(loan.HomeRelative, loan.Relative),
+			Path:       loan.Path,
+			Peer:       loan.Peer,
+			PeerName:   firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer)),
+			SecretsDir: loan.Secrets,
+			BorrowedAt: loan.BorrowedAt,
+			Options:    loan.Options,
+		})
+	}
+	return out
+}
+
+func (m *Manager) forceUnlockOwnerLoan(id string) error {
+	if !loanID(id) {
+		return ErrBadRequest
+	}
+	m.projectLendMu.Lock()
+	defer m.projectLendMu.Unlock()
+	file := m.projectOwnerFile(id)
+	var loan projectLoan
+	readJSON(file, &loan)
+	if loan.ID != id {
+		return fmt.Errorf("%w: loan not found", ErrBadRequest)
+	}
+	loan.Status = "returned"
+	return storeBorrowRecord(file, loan)
+}
+
+func (m *Manager) openCheckoutSource(req projectCheckout) (*os.File, error) {
+	if req.HomeRelative != "" {
+		return openProjectAt(m.home(), req.HomeRelative)
+	}
+	return openProject(m.home(), req.Relative)
+}
+
+func (m *Manager) projectExternalRefs(refs []string) (map[string][]byte, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	if len(refs) > 8 {
+		return nil, fmt.Errorf("%w: too many external files selected", ErrBadRequest)
+	}
+	home, err := filepath.EvalSymlinks(m.home())
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]byte, len(refs))
+	remaining := int64(2 << 20)
+	for _, raw := range refs {
+		resolved, err := filepath.EvalSymlinks(filepath.Clean(raw))
+		if err != nil || !strings.HasPrefix(resolved, home+string(os.PathSeparator)) {
+			return nil, fmt.Errorf("external credential file %s must be a readable file inside home", filepath.Base(raw))
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining {
+			return nil, fmt.Errorf("cannot read external credential file %s", filepath.Base(raw))
+		}
+		data, err := os.ReadFile(resolved)
+		if err != nil {
+			return nil, err
+		}
+		remaining -= int64(len(data))
+		key := "external/" + filepath.Base(resolved)
+		out[key] = data
+	}
+	return out, nil
 }
 
 func validSecretSelection(paths []string) bool {
@@ -224,7 +408,10 @@ func folderIdentity(dir *os.File) (device, inode uint64) {
 }
 
 func (m *Manager) ownerProject(ctx context.Context, peer string, req projectCheckout) (projectSnapshot, error) {
-	if !loanID(req.ID) || !validProjectPath(req.Relative) || !validSecretSelection(req.SecretFiles) {
+	req.Options = req.Options.normalized()
+	validTarget := (req.HomeRelative != "" && validHomeBorrowPath(req.HomeRelative)) ||
+		(req.HomeRelative == "" && validProjectPath(req.Relative))
+	if !loanID(req.ID) || !validTarget || !validSecretSelection(req.SecretFiles) {
 		return projectSnapshot{}, fmt.Errorf("%w: invalid project or credential selection", ErrBadRequest)
 	}
 	m.projectLendMu.Lock()
@@ -233,39 +420,61 @@ func (m *Manager) ownerProject(ctx context.Context, peer string, req projectChec
 	var prior projectLoan
 	readJSON(file, &prior)
 	if prior.ID != "" {
-		if prior.Peer != peer || prior.Relative != req.Relative || prior.Status == "returned" || !slices.Equal(prior.SecretFiles, req.SecretFiles) {
+		if prior.Peer != peer || prior.Relative != req.Relative || prior.HomeRelative != req.HomeRelative || prior.Status == "returned" || !slices.Equal(prior.SecretFiles, req.SecretFiles) {
 			return projectSnapshot{}, ErrConflict
 		}
 		return prior.Base, nil
 	}
-	dir, err := openProject(m.home(), req.Relative)
+	dir, err := m.openCheckoutSource(req)
 	if err != nil {
 		return projectSnapshot{}, err
 	}
 	defer dir.Close()
-	base, err := projectManifest(ctx, projectFD(dir))
+	device, inode := folderIdentity(dir)
+	if inode == 0 {
+		return projectSnapshot{}, errors.New("could not identify project directory")
+	}
+	// Exclusive lock: refuse lending a folder that is already lent out to another checkout.
+	for _, existing := range m.ownerProjectLoans() {
+		if existing.Status == "lent" && existing.ID != req.ID && existing.Device == device && existing.Inode == inode {
+			return projectSnapshot{}, fmt.Errorf("%w: folder is already lent to %s", ErrConflict, firstNonEmpty(existing.PeerName, m.deviceName(existing.Peer), existing.Peer))
+		}
+	}
+	base, err := projectManifestWithOptions(ctx, projectFD(dir), req.Options)
 	if err != nil {
 		return projectSnapshot{}, err
 	}
-	if !validProjectSnapshot(base) {
+	if !validProjectSnapshotWithOptions(base, req.Options) {
 		return projectSnapshot{}, errors.New("invalid project snapshot")
 	}
 	if _, err := m.projectSecrets(req.SecretFiles); err != nil {
 		return projectSnapshot{}, err
 	}
-	device, inode := folderIdentity(dir)
-	if inode == 0 {
-		return projectSnapshot{}, errors.New("could not identify project directory")
+	if _, err := m.projectExternalRefs(req.Options.IncludeExternalRefs); err != nil {
+		return projectSnapshot{}, err
+	}
+	rel := req.Relative
+	if rel == "" {
+		rel = path.Base(req.HomeRelative)
 	}
 	loan := projectLoan{projectCheckout: projectCheckout{
-		projectItem: projectItem{Relative: req.Relative, Peer: peer, ID: req.ID, Status: "lent"},
+		projectItem: projectItem{
+			Relative:     rel,
+			HomeRelative: req.HomeRelative,
+			Peer:         peer,
+			PeerName:     m.deviceName(peer),
+			ID:           req.ID,
+			Status:       "lent",
+			BorrowedAt:   time.Now().UnixMilli(),
+		},
 		SecretFiles: req.SecretFiles,
+		Options:     req.Options,
 	}, Base: base, Device: device, Inode: inode}
 	return base, storeBorrowRecord(file, loan)
 }
 
 func (m *Manager) openLoanProject(loan projectLoan) (*os.File, error) {
-	dir, err := openProject(m.home(), loan.Relative)
+	dir, err := m.openCheckoutSource(loan.projectCheckout)
 	if err != nil {
 		return nil, err
 	}
@@ -296,17 +505,33 @@ func (m *Manager) projectCall(ctx context.Context, peer, method, endpoint string
 }
 
 func (m *Manager) checkoutProject(ctx context.Context, req projectCheckout) (projectItem, error) {
-	if !validProjectPath(req.Relative) || req.Peer == "" || !validSecretSelection(req.SecretFiles) {
-		return projectItem{}, fmt.Errorf("%w: choose a paired device and a project under @Projects", ErrBadRequest)
+	req.Options = req.Options.normalized()
+	validTarget := (req.HomeRelative != "" && validHomeBorrowPath(req.HomeRelative)) ||
+		(req.HomeRelative == "" && validProjectPath(req.Relative))
+	if !validTarget || req.Peer == "" || !validSecretSelection(req.SecretFiles) {
+		return projectItem{}, fmt.Errorf("%w: choose a paired device and a valid project folder", ErrBadRequest)
+	}
+	rel := req.Relative
+	if rel == "" {
+		rel = path.Base(req.HomeRelative)
 	}
 	m.projectBorrowMu.Lock()
 	defer m.projectBorrowMu.Unlock()
 	loan := projectLoan{projectCheckout: projectCheckout{
-		projectItem: projectItem{Relative: req.Relative, Peer: req.Peer, PeerName: m.deviceName(req.Peer), ID: newID(), Status: "pending"},
+		projectItem: projectItem{
+			Relative:     rel,
+			HomeRelative: req.HomeRelative,
+			Peer:         req.Peer,
+			PeerName:     m.deviceName(req.Peer),
+			ID:           newID(),
+			Status:       "pending",
+			BorrowedAt:   time.Now().UnixMilli(),
+		},
 		SecretFiles: req.SecretFiles,
+		Options:     req.Options,
 	}}
 	for _, prior := range m.localProjectLoans() {
-		if prior.Peer == req.Peer && prior.Relative == req.Relative && prior.Status != "returned" {
+		if prior.Peer == req.Peer && prior.Relative == rel && prior.HomeRelative == req.HomeRelative && prior.Status != "returned" {
 			if prior.Status == "borrowed" {
 				return prior.projectItem, nil
 			}
@@ -317,7 +542,7 @@ func (m *Manager) checkoutProject(ctx context.Context, req projectCheckout) (pro
 	root := m.projectWorkRoot()
 	dest := projectLocation(root, loan.ID, loan.Relative)
 	loan.Path = dest
-	if len(loan.SecretFiles) > 0 {
+	if len(loan.SecretFiles) > 0 || len(loan.Options.IncludeExternalRefs) > 0 {
 		loan.Secrets = filepath.Join(root, loan.ID, "secrets")
 	}
 	file := m.projectLocalFile(loan.ID)
@@ -333,9 +558,9 @@ func (m *Manager) checkoutProject(ctx context.Context, req projectCheckout) (pro
 		return projectItem{}, err
 	}
 	var base projectSnapshot
-	err = json.NewDecoder(io.LimitReader(res.Body, projectFrameLimit)).Decode(&base)
+	err = json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&base)
 	res.Body.Close()
-	if err != nil || !validProjectSnapshot(base) {
+	if err != nil || !validProjectSnapshotWithOptions(base, loan.Options) {
 		return projectItem{}, errors.New("the owner returned an invalid project snapshot")
 	}
 	loan.Base = base
@@ -353,7 +578,7 @@ func (m *Manager) checkoutProject(ctx context.Context, req projectCheckout) (pro
 	} else if err != nil {
 		return projectItem{}, err
 	} else {
-		actual, err := projectManifest(ctx, dest)
+		actual, err := projectManifestWithOptions(ctx, dest, loan.Options)
 		if err != nil || !slices.Equal(actual.Manifest.Entries, base.Manifest.Entries) {
 			return projectItem{}, errors.New("the pending checkout's working files changed before verification")
 		}
@@ -377,17 +602,22 @@ func (m *Manager) receiveProjectSecrets(ctx context.Context, loan projectLoan) e
 	}
 	defer res.Body.Close()
 	var secrets map[string][]byte
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&secrets); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&secrets); err != nil {
 		return err
 	}
-	if len(secrets) != len(loan.SecretFiles) {
+	expected := make([]string, 0, len(loan.SecretFiles)+len(loan.Options.IncludeExternalRefs))
+	expected = append(expected, loan.SecretFiles...)
+	for _, ext := range loan.Options.IncludeExternalRefs {
+		expected = append(expected, "external/"+filepath.Base(ext))
+	}
+	if len(secrets) != len(expected) {
 		return errors.New("the owner's credential selection changed")
 	}
 	var size int
-	for _, name := range loan.SecretFiles {
+	for _, name := range expected {
 		data, ok := secrets[name]
 		size += len(data)
-		if !ok || size > 512<<10 {
+		if !ok || size > (3<<20) {
 			return errors.New("the owner returned an invalid credential selection")
 		}
 		if err := storeBorrowFile(filepath.Join(loan.Secrets, filepath.FromSlash(name)), data); err != nil {
@@ -417,7 +647,7 @@ func (m *Manager) returnProject(ctx context.Context, id string) (projectItem, er
 			return projectItem{}, fmt.Errorf("%w: close local chats using this project before returning it", ErrBusy)
 		}
 	}
-	current, err := projectManifest(ctx, loan.Path)
+	current, err := projectManifestWithOptions(ctx, loan.Path, loan.Options)
 	if err != nil {
 		return projectItem{}, err
 	}
@@ -435,7 +665,7 @@ func (m *Manager) returnProject(ctx context.Context, id string) (projectItem, er
 	root.Close()
 
 	raw, err := json.Marshal(delta)
-	if err != nil || len(raw) > projectFrameLimit {
+	if err != nil || len(raw) > 32<<20 {
 		return projectItem{}, errors.New("project changes exceed the metadata limit")
 	}
 	reader, writer := io.Pipe()
@@ -445,7 +675,7 @@ func (m *Manager) returnProject(ctx context.Context, id string) (projectItem, er
 		prefix = append(prefix, raw...)
 		_, err := writer.Write(prefix)
 		if err == nil {
-			err = writeProjectTar(ctx, loan.Path, include, writer)
+			err = writeProjectTarWithOptions(ctx, loan.Path, include, loan.Options, writer)
 		}
 		_ = writer.CloseWithError(err)
 	}()
@@ -463,22 +693,26 @@ func (m *Manager) returnProject(ctx context.Context, id string) (projectItem, er
 	return loan.projectItem, storeBorrowRecord(file, loan)
 }
 
-func parseProjectChanges(input io.Reader) (projectChanges, error) {
+func parseProjectChanges(input io.Reader, opts ProjectBorrowOptions) (projectChanges, error) {
 	var n uint32
-	if binary.Read(input, binary.BigEndian, &n) != nil || n == 0 || n > projectFrameLimit {
+	if binary.Read(input, binary.BigEndian, &n) != nil || n == 0 || n > 32<<20 {
 		return projectChanges{}, ErrBadRequest
 	}
 	raw := make([]byte, n)
 	var changes projectChanges
+	entriesLimit := maxProjectEntries
+	if opts.hasHeavyIncludes() {
+		entriesLimit = maxOptInProjectEntries
+	}
 	if _, err := io.ReadFull(input, raw); err != nil || json.Unmarshal(raw, &changes) != nil ||
-		!validProjectSnapshot(changes.projectSnapshot) || len(changes.Delete) > maxProjectEntries {
+		!validProjectSnapshotWithOptions(changes.projectSnapshot, opts) || len(changes.Delete) > entriesLimit {
 		return projectChanges{}, fmt.Errorf("%w: invalid project changes", ErrBadRequest)
 	}
 	return changes, nil
 }
 
 func (m *Manager) acceptProject(ctx context.Context, loan projectLoan, input io.Reader) error {
-	changes, err := parseProjectChanges(input)
+	changes, err := parseProjectChanges(input, loan.Options)
 	if err != nil {
 		return err
 	}
@@ -538,14 +772,18 @@ func (m *Manager) projectSecretsEnv(cwd string) string {
 }
 
 func (m *Manager) projectRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+Prefix+"/project-inspect", func(w http.ResponseWriter, r *http.Request) {
+		info, err := m.InspectProject(r.URL.Query().Get("path"))
+		reply(w, info, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/project-file", func(w http.ResponseWriter, r *http.Request) {
+		preview, err := m.ReadProjectFile(r.URL.Query().Get("path"), r.URL.Query().Get("file"))
+		reply(w, preview, err)
+	})
 	mux.HandleFunc("GET "+projectAPI, func(w http.ResponseWriter, r *http.Request) {
-		send(w, map[string]any{"projects": m.projectList(r.Header.Get(PeerHeader) == "")})
+		send(w, map[string]any{"projects": m.projectList(r.Header.Get(PeerHeader) == ""), "loans": m.projectLoansSummary()})
 	})
 	mux.HandleFunc("POST "+projectAPI+"/checkout", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(PeerHeader) != "" {
-			fail(w, errLocalOnly)
-			return
-		}
 		var req projectCheckout
 		if decode(w, r, &req) {
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
@@ -555,14 +793,17 @@ func (m *Manager) projectRoutes(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("POST "+projectAPI+"/return/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(PeerHeader) != "" {
-			fail(w, errLocalOnly)
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 		defer cancel()
 		item, err := m.returnProject(ctx, r.PathValue("id"))
 		reply(w, item, err)
+	})
+	mux.HandleFunc("POST "+projectAPI+"/unlock/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		reply(w, map[string]string{"status": "unlocked"}, m.forceUnlockOwnerLoan(r.PathValue("id")))
 	})
 	mux.HandleFunc("POST "+projectAPI+"/loan", func(w http.ResponseWriter, r *http.Request) {
 		peer := r.Header.Get(PeerHeader)
@@ -598,7 +839,19 @@ func (m *Manager) projectRoutes(mux *http.ServeMux) {
 			fail(w, ErrConflict)
 		case r.Method == http.MethodGet && action == "secrets":
 			values, err := m.projectSecrets(loan.SecretFiles)
-			reply(w, values, err)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			extVals, err := m.projectExternalRefs(loan.Options.IncludeExternalRefs)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			for k, v := range extVals {
+				values[k] = v
+			}
+			reply(w, values, nil)
 		case r.Method == http.MethodGet && action == "archive":
 			folder, err := m.openLoanProject(loan)
 			if err != nil {
@@ -608,7 +861,7 @@ func (m *Manager) projectRoutes(mux *http.ServeMux) {
 			defer folder.Close()
 			w.Header().Set("Content-Type", "application/gzip")
 			w.Header().Set("Cache-Control", "no-store")
-			if err := writeProjectTar(r.Context(), projectFD(folder), nil, w); err != nil {
+			if err := writeProjectTarWithOptions(r.Context(), projectFD(folder), nil, loan.Options, w); err != nil {
 				// The receiver verifies the whole manifest before publishing.
 				return
 			}

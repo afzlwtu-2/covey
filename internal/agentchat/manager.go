@@ -365,6 +365,11 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
 		return Info{}, fmt.Errorf("%w: folder %s does not exist", ErrBadRequest, cwd)
 	}
+	if !quick {
+		if loan := m.folderLentTo(cwd); loan != nil {
+			return Info{}, fmt.Errorf("%w: folder is currently lent to %s — return it before working here", ErrBusy, firstNonEmpty(loan.PeerName, loan.Peer))
+		}
+	}
 	if len(p.Command) == 0 || m.Launcher.lookPath(p.Command[0]) == "" {
 		return Info{}, &NotInstalledError{Name: p.Name, Program: strings.Join(p.Command, " ")}
 	}
@@ -665,6 +670,9 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 	if c := m.cliOpen(s.Info(), m.CLISessions()); c != nil {
 		// Two agent processes would write the same saved session.
 		return fmt.Errorf("%w: this chat is open in a terminal (%s); close it there first", ErrBusy, c.ProviderName)
+	}
+	if loan := m.folderLentTo(s.Info().Cwd); loan != nil {
+		return fmt.Errorf("%w: this folder is currently lent to %s — return it before continuing here", ErrBusy, firstNonEmpty(loan.PeerName, loan.Peer))
 	}
 	id := "u-" + newID()
 	s.upsert(Item{ID: id, Kind: KindUser, Text: text, Files: files})

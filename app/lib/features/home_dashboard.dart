@@ -44,6 +44,8 @@ class QuickTerminal {
     this.lastHandshake,
     this.openTabs = 0,
     this.onClose,
+    this.onWake,
+    this.waking = false,
   });
 
   final String id;
@@ -58,6 +60,10 @@ class QuickTerminal {
 
   /// Ends those tabs; shown only while [openTabs] is above zero.
   final VoidCallback? onClose;
+
+  /// Manual wake & route verification (e.g. send one FCM wake to verify LAN/relay & battery).
+  final VoidCallback? onWake;
+  final bool waking;
 }
 
 /// Live traffic, SSH listener status, and alerts that need attention.
@@ -733,9 +739,36 @@ class _HomeDashboardState extends State<HomeDashboard>
                             Text(last, style: theme.textTheme.bodySmall),
                         ],
                       ),
-                      trailing:
-                          terminal.openTabs > 0 && terminal.onClose != null
-                          ? IconButton(
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (terminal.waking)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          else if (terminal.onWake != null)
+                            IconButton(
+                              key: ValueKey(
+                                'home-quick-terminal-wake-${terminal.id}',
+                              ),
+                              tooltip: 'Wake and refresh link',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 40,
+                                height: 40,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.bolt_outlined, size: 20),
+                              onPressed: terminal.onWake,
+                            ),
+                          if (terminal.openTabs > 0 && terminal.onClose != null)
+                            IconButton(
                               key: ValueKey(
                                 'home-quick-terminal-close-${terminal.id}',
                               ),
@@ -743,7 +776,10 @@ class _HomeDashboardState extends State<HomeDashboard>
                               icon: const Icon(Icons.close),
                               onPressed: terminal.onClose,
                             )
-                          : const Icon(Icons.chevron_right),
+                          else
+                            const Icon(Icons.chevron_right),
+                        ],
+                      ),
                       onTap: terminal.onOpen,
                     ),
                 ],

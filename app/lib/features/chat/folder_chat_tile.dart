@@ -281,6 +281,7 @@ class FolderChatTile extends StatelessWidget {
     super.key,
     required this.tileKey,
     this.openListKey,
+    this.inspectKey,
     required this.folderName,
     required this.fullPath,
     this.hostName,
@@ -289,8 +290,13 @@ class FolderChatTile extends StatelessWidget {
     this.isCurrentFolder = false,
     this.isQuickChat = false,
     this.isPinned = false,
+    this.loanStatus,
+    this.loanPeerName,
     required this.onTap,
     this.onOpenList,
+    this.onInspect,
+    this.onBorrow,
+    this.onReturnProject,
     this.onNewChat,
     this.onTogglePin,
     this.onDeleteFolder,
@@ -298,6 +304,7 @@ class FolderChatTile extends StatelessWidget {
 
   final Key tileKey;
   final Key? openListKey;
+  final Key? inspectKey;
   final String folderName;
   final String fullPath;
   final String? hostName;
@@ -306,8 +313,13 @@ class FolderChatTile extends StatelessWidget {
   final bool isCurrentFolder;
   final bool isQuickChat;
   final bool isPinned;
+  final String? loanStatus; // 'lent', 'borrowed', 'pending', or null
+  final String? loanPeerName;
   final VoidCallback onTap;
   final VoidCallback? onOpenList;
+  final VoidCallback? onInspect;
+  final VoidCallback? onBorrow;
+  final VoidCallback? onReturnProject;
   final VoidCallback? onNewChat;
   final VoidCallback? onTogglePin;
   final VoidCallback? onDeleteFolder;
@@ -315,23 +327,31 @@ class FolderChatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    final isLent = loanStatus == 'lent';
+    final isBorrowed = loanStatus == 'borrowed';
     final hasWaiting = summary.waitingCount > 0;
     final hasWorking = summary.workingCount > 0;
-    final iconColor = hasWaiting
+    final iconColor = isLent
+        ? p.warning
+        : hasWaiting
         ? p.warning
         : hasWorking
         ? p.working
-        : (isQuickChat || isCurrentFolder || isPinned)
+        : (isQuickChat || isCurrentFolder || isPinned || isBorrowed)
         ? p.primary
         : p.muted;
-    final borderColor = isCurrentFolder
+    final borderColor = isLent
+        ? p.warning.withValues(alpha: 0.45)
+        : isCurrentFolder
         ? p.primary.withValues(alpha: 0.65)
         : isQuickChat
         ? p.primary.withValues(alpha: 0.35)
         : hasWaiting
         ? p.warning.withValues(alpha: 0.55)
         : p.border;
-    final bgColor = isCurrentFolder
+    final bgColor = isLent
+        ? p.subtle.withValues(alpha: 0.25)
+        : isCurrentFolder
         ? p.primary.withValues(alpha: 0.08)
         : isQuickChat
         ? p.primary.withValues(alpha: 0.05)
@@ -340,11 +360,18 @@ class FolderChatTile extends StatelessWidget {
       folderName,
       if (hostName != null && hostName!.isNotEmpty) hostName!,
     ].join(' · ');
-    final subtitleText = summary.chatCount == 0 && isQuickChat
+    final subtitleText = isLent
+        ? 'Locked · Lent to ${loanPeerName ?? 'paired device'} until returned'
+        : isBorrowed && summary.chatCount == 0
+        ? 'Borrowed from ${loanPeerName ?? 'paired device'} · tap + to start a chat'
+        : summary.chatCount == 0 && isQuickChat
         ? 'Temporary isolated chats (/tmp/chat-id-…)'
         : summary.lastChatTitle;
     final hasMenu = onTogglePin != null ||
-        onNewChat != null ||
+        onInspect != null ||
+        onBorrow != null ||
+        onReturnProject != null ||
+        (!isLent && onNewChat != null) ||
         (onDeleteFolder != null && summary.chatCount > 0);
 
     final stats = <Widget>[
@@ -383,6 +410,38 @@ class FolderChatTile extends StatelessWidget {
           tooltip: 'Last worked time',
           color: p.tertiary,
         ),
+      if (onInspect != null && !isQuickChat)
+        InkWell(
+          key: inspectKey,
+          onTap: onInspect,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 12,
+                  color: isLent ? p.warning : p.primary,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  isLent
+                      ? 'Locked'
+                      : isBorrowed
+                      ? 'Borrowed'
+                      : 'Project',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isLent ? p.warning : p.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
     ];
 
     return Padding(
@@ -399,183 +458,229 @@ class FolderChatTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: tileKey,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      isQuickChat
-                          ? Icons.bolt_rounded
-                          : isCurrentFolder
-                          ? Icons.folder_open_outlined
-                          : Icons.folder_outlined,
-                      size: 17,
-                      color: iconColor,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Tooltip(
-                        message: [
-                          if (isQuickChat)
-                            'Isolated temporary chats (/tmp/chat-id-…)'
-                          else if (fullPath.isNotEmpty)
-                            fullPath,
-                          if (hostName != null && hostName!.isNotEmpty)
-                            hostName!,
-                        ].join(' · '),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                titleText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.foreground,
+          onTap: isLent ? onInspect : onTap,
+          child: Opacity(
+            opacity: isLent ? 0.68 : 1.0,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isLent
+                            ? Icons.lock_outline
+                            : isBorrowed
+                            ? Icons.folder_copy_outlined
+                            : isQuickChat
+                            ? Icons.bolt_rounded
+                            : isCurrentFolder
+                            ? Icons.folder_open_outlined
+                            : Icons.folder_outlined,
+                        size: 17,
+                        color: iconColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Tooltip(
+                          message: [
+                            if (isQuickChat)
+                              'Isolated temporary chats (/tmp/chat-id-…)'
+                            else if (fullPath.isNotEmpty)
+                              fullPath,
+                            if (hostName != null && hostName!.isNotEmpty)
+                              hostName!,
+                            if (isLent)
+                              'Locked · Lent to ${loanPeerName ?? 'paired device'}',
+                            if (isBorrowed)
+                              'Borrowed from ${loanPeerName ?? 'paired device'}',
+                          ].join(' · '),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  titleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.foreground,
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (isPinned || isQuickChat) ...[
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.push_pin,
-                                size: 12,
-                                color: p.primary.withValues(alpha: 0.7),
-                              ),
+                              if (isPinned || isQuickChat) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.push_pin,
+                                  size: 12,
+                                  color: p.primary.withValues(alpha: 0.7),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    if (hasWaiting)
-                      _CountPill(
-                        label: 'Needs you',
-                        bg: p.warningBg,
-                        fg: p.warning,
-                      )
-                    else if (hasWorking)
-                      _CountPill(
-                        label: '${summary.workingCount} working',
-                        bg: p.working.withValues(alpha: 0.14),
-                        fg: p.working,
-                      )
-                    else
-                      Text(
-                        '${summary.chatCount}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: p.tertiary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    if (onNewChat != null)
-                      IconButton(
-                        tooltip: isQuickChat
-                            ? 'New quick chat'
-                            : 'New chat in $folderName',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 28,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        iconSize: 16,
-                        icon: Icon(Icons.add, color: p.muted),
-                        onPressed: onNewChat,
-                      ),
-                    if (hasMenu)
-                      SizedBox(
-                        width: 28,
-                        height: 32,
-                        child: PopupMenuButton<String>(
-                          tooltip: 'Manage $folderName',
-                          padding: EdgeInsets.zero,
-                          iconSize: 16,
-                          icon: Icon(Icons.more_vert, size: 16, color: p.muted),
-                          onSelected: (v) {
-                            if (v == 'new') onNewChat?.call();
-                            if (v == 'pin') onTogglePin?.call();
-                            if (v == 'delete') onDeleteFolder?.call();
-                          },
-                          itemBuilder: (_) => [
-                            if (onNewChat != null)
-                              PopupMenuItem(
-                                value: 'new',
-                                child: Text(
-                                  isQuickChat
-                                      ? 'New quick chat'
-                                      : 'New chat in folder',
-                                ),
-                              ),
-                            if (onTogglePin != null && !isQuickChat)
-                              PopupMenuItem(
-                                value: 'pin',
-                                child: Text(
-                                  isPinned ? 'Unpin folder' : 'Pin folder',
-                                ),
-                              ),
-                            if (onDeleteFolder != null && summary.chatCount > 0)
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text(
-                                  isQuickChat
-                                      ? 'Clear quick chats…'
-                                      : 'Delete folder chats…',
-                                  style: TextStyle(color: p.danger),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    if (onOpenList != null)
-                      IconButton(
-                        key: openListKey,
-                        tooltip: 'Show chats in $folderName',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
-                        icon: Icon(Icons.chevron_right, color: p.muted),
-                        onPressed: onOpenList,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    if (summary.lastChatProvider.isNotEmpty) ...[
-                      ProviderMark(
-                        providerId: summary.lastChatProvider,
-                        size: 13,
                       ),
                       const SizedBox(width: 6),
+                      if (isLent)
+                        _CountPill(
+                          label: 'Lent',
+                          bg: p.warningBg,
+                          fg: p.warning,
+                        )
+                      else if (isBorrowed)
+                        _CountPill(
+                          label: 'Borrowed',
+                          bg: p.primary.withValues(alpha: 0.14),
+                          fg: p.primary,
+                        )
+                      else if (hasWaiting)
+                        _CountPill(
+                          label: 'Needs you',
+                          bg: p.warningBg,
+                          fg: p.warning,
+                        )
+                      else if (hasWorking)
+                        _CountPill(
+                          label: '${summary.workingCount} working',
+                          bg: p.working.withValues(alpha: 0.14),
+                          fg: p.working,
+                        )
+                      else
+                        Text(
+                          '${summary.chatCount}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: p.tertiary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      if (onNewChat != null && !isLent)
+                        IconButton(
+                          tooltip: isQuickChat
+                              ? 'New quick chat'
+                              : 'New chat in $folderName',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 28,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          icon: Icon(Icons.add, color: p.muted),
+                          onPressed: onNewChat,
+                        ),
+                      if (hasMenu)
+                        SizedBox(
+                          width: 28,
+                          height: 32,
+                          child: PopupMenuButton<String>(
+                            tooltip: 'Manage $folderName',
+                            padding: EdgeInsets.zero,
+                            iconSize: 16,
+                            icon: Icon(Icons.more_vert, size: 16, color: p.muted),
+                            onSelected: (v) {
+                              if (v == 'inspect') onInspect?.call();
+                              if (v == 'borrow') onBorrow?.call();
+                              if (v == 'return') onReturnProject?.call();
+                              if (v == 'new') onNewChat?.call();
+                              if (v == 'pin') onTogglePin?.call();
+                              if (v == 'delete') onDeleteFolder?.call();
+                            },
+                            itemBuilder: (_) => [
+                              if (onInspect != null && !isQuickChat)
+                                const PopupMenuItem(
+                                  value: 'inspect',
+                                  child: Text('Project docs & dependencies…'),
+                                ),
+                              if (onBorrow != null && !isQuickChat && !isLent && !isBorrowed)
+                                const PopupMenuItem(
+                                  value: 'borrow',
+                                  child: Text('Borrow folder…'),
+                                ),
+                              if (onReturnProject != null && isBorrowed)
+                                PopupMenuItem(
+                                  value: 'return',
+                                  child: Text(
+                                    'Return to ${loanPeerName ?? 'owner'}…',
+                                  ),
+                                ),
+                              if (onNewChat != null && !isLent)
+                                PopupMenuItem(
+                                  value: 'new',
+                                  child: Text(
+                                    isQuickChat
+                                        ? 'New quick chat'
+                                        : 'New chat in folder',
+                                  ),
+                                ),
+                              if (onTogglePin != null && !isQuickChat)
+                                PopupMenuItem(
+                                  value: 'pin',
+                                  child: Text(
+                                    isPinned ? 'Unpin folder' : 'Pin folder',
+                                  ),
+                                ),
+                              if (onDeleteFolder != null && summary.chatCount > 0)
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(
+                                    isQuickChat
+                                        ? 'Clear quick chats…'
+                                        : 'Delete folder chats…',
+                                    style: TextStyle(color: p.danger),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (onOpenList != null && !isLent)
+                        IconButton(
+                          key: openListKey,
+                          tooltip: 'Show chats in $folderName',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          icon: Icon(Icons.chevron_right, color: p.muted),
+                          onPressed: onOpenList,
+                        ),
                     ],
-                    Expanded(
-                      child: Text(
-                        subtitleText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      if (!isLent && summary.lastChatProvider.isNotEmpty) ...[
+                        ProviderMark(
+                          providerId: summary.lastChatProvider,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isLent ? p.warning : p.muted,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
+                  if (stats.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 10, runSpacing: 3, children: stats),
                   ],
-                ),
-                if (stats.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(spacing: 10, runSpacing: 3, children: stats),
                 ],
-              ],
+              ),
             ),
           ),
         ),

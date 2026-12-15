@@ -1285,23 +1285,68 @@ class ChatClient {
     ];
   }
 
-  Future<void> checkoutProject(
+  Future<Map<String, dynamic>> inspectProject(String? host, String path) async {
+    final result = await request(
+      'GET',
+      host,
+      '/project-inspect',
+      query: {'path': path},
+      timeout: const Duration(seconds: 30),
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> readProjectFile(
+    String? host,
+    String path,
+    String file,
+  ) async {
+    final result = await request(
+      'GET',
+      host,
+      '/project-file',
+      query: {'path': path, 'file': file},
+      timeout: const Duration(seconds: 20),
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> checkoutProject(
     String peer,
     String relative,
-    List<String> secrets,
-  ) => request(
+    List<String> secrets, {
+    String? homeRelative,
+    Map<String, dynamic>? options,
+    String? targetHost,
+  }) async {
+    final res = await request(
+      'POST',
+      targetHost,
+      '/projects/checkout',
+      body: {
+        'peer': peer,
+        'relative': relative,
+        if (homeRelative != null && homeRelative.isNotEmpty)
+          'home_relative': homeRelative,
+        'secret_files': secrets,
+        if (options != null && options.isNotEmpty) 'options': options,
+      },
+      timeout: const Duration(minutes: 15),
+    );
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<void> returnProject(String id, {String? host}) => request(
     'POST',
-    null,
-    '/projects/checkout',
-    body: {'peer': peer, 'relative': relative, 'secret_files': secrets},
+    host,
+    '/projects/return/${Uri.encodeComponent(id)}',
     timeout: const Duration(minutes: 15),
   );
 
-  Future<void> returnProject(String id) => request(
+  Future<void> unlockProject(String id, {String? host}) => request(
     'POST',
-    null,
-    '/projects/return/${Uri.encodeComponent(id)}',
-    timeout: const Duration(minutes: 15),
+    host,
+    '/projects/unlock/${Uri.encodeComponent(id)}',
   );
 
   /// Takes a sign-in for this device until it is explicitly returned.

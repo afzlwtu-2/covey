@@ -23,6 +23,7 @@ import 'chat_limits_panel.dart';
 import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'folder_chat_tile.dart';
+import 'project_inspect_sheet.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
 
@@ -1178,6 +1179,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           : '${c.host.id}|$cwd';
       groups.putIfAbsent(key, () => []).add(c);
     }
+    // Include active borrowed/lent project folders even before any chat is started in them.
+    for (final h in _hosts) {
+      if (_filter != null && _filter != h.id) continue;
+      for (final loan in _projectLoansFor(h.id)) {
+        final st = '${loan['status'] ?? ''}';
+        if (st != 'borrowed' && st != 'lent') continue;
+        final lp = normalizeFolderPath('${loan['path'] ?? ''}');
+        if (lp.isEmpty) continue;
+        groups.putIfAbsent('${h.id}|$lp', () => []);
+      }
+    }
     final pinnedKeys = <String>[
       for (final h in _hosts)
         for (final dir in _pinnedFoldersFor(h.id)) '${h.id}|$dir',
@@ -2286,6 +2298,75 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return (rawHost == 'null' || rawHost.isEmpty ? null : rawHost, path);
   }
 
+  List<Map<String, dynamic>> _projectLoansFor(String? hostId) {
+    final raw = _overviews[hostId]?['project_loans'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Map<String, dynamic>? _loanForFolder(String? hostId, String cwd) {
+    final norm = normalizeFolderPath(cwd);
+    if (norm.isEmpty) return null;
+    for (final loan in _projectLoansFor(hostId)) {
+      final st = '${loan['status'] ?? ''}';
+      if (st != 'lent' && st != 'borrowed' && st != 'pending') continue;
+      final lp = normalizeFolderPath('${loan['path'] ?? ''}');
+      if (lp.isEmpty) continue;
+      if (norm == lp || norm.startsWith('$lp/')) return loan;
+    }
+    return null;
+  }
+
+  Future<void> _openProjectInspect(
+    String? hostId,
+    String cwd, {
+    int initialTab = 0,
+  }) async {
+    final client = _client;
+    if (client == null || cwd.isEmpty) return;
+    await showProjectInspectSheet(
+      context,
+      client: client,
+      hostId: hostId,
+      hostName: _hostName(hostId),
+      folderPath: cwd,
+      peers: _hosts,
+      localHostId: widget.selfId,
+      initialTab: initialTab,
+      onChanged: () => unawaited(_refresh(force: true)),
+    );
+  }
+
+  Future<void> _returnFolderLoan(String? hostId, Map<String, dynamic> loan) async {
+    final client = _client;
+    final id = '${loan['id'] ?? ''}';
+    if (client == null || id.isEmpty) return;
+    try {
+      await client.returnProject(id, host: hostId);
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 4),
+            content: Text('Changes returned and folder unlocked.'),
+          ),
+        );
+      }
+      unawaited(_refresh(force: true));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(agentsErrorText(e)),
+          ),
+        );
+      }
+    }
+  }
+
   /// Folder Tile for one project folder (used identically on laptop sidebar and Android phone).
   Widget _folderTile(
     AgentsPalette p,
@@ -2301,6 +2382,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final name = isQuick ? 'Quick Chat' : (cwd.isEmpty ? 'No folder' : _tail(cwd));
     final hostLabel = hostId == null ? null : _hostName(hostId);
     final pinned = !isQuick && _isFolderPinned(hostId, cwd);
+    final loan = isQuick ? null : _loanForFolder(hostId, cwd);
+    final loanStatus = loan == null ? null : '${loan['status'] ?? ''}';
+    final loanPeer = loan == null
+        ? null
+        : '${loan['peer_name'] ?? loan['peer'] ?? ''}';
     final now = DateTime.now();
     final summary = FolderChatSummary.fromChats(
       [for (final c in chats) c.info],
@@ -2317,6 +2403,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return FolderChatTile(
       tileKey: ValueKey('project-$key'),
       openListKey: ValueKey('project-list-$key'),
+      inspectKey: ValueKey('project-inspect-$key'),
       folderName: name,
       fullPath: cwd,
       hostName: hostLabel,
@@ -2325,6 +2412,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       isCurrentFolder: key == _currentFolderKey,
       isQuickChat: isQuick,
       isPinned: pinned,
+      loanStatus: loanStatus,
+      loanPeerName: loanPeer,
       onTap: () {
         final last = summary.lastChat;
         if (last != null && _client != null) {
@@ -2334,6 +2423,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         openFolderList();
       },
       onOpenList: openFolderList,
+      onInspect: (_client == null || isQuick || cwd.isEmpty)
+          ? null
+          : () => unawaited(_openProjectInspect(hostId, cwd)),
+      onBorrow: (_client == null || isQuick || cwd.isEmpty)
+          ? null
+          : () => unawaited(_openProjectInspect(hostId, cwd, initialTab: 2)),
+      onReturnProject: (_client == null || loan == null || loanStatus != 'borrowed')
+          ? null
+          : () => unawaited(_returnFolderLoan(hostId, loan)),
       onNewChat: _client == null
           ? null
           : () => wide

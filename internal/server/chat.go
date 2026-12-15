@@ -95,7 +95,7 @@ const chatMaxAttachment = 64 << 20
 // chatBodyLimit caps a POST to the chat API: an attached file, or a JSON request.
 func chatBodyLimit(path string) int64 {
 	if projectReturn(path) {
-		return (1 << 30) + (64 << 20)
+		return (4 << 30) + (64 << 20)
 	}
 	if strings.HasSuffix(path, "/attachments") {
 		return chatMaxAttachment + 1
