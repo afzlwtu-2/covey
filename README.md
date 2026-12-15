@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.50
+
+- Android lets the background agent stop when closed and idle unless **Stay reachable offline** is enabled or active work is running, waking on demand via Firebase push.
+- Home, Devices, and Device details show sleeping Android peers as **Sleeping or offline** with their last verified LAN or Covey relay handshake and timestamp without contacting them; tapping **Connect** wakes the device via the unified peer gateway and refreshes live battery and routes.
+
 ## What's new in 0.2.49
 
 - Home now updates paired devices’ LAN routes and battery readings while it is open. Use **Refresh Home** on Linux or pull down on Android to check remote routes.

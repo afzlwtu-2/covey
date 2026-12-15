@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.50
+
+- Android now stops its background agent when closed and idle unless Stay reachable offline is turned on or active work is running, waking on demand via Firebase push instead of staying awake in the background.
+- Home, Devices, and the device detail page show sleeping Android peers as "Sleeping or offline" along with their last verified LAN or Covey relay handshake and time without waking them; tapping Connect on a device runs the unified peer gateway (trying LAN and allowed routes before requesting a Firebase wake over the relay) and refreshes live battery and capabilities.
+
 ## 0.2.49
 
 - Home now updates paired devices’ LAN routes and battery readings while it is open. Use **Refresh Home** on Linux or pull down on Android to check remote routes.
