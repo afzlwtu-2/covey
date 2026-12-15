@@ -1,5 +1,16 @@
 # Implementation status
 
+**2026-12-15T11:43Z · 0.2.51 · Detect foreground/awake Android peers without FCM wake & compact Last handshake formatting.**
+
+- Fix commit `2a5812f`, release commit `94be49c`. Not pushed or tagged.
+- **Awake/foreground Android detection without FCM wake**:
+  - `internal/netgw/gateway.go` added `NoPushWake` / `IsNoPushWake`; `cmd/covey-core/agent_ssh.go` added `relayPeerOnline` (passive `{"t":"list"}` presence query) before dialing `covey-relay` under `NoPushWake`.
+  - `cmd/covey-core/{peer_status,main,relay_test}.go`: `peer-status PEER local` probes LAN only and returns `status: "sleeping"` with saved handshake history only when a known Android peer does not answer; `peer-status PEER check` tries LAN, overlays, and already-online relay presence without sending an FCM push wake, returning live route/battery when foreground/running and `sleeping` when closed/idle; `peer-status PEER refresh` wakes via FCM if needed.
+  - `app/lib/main.dart` & `app/lib/features/remote_files.dart`: removed the blanket Android `'seen'` / early-return skip so foreground Android phones immediately show live route and battery on Home, Devices, and `DeviceDetail` without waking sleeping phones.
+- **Compact Last handshake formatting**: `app/lib/features/device_status.dart` (`formatCompactHandshakeTime`, `deviceHandshakeText`) renders `Last handshake: LAN · 5s ago` / `12m ago` / `3h ago` (< 24 h) and `Last handshake: LAN · Dec 13, 22:10` (or `Relay`) for older handshakes, fitting cleanly on one line at 360 dp portrait.
+- **Checks**: `scripts/check.sh` passed (including `TestAndroidStatusUsesLastAuthenticatedHandshakeWhenSleepingAndLiveWhenAwake`); `flutter analyze` clean; all 102 tests in `widget_test.dart` passed; 360×800 portrait Waydroid (`codex-gateway-a` / `codex-gateway-b`) passed `scripts/waydroid_gateway_e2e.py` (both running LAN and stopped sleeping states) and visual screenshots verified both foreground (`Ethernet · 85%`, `Last handshake: LAN · 0s ago`) and background/closed (`Sleeping or offline`, `Last handshake: LAN · 31s ago`) with zero runtime errors.
+- **Local release `0.2.51+2002051`**: signed arm64 APK `artifacts/android-arm64/covey-0.2.51-arm64-v8a.apk` (XXH64 `698e431db47ce04b`, 99.58 MiB). Laptop bundle installed (rollback `.release-0.2.51.rollback.7xXWej`, `covey-restart-0251` queued). Physical Android evidence: POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.51` over unmetered office Wi-Fi ADB at `2026-12-15T11:43Z` (battery exemption `user,com.termux,10434` preserved). Vivo V50 not on local ADB (still on `0.2.37`).
+
 **2026-12-15T11:12Z · 0.2.49–0.2.50 · Unified peer gateway, Home refresh & battery fix, required New Chat model, Android idle sleep with FCM-only wake, and connected-device sleeping status & last handshake history.**
 
 - Commits: `25b09d3` (unified peer gateway for Home/status/SSH/chat, Home refresh button & battery fix, require explicit model in New Chat), `bff616a` (`0.2.49`), `94fca2d` (log unreachable probes as network traces), `7b2d349` (Android idle sleep with FCM-only wake, `PeerContact` handshake history, sleeping status & `Last handshake: <route> · <time>` across Home/Devices/DeviceDetail), `a3344c1` (`0.2.50`). Not pushed or tagged.
