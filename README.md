@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.48
+
+- Fixed Android falsely reporting "The Covey agent on this device is not running." when opening chats, resuming from sleep/app switches, or signing in a profile in a browser by fixing the `MainActivity`/`BackgroundService`/`LanCoordinator` handoff order and 5-second background grace, marking interactive sign-ins as busy work immediately, preventing `chat.sock` restart unlink races, and adding connect-time wake/retry in `ChatClient`.
+
 ## What's new in 0.2.47
 
 - Tapping a Folder Tile now opens its last chat directly while the trailing `>` chevron opens the folder's chat list; enrolled sign-ins automatically switch and auto-refresh quota even when Loop mode is off; the chat screen's overflow menu is de-bloated with Alerts, Instruction files & MCP, Focus, Sign-ins, and Usage directly on screen on both desktop and Android; and Linux alarms stop immediately on notification dismiss/click or hardware keyboard press while clearing the tray's "Needs you" badge.

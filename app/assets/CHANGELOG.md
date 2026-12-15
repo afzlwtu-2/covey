@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.48
+
+- Fixed Android reporting "The Covey agent on this device is not running." when opening chats, returning from another app, or signing in a profile: `MainActivity` now marks the UI visible and starts `libcovey_core.so` immediately before `BackgroundService` yields, `LanCoordinator` keeps a 5-second handoff grace on backgrounding and recovers automatically from startup failures, interactive account sign-ins keep `agent_busy` active immediately while you authenticate in a browser, `chat.sock` handles overlapping restarts without unlinking a replacement agent's socket, and `ChatClient` wakes the Android agent and retries connect-time socket errors cleanly across all requests.
+
 ## 0.2.47
 
 - Clicking a project Folder Tile on the Agents tab now opens its last chat directly; clicking the `>` chevron at the end of the tile opens the folder's chat list.
