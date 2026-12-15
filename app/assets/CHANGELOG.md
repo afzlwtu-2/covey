@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.42
+
+- Borrowing a sign-in now transfers the lender's known models and efforts (`models.json`) immediately on checkout, and New chat, "Switch or manage sign-ins", and the chat model picker merge known models across paired devices as a fallback so borrowed sign-ins always offer the full model and effort picker right away.
+- Fixed `ModelSheet` hiding Effort chips when "Agent's default" is selected with no remembered local default model, keeping effort selection unified everywhere.
+
 ## 0.2.41
 
 - Extracted the shared `TargetModelChips` model & effort picker widget into `agent_tiles.dart` and wired it into both New chat and the chat menu's "Switch or manage sign-ins" sheet, so you can select models and efforts for every sign-in in the plan or before tapping Switch / Continue.

@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.42
+
+- Borrowed sign-ins now inherit the lender's known models and efforts immediately on checkout and merge paired devices' known models across New chat, "Switch or manage sign-ins", and the composer model picker, with Effort chips always available even when "Agent's default" is selected.
+
 ## What's new in 0.2.41
 
 - "Switch or manage sign-ins" now shares New chat's model & effort picker widget (`TargetModelChips` + `ModelSheet`), letting you choose models and efforts per sign-in for both turn plans and immediate Switch / Continue.
