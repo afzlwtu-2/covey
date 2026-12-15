@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.44
+
+- Fixed Android's persistent notification staying up (and being re-woken by remote background polling) when idle with FCM push wake ready, and replaced the Agents screen's flat chat list with shared **Folder Tiles** on both Android and laptop showing each folder's last chat title, last running time, last-chat and all-chats total working time, and last worked time.
+
 ## What's new in 0.2.43
 
 - On Android, closing Covey with no running terminal, file transfer, proxy, remote desktop or active agent work now clears the persistent notification and lets Android enter deep Doze whenever internet and `covey-relay` FCM push wake are ready; lent-out sign-ins are now non-selectable on the lender while borrowers can confirm force-stopping a busy sign-in to borrow it; and the current working folder's chats stay stably pinned above other folders without jumping up and down.

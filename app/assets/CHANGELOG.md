@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.44
+
+- Fixed Android keeping the `"Covey is online"` persistent notification up while open or being repeatedly woken every ~30 s by paired devices' background chat polling: `MainActivity` now runs the agent directly while open (no persistent notification when FCM push wake is ready), `BackgroundService` clears promptly after brief FCM wakes (`8 s` after relay connect) or when `"Stay reachable offline"` is off, and background `ChatList` ticks no longer poll idle sleeping remote devices over `covey-relay`.
+- Replaced the flat chat list on both Android and laptop with shared **Folder Tiles** (`FolderChatTile` + drill-in `FolderChatsHeader`): each project folder shows its last chat title as subtitle along with last running time, last chat total working time, all-chats total working time, and last worked time (`last_turn_ms`, `worked_ms`, `last_worked`). Tap a folder tile to drill into its chats and tap Back to return.
+
 ## 0.2.43
 
 - Android now stops `BackgroundService` and clears its persistent notification so the phone can enter deep Doze when Covey is closed, internet is up, FCM push wake is registered with `covey-relay`, and no terminal, file transfer, proxy, remote desktop or active agent work is running; paired devices wake it on demand via high-priority FCM push.
