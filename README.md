@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.53
+
+- Fixed off-LAN peers online on the Covey relay (including older Covey versions) being falsely shown as **Sleeping or offline** and fixed relay check timeouts: passive local checks now show **Off this LAN** for remote relay peers, and **Refresh Home** connects cleanly to already-online relay peers with zero FCM wake.
+- Project inspection and borrowing now recursively read `.gitignore` files across the root and subdirectories (plus `.git/info/exclude`) to detect and skip ignored output folders while protecting `.env`, `key.properties`, `local.properties`, and release keystores.
+
 ## What's new in 0.2.52
 
 - Added a per-device **Wake** button on Home Quick terminals and the Devices tab to manually wake a sleeping phone via Firebase, detect whether it is on the local LAN or Covey relay, refresh its battery and route, and save its state; first-time Home refresh also learns unknown peer OS/LAN state once so sleeping phones stay **Sleeping or offline** instead of **Not reachable**.

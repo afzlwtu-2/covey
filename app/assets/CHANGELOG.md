@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.53
+
+- Fixed remote online phones (such as older Covey versions always connected on the relay or foreground phones on another network) being falsely shown as "Sleeping or offline" before refreshing, and fixed relay status checks timing out mid-handshake: off-LAN relay peers now show "Off this LAN" on passive local checks and connect cleanly over the relay with zero FCM wake on Refresh Home.
+- Project inspection and borrowing now recursively parse .gitignore files across the root and subdirectories (plus .git/info/exclude) to auto-detect and exclude ignored build/generated folders by default, while always protecting .env, key.properties, local.properties, keystores, and credential files so offline borrows keep working.
+
 ## 0.2.52
 
 - Added a per-device Wake button on Home Quick terminals and the Devices tab to send a manual Firebase wake handshake, detect whether the device is on the local LAN or Covey relay, refresh live battery and route, and save its OS/contact state so sleeping phones never get stuck showing "Not reachable".
