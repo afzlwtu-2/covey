@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-15T12:53Z · 0.2.53 · Fix off-LAN relay peer false "Sleeping" status & timeout + recursive `.gitignore` filtering for project inspection & borrow.**
+
+- Fix commit `c23452f`, release commit `02df303`. Not pushed or tagged.
+- **Off-LAN relay peer status & timeout**: `cmd/covey-core/{agent_ssh,main,peer_status,relay_test}.go` tightened `NoPushWake` direct wait to 2.5 s, bumped `peerStatusCheck` budget to 20 s, and kept `peer-status local` reporting `status: "unverified"` (not `"sleeping"`) when a peer's last handshake was over `relay`; `app/lib/main.dart` displays `"Off this LAN"` for `status == "unverified"` relay peers instead of mislabeling online remote phones as `"Sleeping or offline"`. Verified live against physical Vivo V50 (`0.2.37`, online on `dxb` relay): `local` returned `status: "unverified"`, and `check` connected live over `dxb` relay with zero FCM wake (`battery: 58%`, `app: 0.2.37`).
+- **Recursive `.gitignore` filtering**: `internal/agentchat/{project_gitignore,project_inspect,project_snapshot,project_inspect_test}.go` parse `.gitignore` across root and subdirectories (plus `.git/info/exclude`), auto-detect `.gitignore`-ignored directories in `InspectProject`, and skip `.gitignore`-matched outputs during borrow/return unless explicitly opted in via `IncludePaths`, while always protecting `.env*`, `key.properties`, `local.properties`, `google-services.json`, keystores, and credentials.
+- **Checks**: `scripts/check.sh` passed (full Go `-race` suite including `TestRecursiveGitignoreFiltersBorrowWhileProtectingEnvAndAllowingOptIn`); `flutter analyze` clean; all 104 Flutter tests in `widget_test.dart` + `project_inspect_test.dart` passed.
+- **Local release `0.2.53+2002053`**: signed arm64 APK `artifacts/android-arm64/covey-0.2.53-arm64-v8a.apk` (XXH64 `ee03c574b3030149`, 99.77 MiB). Laptop bundle installed (rollback `.release-0.2.53.rollback.GBLbEU`, `covey-restart-0253` queued). Physical Android evidence: POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.53` over unmetered office Wi-Fi ADB at `2026-12-15T12:53Z` (battery exemption `user,com.termux,10434` preserved); Vivo V50 verified live over `dxb` relay (`0.2.37`, not on local ADB).
+
 **2026-12-15T12:28Z · 0.2.52 · Per-device Wake button & initial OS/LAN discovery + Folder Tile Polyglot Project Inspector & Locked Multi-Framework Folder Borrow.**
 
 - Feature commit `1400e87`, release commit `792745c`. Not pushed or tagged.
