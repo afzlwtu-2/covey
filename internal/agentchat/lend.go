@@ -31,6 +31,7 @@ type Borrow struct {
 	Peer     string `json:"peer"`      // the lender's device ID
 	PeerName string `json:"peer_name"` // for display
 	Local    string `json:"local"`     // the account name here ("work-laptop")
+	Force    bool   `json:"force,omitempty"`
 }
 
 // Lease is a lender's record of who holds a sign-in.
@@ -57,6 +58,7 @@ type LendRequest struct {
 	Lease       string           `json:"lease,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
+	Force       bool             `json:"force,omitempty"`
 }
 
 // LendReply is the lender's answer.

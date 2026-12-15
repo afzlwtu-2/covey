@@ -714,6 +714,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        BackgroundService.onUiVisible(applicationContext, true)
         ShellUserServer.start(this)
         applyAwakeSetting()
         if (::lan.isInitialized) lan.visible(true)
@@ -731,6 +732,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStop() {
+        BackgroundService.onUiVisible(applicationContext, false)
         if (::lan.isInitialized) lan.visible(false)
         if (::tailnet.isInitialized) tailnet.visible(false)
         if (::wireguard.isInitialized) wireguard.visible(false)
@@ -778,6 +780,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        BackgroundService.onUiVisible(applicationContext, false, immediate = true)
         try { (getSystemService(INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener) } catch (_: Exception) {}
         keyboardChannel = null
         desktopViewer?.stopAll()

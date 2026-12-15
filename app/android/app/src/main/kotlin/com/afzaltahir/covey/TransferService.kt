@@ -23,6 +23,7 @@ class TransferService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) { CoreRuntime.cancel(); stopSelf() }
     override fun onDestroy() {
         CoveyStatus.leave(this, CoveyStatus.TRANSFER)
+        BackgroundService.scheduleIdleCheck(applicationContext, 2_000L)
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null

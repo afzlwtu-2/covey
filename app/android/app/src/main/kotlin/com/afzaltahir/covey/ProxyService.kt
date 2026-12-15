@@ -67,6 +67,7 @@ class ProxyService : Service() {
     override fun onDestroy() {
         node.proxyServiceActive(false)
         CoveyStatus.leave(this, CoveyStatus.PROXY)
+        BackgroundService.scheduleIdleCheck(applicationContext, 2_000L)
         super.onDestroy()
     }
 

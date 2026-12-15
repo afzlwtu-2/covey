@@ -19,9 +19,15 @@ import android.os.Looper
  * before the projection is obtained, and shows its notification throughout.
  */
 class DesktopHostService : Service() {
+    companion object {
+        @Volatile var running = false
+            private set
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("remote-desktop", "Remote desktop", NotificationManager.IMPORTANCE_LOW))
         val stop = android.app.PendingIntent.getService(this, 0,
@@ -65,7 +71,9 @@ class DesktopHostService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         DesktopHost.projection.getAndSet(null)?.stop()
+        BackgroundService.scheduleIdleCheck(applicationContext, 2_000L)
         super.onDestroy()
     }
 }

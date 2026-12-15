@@ -3045,4 +3045,83 @@ void _signinsSheetMain() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SigninsSheet disables lent-out profiles and wide sidebar pins the current working folder stably above others',
+    (tester) async {
+      // 1. Lent-out profile cannot be selected or switched to in SigninsSheet.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SigninsSheet(
+              info: const {'provider': 'claude', 'account': 'hsaan'},
+              targets: const [
+                {
+                  'provider': 'claude',
+                  'account': 'hsaan',
+                  'name': 'Claude Code · hsaan',
+                },
+                {
+                  'provider': 'codex',
+                  'account': 'hrm',
+                  'name': 'Codex · hrm',
+                  'lent_to': 'POCO',
+                  'hold_state': 'lent',
+                },
+              ],
+              quotas: const [
+                {
+                  'provider': 'codex',
+                  'account': 'hrm',
+                  'lent_to': 'POCO',
+                  'hold_state': 'lent',
+                },
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Lent to POCO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('signin-switch-codex/hrm')), findsNothing);
+      expect(find.byKey(const ValueKey('signin-menu-codex/hrm')), findsNothing);
+      final cb = tester.widget<Checkbox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('signin-codex/hrm')),
+          matching: find.byType(Checkbox),
+        ),
+      );
+      expect(cb.onChanged, isNull);
+      expect(cb.value, isFalse);
+
+      // 2. Wide sidebar pins the opened chat's working folder above other folders stably.
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.extra = {'created': 100};
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+
+      // Initially /home/u/other (created 1000) sits above /home/u/proj (created 100).
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+        ),
+      );
+
+      // Open c1 in /home/u/proj: /home/u/proj moves cleanly above /home/u/other.
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -413,6 +413,7 @@ type Quota struct {
 	// Borrowed Profiles, or a custom name).
 	Group        string `json:"group,omitempty"`
 	BorrowedFrom string `json:"borrowed_from,omitempty"`
+	LentTo       string `json:"lent_to,omitempty"`
 	HoldState    string `json:"hold_state,omitempty"`
 }
 

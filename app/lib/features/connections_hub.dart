@@ -804,7 +804,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Stay online in the background'),
                     subtitle: const Text(
-                      'Agent, SSH, Tailscale and the relay keep running, also after a restart',
+                      'Stays reachable for terminals, transfers and offline LAN; clears its notification to enter deep Doze when closed & idle with FCM push wake ready',
                     ),
                     value: _settings['stay_online_background'] != false,
                     onChanged: _busy

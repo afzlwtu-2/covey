@@ -87,11 +87,17 @@ internal object KeepAwake {
         apply()
     }
 
+    fun hasInternet(): Boolean = internet
+
+    @Synchronized
+    fun isTransferBusy(): Boolean = transfer
+
     @Synchronized
     private fun setInternet(value: Boolean) {
         if (internet == value) return
         internet = value
         apply()
+        if (value) appContext?.let { BackgroundService.scheduleIdleCheck(it, 2_000L) }
     }
 
     /** The agent's {"relay_awake":…} line. */
@@ -129,6 +135,7 @@ internal object KeepAwake {
                         transfer = next
                         Log.i(TAG, if (next) "LAN transfer: holding Wi-Fi and CPU awake ($bps B/s)" else "LAN transfer ended")
                         apply()
+                        if (!next) appContext?.let { BackgroundService.scheduleIdleCheck(it, 2_000L) }
                     }
                 }
                 lastBytes = bytes

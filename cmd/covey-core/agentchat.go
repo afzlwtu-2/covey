@@ -53,6 +53,7 @@ func newChatManager(state string) *agentchat.Manager {
 	m.OnNotice = func(n agentchat.Notice) { chatNotice(state, n) }
 	m.OnResolved = func(info agentchat.Info) { chatResolved(state, info) }
 	m.OnLocalResolved = func(info agentchat.Info) { chatResolvedLocal(state, info) }
+	agentActivity.setBusyCheck(m.HasWorking)
 	return m
 }
 

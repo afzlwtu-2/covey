@@ -237,7 +237,7 @@ func (m *Manager) AccountQuotas(refresh bool) []Quota {
 		}
 		q := *a.Quota
 		q.Provider, q.Account, q.Active = a.Provider, a.Account, a.Active
-		q.Group, q.BorrowedFrom, q.HoldState = a.Group, a.BorrowedFrom, a.HoldState
+		q.Group, q.BorrowedFrom, q.LentTo, q.HoldState = a.Group, a.BorrowedFrom, a.LentTo, a.HoldState
 		if q.Name == "" || (a.Account != "" && !strings.Contains(q.Name, a.Account)) {
 			q.Name = a.Name
 		}
@@ -276,7 +276,7 @@ func (m *Manager) CachedAccountQuotas(accts []Account) []Quota {
 		} else {
 			q.Group = InferProfileGroup(a.Provider, q.Plan, a.BorrowedFrom, a.HoldState, groups)
 		}
-		q.BorrowedFrom, q.HoldState = a.BorrowedFrom, a.HoldState
+		q.BorrowedFrom, q.LentTo, q.HoldState = a.BorrowedFrom, a.LentTo, a.HoldState
 		if q.Name == "" || (a.Account != "" && !strings.Contains(q.Name, a.Account)) {
 			q.Name = a.Name
 		}

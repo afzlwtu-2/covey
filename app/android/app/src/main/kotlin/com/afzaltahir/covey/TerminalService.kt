@@ -96,6 +96,7 @@ class TerminalService : Service() {
             AndroidAgent.get(this).keepAlive("terminal", false)
         }
         CoveyStatus.leave(this, CoveyStatus.TERMINAL)
+        BackgroundService.scheduleIdleCheck(applicationContext, 2_000L)
         super.onDestroy()
     }
 

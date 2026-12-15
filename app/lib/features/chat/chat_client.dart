@@ -1187,13 +1187,23 @@ class ChatClient {
   );
 
   /// Takes a sign-in for this device until it is explicitly returned.
-  Future<void> borrowSignin(String provider, String name, String peer) =>
-      request(
-        'POST',
-        null,
-        '/borrow/signin',
-        body: {'provider': provider, 'name': name, 'peer': peer},
-      );
+  /// When [force] is true, the lender stops active chats and terminal agents using it first.
+  Future<void> borrowSignin(
+    String provider,
+    String name,
+    String peer, {
+    bool force = false,
+  }) => request(
+    'POST',
+    null,
+    '/borrow/signin',
+    body: {
+      'provider': provider,
+      'name': name,
+      'peer': peer,
+      if (force) 'force': true,
+    },
+  );
 
   Future<void> returnSignin(String provider, String name) => request(
     'DELETE',

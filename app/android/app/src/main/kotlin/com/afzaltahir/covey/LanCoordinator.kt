@@ -35,6 +35,7 @@ class LanCoordinator(
      *  {"relay_connected":"<relay>"}, which ends a push wake lock, and {"relay_awake":…},
      *  which holds the CPU while the agent is awake (KeepAwake). */
     @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
+    @Volatile var busyChanged: ((Boolean) -> Unit)? = null
 
     private fun agentLine(line: String, agent: Process? = null) {
         if (line.startsWith("{\"hub_device_key\":") && agent != null) {
@@ -66,6 +67,10 @@ class LanCoordinator(
         }
         if (line.startsWith("{\"relay_connected\":")) PushWake.relayConnected()
         if (line.startsWith("{\"relay_awake\":")) KeepAwake.relayAwake(line.contains("true"))
+        if (line.startsWith("{\"agent_busy\":")) {
+            busyChanged?.invoke(line.contains("true"))
+            return
+        }
         if (!line.startsWith("{\"relay_dozing\":")) return
         dozingChanged?.invoke(line.contains("true"))
     }
@@ -769,6 +774,7 @@ class LanCoordinator(
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }
                     dozingChanged?.invoke(false)
+                    busyChanged?.invoke(false)
                     KeepAwake.relayAwake(false)
                     val stale = StaleAgents.portInUse(error)
                     val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0

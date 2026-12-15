@@ -11,8 +11,10 @@ import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agent_tiles.dart'
     show
         TargetModelChips,
+        isTargetLentOut,
         showTargetModelPicker,
         targetChoiceKey,
+        targetLentTo,
         targetModelChoiceLabel,
         targetWithModelPayload;
 import 'agents_style.dart';
@@ -1151,13 +1153,19 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 final dot = rawName.indexOf(' · ');
                 final title = dot < 0 ? rawName : rawName.substring(dot + 3);
                 final providerLabel = dot < 0 ? '' : rawName.substring(0, dot);
+                final lentOut = isTargetLentOut(t, quota);
+                final lentTo = targetLentTo(t, quota);
                 final statusParts = [
                   if (providerLabel.isNotEmpty) providerLabel,
-                  if (i >= 0) 'turn ${i + 1}',
+                  if (lentOut)
+                    (lentTo.isNotEmpty ? 'Lent to $lentTo' : 'Lent out'),
+                  if (!lentOut && i >= 0) 'turn ${i + 1}',
                   if (isCurrent) 'running now',
                   // Ticked profiles already show their model & effort chip in MODEL & EFFORT below;
                   // unticked profiles customized via ⋮ show their chosen model here without clipping.
-                  if (i < 0 && _choices.containsKey(targetChoiceKey(t)))
+                  if (!lentOut &&
+                      i < 0 &&
+                      _choices.containsKey(targetChoiceKey(t)))
                     targetModelChoiceLabel(
                       t,
                       knownModels: widget.knownModels,
@@ -1167,22 +1175,26 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 ];
                 return ProfileLimitTile(
                   card: true,
-                  selected: i >= 0 || isCurrent,
+                  selected: !lentOut && (i >= 0 || isCurrent),
+                  disabled: lentOut,
                   inkWellKey: ValueKey('signin-$k'),
                   provider: id,
                   account: acct,
                   title: title,
                   subtitle: statusParts.join(' · '),
-                  subtitleColor: isCurrent ? p.primary : p.muted,
+                  subtitleColor: lentOut
+                      ? p.warning
+                      : (isCurrent ? p.primary : p.muted),
                   plan: '${quota?['plan'] ?? t['plan'] ?? ''}',
-                  active: t['active'] == true || quota?['active'] == true,
+                  active: !lentOut && (t['active'] == true || quota?['active'] == true),
                   borrowedFrom:
                       '${t['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}',
+                  lentTo: lentTo,
                   holdState:
                       '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
                   quota: quota,
                   now: nowTime,
-                  onSignIn: widget.onSignIn == null
+                  onSignIn: lentOut || widget.onSignIn == null
                       ? null
                       : (q) => unawaited(() async {
                           final fresh = await widget.onSignIn!(q);
@@ -1191,24 +1203,30 @@ class _SigninsSheetState extends State<SigninsSheet> {
                           }
                         }()),
                   signinButtonKey: ValueKey('signin-reauth-$id-$acct'),
-                  tooltipMessage: profileQuotaTooltip(t, quota, nowTime),
-                  onTap: () => _toggle(k),
-                  onLongPress: widget.onMoveGroup == null
+                  tooltipMessage: lentOut
+                      ? (lentTo.isNotEmpty
+                          ? 'Lent to $lentTo · return it from $lentTo to use it here'
+                          : 'Lent out to another device')
+                      : profileQuotaTooltip(t, quota, nowTime),
+                  onTap: lentOut ? null : () => _toggle(k),
+                  onLongPress: lentOut || widget.onMoveGroup == null
                       ? null
                       : () => unawaited(_moveGroup(context, t, groups)),
-                  onSecondaryTapUp: widget.onMoveGroup == null
+                  onSecondaryTapUp: lentOut || widget.onMoveGroup == null
                       ? null
                       : (_) => unawaited(_moveGroup(context, t, groups)),
                   leading: SizedBox.square(
                     dimension: 22,
                     child: Checkbox(
-                      value: i >= 0,
+                      value: !lentOut && i >= 0,
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (_) => _toggle(k),
+                      onChanged: lentOut ? null : (_) => _toggle(k),
                     ),
                   ),
-                  trailing: Row(
+                  trailing: lentOut
+                      ? null
+                      : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (!isCurrent && !moved)

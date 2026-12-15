@@ -1409,6 +1409,7 @@ List<Map<String, dynamic>> signinTargets(Map? overview) {
         if ('${a['group'] ?? ''}'.isNotEmpty) 'group': '${a['group']}',
         if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
           'borrowed_from': '${a['borrowed_from']}',
+        if ('${a['lent_to'] ?? ''}'.isNotEmpty) 'lent_to': '${a['lent_to']}',
         if ('${a['hold_state'] ?? ''}'.isNotEmpty)
           'hold_state': '${a['hold_state']}',
       });

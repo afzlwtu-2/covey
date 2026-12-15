@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui_helpers.dart' show showCoveyConfirm;
+import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
@@ -500,11 +502,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     runSpacing: 6,
                     children: [
                       for (final a in _accounts)
-                        if (!failover.any(
-                          (t) =>
-                              t['provider'] == a['provider'] &&
-                              '${t['account'] ?? ''}' == '${a['account']}',
-                        ))
+                        if (!isTargetLentOut(a) &&
+                            !failover.any(
+                              (t) =>
+                                  t['provider'] == a['provider'] &&
+                                  '${t['account'] ?? ''}' == '${a['account']}',
+                            ))
                           ActionChip(
                             avatar: const Icon(Icons.add, size: 16),
                             label: Text('${a['name']}'),
@@ -725,15 +728,61 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
     if (pick == null) return;
     final (h, l) = pick;
+    await _borrowWithForcePrompt(
+      provider: '${l['provider']}',
+      name: '${l['name']}',
+      label: '${l['label'] ?? l['name']}',
+      peerId: h.id!,
+      peerName: h.name,
+    );
+  }
+
+  bool _isSigninBusyError(Object e) {
+    final s = '$e'.toLowerCase();
+    return s.contains('signin_busy') ||
+        s.contains('using this sign-in on the lending device') ||
+        s.contains('close chats and terminal agents');
+  }
+
+  Future<void> _borrowWithForcePrompt({
+    required String provider,
+    required String name,
+    required String label,
+    required String peerId,
+    required String peerName,
+  }) async {
     try {
-      await widget.client.borrowSignin(
-        '${l['provider']}',
-        '${l['name']}',
-        h.id!,
-      );
+      await widget.client.borrowSignin(provider, name, peerId);
       await _load();
     } catch (e) {
       if (!mounted) return;
+      if (_isSigninBusyError(e)) {
+        final ok = await showCoveyConfirm(
+          context,
+          title: 'Sign-in is in use on $peerName',
+          message:
+              '${agentDisplayName(provider)} · $label is currently running a chat or terminal agent on $peerName. Force-stop it on $peerName and borrow this sign-in?',
+          confirmLabel: 'Force stop & borrow',
+          destructive: true,
+        );
+        if (ok && mounted) {
+          try {
+            await widget.client.borrowSignin(
+              provider,
+              name,
+              peerId,
+              force: true,
+            );
+            await _load();
+            return;
+          } catch (e2) {
+            if (!mounted) return;
+            await _load();
+            if (mounted) setState(() => error = agentsErrorText(e2));
+            return;
+          }
+        }
+      }
       await _load();
       if (mounted) setState(() => error = agentsErrorText(e));
     }
@@ -761,11 +810,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
         case 'return':
           await widget.client.returnSignin(provider, name);
         case 'retry-borrow':
-          await widget.client.borrowSignin(
-            provider,
-            '${a['source_account']}',
-            '${a['peer']}',
+          await _borrowWithForcePrompt(
+            provider: provider,
+            name: '${a['source_account']}',
+            label: '${a['source_account'] ?? name}',
+            peerId: '${a['peer']}',
+            peerName: '${a['borrowed_from'] ?? a['peer']}',
           );
+          return;
         case 'unborrow':
           await _save(
             _settings
@@ -1013,7 +1065,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
   Widget _accountMenu(Map a) {
     final items = <PopupMenuEntry<String>>[
       const PopupMenuItem(value: 'group', child: Text('Move to group…')),
-      if (a['can_terminal'] == true && a['active'] != true)
+      if (a['can_terminal'] == true &&
+          a['active'] != true &&
+          !isTargetLentOut(a))
         const PopupMenuItem(
           value: 'terminal',
           child: Text('Use in new terminals'),

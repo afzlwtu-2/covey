@@ -533,6 +533,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		Active       bool   `json:"active,omitempty"`
 		Group        string `json:"group,omitempty"`
 		BorrowedFrom string `json:"borrowed_from,omitempty"`
+		LentTo       string `json:"lent_to,omitempty"`
 		HoldState    string `json:"hold_state,omitempty"`
 	}
 	var accts []acct
@@ -549,7 +550,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		if g := cachedGroup[accountKey(a.Provider, a.Account)]; g != "" {
 			grp = g
 		}
-		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, grp, a.BorrowedFrom, a.HoldState})
+		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, grp, a.BorrowedFrom, a.LentTo, a.HoldState})
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
 	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
@@ -570,10 +571,10 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if first {
-				accts = append(accts, acct{ps.ID, "", ps.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", ""})
+				accts = append(accts, acct{ps.ID, "", ps.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", "", ""})
 				first = false
 			}
-			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", ""})
+			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", "", ""})
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),

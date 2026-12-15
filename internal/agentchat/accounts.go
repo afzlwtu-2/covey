@@ -419,6 +419,7 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 			}
 			q.Group = out[i].Group
 			q.BorrowedFrom = out[i].BorrowedFrom
+			q.LentTo = out[i].LentTo
 			q.HoldState = out[i].HoldState
 			out[i].Quota = &q
 		}()

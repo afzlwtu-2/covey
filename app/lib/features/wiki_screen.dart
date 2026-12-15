@@ -1258,10 +1258,12 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'What stays',
-                        'The direct LAN listener stays open while the phone allows incoming Wi-Fi connections. '
-                            'The app on screen, a push, and any connection (relayed, direct LAN, Tailscale or '
-                            'WireGuard), session or transfer keep the phone awake; it dozes 5 minutes after the last '
-                            'one ends.',
+                        'When Covey is closed on Android with internet and an FCM push token registered with '
+                            'covey-relay, and no terminal tab, file transfer, SOCKS5 proxy, remote desktop or active '
+                            'agent session/chat is running, Covey stops its foreground service and clears the '
+                            'persistent notification so Android can put the app into deep Doze. Paired devices wake '
+                            'it on demand via high-priority FCM push. Without internet or FCM push, the background '
+                            'service stays up for offline LAN. Standard, Shizuku and Root behave identically here.',
                       ),
                       (
                         'Staying awake for work',

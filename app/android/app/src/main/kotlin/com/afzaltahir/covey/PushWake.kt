@@ -95,6 +95,28 @@ internal object PushWake {
         }.onFailure { Log.w(TAG, "could not save the push token", it) }
     }
 
+    /** Whether this device has a registered FCM push token and a relay that can wake it. */
+    fun isWakeReady(context: Context): Boolean = isWakeReady(CoreRuntime.stateDir(context))
+
+    internal fun isWakeReady(state: File): Boolean = runCatching {
+        val token = File(state, "push/token").readText().trim()
+        if (token.isEmpty()) return false
+        val text = File(state, "relay-status.json").readText()
+        val parsed = runCatching {
+            val status = JSONObject(text)
+            val push = status.optJSONObject("push") ?: return@runCatching null
+            status.optBoolean("push_registered", false) &&
+                push.optString("project_id").isNotEmpty() &&
+                push.optString("api_key").isNotEmpty()
+        }.getOrNull()
+        if (parsed != null) return parsed
+        val compact = text.replace(Regex("\\s+"), "")
+        compact.contains("\"push_registered\":true") &&
+            compact.contains("\"push\":{") &&
+            Regex("\"project_id\":\"[^\"]+\"").containsMatchIn(compact) &&
+            Regex("\"api_key\":\"[^\"]+\"").containsMatchIn(compact)
+    }.getOrDefault(false)
+
     /** A push wake: the agent reconnects its relays at once (STATE/wake/push). */
     fun wake(context: Context) {
         holdUntilConnected(context)
@@ -145,9 +167,9 @@ class CoveyPushService : FirebaseMessagingService() {
         if (message.data["w"] != "1") return
         Log.i("Covey.Push", "wake (priority ${message.priority})")
         PushWake.wake(this)
-        // A high-priority message lets the app start its foreground service from the
-        // background; when it already runs, the wake marker above is enough.
-        BackgroundService.sync(applicationContext)
+        // A high-priority message lets the app start its foreground service from deep Doze;
+        // when it already runs, the wake marker above wakes the relay listener at once.
+        BackgroundService.wakeForPush(applicationContext)
     }
 
     override fun onNewToken(token: String) {

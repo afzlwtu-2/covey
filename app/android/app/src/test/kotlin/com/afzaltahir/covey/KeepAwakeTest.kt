@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class KeepAwakeTest {
     @Test
@@ -35,5 +37,53 @@ class KeepAwakeTest {
         // Quiet for less than the hold time: keep; after it: release.
         assertTrue(transferBusy(holding = true, bps = 0, now = 15_000, quietSince = 10_000))
         assertFalse(transferBusy(holding = true, bps = 0, now = 10_000 + TRANSFER_HOLD_MS, quietSince = 10_000))
+    }
+
+    @Test
+    fun backgroundServiceYieldsToDeepDozeOnlyWhenClosedIdleAndPushReady() {
+        assertTrue(
+            shouldYieldToDoze(
+                uiVisible = false,
+                pushWakeReady = true,
+                hasInternet = true,
+                hasTerminal = false,
+                hasTransfer = false,
+                hasProxy = false,
+                hasDesktop = false,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Each active workload or lack of FCM push/internet prevents yielding.
+        assertFalse(shouldYieldToDoze(true, true, true, false, false, false, false, false, false))
+        assertFalse(shouldYieldToDoze(false, false, true, false, false, false, false, false, false))
+        assertFalse(shouldYieldToDoze(false, true, false, false, false, false, false, false, false))
+        assertFalse(shouldYieldToDoze(false, true, true, true, false, false, false, false, false))
+        assertFalse(shouldYieldToDoze(false, true, true, false, true, false, false, false, false))
+        assertFalse(shouldYieldToDoze(false, true, true, false, false, true, false, false, false))
+        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, true, false, false))
+        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, false, true, false))
+        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, false, false, true))
+    }
+
+    @Test
+    fun pushWakeReadyRequiresTokenAndRegisteredRelayPushConfig() {
+        val dir = Files.createTempDirectory("covey-push-test").toFile()
+        try {
+            assertFalse(PushWake.isWakeReady(dir))
+            File(dir, "push").mkdirs()
+            File(dir, "push/token").writeText("fcm-token-1234567890")
+            assertFalse(PushWake.isWakeReady(dir))
+            File(dir, "relay-status.json").writeText(
+                """{"push_registered":false,"push":{"project_id":"p","api_key":"k"}}"""
+            )
+            assertFalse(PushWake.isWakeReady(dir))
+            File(dir, "relay-status.json").writeText(
+                """{"push_registered":true,"push":{"project_id":"p","api_key":"k"}}"""
+            )
+            assertTrue(PushWake.isWakeReady(dir))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

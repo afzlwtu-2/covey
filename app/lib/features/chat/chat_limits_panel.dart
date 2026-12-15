@@ -879,12 +879,14 @@ class ProfileLimitTile extends StatelessWidget {
     this.plan = '',
     this.active = false,
     this.borrowedFrom = '',
+    this.lentTo = '',
     this.holdState = '',
     this.quota,
     this.now,
     this.card = false,
     this.selected = false,
     this.highlighted = false,
+    this.disabled = false,
     this.wideInline = false,
     this.leading,
     this.trailing,
@@ -907,6 +909,7 @@ class ProfileLimitTile extends StatelessWidget {
   final String plan;
   final bool active;
   final String borrowedFrom;
+  final String lentTo;
   final String holdState;
   final Map<String, dynamic>? quota;
   final DateTime? now;
@@ -916,6 +919,7 @@ class ProfileLimitTile extends StatelessWidget {
   final bool card;
   final bool selected;
   final bool highlighted;
+  final bool disabled;
 
   /// When true and width >= 360, places the profile title on the left and its limit windows
   /// on the same horizontal row.
@@ -946,9 +950,13 @@ class ProfileLimitTile extends StatelessWidget {
     final effectiveBorrowed = borrowedFrom.isNotEmpty
         ? borrowedFrom
         : '${quota?['borrowed_from'] ?? ''}'.trim();
+    final effectiveLentTo = lentTo.isNotEmpty
+        ? lentTo
+        : '${quota?['lent_to'] ?? ''}'.trim();
     final effectiveHold = holdState.isNotEmpty
         ? holdState
         : '${quota?['hold_state'] ?? ''}'.trim();
+    final isLentOut = effectiveHold == 'lent' || effectiveLentTo.isNotEmpty;
     final limits = sortedProfileLimits(quota);
     final signedOut = quota?['signin'] == true && onSignIn != null;
     final textNote = '${quota?['text'] ?? ''}'.trim();
@@ -989,12 +997,25 @@ class ProfileLimitTile extends StatelessWidget {
                       ),
                     if ((effectiveBorrowed.isNotEmpty ||
                             effectiveHold == 'borrowed') &&
-                        !title.toLowerCase().contains('borrow'))
+                        !title.toLowerCase().contains('borrow') &&
+                        !title.toLowerCase().contains('(from '))
                       TextSpan(
                         text: ' borrowed',
                         style: TextStyle(
                           fontWeight: FontWeight.w500,
                           color: p.primary,
+                          fontSize: 10,
+                        ),
+                      ),
+                    if (isLentOut &&
+                        !subtitle.toLowerCase().contains('lent'))
+                      TextSpan(
+                        text: effectiveLentTo.isNotEmpty
+                            ? ' lent to $effectiveLentTo'
+                            : ' lent',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: p.warning,
                           fontSize: 10,
                         ),
                       ),
@@ -1090,6 +1111,8 @@ class ProfileLimitTile extends StatelessWidget {
             child: body,
           ),
         );
+      } else if (inkWellKey != null) {
+        body = KeyedSubtree(key: inkWellKey, child: body);
       }
       Widget cardWidget = Material(
         key: containerKey,
@@ -1106,6 +1129,9 @@ class ProfileLimitTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: body,
       );
+      if (disabled) {
+        cardWidget = Opacity(opacity: 0.58, child: cardWidget);
+      }
       if (tooltipMessage != null && tooltipMessage!.isNotEmpty) {
         cardWidget = Tooltip(
           message: tooltipMessage!,
@@ -1473,6 +1499,7 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
       plan: '${q['plan'] ?? ''}',
       active: q['active'] == true,
       borrowedFrom: '${q['borrowed_from'] ?? ''}',
+      lentTo: '${q['lent_to'] ?? ''}',
       holdState: '${q['hold_state'] ?? ''}',
       quota: q,
       now: now,

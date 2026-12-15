@@ -74,9 +74,10 @@ func dozeIdle(cfg storage.RelaySettings) time.Duration {
 // relayActivity counts connections that are open (relayed, direct LAN and overlay) and when
 // one last opened or closed.
 type relayActivity struct {
-	open atomic.Int64
-	last atomic.Int64 // unix nanoseconds
-	kick chan struct{}
+	open      atomic.Int64
+	last      atomic.Int64 // unix nanoseconds
+	kick      chan struct{}
+	busyCheck atomic.Pointer[func() bool]
 }
 
 func newActivity() *relayActivity { return &relayActivity{kick: make(chan struct{}, 1)} }
@@ -84,6 +85,24 @@ func newActivity() *relayActivity { return &relayActivity{kick: make(chan struct
 // agentActivity is shared by every listener of this agent, so a LAN connection keeps the
 // device awake as a relayed one does.
 var agentActivity = newActivity()
+
+func (a *relayActivity) setBusyCheck(fn func() bool) {
+	if fn == nil {
+		a.busyCheck.Store(nil)
+		return
+	}
+	a.busyCheck.Store(&fn)
+}
+
+func (a *relayActivity) busyNow() bool {
+	if a.open.Load() > 0 || server.LiveSessions() > 0 {
+		return true
+	}
+	if fn := a.busyCheck.Load(); fn != nil && (*fn)() {
+		return true
+	}
+	return false
+}
 
 func (a *relayActivity) touch() { a.last.Store(time.Now().UnixNano()) }
 
@@ -106,7 +125,7 @@ func (a *relayActivity) track(l net.Listener) net.Listener {
 // Agent SSH and remote desktop sessions over any transport (tsnet, WireGuard, LAN) count too:
 // dozing pauses those transports on Android.
 func (a *relayActivity) busyUntil(idle time.Duration) time.Time {
-	if a.open.Load() > 0 || server.LiveSessions() > 0 {
+	if a.busyNow() {
 		return time.Now().Add(idle)
 	}
 	last := time.Time{}
@@ -146,6 +165,10 @@ func (c *activityConn) Close() error {
 	c.once.Do(func() {
 		c.a.open.Add(-1)
 		c.a.touch()
+		select {
+		case c.a.kick <- struct{}{}:
+		default:
+		}
 	})
 	return c.Conn.Close()
 }

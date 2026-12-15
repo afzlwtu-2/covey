@@ -646,4 +646,93 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'lent-out profile is non-selectable in NewChatSheet and clearly marked Lent to device',
+    (tester) async {
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/home/afzl',
+          'recent': ['/home/afzl/@Projects/mine/covey'],
+          'providers': [
+            {'id': 'codex', 'name': 'Codex', 'available': true},
+          ],
+          'accounts': [
+            {
+              'provider': 'codex',
+              'account': 'hrm',
+              'name': 'Codex · hrm',
+              'group': 'Paid Profiles',
+              'lent_to': 'POCO X6 Pro 5G',
+              'hold_state': 'lent',
+            },
+            {
+              'provider': 'codex',
+              'account': 'osama',
+              'name': 'Codex · osama',
+              'group': 'Paid Profiles',
+            },
+          ],
+          'quotas': [
+            {
+              'provider': 'codex',
+              'account': 'hrm',
+              'plan': 'plus',
+              'lent_to': 'POCO X6 Pro 5G',
+              'hold_state': 'lent',
+              'limits': [
+                {'window': '5h', 'used_percent': 10},
+              ],
+            },
+            {
+              'provider': 'codex',
+              'account': 'osama',
+              'plan': 'plus',
+              'limits': [
+                {'window': '5h', 'used_percent': 20},
+              ],
+            },
+          ],
+          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        },
+        quotaFuture: Future.value(const {'quotas': []}),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              hosts: const [ChatHost(null, 'probook-450-g9')],
+              host: const ChatHost(null, 'probook-450-g9'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Lent to POCO X6 Pro 5G'), findsOneWidget);
+
+      // Tapping the lent-out profile must NOT select it or enable Start.
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-hrm')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-hrm-badge')),
+        findsNothing,
+      );
+      final startBtn = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('new-chat-start')),
+      );
+      expect(startBtn.onPressed, isNull);
+
+      // Available sibling profile still selects normally.
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-osama')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-osama-badge')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

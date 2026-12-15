@@ -42,11 +42,26 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		dozing     bool
 		wantDoze   bool
 		wasAwake   bool
+		wasBusy    bool
 		activity   = agentActivity
 		dozeTimer  = time.NewTimer(time.Hour)
+		busyTimer  = time.NewTimer(time.Hour)
 	)
 	dozeTimer.Stop()
 	defer dozeTimer.Stop()
+	busyTimer.Stop()
+	defer busyTimer.Stop()
+	reportBusy := func() {
+		busy := activity.busyNow()
+		if busy != wasBusy {
+			wasBusy = busy
+			fmt.Fprintf(os.Stderr, "{\"agent_busy\":%t}\n", busy)
+		}
+		busyTimer.Stop()
+		if busy {
+			busyTimer.Reset(3 * time.Second)
+		}
+	}
 	stayAwake := func(cfg storage.RelaySettings) {
 		if until := time.Now().Add(dozeIdle(cfg)); until.After(awakeUntil) {
 			awakeUntil = until
@@ -185,6 +200,7 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		if cfgErr == nil {
 			syncPolicy(cfg)
 		}
+		reportBusy()
 		writeStatus()
 		dozeTimer.Stop()
 		if wantDoze && !dozing {
@@ -236,7 +252,10 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 			awaken()
 		case <-dozeTimer.C:
 			check()
+		case <-busyTimer.C:
+			reportBusy()
 		case <-activity.kick:
+			reportBusy()
 			if dozing {
 				check()
 			}

@@ -133,7 +133,7 @@ first comment does not describe it yet; adding one improves this map.
 - `AndroidWifiTethering.kt` — (no header) · AndroidWifiTethering
 - `AppBackup.kt` — Backs up and restores Covey's own data (identity, pairings, settings, vaults, shares, sync and private network state) with the Go core's encrypted `app-backup` format, s… · AppBackup
 - `AppUpdates.kt` — (no header) · AppUpdates
-- `BackgroundService.kt` — Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online while the app is in the background or removed from Recents. · BackgroundService
+- `BackgroundService.kt` — Pure decision helper for yielding [BackgroundService] to Android deep Doze: when the UI is closed, internet is up, FCM push wake is registered with covey-relay, and no t… · BackgroundService
 - `BatterySnapshot.kt` — Observes Android's existing battery broadcast and exposes it to the native Covey agent. · BatterySnapshot
 - `CloudDictation.kt` — Records one spoken message for AI transcription (Live mode's Roman Urdu, which Android's own recognizers do not offer): it stops by itself once the speaker pauses, encod… · CloudDictation
 - `CoreRuntime.kt` — Only a fixed, packaged executable; no shell and no privileged process. · CoreRuntime
@@ -492,7 +492,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `ask.go` — Questions an agent asks the owner through Covey (the Covey MCP's ask_user): a question item in the chat that the owner answers there or from the notification's buttons o… · AskRequest, AskResult
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
-- `borrow_hold.go` — Holds a Claude or Codex sign-in on one device until the borrower returns it. · heldBorrow, storeBorrowRecord, storeBorrowFile, syncBorrowDir, moveBorrowFile, lendNameOK, borrowLabel, loanID, readLoanCredential, processUsesSignin +7
+- `borrow_hold.go` — Holds a Claude or Codex sign-in on one device until the borrower returns it. · heldBorrow, storeBorrowRecord, storeBorrowFile, syncBorrowDir, moveBorrowFile, lendNameOK, borrowLabel, loanID, readLoanCredential, signinProcessPIDsForProvider +8
 - `borrow_providers.go` — Selects the native credential file and runtime for each supported loan provider. · loanFilename, qwenLoanKind, qwenAuthSetting, qwenLoanFile, ownerLoanPaths, nativeLoanToken, loanNativeToken, agyLoanItem, validLoanCredential, agyLoanToken +1
 - `chat_alerts.go` — Per-chat alert subscriptions: the device that started a chat gets its alerts, other devices only after they subscribe to that chat, and any device can remove one. · ChatAlertDevice
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeCompactPoint, claudeNotice, claudeRetryWhy, claudeContent, shortCount +13

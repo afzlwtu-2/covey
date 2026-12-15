@@ -157,10 +157,11 @@ func (m *Manager) acquireSignin(ctx context.Context, req Borrow) (Borrow, error)
 			break
 		}
 	}
-	return b.Borrow, m.completeBorrow(ctx, b)
+	b.Force = false
+	return b.Borrow, m.completeBorrow(ctx, b, req.Force)
 }
 
-func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow) error {
+func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) error {
 	dir := m.heldBorrowDir(b)
 	if _, err := os.Stat(filepath.Join(dir, returningSignin)); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w: finish returning this sign-in first", ErrBusy)
@@ -189,7 +190,7 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow) error {
 	ctx, cancel := context.WithTimeout(ctx, lendTakeWait)
 	defer cancel()
 	var rep LendReply
-	if err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{Action: "hold", Lease: b.ID}, &rep); err != nil {
+	if err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{Action: "hold", Lease: b.ID, Force: force}, &rep); err != nil {
 		return err
 	}
 	b.Credential = loanFilename(b.Provider, rep.Credential)
@@ -336,7 +337,20 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			}
 			// This check runs inside lendMu, including starting (not yet live) Covey agents.
 			if m.signinBusyLocked(provider, name, dir) {
-				return LendReply{}, fmt.Errorf("%w: close chats and terminal agents using this sign-in on the lending device", ErrBusy)
+				if !req.Force {
+					return LendReply{}, fmt.Errorf("%w: close chats and terminal agents using this sign-in on the lending device", ErrBusy)
+				}
+				m.lendMu.Unlock()
+				m.forceStopSignin(provider, name, dir)
+				m.lendMu.Lock()
+				leases = m.leases()
+				cur = leases[key]
+				if cur.active() && !(cur.Persistent && cur.Holder == peer && cur.ID == req.Lease) {
+					return LendReply{}, fmt.Errorf("%w: this sign-in is lent to %s", ErrBusy, firstNonEmpty(cur.HolderName, cur.Holder))
+				}
+				if m.signinBusyLocked(provider, name, dir) {
+					return LendReply{}, fmt.Errorf("%w: could not stop chats or terminal agents using this sign-in on the lending device", ErrBusy)
+				}
 			}
 			if provider == "agy" {
 				if m.agyLoanOnDesktop(name) {
@@ -440,30 +454,78 @@ func (m *Manager) signinBusyLocked(provider, name, dir string) bool {
 	return m.signinRuns[dir] != 0 || m.localUse(provider, name) != "" || processUsesSignin(provider, dir, name == "")
 }
 
-// Check unmanaged terminal processes owned by this UID. Shells can retain the
-// environment after returning a sign-in, so only provider processes count.
-func processUsesSignin(provider, dir string, defaultProfile bool) bool {
+// forceStopSignin stops live or starting Covey chats and unmanaged terminal agent processes
+// holding a sign-in so an explicitly confirmed force-borrow from a paired device can proceed.
+func (m *Manager) forceStopSignin(provider, name, dir string) {
+	stopChats := func() {
+		var ids []string
+		m.mu.Lock()
+		for id, s := range m.sessions {
+			info := s.Info()
+			if (info.Live || info.Status == StatusStarting) &&
+				loginFamily(info.Provider) == loginFamily(provider) &&
+				info.Account == name {
+				ids = append(ids, id)
+			}
+		}
+		m.mu.Unlock()
+		for _, id := range ids {
+			_ = m.Stop(id)
+		}
+	}
+	stopChats()
+	for _, pid := range signinProcessPIDsForProvider(provider, dir, name == "") {
+		_ = unix.Kill(pid, unix.SIGTERM)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	killAt := time.Now().Add(1500 * time.Millisecond)
+	killed := false
+	for time.Now().Before(deadline) {
+		if !m.signinBusy(provider, name, dir) {
+			return
+		}
+		stopChats()
+		if !killed && time.Now().After(killAt) {
+			killed = true
+			for _, pid := range signinProcessPIDsForProvider(provider, dir, name == "") {
+				_ = unix.Kill(pid, unix.SIGKILL)
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func signinProcessPIDsForProvider(provider, dir string, defaultProfile bool) []int {
 	key, fromHome := "CODEX_HOME", ".codex"
 	switch loginFamily(provider) {
 	case "agy":
-		return false // The private bus address is checked as the keyring is retired.
+		return nil // The private bus address is checked as the keyring is retired.
 	case "qwen":
 		key, fromHome = "QWEN_HOME", ".qwen"
 	case "claude":
 		key, fromHome = "CLAUDE_SECURESTORAGE_CONFIG_DIR", ".claude"
 	}
-	return scanSigninProcesses(provider, key, dir, fromHome, defaultProfile)
+	return scanSigninProcessPIDs(provider, key, dir, fromHome, defaultProfile)
+}
+
+// Check unmanaged terminal processes owned by this UID. Shells can retain the
+// environment after returning a sign-in, so only provider processes count.
+func processUsesSignin(provider, dir string, defaultProfile bool) bool {
+	return len(signinProcessPIDsForProvider(provider, dir, defaultProfile)) > 0
 }
 
 func userProcessHasEnv(provider, key, value string) bool {
-	return scanSigninProcesses(provider, key, value, "", false)
+	return len(scanSigninProcessPIDs(provider, key, value, "", false)) > 0
 }
 
-func scanSigninProcesses(provider, key, dir, fromHome string, defaultProfile bool) bool {
+func scanSigninProcessPIDs(provider, key, dir, fromHome string, defaultProfile bool) []int {
+	self := os.Getpid()
 	key += "="
 	processes, _ := os.ReadDir("/proc")
+	var pids []int
 	for _, p := range processes {
-		if _, err := strconv.Atoi(p.Name()); err != nil {
+		pid, err := strconv.Atoi(p.Name())
+		if err != nil || pid == self {
 			continue
 		}
 		base := filepath.Join("/proc", p.Name())
@@ -495,10 +557,10 @@ func scanSigninProcesses(provider, key, dir, fromHome string, defaultProfile boo
 			agentDir = firstNonEmpty(agentDir, config, filepath.Join(home, fromHome))
 		}
 		if agentDir != "" && (agentDir == dir || filepath.Clean(agentDir) == dir) {
-			return true
+			pids = append(pids, pid)
 		}
 	}
-	return false
+	return pids
 }
 
 func (m *Manager) pinSigninLocked(dir string) func() {

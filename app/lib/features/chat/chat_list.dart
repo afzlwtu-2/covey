@@ -124,6 +124,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// A new chat being written in the main pane (wide screens): its device and folder.
   ({String? host, String? cwd})? _composing;
 
+  /// The project folder (`host|cwd`) of the chat the owner is working in (or last opened),
+  /// kept pinned above other folders without jumping on background activity.
+  String? _lastActiveFolderKey;
+
   /// Project groups folded in the sidebar (host|folder).
   final Set<String> _folded = {};
 
@@ -1010,6 +1014,44 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  String? get _currentFolderKey {
+    final t = _thread ?? _routeThread?.value;
+    if (t != null) {
+      final cwd = '${t.info['cwd'] ?? ''}';
+      if (cwd.isNotEmpty) return '${t.host}|$cwd';
+    }
+    final c = _composing;
+    if (c != null && (c.cwd ?? '').isNotEmpty) return '${c.host}|${c.cwd}';
+    return _lastActiveFolderKey;
+  }
+
+  void _noteActiveFolder(String? host, String cwd) {
+    if (cwd.isEmpty) return;
+    final key = '$host|$cwd';
+    _lastActiveFolderKey = key;
+    _folded.remove(key);
+  }
+
+  ({Map<String, List<_Chat>> groups, List<String> order}) _groupedChats(
+    List<_Chat> chats, {
+    bool skipWaiting = false,
+  }) {
+    final groups = <String, List<_Chat>>{};
+    for (final c in chats) {
+      if (skipWaiting && c.status == 'waiting') continue;
+      groups
+          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
+          .add(c);
+    }
+    final active = _currentFolderKey;
+    final order = [
+      if (active != null && groups.containsKey(active)) active,
+      for (final k in groups.keys)
+        if (k != active) k,
+    ];
+    return (groups: groups, order: order);
+  }
+
   void _open(
     String? host,
     Map<String, dynamic> info, {
@@ -1018,11 +1060,25 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final client = _client!;
     final id = '${info['id']}';
+    var cwd = '${info['cwd'] ?? ''}';
+    if (cwd.isEmpty) {
+      for (final c in _chats) {
+        if (c.host.id == host && c.id == id) {
+          cwd = '${c.info['cwd'] ?? ''}';
+          break;
+        }
+      }
+    }
     final was = _currentKey;
     if (was != null && was != '$host|$id') _lastChat = was;
     if (wide) {
       if (_thread?.id == id && _thread?.host == host) {
-        if (_composing != null) setState(() => _composing = null);
+        if (_composing != null || cwd.isNotEmpty) {
+          setState(() {
+            _composing = null;
+            _noteActiveFolder(host, cwd);
+          });
+        }
         return;
       }
       _thread?.dispose();
@@ -1031,8 +1087,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       setState(() {
         _composing = null;
         _thread = next;
+        _noteActiveFolder(host, cwd);
       });
       return;
+    }
+    if (cwd.isNotEmpty) {
+      setState(() => _noteActiveFolder(host, cwd));
     }
     // A chat already fills the screen: show the other one in its place, without a new page.
     final shown = _routeThread;
@@ -1295,7 +1355,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
   void _compose({String? host, String? cwd, bool pickHost = true}) {
     if (_client == null) return;
-    setState(() => _composing = (host: pickHost ? _filter : host, cwd: cwd));
+    final targetHost = pickHost ? _filter : host;
+    setState(() {
+      _composing = (host: targetHost, cwd: cwd);
+      if (cwd != null && cwd.isNotEmpty) _noteActiveFolder(targetHost, cwd);
+    });
   }
 
   Future<void> _newChat({
@@ -1825,18 +1889,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// chats grouped by project folder, and the tab's tools in a footer.
   Widget _sidebar(AgentsPalette p) {
     // Rows keep their place while chats work: newest started first, never by last
-    // activity, so two working chats do not swap places under the pointer. A chat that
-    // needs you stays where it is and says so.
+    // activity, so two working chats do not swap places under the pointer. The current
+    // working folder sits cleanly at the top while remaining stable.
     final chats = _chatsByStart.reversed.toList();
     final waiting = chats.where((c) => c.status == 'waiting').length;
-    final groups = <String, List<_Chat>>{};
-    for (final c in chats) {
-      groups
-          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
-          .add(c);
-    }
-    // Groups in order of their newest chat, which is the first one listed.
-    final order = groups.keys.toList();
+    final (:groups, :order) = _groupedChats(chats);
     final hosts = _hosts;
     final localError = _errors[null];
     final error =
@@ -2194,17 +2251,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   Widget _list(AgentsPalette p, {required bool wide}) {
-    final chats = _chats;
+    // Rows keep their start order (never last-activity order) so chats and folders do
+    // not jump up and down while agents work; the current working folder stays at the top.
+    final chats = _chatsByStart.reversed.toList();
     final terminals = _terminalSessions;
     final waiting = chats.where((c) => c.status == 'waiting').toList();
-    final groups = <String, List<_Chat>>{};
-    for (final c in chats) {
-      if (c.status == 'waiting') continue;
-      groups
-          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
-          .add(c);
-    }
-    final order = groups.keys.toList();
+    final (:groups, :order) = _groupedChats(chats, skipWaiting: true);
     final hosts = _hosts;
     final localError = _errors[null];
     return Material(

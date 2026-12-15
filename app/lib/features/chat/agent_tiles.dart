@@ -10,11 +10,21 @@ import 'chat_limits_panel.dart';
 import 'chat_thread.dart' show ModelSheet;
 import 'provider_mark.dart';
 
-/// One sign-in a chat can run on: {provider, account, name, group?, borrowed_from?, hold_state?}.
+/// One sign-in a chat can run on: {provider, account, name, group?, borrowed_from?, lent_to?, hold_state?}.
 typedef AgentTarget = Map<String, dynamic>;
 
 bool sameTarget(Map a, Map b) =>
     a['provider'] == b['provider'] && '${a['account'] ?? ''}' == '${b['account'] ?? ''}';
+
+/// Whether a sign-in on this device is currently lent out to another device (and therefore
+/// must not be selected for chats, switches, failover or terminals here).
+bool isTargetLentOut(Map t, [Map? quota]) =>
+    '${t['hold_state'] ?? quota?['hold_state'] ?? ''}' == 'lent' ||
+    targetLentTo(t, quota).isNotEmpty;
+
+/// Name of the device holding this lent-out sign-in (empty when not lent out).
+String targetLentTo(Map t, [Map? quota]) =>
+    '${t['lent_to'] ?? quota?['lent_to'] ?? ''}'.trim();
 
 /// Canonical key for per-sign-in model/effort overrides (`provider` or `provider/account`).
 String targetChoiceKey(Map t) =>
@@ -311,6 +321,7 @@ class _AgentTilesState extends State<AgentTiles> {
   String? _selectedGroup;
 
   void _tap(AgentTarget t) {
+    if (isTargetLentOut(t, findProfileQuota(widget.quotas, t))) return;
     final o = [...widget.order];
     var f = widget.fallback;
     if (f != null && sameTarget(f, t)) {
@@ -324,6 +335,10 @@ class _AgentTilesState extends State<AgentTiles> {
   }
 
   void _apply(AgentTarget t, String action) {
+    if (action != 'remove' &&
+        isTargetLentOut(t, findProfileQuota(widget.quotas, t))) {
+      return;
+    }
     final o = [...widget.order]..removeWhere((x) => sameTarget(x, t));
     var f = widget.fallback;
     if (f != null && sameTarget(f, t)) f = null;
@@ -567,37 +582,58 @@ class _AgentTilesState extends State<AgentTiles> {
     final name = '${t['name']}';
     final dot = name.indexOf(' · ');
     final title = dot < 0 ? name : name.substring(dot + 3);
-    final subtitle = dot < 0 ? '' : name.substring(0, dot);
+    final baseSubtitle = dot < 0 ? '' : name.substring(0, dot);
+    final lentOut = isTargetLentOut(t, quota);
+    final lentTo = targetLentTo(t, quota);
+    final subtitle = lentOut
+        ? [
+            if (baseSubtitle.isNotEmpty) baseSubtitle,
+            lentTo.isNotEmpty ? 'Lent to $lentTo' : 'Lent out',
+          ].join(' · ')
+        : baseSubtitle;
     return ProfileLimitTile(
       card: true,
-      selected: selected,
+      selected: !lentOut && selected,
+      disabled: lentOut,
       inkWellKey: ValueKey(key),
       provider: id,
       account: acct,
       title: title,
       subtitle: subtitle,
+      subtitleColor: lentOut ? p.warning : null,
       plan: '${quota?['plan'] ?? t['plan'] ?? ''}',
-      active: isActive,
+      active: !lentOut && isActive,
       borrowedFrom: '${t['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}',
+      lentTo: lentTo,
       holdState: '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
       quota: quota,
       now: now,
       emptyText: quota == null && widget.quotasLoading
           ? 'Loading limits…'
           : 'No usage limits reported',
-      onSignIn: widget.onSignIn,
+      onSignIn: lentOut ? null : widget.onSignIn,
       signinButtonKey: ValueKey('tile-signin-$id-$acct'),
-      tooltipMessage: profileQuotaTooltip(t, quota, now),
-      onTap: () => _tap(t),
-      onLongPress: () {
-        final box = context.findRenderObject() as RenderBox?;
-        final at = box == null
-            ? Offset.zero
-            : box.localToGlobal(box.size.center(Offset.zero));
-        unawaited(_menu(context, t, at, groups));
-      },
-      onSecondaryTapUp: (d) => unawaited(_menu(context, t, d.globalPosition, groups)),
-      trailing: Row(
+      tooltipMessage: lentOut
+          ? (lentTo.isNotEmpty
+              ? 'Lent to $lentTo · return it from $lentTo to use it here'
+              : 'Lent out to another device')
+          : profileQuotaTooltip(t, quota, now),
+      onTap: lentOut ? null : () => _tap(t),
+      onLongPress: lentOut
+          ? null
+          : () {
+              final box = context.findRenderObject() as RenderBox?;
+              final at = box == null
+                  ? Offset.zero
+                  : box.localToGlobal(box.size.center(Offset.zero));
+              unawaited(_menu(context, t, at, groups));
+            },
+      onSecondaryTapUp: lentOut
+          ? null
+          : (d) => unawaited(_menu(context, t, d.globalPosition, groups)),
+      trailing: lentOut
+          ? null
+          : Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (selected)

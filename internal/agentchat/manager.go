@@ -372,6 +372,9 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 			return Info{}, fmt.Errorf("%w: %s has no sign-in %q on this device", ErrBadRequest, p.Name, req.Account)
 		}
 	}
+	if err := m.checkNotLent(p.ID, req.Account); err != nil {
+		return Info{}, err
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = titleFrom(req.Prompt)
@@ -589,6 +592,14 @@ func (s *Session) stopDriver() {
 	s.drv = nil
 	s.mu.Unlock()
 	if d == nil {
+		if s.Info().Live {
+			s.update(func(i *Info) {
+				i.Live = false
+				if i.Status != StatusError {
+					i.Status = StatusSleeping
+				}
+			})
+		}
 		return
 	}
 	d.stop()
@@ -1097,6 +1108,19 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		}
 	}
 	return s.Info(), nil
+}
+
+// HasWorking reports whether any chat currently has a live agent running a turn.
+func (m *Manager) HasWorking() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		info := s.Info()
+		if info.Live && (info.Status == StatusWorking || info.Status == StatusWaiting) {
+			return true
+		}
+	}
+	return false
 }
 
 // Stop ends the chat's agent process; the chat stays and resumes on the next message.

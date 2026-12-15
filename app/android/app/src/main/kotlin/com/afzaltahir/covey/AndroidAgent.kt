@@ -58,6 +58,7 @@ internal class AndroidAgent private constructor(context: Context) {
         screenChanged?.invoke(value)
     }
 
+    private val appContext = context.applicationContext
     private val holders = mutableSetOf<String>()
     private var dozing = false
     private var overlaysHeld: Boolean? = null
@@ -73,7 +74,11 @@ internal class AndroidAgent private constructor(context: Context) {
                         applyHolders()
                     }
                 }
+                if (value) BackgroundService.scheduleIdleCheck(appContext)
             }
+        }
+        lan.busyChanged = { value ->
+            BackgroundService.onAgentBusy(appContext, value)
         }
     }
 

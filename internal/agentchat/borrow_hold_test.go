@@ -297,3 +297,83 @@ func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
 		t.Fatalf("borrowed claude sign-in did not inherit family models with cleared choice: %+v", cGot)
 	}
 }
+
+func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
+	ctx := context.Background()
+	owner, _ := newTestManager(t)
+	borrower, _ := newTestManager(t)
+
+	cred := filepath.Join(owner.signinDir("codex", "hrm"), signinCredential("codex"))
+	writeFile(t, cred, `{"tokens":{"access_token":"fake-hrm-token"}}`)
+	if err := owner.SaveSettings(Settings{Lend: []string{"codex/hrm"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a live chat actively using codex/hrm on the lender.
+	info, err := owner.Create(CreateRequest{Provider: "codex", Account: "hrm", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := owner.Get(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.update(func(i *Info) {
+		i.Live = true
+		i.Status = StatusWorking
+	})
+	if !owner.HasWorking() {
+		t.Fatal("expected owner.HasWorking() to be true while chat is live and working")
+	}
+
+	borrower.PeerJSON = peerJSONTo(owner, "poco")
+
+	// Without Force, borrowing a sign-in with an active chat must fail with the busy error.
+	if _, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner"}); err == nil || !strings.Contains(err.Error(), "close chats and terminal agents") {
+		t.Fatalf("expected busy error when borrowing active sign-in without force, got: %v", err)
+	}
+
+	// With Force, the lender stops the active chat and completes the borrow.
+	loan, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner", Force: true})
+	if err != nil {
+		t.Fatalf("force borrow failed: %v", err)
+	}
+	if borrower.heldBorrow("codex", loan.Local) == nil || owner.lentTo("codex", "hrm") != "poco" {
+		t.Fatal("force borrow did not complete cleanly on both sides")
+	}
+	if owner.HasWorking() {
+		t.Fatal("force borrow did not stop the working chat on lender")
+	}
+
+	// Lender must refuse starting a new chat with the lent-out sign-in.
+	if _, err := owner.Create(CreateRequest{Provider: "codex", Account: "hrm", Cwd: t.TempDir()}); err == nil {
+		t.Fatal("lender allowed creating a chat on a lent-out sign-in")
+	}
+
+	// Lender's /v1/chat overview must expose lent_to and hold_state="lent" for codex/hrm.
+	rec := httptest.NewRecorder()
+	owner.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, Prefix, nil))
+	var ov struct {
+		Accounts []struct {
+			Provider  string `json:"provider"`
+			Account   string `json:"account"`
+			LentTo    string `json:"lent_to"`
+			HoldState string `json:"hold_state"`
+		} `json:"accounts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &ov); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range ov.Accounts {
+		if a.Provider == "codex" && a.Account == "hrm" {
+			found = true
+			if a.LentTo != "poco" || a.HoldState != "lent" {
+				t.Fatalf("expected lent_to=poco hold_state=lent, got %+v", a)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("codex/hrm missing from overview accounts: %+v", ov.Accounts)
+	}
+}
