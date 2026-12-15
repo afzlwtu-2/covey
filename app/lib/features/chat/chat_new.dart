@@ -18,6 +18,8 @@ import 'chat_limits_panel.dart'
         normalizeProfileGroups;
 import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, isYoloMode;
+import 'folder_chat_tile.dart'
+    show isHomeDirectory, isQuickChatPath, kQuickChatFolderKey;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
@@ -36,6 +38,7 @@ class NewChatSheet extends StatefulWidget {
     required this.hosts,
     required this.host,
     this.cwd,
+    this.quick = false,
     this.provider,
     this.quotas = const [],
     this.profileGroups = const [],
@@ -49,6 +52,7 @@ class NewChatSheet extends StatefulWidget {
   final List<ChatHost> hosts;
   final ChatHost host;
   final String? cwd;
+  final bool quick;
   final String? provider;
 
   /// Set when the sheet sits in a pane instead of a modal: called with the new chat.
@@ -79,6 +83,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Map<String, dynamic>? overview;
   String? provider;
   String? cwd;
+  bool isQuick = false;
   String account = '';
   // The picked sign-ins in order (the first is first in line) and an optional fallback; more
   // than one, or a fallback, makes a work plan (Target maps).
@@ -108,7 +113,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
   void initState() {
     super.initState();
     provider = widget.provider;
-    cwd = widget.cwd;
+    isQuick = widget.quick || widget.cwd == kQuickChatFolderKey;
+    cwd = isQuick ? null : widget.cwd;
     unawaited(_load());
   }
 
@@ -227,10 +233,22 @@ class _NewChatSheetState extends State<NewChatSheet> {
           provider = null;
           account = '';
         }
+        final home = '${o['home'] ?? ''}';
         final recent = [
-          for (final r in (o['recent'] as List?) ?? const []) '$r',
+          for (final r in (o['recent'] as List?) ?? const [])
+            if (!isHomeDirectory('$r', home) && !isQuickChatPath('$r')) '$r',
         ];
-        cwd ??= recent.isNotEmpty ? recent.first : '${o['home'] ?? ''}';
+        if (cwd != null && isHomeDirectory(cwd!, home)) {
+          cwd = null;
+          isQuick = true;
+        }
+        if (!isQuick && (cwd ?? '').isEmpty) {
+          if (recent.isNotEmpty) {
+            cwd = recent.first;
+          } else {
+            isQuick = true;
+          }
+        }
       });
       // If any installed profile on this host still lacks a quota readout (e.g. initial
       // prop quotas were stale or partial), fetch fresh quotas for this host.
@@ -434,7 +452,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   Future<void> _start() async {
     if (plan.isEmpty && fallback == null) return;
-    if (provider == null || (cwd ?? '').isEmpty || busy) return;
+    if (provider == null || (!isQuick && (cwd ?? '').isEmpty) || busy) return;
     setState(() {
       busy = true;
       error = null;
@@ -448,7 +466,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
             'targets': [for (final t in plan) _target(t)],
             'fallback': ?(fallback == null ? null : _target(fallback!)),
           },
-        'cwd': cwd,
+        if (isQuick) 'quick': true else 'cwd': cwd,
         if (text.isNotEmpty) 'prompt': text,
         'hub_ticket': ?hubTicket,
         if (account.isNotEmpty && !planOn) 'account': account,
@@ -538,6 +556,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   }
 
   Future<void> _pickFolder() async {
+    final home = '${overview?['home'] ?? ''}';
     final picked = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -545,13 +564,25 @@ class _NewChatSheetState extends State<NewChatSheet> {
       builder: (_) => FolderPicker(
         client: widget.client,
         host: host.id,
-        start: cwd,
+        start: isQuick ? null : cwd,
+        homeDir: home.isEmpty ? null : home,
         recent: [
-          for (final r in (overview?['recent'] as List?) ?? const []) '$r',
+          for (final r in (overview?['recent'] as List?) ?? const [])
+            if (!isHomeDirectory('$r', home) && !isQuickChatPath('$r')) '$r',
         ],
       ),
     );
-    if (picked != null) setState(() => cwd = picked);
+    if (picked == kQuickChatFolderKey) {
+      setState(() {
+        isQuick = true;
+        cwd = null;
+      });
+    } else if (picked != null && !isHomeDirectory(picked, home)) {
+      setState(() {
+        isQuick = false;
+        cwd = picked;
+      });
+    }
   }
 
   @override
@@ -657,12 +688,26 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 child: ListTile(
                   key: const ValueKey('new-chat-folder'),
                   dense: true,
-                  leading: const Icon(Icons.folder_outlined),
+                  leading: Icon(
+                    isQuick ? Icons.bolt_rounded : Icons.folder_outlined,
+                    color: isQuick ? p.primary : null,
+                  ),
                   title: Text(
-                    (cwd ?? '').isEmpty ? 'Choose a folder' : cwd!,
+                    isQuick
+                        ? 'Quick Chat'
+                        : (cwd ?? '').isEmpty
+                        ? 'Choose a folder'
+                        : cwd!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  subtitle: isQuick
+                      ? const Text(
+                          'Creates isolated /tmp/chat-id-… folder',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : null,
                   trailing: const Icon(Icons.chevron_right),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -704,7 +749,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 key: const ValueKey('new-chat-start'),
                 onPressed:
                     (plan.isEmpty && fallback == null) ||
-                        (cwd ?? '').isEmpty ||
+                        (!isQuick && (cwd ?? '').isEmpty) ||
                         busy
                     ? null
                     : _start,
@@ -739,12 +784,14 @@ class FolderPicker extends StatefulWidget {
     required this.client,
     required this.host,
     this.start,
+    this.homeDir,
     this.recent = const [],
   });
 
   final ChatClient client;
   final String? host;
   final String? start;
+  final String? homeDir;
   final List<String> recent;
 
   @override
@@ -1027,6 +1074,21 @@ class _FolderPickerState extends State<FolderPicker> {
                     )
                   : ListView(
                       children: [
+                        if (!moved) ...[
+                          ListTile(
+                            key: const ValueKey('folder-pick-quick'),
+                            dense: true,
+                            leading: Icon(Icons.bolt_rounded, color: p.primary),
+                            title: const Text('Quick Chat'),
+                            subtitle: const Text(
+                              'Isolated temporary folder (/tmp/chat-id-…)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () =>
+                                Navigator.pop(context, kQuickChatFolderKey),
+                          ),
+                        ],
                         if (!moved && widget.recent.isNotEmpty) ...[
                           const AgentsSectionHeader(label: 'Recent'),
                           for (final r in widget.recent)
@@ -1080,11 +1142,13 @@ class _FolderPickerState extends State<FolderPicker> {
                               context,
                               '${hits!.first['path']}',
                             ))
-                    : d == null
+                    : (d == null || isHomeDirectory(path, widget.homeDir))
                     ? null
                     : () => Navigator.pop(context, path),
                 child: Text(
-                  'Use ${(hits != null ? '${hits!.firstOrNull?['path'] ?? ''}' : path).split('/').where((s) => s.isNotEmpty).lastOrNull ?? path}',
+                  hits == null && isHomeDirectory(path, widget.homeDir)
+                      ? 'Choose a subfolder or Quick Chat'
+                      : 'Use ${(hits != null ? '${hits!.firstOrNull?['path'] ?? ''}' : path).split('/').where((s) => s.isNotEmpty).lastOrNull ?? path}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

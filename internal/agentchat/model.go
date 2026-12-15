@@ -181,6 +181,7 @@ type Info struct {
 	ProviderName string   `json:"provider_name"`
 	Title        string   `json:"title"`
 	Cwd          string   `json:"cwd"`
+	Quick        bool     `json:"quick,omitempty"` // isolated temporary Quick Chat (/tmp/chat-id-xxxxxxx)
 	Model        string   `json:"model,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
 	ActiveMode   string   `json:"active_mode,omitempty"` // Codex permission mode captured at turn start
@@ -328,6 +329,7 @@ type Delta struct {
 type CreateRequest struct {
 	Provider  string `json:"provider"`
 	Cwd       string `json:"cwd"`
+	Quick     bool   `json:"quick,omitempty"` // create an isolated /tmp/chat-id-xxxxxxx folder
 	Model     string `json:"model,omitempty"`
 	Mode      string `json:"mode,omitempty"`
 	Effort    string `json:"effort,omitempty"`

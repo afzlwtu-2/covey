@@ -563,35 +563,38 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || !Platform.isAndroid) return widget.child;
-    final media = MediaQuery.of(context);
-    return ValueListenableBuilder<bool>(
-      valueListenable: service.visible,
-      builder: (context, open, _) => Column(
-        children: [
-          Expanded(
-            child: MediaQuery(
-              data: open
-                  ? media.copyWith(
-                      padding: media.padding.copyWith(bottom: 0),
-                      viewPadding: media.viewPadding.copyWith(bottom: 0),
-                    )
-                  : media,
-              child: widget.child,
-            ),
-          ),
-          if (open)
-            MediaQuery(
-              data: media.copyWith(viewInsets: EdgeInsets.zero),
-              child: CoveyKeyboard(
-                core: widget.core,
-                appearance: widget.appearance,
-                amoled: widget.amoled,
+    Widget body = widget.child;
+    if (!kIsWeb && Platform.isAndroid) {
+      final media = MediaQuery.of(context);
+      body = ValueListenableBuilder<bool>(
+        valueListenable: service.visible,
+        builder: (context, open, _) => Column(
+          children: [
+            Expanded(
+              child: MediaQuery(
+                data: open
+                    ? media.copyWith(
+                        padding: media.padding.copyWith(bottom: 0),
+                        viewPadding: media.viewPadding.copyWith(bottom: 0),
+                      )
+                    : media,
+                child: widget.child,
               ),
             ),
-        ],
-      ),
-    );
+            if (open)
+              MediaQuery(
+                data: media.copyWith(viewInsets: EdgeInsets.zero),
+                child: CoveyKeyboard(
+                  core: widget.core,
+                  appearance: widget.appearance,
+                  amoled: widget.amoled,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return KeyboardDecorHost(appearance: widget.appearance, child: body);
   }
 }
 

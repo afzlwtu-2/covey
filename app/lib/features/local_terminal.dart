@@ -3605,6 +3605,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           terminalKeyboard: !browser.editing,
           appearance: widget.appearance,
           enabled: coveyKeyboardShown,
+          windowEnabled: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

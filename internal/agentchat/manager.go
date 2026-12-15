@@ -167,12 +167,20 @@ func NewManager(state string, l *Launcher) *Manager {
 	m := &Manager{State: state, Launcher: l, sessions: map[string]*Session{}, pending: map[*Session]bool{},
 		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, quotaChecked: map[string]time.Time{}, quotaFlight: map[string]chan struct{}{}, quotaNews: make(chan struct{}), hist: map[string]histCache{},
 		keepWake: make(chan struct{}, 1)}
+	env := m.Launcher.environ()
 	entries, _ := os.ReadDir(m.sessionsDir())
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		if s, err := loadSession(m, filepath.Join(m.sessionsDir(), e.Name())); err == nil {
+		dir := filepath.Join(m.sessionsDir(), e.Name())
+		if s, err := loadSession(m, dir); err == nil {
+			// Never keep chats rooted directly in $HOME or Termux's home directory; delete legacy
+			// ones automatically on startup so the home folder never appears in Agents lists.
+			if !s.info.Quick && isHomeDir(s.info.Cwd, env) {
+				_ = os.RemoveAll(dir)
+				continue
+			}
 			m.sessions[s.info.ID] = s
 		}
 	}
@@ -334,9 +342,22 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		return Info{}, err
 	}
 	req.Mode = m.yoloFor(p, req.Mode)
+	env := m.Launcher.environ()
+	id := newID()
 	cwd := strings.TrimSpace(req.Cwd)
-	if cwd == "" {
-		cwd = envValue(m.Launcher.environ(), "HOME")
+	quick := req.Quick || cwd == quickChatSentinel
+	if !req.quiet && req.Resume == "" && (quick || cwd == "" || isHomeDir(cwd, env)) {
+		quick = true
+		qdir, qerr := createQuickChatDir(env, id)
+		if qerr != nil {
+			return Info{}, qerr
+		}
+		cwd = qdir
+	} else if cwd == "" {
+		cwd = envValue(env, "HOME")
+	}
+	if !quick && isQuickChatDir(cwd, env) {
+		quick = true
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
 		return Info{}, fmt.Errorf("%w: folder %s does not exist", ErrBadRequest, cwd)
@@ -379,9 +400,8 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if title == "" {
 		title = titleFrom(req.Prompt)
 	}
-	id := newID()
 	worktree := ""
-	if req.Worktree && req.Resume == "" {
+	if req.Worktree && req.Resume == "" && !quick {
 		wt, err := makeWorktree(cwd, id)
 		if err != nil {
 			return Info{}, err
@@ -395,7 +415,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	} else {
 		m.EnsureWorkspace(ws)
 	}
-	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
+	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd, Quick: quick,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
@@ -752,6 +772,7 @@ func (m *Manager) Answer(id string, a Answer) error {
 		s.mu.Unlock()
 		if waiting {
 			s.setStatus(StatusWorking, "Working")
+			go m.steerQueued(s)
 		}
 	}
 	return nil
@@ -1163,6 +1184,7 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
+	info := s.Info()
 	s.stopDriver()
 	m.resolved(s)
 	m.endChatUnlock(s)
@@ -1172,5 +1194,8 @@ func (m *Manager) Delete(id string) error {
 	m.saveMu.Lock()
 	delete(m.pending, s)
 	m.saveMu.Unlock()
+	if info.Quick || isQuickChatDir(info.Cwd, m.Launcher.environ()) {
+		_ = os.RemoveAll(info.Cwd)
+	}
 	return os.RemoveAll(s.dir)
 }

@@ -548,7 +548,18 @@ Future<void> _openFolder(
   String folder, {
   bool settle = true,
 }) async {
-  await tester.tap(find.byKey(ValueKey('project-$folder')));
+  final target = find.byKey(ValueKey('project-$folder'));
+  await tester.ensureVisible(target);
+  final list = find.byKey(const ValueKey('agent-chats'));
+  if (list.evaluate().isNotEmpty) {
+    final pos = tester.getCenter(target);
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    if (pos.dy > size.height - 100) {
+      await tester.drag(list, const Offset(0, -160));
+      await tester.pump();
+    }
+  }
+  await tester.tap(target);
   if (settle) {
     await tester.pumpAndSettle();
   } else {
@@ -737,14 +748,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('wide: sidebar keeps chats in start order while they work', (
+  testWidgets('wide: sidebar keeps active folder promoted above idle folders stably', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final client = _FakeClient();
-    // Fruit chat started first but is the one working now (newest activity).
+    // Fruit chat started first (created: 100) but is active now (waiting), so its folder
+    // stays promoted above idle /home/u/other (created: 1000) instead of falling back.
     client.extra = {'created': 100};
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
@@ -754,7 +766,7 @@ void main() {
     final other = tester.getTopLeft(
       find.byKey(const ValueKey('project-null|/home/u/other')),
     );
-    expect(other.dy, lessThan(proj.dy));
+    expect(proj.dy, lessThan(other.dy));
     // A chat that needs you stays reachable at top and says so.
     expect(
       find.descendant(
@@ -3124,25 +3136,42 @@ void _signinsSheetMain() {
       expect(cb.onChanged, isNull);
       expect(cb.value, isFalse);
 
-      // 2. Wide sidebar pins the opened chat's working folder above other folders stably.
+      // 2. Wide sidebar promotes working folders AND the opened folder above idle folders.
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final client = _FakeClient();
+      client.status = 'working';
       client.extra = {'created': 100};
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
 
-      // Initially /home/u/other (created 1000) sits above /home/u/proj (created 100).
+      // Even before opening any chat, working /home/u/proj (created 100) stays above
+      // idle /home/u/other (created 1000) instead of falling back to its original position.
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+        ),
+      );
+
+      // When both folders are idle, /home/u/other (created 1000) sits above /home/u/proj (100),
+      // and opening /home/u/proj promotes it cleanly above /home/u/other.
+      await tester.pumpWidget(const SizedBox());
+      final idleClient = _FakeClient()
+        ..status = 'idle'
+        ..extra = {'created': 100};
+      await tester.pumpWidget(_app(idleClient));
+      await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
         lessThan(
           tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
         ),
       );
-
-      // Open c1 in /home/u/proj: /home/u/proj moves cleanly above /home/u/other.
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.tap(find.byKey(const ValueKey('project-null|/home/u/proj')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,

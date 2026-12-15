@@ -123,7 +123,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   final _openedAt = DateTime.now();
 
   /// A new chat being written in the main pane (wide screens): its device and folder.
-  ({String? host, String? cwd})? _composing;
+  ({String? host, String? cwd, bool quick})? _composing;
 
   /// The project folder (`host|cwd`) of the chat the owner is working in (or last opened),
   /// kept pinned above other folders without jumping on background activity.
@@ -1040,17 +1040,123 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   String? get _currentFolderKey {
     final t = _thread ?? _routeThread?.value;
     if (t != null) {
-      final cwd = '${t.info['cwd'] ?? ''}';
+      if (isQuickChatInfo(t.info)) return _quickKeyFor(t.host);
+      final cwd = normalizeFolderPath('${t.info['cwd'] ?? ''}');
       if (cwd.isNotEmpty) return '${t.host}|$cwd';
     }
     final c = _composing;
-    if (c != null && (c.cwd ?? '').isNotEmpty) return '${c.host}|${c.cwd}';
+    if (c != null) {
+      if (c.quick) return _quickKeyFor(c.host);
+      final cwd = normalizeFolderPath(c.cwd ?? '');
+      if (cwd.isNotEmpty) return '${c.host}|$cwd';
+    }
     return _lastActiveFolderKey;
   }
 
   void _noteActiveFolder(String? host, String cwd) {
-    if (cwd.isEmpty) return;
-    _lastActiveFolderKey = '$host|$cwd';
+    final clean = normalizeFolderPath(cwd);
+    if (clean.isEmpty) return;
+    _lastActiveFolderKey = isQuickChatPath(clean)
+        ? _quickKeyFor(host)
+        : '$host|$clean';
+  }
+
+  List<String> _pinnedFoldersFor(String? host) {
+    final raw = _overviews[host]?['pinned_folders'];
+    if (raw is! List) return const [];
+    return [
+      for (final p in raw)
+        if ('$p'.trim().isNotEmpty) normalizeFolderPath('$p'),
+    ];
+  }
+
+  bool _isFolderPinned(String? host, String cwd) {
+    final clean = normalizeFolderPath(cwd);
+    if (clean.isEmpty) return false;
+    return _pinnedFoldersFor(host).contains(clean);
+  }
+
+  String _hostHome(String? host) => '${_overviews[host]?['home'] ?? ''}';
+
+  String _quickKeyFor(String? host) => '$host|$kQuickChatFolderKey';
+
+  Future<void> _togglePinFolder(String? host, String cwd) async {
+    final client = _client;
+    if (client == null || cwd.isEmpty) return;
+    final nextPinned = !_isFolderPinned(host, cwd);
+    try {
+      final list = await client.togglePinFolder(host, cwd, nextPinned);
+      if (!mounted) return;
+      setState(() {
+        final ov = _overviews[host];
+        if (ov != null) ov['pinned_folders'] = list;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(agentsErrorText(e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteFolderChats(
+    String? host, {
+    required String cwd,
+    required bool quick,
+    required String label,
+    required int count,
+  }) async {
+    final client = _client;
+    if (client == null || count <= 0) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(quick ? 'Clear Quick Chat?' : 'Delete folder chats?'),
+        content: Text(
+          quick
+              ? 'This will remove $count ${count == 1 ? 'chat' : 'chats'} and their temporary /tmp/chat-id-… folders.'
+              : 'This will remove $count ${count == 1 ? 'chat' : 'chats'} in $label. Your project files on disk are not touched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await client.deleteFolderChats(host, path: cwd, quick: quick);
+      if (!mounted) return;
+      final folderKey = quick ? _quickKeyFor(host) : '$host|$cwd';
+      setState(() {
+        if (!quick && _openFolderKey == folderKey) _openFolderKey = null;
+        if (_thread != null && _thread!.host == host) {
+          final info = _thread!.info;
+          final matches = quick
+              ? isQuickChatInfo(info)
+              : normalizeFolderPath('${info['cwd'] ?? ''}') ==
+                  normalizeFolderPath(cwd);
+          if (matches) {
+            _thread?.dispose();
+            _thread = null;
+          }
+        }
+      });
+      unawaited(_refresh(force: true));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(agentsErrorText(e))),
+        );
+      }
+    }
   }
 
   ({Map<String, List<_Chat>> groups, List<String> order}) _groupedChats(
@@ -1058,18 +1164,31 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     bool skipWaiting = false,
   }) {
     final groups = <String, List<_Chat>>{};
+    final quickHost = _filter;
+    final primaryQuickKey = _quickKeyFor(quickHost);
+    // Quick Chat is always pinned at the top so the owner can start and manage anonymous
+    // /tmp/chat-id-xxxxxxx chats even when empty.
+    groups[primaryQuickKey] = [];
     for (final c in chats) {
       if (skipWaiting && c.status == 'waiting') continue;
-      groups
-          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
-          .add(c);
+      final cwd = normalizeFolderPath('${c.info['cwd'] ?? ''}');
+      if (isHomeDirectory(cwd, _hostHome(c.host.id))) continue;
+      final key = isQuickChatInfo(c.info)
+          ? _quickKeyFor(c.host.id)
+          : '${c.host.id}|$cwd';
+      groups.putIfAbsent(key, () => []).add(c);
     }
-    final active = _currentFolderKey;
-    final order = [
-      if (active != null && groups.containsKey(active)) active,
-      for (final k in groups.keys)
-        if (k != active) k,
+    final pinnedKeys = <String>[
+      for (final h in _hosts)
+        for (final dir in _pinnedFoldersFor(h.id)) '${h.id}|$dir',
     ];
+    final order = orderFolderKeys(
+      allKeys: groups.keys,
+      primaryQuickKey: primaryQuickKey,
+      pinnedKeys: pinnedKeys,
+      isWorking: (k) => (groups[k] ?? const []).any((c) => isChatActive(c.info)),
+      currentFolderKey: _currentFolderKey,
+    );
     return (groups: groups, order: order);
   }
 
@@ -1374,12 +1493,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
-  void _compose({String? host, String? cwd, bool pickHost = true}) {
+  void _compose({
+    String? host,
+    String? cwd,
+    bool quick = false,
+    bool pickHost = true,
+  }) {
     if (_client == null) return;
     final targetHost = pickHost ? _filter : host;
     setState(() {
-      _composing = (host: targetHost, cwd: cwd);
-      if (cwd != null && cwd.isNotEmpty) _noteActiveFolder(targetHost, cwd);
+      _composing = (host: targetHost, cwd: quick ? null : cwd, quick: quick);
+      if (quick) {
+        _lastActiveFolderKey = _quickKeyFor(targetHost);
+      } else if (cwd != null && cwd.isNotEmpty) {
+        _noteActiveFolder(targetHost, cwd);
+      }
     });
   }
 
@@ -1387,6 +1515,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     required bool wide,
     String? localProject,
     String? host,
+    bool quick = false,
   }) async {
     final client = _client;
     if (client == null) return;
@@ -1394,7 +1523,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       _compose(
         host: host,
         cwd: localProject,
-        pickHost: localProject == null && host == null,
+        quick: quick,
+        pickHost: !quick && localProject == null && host == null,
       );
       return;
     }
@@ -1407,7 +1537,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         client: client,
         hosts: _hosts,
         host: targetHost,
-        cwd: localProject,
+        cwd: quick ? null : localProject,
+        quick: quick,
         quotas: _quotasForHost(targetHost.id),
         profileGroups: _quotaHost == targetHost.id ? _profileGroups : const [],
         fallbackKnownModels: _fallbackKnownModels(),
@@ -1757,11 +1888,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             child: Padding(
               padding: const EdgeInsets.only(top: 16),
               child: NewChatSheet(
-                key: ValueKey('compose|${c.host}|${c.cwd}'),
+                key: ValueKey('compose|${c.host}|${c.cwd}|${c.quick}'),
                 client: _client!,
                 hosts: _hosts,
                 host: _host(c.host),
                 cwd: c.cwd,
+                quick: c.quick,
                 quotas: _quotasForHost(_host(c.host).id),
                 profileGroups:
                     _quotaHost == _host(c.host).id ? _profileGroups : const [],
@@ -2146,6 +2278,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     await _loadQuota(refresh: true);
   }
 
+  (String?, String) _parseFolderKey(String key) {
+    final sep = key.indexOf('|');
+    if (sep < 0) return (null, key);
+    final rawHost = key.substring(0, sep);
+    final path = key.substring(sep + 1);
+    return (rawHost == 'null' || rawHost.isEmpty ? null : rawHost, path);
+  }
+
   /// Folder Tile for one project folder (used identically on laptop sidebar and Android phone).
   Widget _folderTile(
     AgentsPalette p,
@@ -2153,9 +2293,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     List<_Chat> chats, {
     required bool wide,
   }) {
-    final first = chats.first;
-    final cwd = '${first.info['cwd'] ?? ''}';
-    final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
+    final (hostId, rawPath) = _parseFolderKey(key);
+    final isQuick = rawPath == kQuickChatFolderKey;
+    final cwd = isQuick
+        ? ''
+        : (chats.isNotEmpty ? '${chats.first.info['cwd'] ?? rawPath}' : rawPath);
+    final name = isQuick ? 'Quick Chat' : (cwd.isEmpty ? 'No folder' : _tail(cwd));
+    final hostLabel = hostId == null ? null : _hostName(hostId);
+    final pinned = !isQuick && _isFolderPinned(hostId, cwd);
     final now = DateTime.now();
     final summary = FolderChatSummary.fromChats(
       [for (final c in chats) c.info],
@@ -2165,29 +2310,51 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       tileKey: ValueKey('project-$key'),
       folderName: name,
       fullPath: cwd,
-      hostName: first.host.id == null ? null : first.host.name,
+      hostName: hostLabel,
       summary: summary,
       now: now,
       isCurrentFolder: key == _currentFolderKey,
+      isQuickChat: isQuick,
+      isPinned: pinned,
       onTap: () => setState(() {
         _openFolderKey = key;
-        if (cwd.isNotEmpty) _noteActiveFolder(first.host.id, cwd);
+        if (isQuick) {
+          _lastActiveFolderKey = key;
+        } else if (cwd.isNotEmpty) {
+          _noteActiveFolder(hostId, cwd);
+        }
       }),
       onNewChat: _client == null
           ? null
           : () => wide
                 ? _compose(
-                    host: first.host.id,
-                    cwd: cwd.isEmpty ? null : cwd,
+                    host: hostId,
+                    cwd: isQuick || cwd.isEmpty ? null : cwd,
+                    quick: isQuick,
                     pickHost: false,
                   )
                 : unawaited(
                     _newChat(
                       wide: false,
-                      host: first.host.id,
-                      localProject: cwd.isEmpty ? null : cwd,
+                      host: hostId,
+                      localProject: isQuick || cwd.isEmpty ? null : cwd,
+                      quick: isQuick,
                     ),
                   ),
+      onTogglePin: (_client == null || isQuick || cwd.isEmpty)
+          ? null
+          : () => unawaited(_togglePinFolder(hostId, cwd)),
+      onDeleteFolder: (_client == null || chats.isEmpty)
+          ? null
+          : () => unawaited(
+              _deleteFolderChats(
+                hostId,
+                cwd: cwd,
+                quick: isQuick,
+                label: name,
+                count: chats.length,
+              ),
+            ),
     );
   }
 
@@ -2198,9 +2365,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     List<_Chat> chats, {
     required bool wide,
   }) {
-    final first = chats.first;
-    final cwd = '${first.info['cwd'] ?? ''}';
-    final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
+    final (hostId, rawPath) = _parseFolderKey(key);
+    final isQuick = rawPath == kQuickChatFolderKey;
+    final cwd = isQuick
+        ? ''
+        : (chats.isNotEmpty ? '${chats.first.info['cwd'] ?? rawPath}' : rawPath);
+    final name = isQuick ? 'Quick Chat' : (cwd.isEmpty ? 'No folder' : _tail(cwd));
+    final hostLabel = hostId == null ? null : _hostName(hostId);
+    final pinned = !isQuick && _isFolderPinned(hostId, cwd);
     final now = DateTime.now();
     final summary = FolderChatSummary.fromChats(
       [for (final c in chats) c.info],
@@ -2210,27 +2382,72 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       FolderChatsHeader(
         folderName: name,
         fullPath: cwd,
-        hostName: first.host.id == null ? null : first.host.name,
+        hostName: hostLabel,
         summary: summary,
         now: now,
+        isQuickChat: isQuick,
+        isPinned: pinned,
         onBack: () => setState(() => _openFolderKey = null),
         onNewChat: _client == null
             ? null
             : () => wide
                   ? _compose(
-                      host: first.host.id,
-                      cwd: cwd.isEmpty ? null : cwd,
+                      host: hostId,
+                      cwd: isQuick || cwd.isEmpty ? null : cwd,
+                      quick: isQuick,
                       pickHost: false,
                     )
                   : unawaited(
                       _newChat(
                         wide: false,
-                        host: first.host.id,
-                        localProject: cwd.isEmpty ? null : cwd,
+                        host: hostId,
+                        localProject: isQuick || cwd.isEmpty ? null : cwd,
+                        quick: isQuick,
                       ),
                     ),
+        onTogglePin: (_client == null || isQuick || cwd.isEmpty)
+            ? null
+            : () => unawaited(_togglePinFolder(hostId, cwd)),
+        onDeleteFolder: (_client == null || chats.isEmpty)
+            ? null
+            : () => unawaited(
+                _deleteFolderChats(
+                  hostId,
+                  cwd: cwd,
+                  quick: isQuick,
+                  label: name,
+                  count: chats.length,
+                ),
+              ),
       ),
-      for (final c in chats) ..._rows(p, c, wide: wide),
+      if (chats.isEmpty && isQuick)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 12),
+          child: Column(
+            children: [
+              Text(
+                'Start an anonymous chat in an isolated /tmp/chat-id-… folder.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                key: const ValueKey('quick-chat-empty-new'),
+                onPressed: _client == null
+                    ? null
+                    : () => wide
+                          ? _compose(host: hostId, quick: true, pickHost: false)
+                          : unawaited(
+                              _newChat(wide: false, host: hostId, quick: true),
+                            ),
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: const Text('New quick chat'),
+              ),
+            ],
+          ),
+        ),
+      for (final c in orderFolderChats(chats, (chat) => chat.info))
+        ..._rows(p, c, wide: wide),
     ];
   }
 

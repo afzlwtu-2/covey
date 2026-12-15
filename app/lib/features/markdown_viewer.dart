@@ -299,6 +299,8 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
             ),
             decoration: const InputDecoration(
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               isCollapsed: true,
             ),
           ),

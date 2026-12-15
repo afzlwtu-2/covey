@@ -255,7 +255,7 @@ first comment does not describe it yet; adding one improves this map.
 - `home_actions.dart` — Home's one app-bar action: a "More" menu with Files (Linux), Find a device, Vaults and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and th… · HomeMoreMenu
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
-- `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
+- `keyboard_decoration.dart` — Light effects for Covey's keyboards (static color, RGB borders, breathing, shine), the terminal window border, the agent chat composer, and text boxes across every scree… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorInputBorder, KeyboardDecorHost, KeyboardDecorationTile +1
 - `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
 - `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `markdown_viewer.dart` — A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy an… · MarkdownText, MarkdownViewerScreen
@@ -526,6 +526,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `project_borrow.go` — Checks out projects over the paired LAN and returns verified changes to their owner. · projectItem, projectCheckout, projectLoan, validSecretSelection, folderIdentity, parseProjectChanges
 - `project_snapshot.go` — Filters generated project output and compares verified checkouts with their return deltas. · omitProjectEntry, validProjectPath, projectView, openProject, projectFD, projectSnapshot, projectManifest, projectChanges, makeProjectChanges, projectEntries +5
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
+- `quick_chat.go` — Quick Chat isolated temporary folders (/tmp/chat-id-xxxxxxx on Linux, $PREFIX/tmp/chat-id-xxxxxxx on Termux) and pinned/managed project folders for agent chats. · quickChatBaseDir, isHomeDir, isQuickChatDir, createQuickChatDir, normalizePinnedFolders
 - `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · quotaAge, quotaKeyParts, textLimits, parseLimits, parseEventLimits, readLimits, limitFrom, claudeWindow, mergeLimits
 - `quotawait.go` — Loop chats and usage limits: a looping chat whose agents are all at their limits waits and re-checks every two minutes, and one on its plan's fallback moves back to a me… · pollText, nextQuotaCheck, openLimits
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError, retryLimit
@@ -536,7 +537,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1173,4 +1174,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_921 files indexed, 100 without a descriptive header._
+_924 files indexed, 100 without a descriptive header._

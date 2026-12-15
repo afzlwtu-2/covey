@@ -307,6 +307,39 @@ class ChatClient {
     await request('POST', host, '/sessions', body: req) as Map,
   );
 
+  /// Pins or unpins a project folder path on [host] and returns the updated pinned list.
+  Future<List<String>> togglePinFolder(
+    String? host,
+    String path,
+    bool pinned,
+  ) async {
+    final res = await request(
+      'POST',
+      host,
+      '/folders/pin',
+      body: {'path': path, 'pinned': pinned},
+    );
+    return [
+      for (final p in (res is Map ? res['pinned_folders'] as List? : null) ?? const [])
+        if ('$p'.trim().isNotEmpty) '$p',
+    ];
+  }
+
+  /// Deletes all chats belonging to [path] (or all Quick Chats when [quick] is true) on [host].
+  Future<int> deleteFolderChats(
+    String? host, {
+    String? path,
+    bool quick = false,
+  }) async {
+    final res = await request(
+      'POST',
+      host,
+      '/folders/delete',
+      body: {'path': path ?? '', 'quick': quick},
+    );
+    return res is Map ? ((res['deleted'] as num?)?.toInt() ?? 0) : 0;
+  }
+
   /// Sends a message; [files] are paths [upload] returned. While the agent works the message
   /// waits for it (queued); [now] stops the current step so the agent reads it next.
   Future<void> prompt(

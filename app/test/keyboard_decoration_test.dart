@@ -34,6 +34,8 @@ void main() {
     expect(KeyboardDecor.decode('not json').enabled, isFalse);
     const custom = KeyboardDecor(
       enabled: true,
+      staticBorder: true,
+      staticColor: 0xffff4081,
       rgbBorders: true,
       rgbDirection: KeyboardLightDirection.leftToRight,
       breathing: true,
@@ -46,7 +48,30 @@ void main() {
       window: false,
     );
     expect(KeyboardDecor.decode(custom.encode()), custom);
+    expect(KeyboardDecor.decode(custom.encode()).staticBorder, isTrue);
+    expect(KeyboardDecor.decode(custom.encode()).staticColor, 0xffff4081);
     expect(KeyboardDecor.decode(custom.encode()).window, isFalse);
+    expect(
+      const KeyboardDecor(
+        enabled: true,
+        staticBorder: true,
+        rgbBorders: false,
+        breathing: false,
+        shine: false,
+      ).needsAnimation,
+      isFalse,
+    );
+    expect(
+      keyboardDecorSummary(
+        const KeyboardDecor(
+          enabled: true,
+          staticBorder: true,
+          rgbBorders: false,
+          shine: false,
+        ),
+      ),
+      'Static color',
+    );
     // Settings saved before the terminal window switch light the window too.
     expect(KeyboardDecor.fromJson({'enabled': true}).window, isTrue);
     final wild = KeyboardDecor.fromJson({
@@ -281,7 +306,25 @@ void main() {
       // 1 px pure accent shine paints at x=10 without white washout and leaves x=11 untouched.
       expect(shinePixels[2][0], greaterThan(shinePixels[2][1]));
       expect(shinePixels[2][0], greaterThan(baseline[2][0]));
-      expect(shinePixels[3], baseline[3]);
+      // Static color paints the exact chosen color steadily with zero animation.
+      await show(
+        const KeyboardDecor(
+          enabled: true,
+          staticBorder: true,
+          staticColor: 0xffff4081,
+          rgbBorders: false,
+          breathing: false,
+          shine: false,
+          brightness: 1.0,
+        ),
+      );
+      final staticPixels1 = (await tester.runAsync(pixels))!;
+      expect(staticPixels1.take(2), baseline.take(2));
+      expect(staticPixels1[2], [255, 64, 129]);
+      expect(staticPixels1[3], baseline[3]);
+      await tester.pump(const Duration(seconds: 1));
+      final staticPixels2 = (await tester.runAsync(pixels))!;
+      expect(staticPixels2[2], staticPixels1[2]);
     },
   );
 
@@ -398,10 +441,14 @@ void main() {
   );
 
   testWidgets(
-    'the agent chat box lights with the text-box keyboard and stops when it closes',
+    'the agent chat box and standard text boxes follow active decoration even when the keyboard is closed',
     (tester) async {
       bool? plain;
       Widget app({required bool keyboard}) => MaterialApp(
+        builder: (context, child) => KeyboardDecorHost(
+          appearance: 'dark',
+          child: child ?? const SizedBox.shrink(),
+        ),
         home: Scaffold(
           body: Column(
             children: [
@@ -412,6 +459,13 @@ void main() {
                   plain = p;
                   return const SizedBox(height: 60, width: 300);
                 },
+              ),
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: TextField(
+                  key: ValueKey('regular-field'),
+                  decoration: InputDecoration(labelText: 'Any screen text box'),
+                ),
               ),
               if (keyboard)
                 SizedBox(
@@ -446,7 +500,9 @@ void main() {
       );
       service.decor.value = const KeyboardDecor(
         enabled: true,
-        breathing: true,
+        staticBorder: true,
+        staticColor: 0xff00e5ff,
+        breathing: false,
         rgbBorders: false,
         shine: false,
       );
@@ -456,19 +512,30 @@ void main() {
       expect(paint().foregroundPainter, isNotNull);
       expect(plain, isFalse);
 
-      // The light stops with the keyboard.
+      // Even after the on-screen keyboard closes (or on desktop), composer and every
+      // TextField on every screen keep following the active decoration.
       await tester.pumpWidget(app(keyboard: false));
       await tester.pump();
       await tester.pump();
-      expect(paint().foregroundPainter, isNull);
-      expect(plain, isTrue);
+      expect(paint().foregroundPainter, isNotNull);
+      expect(plain, isFalse);
+      final fieldTheme = Theme.of(
+        tester.element(find.byKey(const ValueKey('regular-field'))),
+      ).inputDecorationTheme;
+      expect(fieldTheme.enabledBorder, isA<KeyboardDecorInputBorder>());
+      expect(fieldTheme.focusedBorder, isA<KeyboardDecorInputBorder>());
 
-      // "Agent chat box" off keeps the keys lit and the box plain.
+      // Turning "Text boxes & composer" (chat) off returns both composer and TextFields to plain.
       service.decor.value = service.decor.value.copyWith(chat: false);
       await tester.pumpWidget(app(keyboard: true));
       await tester.pump();
       await tester.pump();
       expect(paint().foregroundPainter, isNull);
+      expect(plain, isTrue);
+      final plainFieldTheme = Theme.of(
+        tester.element(find.byKey(const ValueKey('regular-field'))),
+      ).inputDecorationTheme;
+      expect(plainFieldTheme.enabledBorder, isNot(isA<KeyboardDecorInputBorder>()));
       expect(KeyboardDecor.decode(service.decor.value.encode()).chat, isFalse);
       expect(KeyboardDecor.fromJson({'enabled': true}).chat, isTrue);
       await tester.pumpWidget(const SizedBox());
@@ -528,15 +595,21 @@ void main() {
     expect(saved.shineDirection, KeyboardLightDirection.bottomToTop);
 
     // Leaving before the save timer fires still saves.
+    await tester.tap(find.byKey(const ValueKey('decor-static-border')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('decor-static-swatch-pink')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('decor-terminal')));
     await tester.pump();
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
-    expect(
-      KeyboardDecor.decode(core.settings['keyboard_decoration'] as String?)
-          .terminal,
-      isFalse,
+    final finalSaved = KeyboardDecor.decode(
+      core.settings['keyboard_decoration'] as String?,
     );
+    expect(finalSaved.terminal, isFalse);
+    expect(finalSaved.staticBorder, isTrue);
+    expect(finalSaved.staticColor, 0xffff4081);
+    expect(finalSaved.rgbBorders, isFalse);
   });
 
   testWidgets('Back closes an open keyboard before leaving the screen', (

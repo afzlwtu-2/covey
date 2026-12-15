@@ -52,6 +52,50 @@ func (m *Manager) Handler() http.Handler {
 		}
 		send(w, map[string]any{"workspaces": ws})
 	})
+	mux.HandleFunc("PUT "+Prefix+"/folders/pinned", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Folders []string `json:"folders"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		pinned, err := m.SavePinnedFolders(req.Folders)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"pinned_folders": pinned})
+	})
+	mux.HandleFunc("POST "+Prefix+"/folders/pin", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Path   string `json:"path"`
+			Pinned bool   `json:"pinned"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		pinned, err := m.TogglePinFolder(req.Path, req.Pinned)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"pinned_folders": pinned})
+	})
+	mux.HandleFunc("POST "+Prefix+"/folders/delete", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Path  string `json:"path"`
+			Quick bool   `json:"quick"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		n, err := m.DeleteFolderChats(req.Path, req.Quick)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"deleted": n})
+	})
 	mux.HandleFunc("PUT "+Prefix+"/profile-groups", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Groups []string `json:"groups"`
@@ -578,21 +622,26 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts, "quotas": cachedQuotas, "workspaces": m.Workspaces(), "profile_groups": groups, "cli_sessions": m.CLISessions()})
+		"mode": mode, "accounts": accts, "quotas": cachedQuotas, "workspaces": m.Workspaces(), "profile_groups": groups, "pinned_folders": m.PinnedFolders(), "cli_sessions": m.CLISessions()})
 }
 
-// recentDirs lists folders chats ran in, most recent first.
+// recentDirs lists real project folders chats ran in, most recent first, excluding the home
+// directory and temporary Quick Chat folders.
 func (m *Manager) recentDirs(home string) []string {
+	env := m.Launcher.environ()
 	seen := map[string]bool{}
 	var out []string
 	for _, info := range m.List() {
-		if info.Cwd != "" && !seen[info.Cwd] {
+		if info.Cwd == "" || info.Quick || isQuickChatDir(info.Cwd, env) || isHomeDir(info.Cwd, env) {
+			continue
+		}
+		if home != "" && filepath.Clean(info.Cwd) == filepath.Clean(home) {
+			continue
+		}
+		if !seen[info.Cwd] {
 			seen[info.Cwd] = true
 			out = append(out, info.Cwd)
 		}
-	}
-	if home != "" && !seen[home] {
-		out = append(out, home)
 	}
 	if len(out) > 12 {
 		out = out[:12]

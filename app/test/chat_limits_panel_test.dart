@@ -840,4 +840,172 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Quick Chat tile renders pinned at top with manage menu and NewChatSheet defaults to Quick Chat when home is excluded',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final now = DateTime.fromMillisecondsSinceEpoch(1_700_000_000_000);
+      var pinnedTapped = 0;
+      var deletedTapped = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: Column(
+                children: [
+                  FolderChatTile(
+                    tileKey: const ValueKey('project-null|__quick__'),
+                    folderName: 'Quick Chat',
+                    fullPath: '',
+                    summary: FolderChatSummary.fromChats(const [], now),
+                    now: now,
+                    isQuickChat: true,
+                    onTap: () {},
+                    onNewChat: () {},
+                  ),
+                  FolderChatTile(
+                    tileKey: const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+                    folderName: 'covey',
+                    fullPath: '/home/afzl/@Projects/mine/covey',
+                    summary: FolderChatSummary.fromChats(const [
+                      {
+                        'id': 'c1',
+                        'provider': 'claude',
+                        'title': 'Work',
+                        'status': 'idle',
+                        'worked_ms': 60000,
+                      },
+                    ], now),
+                    now: now,
+                    isPinned: false,
+                    onTap: () {},
+                    onNewChat: () {},
+                    onTogglePin: () => pinnedTapped++,
+                    onDeleteFolder: () => deletedTapped++,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Quick Chat'), findsOneWidget);
+      expect(find.text('Temporary isolated chats (/tmp/chat-id-…)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Manage covey'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pin folder'));
+      await tester.pumpAndSettle();
+      expect(pinnedTapped, 1);
+
+      await tester.tap(find.byTooltip('Manage covey'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete folder chats…'));
+      await tester.pumpAndSettle();
+      expect(deletedTapped, 1);
+
+      // NewChatSheet with only home in recent defaults to Quick Chat and sends quick: true.
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/home/afzl',
+          'recent': ['/home/afzl'],
+          'providers': [
+            {'id': 'agy', 'name': 'Antigravity', 'available': true},
+          ],
+          'accounts': [
+            {'provider': 'agy', 'account': '', 'name': 'Antigravity', 'group': 'Free Profiles'},
+          ],
+          'quotas': const [],
+          'known_models': const {},
+          'profile_groups': const ['Free Profiles'],
+        },
+        quotaFuture: Future.value(const {'quotas': []}),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              hosts: const [ChatHost(null, 'This device')],
+              host: const ChatHost(null, 'This device'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Quick Chat'), findsOneWidget);
+      expect(find.text('/home/afzl'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-agy')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+      await tester.pumpAndSettle();
+      final created = client.creates.last as Map;
+      expect(created['quick'], isTrue);
+      expect(created['cwd'], isNull);
+    },
+  );
+
+  test(
+    'working folder stays promoted above idle folders even when not currently open, and active chats stay on top inside a folder',
+    () {
+      const quick = 'null|__quick__';
+      const pinned = 'null|/home/afzl/@Projects/pinned';
+      const newerIdle = 'null|/home/afzl/@Projects/newer-idle';
+      const lastOpenedIdle = 'null|/home/afzl/@Projects/last-opened';
+      const workingCovey = 'null|/home/afzl/@Projects/mine/covey';
+      const olderIdle = 'null|/home/afzl/@Projects/older-idle';
+
+      // Even when covey sits near the bottom in start order and another folder was last opened,
+      // covey stays promoted right after Quick Chat and pinned folders while working.
+      final order = orderFolderKeys(
+        allKeys: const [
+          quick,
+          newerIdle,
+          lastOpenedIdle,
+          pinned,
+          workingCovey,
+          olderIdle,
+        ],
+        primaryQuickKey: quick,
+        pinnedKeys: const [pinned],
+        isWorking: (k) => k == workingCovey,
+        currentFolderKey: lastOpenedIdle,
+      );
+      expect(order, const [
+        quick,
+        pinned,
+        workingCovey,
+        lastOpenedIdle,
+        newerIdle,
+        olderIdle,
+      ]);
+
+      // Inside a folder, an older working/starting/waiting chat stays above newer idle chats
+      // while preserving stable relative order within each group.
+      final folderChats = [
+        {'id': 'newest-idle', 'status': 'sleeping'},
+        {'id': 'newer-working', 'status': 'working'},
+        {'id': 'mid-idle', 'status': 'idle'},
+        {'id': 'older-starting', 'status': 'starting'},
+        {'id': 'oldest-live-turn', 'status': 'idle', 'turn_started': 12345},
+      ];
+      final ordered = orderFolderChats(folderChats, (c) => c);
+      expect(
+        [for (final c in ordered) c['id']],
+        const [
+          'newer-working',
+          'older-starting',
+          'oldest-live-turn',
+          'newest-idle',
+          'mid-idle',
+        ],
+      );
+    },
+  );
 }

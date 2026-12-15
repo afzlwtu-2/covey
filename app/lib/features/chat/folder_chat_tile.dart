@@ -6,6 +6,50 @@ import 'package:material_ui/material_ui.dart';
 import 'agents_style.dart';
 import 'provider_mark.dart';
 
+/// Sentinel key identifying the always-pinned Quick Chat folder (isolated /tmp/chat-id-xxxxxxx chats).
+const kQuickChatFolderKey = '__quick__';
+
+/// Normalizes a path by trimming whitespace and trailing slashes (except root `/`).
+String normalizeFolderPath(String path) {
+  var p = path.trim();
+  while (p.length > 1 && p.endsWith('/')) {
+    p = p.substring(0, p.length - 1);
+  }
+  return p;
+}
+
+/// Reports whether [path] is the user's home directory (or Termux's home directory),
+/// where Covey never starts chats directly.
+bool isHomeDirectory(String path, String? homeDir) {
+  final clean = normalizeFolderPath(path);
+  if (clean.isEmpty) return false;
+  if (homeDir != null && homeDir.trim().isNotEmpty) {
+    if (clean == normalizeFolderPath(homeDir)) return true;
+  }
+  return clean == '/data/data/com.termux/files/home' ||
+      clean == '/data/user/0/com.termux/files/home';
+}
+
+/// Reports whether a chat info map belongs to an isolated Quick Chat temp directory.
+bool isQuickChatInfo(Map info) {
+  if (info['quick'] == true) return true;
+  return isQuickChatPath('${info['cwd'] ?? ''}');
+}
+
+/// Reports whether [path] looks like a Covey isolated Quick Chat directory (`…/tmp/chat-id-…`).
+bool isQuickChatPath(String path) {
+  final clean = normalizeFolderPath(path);
+  if (clean.isEmpty) return false;
+  final slash = clean.lastIndexOf('/');
+  if (slash <= 0) return false;
+  final base = clean.substring(slash + 1);
+  final parent = clean.substring(0, slash);
+  if (!base.startsWith('chat-id-') || base.length <= 'chat-id-'.length) {
+    return false;
+  }
+  return parent == '/tmp' || parent.endsWith('/usr/tmp') || parent.endsWith('/tmp');
+}
+
 /// Formats a worked duration in milliseconds compactly (e.g. `42s`, `4m 12s`, `2h 15m`, `1d 3h`).
 String formatWorkedDuration(int ms) {
   if (ms <= 0) return '0s';
@@ -66,6 +110,75 @@ int chatLastWorkedMs(Map info) {
   return (info['created'] as num?)?.toInt() ?? 0;
 }
 
+/// Reports whether a chat is currently active (working, starting, waiting for an answer,
+/// or mid-turn with a live `turn_started` timestamp).
+bool isChatActive(Map info) {
+  final st = '${info['status'] ?? ''}';
+  if (st == 'working' || st == 'starting' || st == 'waiting') return true;
+  return ((info['turn_started'] as num?)?.toInt() ?? 0) > 0;
+}
+
+/// Orders folder keys stably on the Agents tab so active/working folders never fall back to
+/// their original creation position:
+///   1. Quick Chat (always pinned at the very top)
+///   2. Explicitly pinned folders (in owner's pinned order)
+///   3. Working / waiting folders (any folder with an active chat, in stable start order)
+///   4. Current / last opened folder (if not already placed)
+///   5. Remaining folders (in stable start order)
+List<String> orderFolderKeys({
+  required Iterable<String> allKeys,
+  required String primaryQuickKey,
+  required Iterable<String> pinnedKeys,
+  required bool Function(String key) isWorking,
+  String? currentFolderKey,
+}) {
+  final keyList = allKeys.toList(growable: false);
+  final keySet = keyList.toSet();
+  final quickKeys = [
+    if (keySet.contains(primaryQuickKey)) primaryQuickKey,
+    for (final k in keyList)
+      if (k != primaryQuickKey && k.endsWith('|$kQuickChatFolderKey')) k,
+  ];
+  final placed = <String>{...quickKeys};
+  final orderedPinned = <String>[
+    for (final k in pinnedKeys)
+      if (keySet.contains(k) && placed.add(k)) k,
+  ];
+  final workingKeys = <String>[
+    for (final k in keyList)
+      if (!placed.contains(k) && isWorking(k) && placed.add(k)) k,
+  ];
+  return [
+    ...quickKeys,
+    ...orderedPinned,
+    ...workingKeys,
+    if (currentFolderKey != null &&
+        keySet.contains(currentFolderKey) &&
+        placed.add(currentFolderKey))
+      currentFolderKey,
+    for (final k in keyList)
+      if (placed.add(k)) k,
+  ];
+}
+
+/// Orders chats inside a folder so active (working/starting/waiting) chats stay above idle
+/// chats while preserving each group's stable creation order.
+List<T> orderFolderChats<T>(
+  List<T> chats,
+  Map Function(T chat) infoOf,
+) {
+  final active = <T>[];
+  final rest = <T>[];
+  for (final c in chats) {
+    if (isChatActive(infoOf(c))) {
+      active.add(c);
+    } else {
+      rest.add(c);
+    }
+  }
+  return [...active, ...rest];
+}
+
 /// Aggregated timing and status summary for one project folder's chats.
 class FolderChatSummary {
   const FolderChatSummary({
@@ -118,7 +231,11 @@ class FolderChatSummary {
     var waiting = 0;
     for (final c in chats) {
       final st = '${c['status'] ?? ''}';
-      if (st == 'working') working++;
+      if (st == 'working' ||
+          st == 'starting' ||
+          ((c['turn_started'] as num?)?.toInt() ?? 0) > 0) {
+        working++;
+      }
       if (st == 'waiting') waiting++;
       allTotal += chatTotalWorkedMs(c, now);
       final lw = chatLastWorkedMs(c);
@@ -135,6 +252,7 @@ class FolderChatSummary {
       lastChatProvider: '${last['provider'] ?? ''}',
       lastChatWorking:
           '${last['status'] ?? ''}' == 'working' ||
+          '${last['status'] ?? ''}' == 'starting' ||
           ((last['turn_started'] as num?)?.toInt() ?? 0) > 0,
       lastRunMs: chatLastRunMs(last, now),
       lastChatTotalMs: chatTotalWorkedMs(last, now),
@@ -165,8 +283,12 @@ class FolderChatTile extends StatelessWidget {
     required this.summary,
     required this.now,
     this.isCurrentFolder = false,
+    this.isQuickChat = false,
+    this.isPinned = false,
     required this.onTap,
     this.onNewChat,
+    this.onTogglePin,
+    this.onDeleteFolder,
   });
 
   final Key tileKey;
@@ -176,8 +298,12 @@ class FolderChatTile extends StatelessWidget {
   final FolderChatSummary summary;
   final DateTime now;
   final bool isCurrentFolder;
+  final bool isQuickChat;
+  final bool isPinned;
   final VoidCallback onTap;
   final VoidCallback? onNewChat;
+  final VoidCallback? onTogglePin;
+  final VoidCallback? onDeleteFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -188,21 +314,31 @@ class FolderChatTile extends StatelessWidget {
         ? p.warning
         : hasWorking
         ? p.working
-        : isCurrentFolder
+        : (isQuickChat || isCurrentFolder || isPinned)
         ? p.primary
         : p.muted;
     final borderColor = isCurrentFolder
         ? p.primary.withValues(alpha: 0.65)
+        : isQuickChat
+        ? p.primary.withValues(alpha: 0.35)
         : hasWaiting
         ? p.warning.withValues(alpha: 0.55)
         : p.border;
     final bgColor = isCurrentFolder
         ? p.primary.withValues(alpha: 0.08)
+        : isQuickChat
+        ? p.primary.withValues(alpha: 0.05)
         : p.subtle.withValues(alpha: 0.45);
     final titleText = [
       folderName,
       if (hostName != null && hostName!.isNotEmpty) hostName!,
     ].join(' · ');
+    final subtitleText = summary.chatCount == 0 && isQuickChat
+        ? 'Temporary isolated chats (/tmp/chat-id-…)'
+        : summary.lastChatTitle;
+    final hasMenu = onTogglePin != null ||
+        onNewChat != null ||
+        (onDeleteFolder != null && summary.chatCount > 0);
 
     final stats = <Widget>[
       if (summary.lastRunMs > 0)
@@ -266,7 +402,9 @@ class FolderChatTile extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      isCurrentFolder
+                      isQuickChat
+                          ? Icons.bolt_rounded
+                          : isCurrentFolder
                           ? Icons.folder_open_outlined
                           : Icons.folder_outlined,
                       size: 17,
@@ -276,19 +414,36 @@ class FolderChatTile extends StatelessWidget {
                     Expanded(
                       child: Tooltip(
                         message: [
-                          if (fullPath.isNotEmpty) fullPath,
+                          if (isQuickChat)
+                            'Isolated temporary chats (/tmp/chat-id-…)'
+                          else if (fullPath.isNotEmpty)
+                            fullPath,
                           if (hostName != null && hostName!.isNotEmpty)
                             hostName!,
                         ].join(' · '),
-                        child: Text(
-                          titleText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.foreground,
-                          ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                titleText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.foreground,
+                                ),
+                              ),
+                            ),
+                            if (isPinned || isQuickChat) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.push_pin,
+                                size: 12,
+                                color: p.primary.withValues(alpha: 0.7),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -316,7 +471,9 @@ class FolderChatTile extends StatelessWidget {
                       ),
                     if (onNewChat != null)
                       IconButton(
-                        tooltip: 'New chat in $folderName',
+                        tooltip: isQuickChat
+                            ? 'New quick chat'
+                            : 'New chat in $folderName',
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints.tightFor(
                           width: 32,
@@ -327,7 +484,52 @@ class FolderChatTile extends StatelessWidget {
                         icon: Icon(Icons.add, color: p.muted),
                         onPressed: onNewChat,
                       ),
-                    Icon(Icons.chevron_right, size: 16, color: p.tertiary),
+                    if (hasMenu)
+                      SizedBox(
+                        width: 30,
+                        height: 32,
+                        child: PopupMenuButton<String>(
+                          tooltip: 'Manage $folderName',
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          icon: Icon(Icons.more_vert, size: 16, color: p.muted),
+                          onSelected: (v) {
+                            if (v == 'new') onNewChat?.call();
+                            if (v == 'pin') onTogglePin?.call();
+                            if (v == 'delete') onDeleteFolder?.call();
+                          },
+                          itemBuilder: (_) => [
+                            if (onNewChat != null)
+                              PopupMenuItem(
+                                value: 'new',
+                                child: Text(
+                                  isQuickChat
+                                      ? 'New quick chat'
+                                      : 'New chat in folder',
+                                ),
+                              ),
+                            if (onTogglePin != null && !isQuickChat)
+                              PopupMenuItem(
+                                value: 'pin',
+                                child: Text(
+                                  isPinned ? 'Unpin folder' : 'Pin folder',
+                                ),
+                              ),
+                            if (onDeleteFolder != null && summary.chatCount > 0)
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(
+                                  isQuickChat
+                                      ? 'Clear quick chats…'
+                                      : 'Delete folder chats…',
+                                  style: TextStyle(color: p.danger),
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
+                    else
+                      Icon(Icons.chevron_right, size: 16, color: p.tertiary),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -342,7 +544,7 @@ class FolderChatTile extends StatelessWidget {
                     ],
                     Expanded(
                       child: Text(
-                        summary.lastChatTitle,
+                        subtitleText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: p.muted),
@@ -372,8 +574,12 @@ class FolderChatsHeader extends StatelessWidget {
     this.hostName,
     required this.summary,
     required this.now,
+    this.isQuickChat = false,
+    this.isPinned = false,
     required this.onBack,
     this.onNewChat,
+    this.onTogglePin,
+    this.onDeleteFolder,
   });
 
   final String folderName;
@@ -381,8 +587,12 @@ class FolderChatsHeader extends StatelessWidget {
   final String? hostName;
   final FolderChatSummary summary;
   final DateTime now;
+  final bool isQuickChat;
+  final bool isPinned;
   final VoidCallback onBack;
   final VoidCallback? onNewChat;
+  final VoidCallback? onTogglePin;
+  final VoidCallback? onDeleteFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -396,6 +606,9 @@ class FolderChatsHeader extends StatelessWidget {
       else if (summary.lastWorkedMs > 0)
         formatLastWorkedAgo(summary.lastWorkedMs, now),
     ].join(' · ');
+    final hasMenu =
+        (onTogglePin != null && !isQuickChat) ||
+        (onDeleteFolder != null && summary.chatCount > 0);
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 4, 8, 4),
       child: Row(
@@ -410,7 +623,10 @@ class FolderChatsHeader extends StatelessWidget {
           Expanded(
             child: Tooltip(
               message: [
-                if (fullPath.isNotEmpty) fullPath,
+                if (isQuickChat)
+                  'Isolated temporary chats (/tmp/chat-id-…)'
+                else if (fullPath.isNotEmpty)
+                  fullPath,
                 if (hostName != null && hostName!.isNotEmpty) hostName!,
               ].join(' · '),
               child: Column(
@@ -447,11 +663,41 @@ class FolderChatsHeader extends StatelessWidget {
           if (onNewChat != null)
             IconButton(
               key: const ValueKey('folder-new-chat'),
-              tooltip: 'New chat in $folderName',
+              tooltip: isQuickChat
+                  ? 'New quick chat'
+                  : 'New chat in $folderName',
               visualDensity: VisualDensity.compact,
               iconSize: 18,
               icon: const Icon(Icons.add),
               onPressed: onNewChat,
+            ),
+          if (hasMenu)
+            PopupMenuButton<String>(
+              tooltip: 'Manage $folderName',
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              icon: const Icon(Icons.more_vert, size: 18),
+              onSelected: (v) {
+                if (v == 'pin') onTogglePin?.call();
+                if (v == 'delete') onDeleteFolder?.call();
+              },
+              itemBuilder: (_) => [
+                if (onTogglePin != null && !isQuickChat)
+                  PopupMenuItem(
+                    value: 'pin',
+                    child: Text(isPinned ? 'Unpin folder' : 'Pin folder'),
+                  ),
+                if (onDeleteFolder != null && summary.chatCount > 0)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      isQuickChat
+                          ? 'Clear quick chats…'
+                          : 'Delete folder chats…',
+                      style: TextStyle(color: p.danger),
+                    ),
+                  ),
+              ],
             ),
         ],
       ),

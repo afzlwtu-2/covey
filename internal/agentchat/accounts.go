@@ -76,6 +76,8 @@ type Settings struct {
 	Workspaces []string `json:"workspaces,omitempty"`
 	// ProfileGroups are the owner's named profile workspaces (default: Paid Profiles, Free Profiles, Borrowed Profiles).
 	ProfileGroups []string `json:"profile_groups,omitempty"`
+	// PinnedFolders are project folder paths the owner pinned near the top of the Agents list.
+	PinnedFolders []string `json:"pinned_folders,omitempty"`
 	// Failover is the order work moves through when a chat's account hits a usage limit.
 	// Empty means: the same agent's other accounts, then the other agents.
 	Failover []Target `json:"failover,omitempty"`

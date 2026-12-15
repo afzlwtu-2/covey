@@ -4130,7 +4130,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               KeyboardLitBorder(
                 key: const ValueKey('chat-box'),
                 radius: 22,
-                active: focused,
+                active: true,
                 borderColor: p.primary,
                 center: const Offset(0.45, -0.3),
                 builder: (context, plain) => Container(
@@ -4333,7 +4333,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                     padding: const EdgeInsets.only(left: 6),
                                     child: KeyboardLitBorder(
                                       radius: 19,
-                                      active: focused,
+                                      active: true,
                                       borderColor: p.primary,
                                       center: const Offset(0.92, -0.2),
                                       builder: (context, plain) => _roundButton(

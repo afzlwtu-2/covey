@@ -14,6 +14,21 @@ import (
 	"time"
 )
 
+const (
+	// defaultACPSteerAckWait is how long steer() waits to confirm a concurrent session/prompt was
+	// not immediately rejected (e.g. -32603 while waiting for permission or older agy < 1.5.0).
+	defaultACPSteerAckWait = 250 * time.Millisecond
+	// defaultACPSteerIdleTimeout finishes a steered turn when agy's second session/prompt RPC stays
+	// open after the final assistant message finished streaming with no tools or requests open.
+	defaultACPSteerIdleTimeout = 15 * time.Second
+)
+
+var (
+	errSteerUnsupported       = errors.New("agent does not support concurrent ACP steering")
+	errSteerWaitingPermission = errors.New("waiting for a permission or question answer")
+	errSteerNoActiveTurn      = errors.New("no active turn to steer")
+)
+
 type acpDriver struct {
 	m *Manager
 	s *Session
@@ -25,15 +40,27 @@ type acpDriver struct {
 	closed chan struct{}
 	stderr *tailBuffer
 
-	mu        sync.Mutex
-	sessionID string
-	caps      acpCaps
-	config    []acpConfigOption
-	pending   map[string]acpPending // item ID → permission request
-	curText   string                // item ID of the text or thought being streamed
-	curKind   string
-	replaying bool // drop history the agent replays on session/load
-	importing bool // keep it: the chat has no items yet
+	canSteer         bool // override for tests; production enables for agy
+	steerAckWait     time.Duration
+	steerIdleTimeout time.Duration
+
+	mu               sync.Mutex
+	sessionID        string
+	caps             acpCaps
+	config           []acpConfigOption
+	pending          map[string]acpPending // item ID → permission request
+	curText          string                // item ID of the text or thought being streamed
+	curKind          string
+	replaying        bool // drop history the agent replays on session/load
+	importing        bool // keep it: the chat has no items yet
+	inFlight         int
+	turnGen          uint64
+	steered          bool
+	sawPostSteerText bool
+	runningTools     map[string]bool
+	lastNotify       time.Time
+	p1Ended          chan struct{}
+	p1EndedClosed    bool
 }
 
 type acpPending struct {
@@ -90,7 +117,12 @@ type acpSessionResult struct {
 
 func newACPDriver(m *Manager, s *Session, p Provider) *acpDriver {
 	return &acpDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
-		pending: map[string]acpPending{}}
+		pending: map[string]acpPending{}, runningTools: map[string]bool{},
+		steerAckWait: defaultACPSteerAckWait, steerIdleTimeout: defaultACPSteerIdleTimeout}
+}
+
+func (d *acpDriver) supportsConcurrentSteer() bool {
+	return d.canSteer || loginFamily(d.p.ID) == "agy" || strings.HasPrefix(d.p.ID, "agy")
 }
 
 // launchRPC starts an agent process that speaks JSON-RPC on stdio.
@@ -333,54 +365,222 @@ func (d *acpDriver) content(text string) []map[string]any {
 
 func (d *acpDriver) prompt(ctx context.Context, text string) error {
 	d.mu.Lock()
+	d.turnGen++
+	gen := d.turnGen
+	d.inFlight = 1
+	d.steered = false
+	d.sawPostSteerText = false
+	d.curText = ""
+	d.curKind = ""
+	d.runningTools = map[string]bool{}
+	d.lastNotify = time.Now()
+	d.p1Ended = make(chan struct{})
+	d.p1EndedClosed = false
+	d.mu.Unlock()
+	go d.runPromptRPC(gen, text, false, nil)
+	return nil
+}
+
+// steer dispatches a concurrent session/prompt on the same ACP sessionId (agy v1.5.0+),
+// respecting the three wire quirks:
+//  1. Early P1 resolution: keeps streaming/turn alive while P2 is still in flight.
+//  2. Pending permission/question guard: refuses to steer while a request is open so Covey
+//     keeps the message queued until the owner answers (and handles -32603 races).
+//  3. Turn completion tracking: finishes the turn if a steered P2 RPC stays open after
+//     streaming ends with no running tools or pending requests.
+func (d *acpDriver) steer(ctx context.Context, text string) error {
+	if !d.supportsConcurrentSteer() {
+		return errSteerUnsupported
+	}
+	d.mu.Lock()
+	if len(d.pending) > 0 || d.s.openRequests() > 0 || d.s.Info().Status == StatusWaiting {
+		d.mu.Unlock()
+		return errSteerWaitingPermission
+	}
+	if d.inFlight == 0 {
+		d.mu.Unlock()
+		return errSteerNoActiveTurn
+	}
+	gen := d.turnGen
+	d.inFlight++
+	wasSteered := d.steered
+	d.steered = true
+	d.sawPostSteerText = false
+	d.lastNotify = time.Now()
+	early := d.p1Ended
+	d.mu.Unlock()
+
+	immediate := make(chan error, 1)
+	go d.runPromptRPC(gen, text, true, immediate)
+
+	timer := time.NewTimer(d.steerAckWait)
+	defer timer.Stop()
+	select {
+	case err := <-immediate:
+		if err != nil {
+			return err
+		}
+	case <-early:
+		// P1 resolved early right after agy absorbed P2: definitely accepted.
+	case <-timer.C:
+		// Still in flight without immediate -32603 rejection: accepted.
+	case <-ctx.Done():
+	}
+	if !wasSteered {
+		go d.watchSteerIdle(gen)
+	}
+	return nil
+}
+
+func (d *acpDriver) runPromptRPC(gen uint64, text string, isSteer bool, immediate chan<- error) {
+	var res struct {
+		StopReason string `json:"stopReason"`
+		// The turn's tokens, from agents that report them (ACP's unstable usage).
+		Usage *struct {
+			In         int64 `json:"inputTokens"`
+			Out        int64 `json:"outputTokens"`
+			CacheRead  int64 `json:"cachedReadTokens"`
+			CacheWrite int64 `json:"cachedWriteTokens"`
+		} `json:"usage"`
+	}
+	err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
+		"prompt": d.content(text)}, &res)
+	if u := res.Usage; err == nil && u != nil {
+		d.s.update(func(i *Info) {
+			if i.Usage == nil {
+				i.Usage = &Usage{}
+			}
+			i.Usage.InputTokens += u.In
+			i.Usage.OutputTokens += u.Out
+			i.Usage.CacheReadTokens += u.CacheRead
+			i.Usage.CacheWriteTokens += u.CacheWrite
+		})
+	}
+	d.mu.Lock()
+	if d.turnGen != gen {
+		d.mu.Unlock()
+		if immediate != nil {
+			select {
+			case immediate <- nil:
+			default:
+			}
+		}
+		return
+	}
+	if d.inFlight > 0 {
+		d.inFlight--
+	}
+	// If a concurrent steer prompt was rejected while P1 is still running (e.g. -32603
+	// permission race or an older agy < 1.5.0), hand the error back to steer() so Covey
+	// keeps the message queued and never tears down P1.
+	if isSteer && err != nil && d.inFlight > 0 {
+		d.mu.Unlock()
+		if immediate != nil {
+			select {
+			case immediate <- err:
+			default:
+			}
+		}
+		return
+	}
+	if immediate != nil {
+		var immErr error
+		if isSteer && err != nil && !errors.Is(err, errConnClosed) {
+			immErr = err
+		}
+		select {
+		case immediate <- immErr:
+		default:
+		}
+	}
+	// Early P1 resolution: another prompt (P2) is still open, so keep streaming alive and
+	// do not end the turn yet.
+	if d.inFlight > 0 {
+		if d.p1Ended != nil && !d.p1EndedClosed {
+			d.p1EndedClosed = true
+			close(d.p1Ended)
+		}
+		d.mu.Unlock()
+		return
+	}
+	d.turnGen++
+	d.steered = false
+	d.sawPostSteerText = false
+	d.runningTools = map[string]bool{}
+	last, lastKind := d.curText, d.curKind
 	d.curText = ""
 	d.mu.Unlock()
-	go func() {
-		var res struct {
-			StopReason string `json:"stopReason"`
-			// The turn's tokens, from agents that report them (ACP's unstable usage).
-			Usage *struct {
-				In         int64 `json:"inputTokens"`
-				Out        int64 `json:"outputTokens"`
-				CacheRead  int64 `json:"cachedReadTokens"`
-				CacheWrite int64 `json:"cachedWriteTokens"`
-			} `json:"usage"`
-		}
-		err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
-			"prompt": d.content(text)}, &res)
-		if u := res.Usage; err == nil && u != nil {
-			d.s.update(func(i *Info) {
-				if i.Usage == nil {
-					i.Usage = &Usage{}
-				}
-				i.Usage.InputTokens += u.In
-				i.Usage.OutputTokens += u.Out
-				i.Usage.CacheReadTokens += u.CacheRead
-				i.Usage.CacheWriteTokens += u.CacheWrite
-			})
+	msg := ""
+	switch {
+	case errors.Is(err, errConnClosed):
+		return // the exit is reported by the manager
+	case err != nil:
+		msg = err.Error()
+	case lastKind == KindText && acpSignInReply(d.s, last):
+		// Antigravity answers an account it cannot run with this reply instead of an error.
+		msg = "This account is not eligible to run " + d.p.Name + ` (it replied "Verification Required"). ` +
+			"Verify the Google account in a browser, or sign in with another account."
+	case res.StopReason == "refusal":
+		msg = "The agent refused to continue."
+	case res.StopReason == "max_tokens" || res.StopReason == "max_turn_requests":
+		msg = "The agent stopped: " + strings.ReplaceAll(res.StopReason, "_", " ") + "."
+	}
+	d.m.turnDone(d.s, msg)
+}
+
+// watchSteerIdle tracks stream completion for steered agy turns where P2's session/prompt RPC
+// can stay open after the final assistant message finished streaming.
+func (d *acpDriver) watchSteerIdle(gen uint64) {
+	idleTimeout := d.steerIdleTimeout
+	poll := idleTimeout / 4
+	if poll > 2*time.Second {
+		poll = 2 * time.Second
+	}
+	if poll < 10*time.Millisecond {
+		poll = 10 * time.Millisecond
+	}
+	t := time.NewTicker(poll)
+	defer t.Stop()
+	for {
+		select {
+		case <-d.closed:
+			return
+		case <-t.C:
 		}
 		d.mu.Lock()
+		if d.turnGen != gen || d.inFlight == 0 || !d.steered {
+			d.mu.Unlock()
+			return
+		}
+		idle := d.sawPostSteerText &&
+			d.curKind == KindText &&
+			len(d.runningTools) == 0 &&
+			len(d.pending) == 0 &&
+			time.Since(d.lastNotify) >= idleTimeout
+		if !idle {
+			d.mu.Unlock()
+			continue
+		}
+		if d.s.openRequests() > 0 {
+			d.mu.Unlock()
+			continue
+		}
+		d.turnGen++
+		d.inFlight = 0
+		d.steered = false
+		d.sawPostSteerText = false
+		d.runningTools = map[string]bool{}
 		last, lastKind := d.curText, d.curKind
 		d.curText = ""
 		d.mu.Unlock()
 		msg := ""
-		switch {
-		case errors.Is(err, errConnClosed):
-			return // the exit is reported by the manager
-		case err != nil:
-			msg = err.Error()
-		case lastKind == KindText && acpSignInReply(d.s, last):
-			// Antigravity answers an account it cannot run with this reply instead of an error.
+		if lastKind == KindText && acpSignInReply(d.s, last) {
 			msg = "This account is not eligible to run " + d.p.Name + ` (it replied "Verification Required"). ` +
 				"Verify the Google account in a browser, or sign in with another account."
-		case res.StopReason == "refusal":
-			msg = "The agent refused to continue."
-		case res.StopReason == "max_tokens" || res.StopReason == "max_turn_requests":
-			msg = "The agent stopped: " + strings.ReplaceAll(res.StopReason, "_", " ") + "."
 		}
 		d.m.turnDone(d.s, msg)
-	}()
-	return nil
+		return
+	}
 }
 
 // acpSignInReply reports whether the agent's last message is only a sign-in notice.
@@ -664,6 +864,7 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		return
 	}
 	d.mu.Lock()
+	d.lastNotify = time.Now()
 	replaying, importing := d.replaying, d.importing
 	d.mu.Unlock()
 	if replaying && !importing {
@@ -688,6 +889,9 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 				d.mu.Lock()
 			}
 			d.curText, d.curKind = kind+"-"+newID(), kind
+		}
+		if kind == KindText && d.steered && !replaying {
+			d.sawPostSteerText = true
 		}
 		id := d.curText
 		d.mu.Unlock()
@@ -717,6 +921,16 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		if t.Status == "" {
 			t.Status = "running"
 		}
+		d.mu.Lock()
+		if d.runningTools == nil {
+			d.runningTools = map[string]bool{}
+		}
+		if t.Status == "running" {
+			d.runningTools[c.ID] = true
+		} else {
+			delete(d.runningTools, c.ID)
+		}
+		d.mu.Unlock()
 		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
 		if !replaying && t.Status == "running" {
 			d.s.setStatusIfWorking(firstNonEmpty(t.Title, "Working"))

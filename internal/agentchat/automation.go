@@ -298,6 +298,53 @@ func (m *Manager) sendLive(s *Session, q queuedMsg, now bool) {
 	}
 }
 
+// steerQueued flushes queued non-slash messages into a steerer driver once an open
+// permission/question request has been answered and the turn is actively working again.
+func (m *Manager) steerQueued(s *Session) {
+	d := s.driver()
+	if _, gathers := d.(gatherer); gathers {
+		return
+	}
+	st, ok := d.(steerer)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	var take, keep []queuedMsg
+	for _, q := range s.queue {
+		if _, _, slash := slashCommand(q.text); slash {
+			keep = append(keep, q)
+		} else {
+			take = append(take, q)
+		}
+	}
+	if len(take) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.queue = keep
+	n := len(keep)
+	s.mu.Unlock()
+	s.update(func(i *Info) { i.Queued = n })
+	texts := make([]string, 0, len(take))
+	for _, q := range take {
+		texts = append(texts, q.prompt())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := st.steer(ctx, strings.Join(texts, "\n\n")); err != nil {
+		s.mu.Lock()
+		s.queue = append(take, s.queue...)
+		n = len(s.queue)
+		s.mu.Unlock()
+		s.update(func(i *Info) { i.Queued = n })
+		return
+	}
+	for _, q := range take {
+		s.takenIn(q.item)
+	}
+}
+
 // gatherQueued hands the queued messages (not slash commands) to a gatherer; its driver calls
 // it when the running turn starts a tool call.
 func (m *Manager) gatherQueued(s *Session) {
