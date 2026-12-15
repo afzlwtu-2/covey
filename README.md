@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.55
+
+- Fixed the **Wake** (`⚡`) icon showing on Linux laptops and already-online peers: Home and Devices now show `⚡` only for sleeping/unreachable Android phones and a clean **Refresh** (`↻`) icon for Linux/desktop peers and live devices.
+- Moved all **Covey keyboard settings** (layout, sizing, haptics, sound, voice typing, decoration, and key/gesture mappings) to **Global Settings → Keyboard** and enabled the **Settings gear** (`↘`) on the `123+` key in every text box app-wide.
+- Fixed per-process traffic visibility across **Terminal**, **Agent chats**, **Covey app**, and **Covey VPN / process proxy** gateway modes (non-root PID resolution + live/recent gateway flow tracking, `bytes_acked` support, Linux `covey-net-*.scope` & agent children, and live active process lists in both **Process network** and **Terminal traffic**).
+- Kept **Last handshake** fresh while actively viewing a hosted chat stream via inbound mTLS contact heartbeats and live open `peerlink` tracking.
+
 ## What's new in 0.2.54
 
 - Replaced the **Agents** tab with **Projects** across mobile and desktop: each device lists all projects under `~/@Projects` (merged cleanly with existing chat folders) and recognizes `@`-prefixed directories inside `~/@Projects` (such as `@Firmawares` or `gymfi/@BE`) as workspaces containing monorepos and subdirectories.

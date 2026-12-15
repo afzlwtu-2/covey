@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.55
+
+- Fixed the Wake bolt icon appearing on Linux laptops and already-online devices: Home Quick terminals and the Devices tab now show the Wake bolt only for sleeping or unreachable Android phones, and a plain Refresh icon for Linux/desktop peers and live devices.
+- Moved all Covey keyboard settings (layout, row height, corner flicks, haptics, sound, voice typing, keyboard decoration, and gesture mappings) into Global Settings → Keyboard (with a direct link from Terminal settings), and added the bottom-right Settings gear icon to the 123+ key across every text box in the app.
+- Fixed per-process traffic visibility across Terminal, agent chats, Covey app, and unified gateway modes: Covey VPN and the local process proxy now resolve local PIDs and track live/recent per-process flows without root, Android parses bytes_acked alongside bytes_sent with a non-root /proc socket fallback, Linux includes covey-net-*.scope and agent child processes, and both Process network and Terminal traffic display active processes and Covey app processes live.
+- Fixed stale "Last handshake" timestamps while actively streaming a hosted chat: inbound authenticated requests and live open peer links now keep peer contact timestamps fresh.
+
 ## 0.2.54
 
 - Replaced the Agents tab with Projects across mobile and desktop: every device now lists all projects under ~/@Projects (merged cleanly with chat folders without duplicates) and treats any @-prefixed folder inside ~/@Projects (such as @Firmawares or gymfi/@BE) as a workspace filter holding its monorepos and directories.
