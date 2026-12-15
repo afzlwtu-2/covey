@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.46
+
+- Added a top-pinned **Quick Chat** folder creating isolated `/tmp/chat-id-xxxxxxx` (and Termux `$PREFIX/tmp/chat-id-xxxxxxx`) chats while purging legacy `$HOME` chats, added pin/manage controls for project folders, kept working folders and active chats stably promoted above idle ones on the Agents tab, added concurrent `agy acp` mid-turn steering (v1.5.0+), and added a **Static color** keyboard decoration mode with custom color picking that also lights the composer, terminal window, and text boxes across every screen.
+
 ## What's new in 0.2.45
 
 - Paired phones are now woken strictly **on demand**: stopped desktop `toolupdate` background LAN/relay peer scans, Home/Devices automatic 45-second LAN+relay probes, Home Quick Chats polling of idle phones, remote limits long-polls, and unfocused/idle remote chat streams and stats polls so phones stay in Android deep Doze until you actively interact with them.

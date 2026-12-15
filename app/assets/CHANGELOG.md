@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.46
+
+- Added a **Quick Chat** folder always pinned at the top of the Agents tab that starts anonymous chats in isolated `/tmp/chat-id-xxxxxxx` (or Termux `$PREFIX/tmp/chat-id-xxxxxxx`) folders with `0750` permissions, automatically deletes legacy chats rooted directly in `$HOME` / Termux home, and lets you pin, unpin, and delete other folders' chats from the folder menu.
+- Fixed working folders (such as `covey`) falling back to their original creation position on the Agents tab: folders with any `working`, `starting`, or `waiting` chat now stay stably promoted right below Quick Chat and pinned folders even when not currently open, and active chats stay at the top inside each folder.
+- Implemented concurrent ACP `session/prompt` mid-turn steering for Antigravity (`agy` v1.5.0+), handling early `P1` resolution while `P2` streams, queueing while a permission or question prompt is open and flushing on answer, and idle turn completion when a steered `P2` RPC stays open.
+- Added a **Static color** keyboard decoration mode with preset swatches and a custom RGB/hex color picker (zero animation overhead), and extended active keyboard decorations to light the agent chat composer, Send button, terminal window border, and standard text boxes across every screen even when the on-screen keyboard is closed.
+
 ## 0.2.45
 
 - Fixed the laptop keeping paired phones awake on LAN or waking sleeping phones via `covey-relay` FCM in the background: removed `toolupdate`'s periodic 15-minute peer scan and `learnLANViaRelay` fallback on desktop, made Home/Devices status probing strictly on demand (pull-to-refresh or opening a device), stopped Home Quick Chats from polling idle remote phones, stopped `ChatList` from long-polling remote device limits or polling uncached/idle phones on startup, and paused remote chat event streams, `/system` stats polling, and `DeviceDetail` route checks once the owner steps away or unfocuses Covey.
