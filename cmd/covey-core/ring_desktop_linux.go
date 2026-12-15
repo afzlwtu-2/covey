@@ -20,6 +20,24 @@ var desktopRinging struct {
 	notify uint32
 }
 
+// stopDesktopRingByNotif stops an active Find/ring alarm when its desktop notification is
+// dismissed or clicked.
+func stopDesktopRingByNotif(id uint32) bool {
+	desktopRinging.Lock()
+	if id == 0 || desktopRinging.notify != id {
+		desktopRinging.Unlock()
+		return false
+	}
+	stop := desktopRinging.stop
+	desktopRinging.stop = nil
+	desktopRinging.notify = 0
+	desktopRinging.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return true
+}
+
 func desktopRing(e ring.Event) {
 	desktopRinging.Lock()
 	if desktopRinging.stop != nil {
@@ -27,12 +45,12 @@ func desktopRing(e ring.Event) {
 		desktopRinging.stop = nil
 	}
 	prev := desktopRinging.notify
+	desktopRinging.notify = 0
 	desktopRinging.Unlock()
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := desktopConn()
 	if err != nil {
 		return
 	}
-	defer conn.Close()
 	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
 	if e.Mode == ring.ModeStop {
 		if prev != 0 {
@@ -44,12 +62,14 @@ func desktopRing(e ring.Event) {
 	spoken := e.Mode == ring.ModeSpeak && speakDesktop(e.Message)
 	urgency := byte(1)
 	timeout := int32(15000)
+	var actions []string
 	if e.Mode == ring.ModeRing {
 		urgency, timeout = 2, 0
+		actions = []string{"stop", "Stop"}
 	}
 	var id uint32
 	_ = obj.Call("org.freedesktop.Notifications.Notify", 0, "Covey", prev, "covey", title, body,
-		[]string{}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}, timeout).Store(&id)
+		actions, map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}, timeout).Store(&id)
 	sound := "message-new-instant"
 	if e.Mode == ring.ModeRing {
 		sound = "alarm-clock-elapsed"
@@ -60,9 +80,24 @@ func desktopRing(e ring.Event) {
 	desktopRinging.Lock()
 	desktopRinging.stop, desktopRinging.notify = cancel, id
 	desktopRinging.Unlock()
-	defer cancel()
+	defer func() {
+		cancel()
+		desktopRinging.Lock()
+		if desktopRinging.notify == id {
+			desktopRinging.stop = nil
+		}
+		desktopRinging.Unlock()
+	}()
 	if sound == "" {
 		return
+	}
+	if e.Mode == ring.ModeRing {
+		go watchDesktopKeyPress(ctx, func() {
+			cancel()
+			if id != 0 {
+				_ = obj.Call("org.freedesktop.Notifications.CloseNotification", 0, id).Err
+			}
+		})
 	}
 	for {
 		if exec.CommandContext(ctx, "canberra-gtk-play", "--id", sound, "--description", "Covey").Run() != nil {

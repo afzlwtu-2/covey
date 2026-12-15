@@ -932,7 +932,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
     }
     return <String>[];
   }();
-  late bool loop = widget.info['loop'] == true;
+  late bool failover =
+      widget.info['failover'] == true || order.length > 1 || fallback != null;
 
   bool get _needsContinue =>
       widget.info['status'] == 'error' ||
@@ -986,7 +987,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
   }
 
   Map<String, dynamic> _saveResult() {
-    final out = <String, dynamic>{'plan': _plan(), 'loop': loop};
+    final out = <String, dynamic>{'plan': _plan(), 'failover': failover};
     // If the user changed the running sign-in's model or effort while keeping it in the plan,
     // apply that change to the live chat as well.
     if (order.contains(_current)) {
@@ -1011,6 +1012,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
         order.remove(k);
       } else {
         order.add(k);
+        if (order.length > 1) failover = true;
       }
     });
   }
@@ -1307,11 +1309,13 @@ class _SigninsSheetState extends State<SigninsSheet> {
         ),
       ],
       SwitchListTile(
-        key: const ValueKey('signins-loop'),
-        value: loop,
-        onChanged: (v) => setState(() => loop = v),
-        title: const Text('Loop'),
-        subtitle: const Text('Keep the work going on the next sign-in'),
+        key: const ValueKey('signins-failover'),
+        value: failover,
+        onChanged: (v) => setState(() => failover = v),
+        title: const Text('Auto-switch at usage limits'),
+        subtitle: const Text(
+          'Switch to the next ticked sign-in or wait for quota refresh automatically (even when Loop is off)',
+        ),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),

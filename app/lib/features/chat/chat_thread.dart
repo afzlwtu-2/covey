@@ -1700,13 +1700,26 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               child: AgentsPill(label: statusLabel, color: statusColor),
             ),
           if (!narrow) ?_linkChip(),
-          if (!narrow)
-            IconButton(
-              key: const ValueKey('chat-context'),
-              tooltip: 'Instruction files, MCP servers and tools',
-              icon: const Icon(Icons.menu_book_outlined, size: 20),
-              onPressed: () => unawaited(_openContext(0)),
+          IconButton(
+            key: const ValueKey('chat-alerts-btn'),
+            tooltip: 'Alerts for this chat',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              _alertsSubscribed(info)
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_off_outlined,
+              size: 20,
+              color: _alertsSubscribed(info) ? p.primary : p.muted,
             ),
+            onPressed: () => unawaited(_openAlerts()),
+          ),
+          IconButton(
+            key: const ValueKey('chat-context'),
+            tooltip: 'Instruction files, MCP servers and tools',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.menu_book_outlined, size: 20),
+            onPressed: () => unawaited(_openContext(0)),
+          ),
           IconButton(
             key: const ValueKey('chat-focus'),
             tooltip: chatFocusMode.value
@@ -1737,26 +1750,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ],
               _menuItem(
                 p,
-                'instructions',
-                Icons.menu_book_outlined,
-                'Instruction files',
-              ),
-              _menuItem(
-                p,
-                'mcp',
-                Icons.extension_outlined,
-                'MCP servers and tools',
-              ),
-              _menuItem(p, 'usage', Icons.speed, 'Usage and limits'),
-              _menuItem(
-                p,
-                'alerts',
-                Icons.notifications_outlined,
-                'Alerts for this chat',
-              ),
-
-              _menuItem(
-                p,
                 'hub',
                 info['hub_unlocked'] == true
                     ? Icons.lock_outline
@@ -1765,13 +1758,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ? 'Lock credentials for this chat'
                     : 'Unlock credentials for this chat',
               ),
-              const PopupMenuDivider(),
-              if (liveVoiceSupported)
+              if (liveVoiceSupported && _live != null)
                 _menuItem(
                   p,
                   'live',
                   Icons.graphic_eq,
-                  _live == null ? 'Live: talk hands-free' : 'End Live mode',
+                  'End Live mode',
                 ),
               _menuItem(
                 p,
@@ -1779,28 +1771,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 Icons.record_voice_over_outlined,
                 'Read replies aloud',
                 state: ReadAloud.instance.config.value.chats ? 'on' : 'off',
-              ),
-              const PopupMenuDivider(),
-              _menuItem(
-                p,
-                'loop',
-                Icons.all_inclusive,
-                'Loop…',
-                state: info['loop'] == true ? 'on' : 'off',
-              ),
-              _menuItem(
-                p,
-                'retry',
-                Icons.autorenew,
-                'On errors…',
-                state: _retryState(info),
-              ),
-              _menuItem(
-                p,
-                'signins',
-                Icons.manage_accounts_outlined,
-                'Switch or manage sign-ins…',
-                state: _signinState(info),
               ),
               _menuItem(
                 p,
@@ -1810,13 +1780,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 state: '${info['workspace'] ?? ''}'.isEmpty
                     ? null
                     : '${info['workspace']}',
-              ),
-              _menuItem(
-                p,
-                'failover',
-                Icons.swap_horiz,
-                'Fail over at usage limits',
-                state: info['failover'] == true ? 'on' : 'off',
               ),
               const PopupMenuDivider(),
               _menuItem(
@@ -1890,6 +1853,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ],
     ),
   );
+
+  /// Whether this device currently receives alerts for this chat.
+  bool _alertsSubscribed(Map info) {
+    final me = widget.selfId ?? '';
+    if (info['alerts_set'] == true) {
+      final list = (info['alerts_to'] as List?) ?? const [];
+      return me.isNotEmpty ? list.contains(me) : list.isNotEmpty;
+    }
+    return t.host == null || (me.isNotEmpty && '${info['origin'] ?? ''}' == me);
+  }
 
   /// Sign-ins in short: how many take turns, else the one the chat runs on.
   String _signinState(Map info) {
@@ -2008,13 +1981,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
     if (chosen == null || !mounted) return;
     await _configure({'workspace': chosen});
-  }
-
-  /// Retries in short: "6×", "off", or "retrying" while one waits.
-  String _retryState(Map info) {
-    if (((info['retrying'] as num?)?.toInt() ?? 0) > 0) return 'retrying';
-    final n = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
-    return n == 0 ? 'off' : '$n×';
   }
 
   /// The route this device reaches the chat's device by (LAN, Tailscale, Relay…), as Terminal
@@ -4055,8 +4021,30 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ? null
               : () => unawaited(_pickModel(models, model, effort)),
         );
+        final enrolledCount =
+            (((info['plan'] as Map?)?['targets'] as List?) ?? const []).length;
+        final failoverOn = info['failover'] == true || enrolledCount > 1;
+        final hasGauge = _usageGauge(p, wide: wide) != null;
         final settings = [
           if (wide) modelChip,
+          _chip(
+            p,
+            key: const ValueKey('pill-signins'),
+            icon: Icons.manage_accounts_outlined,
+            label: _signinState(info),
+            tooltip: 'Switch or manage sign-ins (${_signinState(info)})',
+            color: (enrolledCount > 1 || failoverOn) ? p.primary : null,
+            onTap: () => unawaited(_pickSignins()),
+          ),
+          if (!hasGauge)
+            _chip(
+              p,
+              key: const ValueKey('chat-usage'),
+              icon: Icons.speed,
+              label: wide ? 'Usage' : null,
+              tooltip: 'Usage and limits',
+              onTap: () => unawaited(_openUsageCard()),
+            ),
           // Permissions are chosen when the chat starts or with /permissions, not from
           // a button; full access stays visible.
           if (yolo)
@@ -4225,10 +4213,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                   const SizedBox(width: 6),
                                   ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      maxWidth: (c.maxWidth - 88.0).clamp(
-                                        120.0,
-                                        c.maxWidth,
-                                      ),
+                                      maxWidth: (c.maxWidth - 88.0)
+                                          .clamp(0.0, c.maxWidth)
+                                          .toDouble(),
                                     ),
                                     child: SingleChildScrollView(
                                       scrollDirection: Axis.horizontal,

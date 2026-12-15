@@ -581,6 +581,16 @@ func (s *Session) turnStats() (tools int, last string) {
 	return tools, last
 }
 
+// hasAutoSwitch reports whether a chat should automatically switch sign-ins and wait for
+// quota refresh on usage limits (controlled by Switch or manage sign-ins / Failover,
+// independent of Loop mode).
+func hasAutoSwitch(info Info) bool {
+	if info.Failover {
+		return true
+	}
+	return info.Plan != nil && (len(info.Plan.Targets) > 1 || info.Plan.Fallback != nil)
+}
+
 // afterTurn runs loop mode and failover once a turn ends. It returns true when it started
 // something (a queued message, a continue or a failover).
 func (m *Manager) afterTurn(s *Session, errText string) {
@@ -604,11 +614,12 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 	if errText == "" {
 		s.retriesDone()
 	}
-	if isLimitError(errText) {
+	_, limFull := limitFull(info.Limits)
+	if isLimitError(errText) || (errText != "" && !cancelled && limFull) {
 		m.limitReached(s, errText)
 		return
 	}
-	if info.Failover && !cancelled && signInError(errText) {
+	if hasAutoSwitch(info) && !cancelled && signInError(errText) {
 		m.signInFailed(s, errText)
 		return
 	}
@@ -819,7 +830,8 @@ func (m *Manager) LoopDone(id, reason string) (Info, error) {
 	return s.Info(), nil
 }
 
-// limitReached handles a usage limit: failover when the chat allows it, otherwise stop the loop.
+// limitReached handles a usage limit: automatic sign-in switching and quota-refresh waiting
+// belong to Switch or manage sign-ins / Failover and run even when Loop mode is off.
 func (m *Manager) limitReached(s *Session, why string) {
 	info := s.Info()
 	m.quotaMu.Lock()
@@ -828,7 +840,8 @@ func (m *Manager) limitReached(s *Session, why string) {
 	}
 	m.limitHits[accountKey(info.Provider, info.Account)] = time.Now().Unix()
 	m.quotaMu.Unlock()
-	if !info.Failover {
+	autoSwitch := hasAutoSwitch(info)
+	if !autoSwitch {
 		if info.Loop {
 			m.waitForQuota(s, why)
 		} else {
@@ -838,12 +851,9 @@ func (m *Manager) limitReached(s *Session, why string) {
 	}
 	next, err := m.failover(s, why, failLimit)
 	if err != nil {
-		if info.Loop {
-			m.waitForQuota(s, why+"; no other account or agent is free: "+err.Error())
-		} else {
-			m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": usage limit reached",
-				Body: "No other account or agent is free: " + clipN(err.Error(), 200), Chat: &info})
-		}
+		// All enrolled sign-ins are at their limit: wait and re-check quota automatically even
+		// when Loop mode is off, since quota auto-refresh belongs to sign-in management.
+		m.waitForQuota(s, why+"; no other account or agent is free: "+err.Error())
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + " hit its limit",
@@ -862,7 +872,13 @@ func (m *Manager) signInFailed(s *Session, why string) {
 	m.quotaMu.Unlock()
 	next, err := m.failover(s, why, failSignIn)
 	if err != nil {
-		m.pauseLoop(s, "This account cannot sign in and no other account or agent is free: "+err.Error(), retryAlert(info))
+		msg := "This account cannot sign in and no other account or agent is free: " + err.Error()
+		if info.Loop {
+			m.pauseLoop(s, msg, retryAlert(info))
+		} else {
+			s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: msg})
+			m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + accountSuffix(info.Account) + " cannot sign in", Body: clipN(msg, 200), Chat: &info})
+		}
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + accountSuffix(info.Account) + " cannot sign in",

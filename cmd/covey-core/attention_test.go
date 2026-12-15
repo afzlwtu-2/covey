@@ -48,3 +48,60 @@ func TestDesktopAlertClearsAttentionWithoutDBus(t *testing.T) {
 		t.Fatalf("after done: %+v", l)
 	}
 }
+
+func TestNotificationDismissStopsAlarmAndClearsAttention(t *testing.T) {
+	state := t.TempDir()
+	key := "|chat-loop"
+	_ = attentionAdd(state, key, attentionEntry{Title: "Loop stopped", Page: "chat:|chat-loop", At: time.Now().UnixMilli()})
+	chimeStopped := false
+	ringStopped := false
+
+	desktopMu.Lock()
+	desktopIDs[key] = 77
+	desktopNotifs[77] = desktopNotif{state: state, key: key, page: "chat:|chat-loop", kind: alerts.KindAttention}
+	desktopChimeCancel = func() { chimeStopped = true }
+	desktopMu.Unlock()
+
+	// Dismissing the notification (reason=2) stops the repeating chime and clears attention.json.
+	handleDesktopNotifSignal(nil, "org.freedesktop.Notifications.NotificationClosed", 77, 2, "")
+	if !chimeStopped {
+		t.Fatal("expected NotificationClosed to stop active desktop chime")
+	}
+	if l := attentionList(state); len(l) != 0 {
+		t.Fatalf("expected attention cleared on notification dismiss, got %+v", l)
+	}
+
+	// Dismissing a ring notification stops desktopRing immediately.
+	desktopRinging.Lock()
+	desktopRinging.notify = 88
+	desktopRinging.stop = func() { ringStopped = true }
+	desktopRinging.Unlock()
+	handleDesktopNotifSignal(nil, "org.freedesktop.Notifications.NotificationClosed", 88, 2, "")
+	if !ringStopped {
+		t.Fatal("expected NotificationClosed to stop active desktop ring")
+	}
+
+	// Passive timeout expiry (reason=1) on a question keeps the waiting badge until answered or dismissed.
+	qKey := "|chat-q"
+	_ = attentionAdd(state, qKey, attentionEntry{Title: "Question", Page: "chat:|chat-q", At: time.Now().UnixMilli()})
+	desktopMu.Lock()
+	desktopIDs[qKey] = 99
+	desktopNotifs[99] = desktopNotif{state: state, key: qKey, page: "chat:|chat-q", kind: alerts.KindQuestion}
+	desktopMu.Unlock()
+	handleDesktopNotifSignal(nil, "org.freedesktop.Notifications.NotificationClosed", 99, 1, "")
+	if l := attentionList(state); len(l) != 1 || l[0].Key != qKey {
+		t.Fatalf("expected passive timeout on question to keep attention badge, got %+v", l)
+	}
+}
+
+func TestParseKeyboardInterruptCount(t *testing.T) {
+	sample := []byte("" +
+		"           CPU0       CPU1       CPU2\n" +
+		"   0:        10          0          0   IO-APIC   2-edge      timer\n" +
+		"   1:         5       1000         20   IR-IO-APIC 1-edge     i8042\n" +
+		"  12:         0        300          0   IR-IO-APIC 12-edge    i8042\n")
+	got, ok := parseKeyboardInterruptCount(sample)
+	if !ok || got != 1325 {
+		t.Fatalf("parseKeyboardInterruptCount = (%d, %v), want (1325, true)", got, ok)
+	}
+}

@@ -923,7 +923,7 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.mu.Unlock()
 	// A loop that goes on, a queued message or a failover is not the end of the work.
 	// A service error that Covey retries alerts only once the retries run out.
-	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
+	quiet := s.quiet || queued || (info.Loop && errText == "") || (hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {
@@ -1017,7 +1017,12 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		}
 	}
 	if req.Failover != nil {
-		s.update(func(i *Info) { i.Failover = *req.Failover })
+		s.update(func(i *Info) {
+			i.Failover = *req.Failover
+			if !*req.Failover && !i.Loop && !hasAutoSwitch(*i) {
+				i.QuotaWait, i.QuotaWhy = 0, ""
+			}
+		})
 	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		s.update(func(i *Info) { i.Title = strings.TrimSpace(*req.Title) })
@@ -1076,7 +1081,7 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		s.mu.Unlock()
 		s.update(func(i *Info) {
 			i.Loop, i.LoopNote = *req.Loop, ""
-			if !*req.Loop {
+			if !*req.Loop && !hasAutoSwitch(*i) {
 				i.QuotaWait, i.QuotaWhy = 0, ""
 			}
 		})

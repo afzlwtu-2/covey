@@ -182,6 +182,7 @@ List<T> orderFolderChats<T>(
 /// Aggregated timing and status summary for one project folder's chats.
 class FolderChatSummary {
   const FolderChatSummary({
+    this.lastChat,
     required this.lastChatTitle,
     required this.lastChatProvider,
     required this.lastChatWorking,
@@ -194,6 +195,7 @@ class FolderChatSummary {
     required this.chatCount,
   });
 
+  final Map<String, dynamic>? lastChat;
   final String lastChatTitle;
   final String lastChatProvider;
   final bool lastChatWorking;
@@ -248,6 +250,7 @@ class FolderChatSummary {
     }
     final rawTitle = '${last['title'] ?? ''}'.trim();
     return FolderChatSummary(
+      lastChat: last,
       lastChatTitle: rawTitle.isEmpty ? 'New chat' : rawTitle,
       lastChatProvider: '${last['provider'] ?? ''}',
       lastChatWorking:
@@ -277,6 +280,7 @@ class FolderChatTile extends StatelessWidget {
   const FolderChatTile({
     super.key,
     required this.tileKey,
+    this.openListKey,
     required this.folderName,
     required this.fullPath,
     this.hostName,
@@ -286,12 +290,14 @@ class FolderChatTile extends StatelessWidget {
     this.isQuickChat = false,
     this.isPinned = false,
     required this.onTap,
+    this.onOpenList,
     this.onNewChat,
     this.onTogglePin,
     this.onDeleteFolder,
   });
 
   final Key tileKey;
+  final Key? openListKey;
   final String folderName;
   final String fullPath;
   final String? hostName;
@@ -301,6 +307,7 @@ class FolderChatTile extends StatelessWidget {
   final bool isQuickChat;
   final bool isPinned;
   final VoidCallback onTap;
+  final VoidCallback? onOpenList;
   final VoidCallback? onNewChat;
   final VoidCallback? onTogglePin;
   final VoidCallback? onDeleteFolder;
@@ -476,7 +483,7 @@ class FolderChatTile extends StatelessWidget {
                             : 'New chat in $folderName',
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints.tightFor(
-                          width: 32,
+                          width: 28,
                           height: 32,
                         ),
                         padding: EdgeInsets.zero,
@@ -486,7 +493,7 @@ class FolderChatTile extends StatelessWidget {
                       ),
                     if (hasMenu)
                       SizedBox(
-                        width: 30,
+                        width: 28,
                         height: 32,
                         child: PopupMenuButton<String>(
                           tooltip: 'Manage $folderName',
@@ -527,9 +534,21 @@ class FolderChatTile extends StatelessWidget {
                               ),
                           ],
                         ),
-                      )
-                    else
-                      Icon(Icons.chevron_right, size: 16, color: p.tertiary),
+                      ),
+                    if (onOpenList != null)
+                      IconButton(
+                        key: openListKey,
+                        tooltip: 'Show chats in $folderName',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        iconSize: 18,
+                        icon: Icon(Icons.chevron_right, color: p.muted),
+                        onPressed: onOpenList,
+                      ),
                   ],
                 ),
                 const SizedBox(height: 3),

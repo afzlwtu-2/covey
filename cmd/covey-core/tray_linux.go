@@ -263,9 +263,11 @@ func runTray(state, self, app string) error {
 		return err
 	}
 	defer t.tray.Close()
-	// A click opens the newest chat waiting for the owner, else Covey.
+	// A click opens the newest chat waiting for the owner (and acknowledges its tray badge), else Covey.
 	t.tray.OnActivate = func() {
 		if w := attentionList(t.state); len(w) > 0 && w[0].Page != "" {
+			_ = attentionRemove(t.state, w[0].Key)
+			go t.refresh()
 			t.openApp(w[0].Page)
 			return
 		}
@@ -466,8 +468,13 @@ func (t *trayApp) menu(m trayModel) []*linuxtray.Item {
 				Icon: "dialog-information", OnClick: func() { t.openApp("agents") }})
 			break
 		}
-		items = append(items, &linuxtray.Item{Label: "Needs you: " + clipLabel(w.Title, 60), Icon: "dialog-information",
-			OnClick: func() { t.openApp(w.Page) }})
+		entry := w
+		items = append(items, &linuxtray.Item{Label: "Needs you: " + clipLabel(entry.Title, 60), Icon: "dialog-information",
+			OnClick: func() {
+				_ = attentionRemove(t.state, entry.Key)
+				go t.refresh()
+				t.openApp(entry.Page)
+			}})
 	}
 	if len(m.waiting) > 0 {
 		items = append(items, linuxtray.Separator())

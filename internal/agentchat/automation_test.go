@@ -632,3 +632,81 @@ func TestLimitResetAt(t *testing.T) {
 		t.Fatalf("no reset named, got %d", got)
 	}
 }
+
+func TestNonLoopEnrolledSigninsAutoSwitchAndWaitForQuota(t *testing.T) {
+	// 1. With Loop mode OFF and 2 enrolled sign-ins in Plan, hitting a usage limit switches
+	// automatically to the second enrolled sign-in and continues.
+	m, _ := newTestManager(t)
+	plan := &Plan{Targets: []Target{{Provider: "claude"}, {Provider: "codex"}}}
+	info, err := m.Create(CreateRequest{
+		Provider: "claude",
+		Cwd:      t.TempDir(),
+		Prompt:   "hello",
+		Loop:     false,
+		Plan:     plan,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusWaiting && i.NativeID != "" })
+	s, err := m.Get(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.afterTurn(s, "You've hit your 5-hour usage limit")
+	switched := s.Info().Next
+	if switched == "" {
+		t.Fatalf("expected non-loop chat with 2 enrolled sign-ins to auto-switch on limit, got %#v", s.Info())
+	}
+	next, err := m.Get(switched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Info().Provider != "codex" || next.Info().Loop {
+		t.Fatalf("expected switched non-loop chat on codex, got %#v", next.Info())
+	}
+	_ = m.Stop(switched)
+
+	// 2. When ALL enrolled sign-ins are at their limit with Loop mode OFF, Covey waits for
+	// quota refresh and quotaTick automatically resumes on the first sign-in with quota again.
+	m2, _ := newTestManager(t)
+	info2, err := m2.Create(CreateRequest{
+		Provider: "claude",
+		Cwd:      t.TempDir(),
+		Prompt:   "hello",
+		Loop:     false,
+		Plan:     plan,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m2, info2.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusWaiting && i.NativeID != "" })
+	_ = m2.Stop(info2.ID)
+	waitFor(t, m2, info2.ID, "stopped", func(i Info, _ []Item) bool { return !i.busy() && i.Status != StatusStarting })
+	now := time.Now().Unix()
+	m2.quotaMu.Lock()
+	m2.quotas[accountKey("claude", "")] = Quota{Provider: "claude", Updated: now, Limits: []Limit{{Window: "5h", UsedPercent: 100, ResetsAt: now + 3600}}}
+	m2.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: now, Limits: []Limit{{Window: "5h", UsedPercent: 100, ResetsAt: now + 3600}}}
+	m2.quotaMu.Unlock()
+	s2, _ := m2.Get(info2.ID)
+	m2.afterTurn(s2, "You've hit your 5-hour usage limit")
+	if s2.Info().QuotaWait == 0 {
+		t.Fatalf("expected non-loop chat with full enrolled sign-ins to wait for quota, got %#v", s2.Info())
+	}
+	// Once codex quota refreshes, quotaTick switches automatically even though Loop is false.
+	m2.quotaMu.Lock()
+	m2.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: time.Now().Unix(), Limits: []Limit{{Window: "5h", UsedPercent: 10, ResetsAt: now + 3600}}}
+	m2.quotaMu.Unlock()
+	m2.quotaTick()
+	if s2.Info().Next == "" {
+		t.Fatalf("expected quotaTick to resume non-loop chat on freed sign-in, got %#v", s2.Info())
+	}
+	next2, err := m2.Get(s2.Info().Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next2.Info().Provider != "codex" {
+		t.Fatalf("expected resumed chat on codex, got %#v", next2.Info())
+	}
+	_ = m2.Stop(next2.Info().ID)
+}

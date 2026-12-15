@@ -47,7 +47,7 @@ func (m *Manager) runQuotaWatch(ctx context.Context) {
 	}
 }
 
-// quotaTick runs one check of every looping chat that waits for quota or runs on a fallback.
+// quotaTick runs one check of every chat waiting for quota or running on a plan fallback.
 func (m *Manager) quotaTick() {
 	m.mu.Lock()
 	list := make([]*Session, 0, len(m.sessions))
@@ -57,7 +57,7 @@ func (m *Manager) quotaTick() {
 	m.mu.Unlock()
 	for _, s := range list {
 		info := s.Info()
-		if !info.Loop || info.Next != "" {
+		if info.Next != "" {
 			if info.QuotaWait != 0 {
 				s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" })
 			}
@@ -65,16 +65,20 @@ func (m *Manager) quotaTick() {
 		}
 		switch {
 		case info.QuotaWait != 0:
-			m.quotaRecheck(s)
-		case info.Plan != nil && isFallback(info.Plan, Target{Provider: info.Provider, Account: info.Account}):
+			if info.Loop || hasAutoSwitch(info) {
+				m.quotaRecheck(s)
+			} else {
+				s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" })
+			}
+		case info.Plan != nil && isFallback(info.Plan, Target{Provider: info.Provider, Account: info.Account}) && (info.Loop || info.busy()):
 			m.fallbackRecheck(s)
 		}
 	}
 }
 
-// waitForQuota keeps a looping chat's loop on when every agent it may use is at its limit:
-// the chat waits, and the watcher continues it on the first agent whose 5-hour and weekly
-// windows both have room again.
+// waitForQuota pauses a chat when every agent it may use is at its limit: the chat waits
+// (whether Loop mode is on or off when sign-in auto-switching is enabled), and the watcher
+// continues it on the first agent whose 5-hour and weekly windows both have room again.
 func (m *Manager) waitForQuota(s *Session, why string) {
 	first := s.Info().QuotaWait == 0
 	s.update(func(i *Info) {
@@ -84,8 +88,12 @@ func (m *Manager) waitForQuota(s *Session, why string) {
 		return
 	}
 	info := s.Info()
-	text := "Usage limit reached (" + clipN(why, 200) + "). The loop waits: Covey checks the 5-hour and weekly limits every " +
-		pollText() + " and continues on the first agent with room in both."
+	text := "Usage limit reached (" + clipN(why, 200) + "). Covey checks the 5-hour and weekly limits every " +
+		pollText() + " and continues on the first sign-in with room in both."
+	if info.Loop {
+		text = "Usage limit reached (" + clipN(why, 200) + "). The loop waits: Covey checks the 5-hour and weekly limits every " +
+			pollText() + " and continues on the first agent with room in both."
+	}
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
 	m.notify(Notice{Kind: NoticeLoop, Title: "Waiting for quota · " + info.ProviderName + ": " + info.Title, Body: clipN(why, 200), Chat: &info})
 }
@@ -125,7 +133,7 @@ func (s *Session) endMove() {
 // the plan or failover order (this agent first when there is no plan); without, only itself.
 func (m *Manager) quotaCandidates(info Info) []Target {
 	here := Target{Provider: info.Provider, Account: info.Account, Model: info.Model, Effort: info.Effort}
-	if !info.Failover {
+	if !hasAutoSwitch(info) {
 		return []Target{here}
 	}
 	order := m.failoverOrder(info)

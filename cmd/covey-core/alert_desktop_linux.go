@@ -4,9 +4,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,14 +20,77 @@ import (
 	"covey/internal/chime"
 )
 
+type desktopNotif struct {
+	state string
+	key   string
+	page  string
+	kind  string
+}
+
 var (
-	desktopMu    sync.Mutex
-	desktopIDs   = map[string]uint32{} // chat → the notification showing it
-	desktopPages = map[uint32]string{} // notification → the Covey page a click opens
-	desktopBus   *dbus.Conn            // kept open so clicks on its notifications arrive
+	desktopMu          sync.Mutex
+	desktopIDs         = map[string]uint32{}       // chat → the notification showing it
+	desktopNotifs      = map[uint32]desktopNotif{} // notification → metadata for close/click
+	desktopBus         *dbus.Conn                  // kept open so clicks and closes arrive
+	desktopChimeCancel context.CancelFunc
 )
 
-// desktopConn is the session bus connection notifications go out on, listening for clicks.
+// stopDesktopChime cancels any repeating alert chime immediately.
+func stopDesktopChime() {
+	desktopMu.Lock()
+	cancel := desktopChimeCancel
+	desktopChimeCancel = nil
+	desktopMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// handleDesktopNotifSignal handles Freedesktop Notifications ActionInvoked and
+// NotificationClosed signals so dismissing or clicking a notification stops any active
+// alarm/chime immediately and clears the tray's attention badge.
+func handleDesktopNotifSignal(conn *dbus.Conn, sigName string, id uint32, reason uint32, action string) {
+	if stopDesktopRingByNotif(id) {
+		return
+	}
+	desktopMu.Lock()
+	meta, ok := desktopNotifs[id]
+	if sigName == "org.freedesktop.Notifications.NotificationClosed" {
+		delete(desktopNotifs, id)
+		if ok && meta.key != "" && desktopIDs[meta.key] == id {
+			delete(desktopIDs, meta.key)
+		}
+	}
+	desktopMu.Unlock()
+	if !ok {
+		return
+	}
+	switch sigName {
+	case "org.freedesktop.Notifications.NotificationClosed":
+		// Reason 1 = passive timeout expiry on an ordinary notification: keep waiting badge
+		// for unanswered questions/approvals, but always clear persistent attention alarms or
+		// any user-dismissed / closed notification (reason 2, 3, 4).
+		if reason == 1 && meta.kind != alerts.KindAttention {
+			return
+		}
+		stopDesktopChime()
+		if meta.key != "" && meta.state != "" {
+			_ = attentionRemove(meta.state, meta.key)
+			refreshTray(conn)
+		}
+	case "org.freedesktop.Notifications.ActionInvoked":
+		stopDesktopChime()
+		if meta.key != "" && meta.state != "" {
+			_ = attentionRemove(meta.state, meta.key)
+			refreshTray(conn)
+		}
+		if action != "dismiss" && meta.page != "" && conn != nil {
+			openCoveyPage(conn, meta.page)
+		}
+	}
+}
+
+// desktopConn is the session bus connection notifications go out on, listening for clicks and closes.
 func desktopConn() (*dbus.Conn, error) {
 	desktopMu.Lock()
 	defer desktopMu.Unlock()
@@ -36,7 +103,7 @@ func desktopConn() (*dbus.Conn, error) {
 	}
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("ActionInvoked"))
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("NotificationClosed"))
-	signals := make(chan *dbus.Signal, 16)
+	signals := make(chan *dbus.Signal, 32)
 	conn.Signal(signals)
 	go func() {
 		for sig := range signals {
@@ -44,15 +111,17 @@ func desktopConn() (*dbus.Conn, error) {
 				continue
 			}
 			id, _ := sig.Body[0].(uint32)
-			desktopMu.Lock()
-			page := desktopPages[id]
-			if sig.Name == "org.freedesktop.Notifications.NotificationClosed" {
-				delete(desktopPages, id)
+			var reason uint32
+			var action string
+			switch sig.Name {
+			case "org.freedesktop.Notifications.NotificationClosed":
+				reason, _ = sig.Body[1].(uint32)
+			case "org.freedesktop.Notifications.ActionInvoked":
+				action, _ = sig.Body[1].(string)
+			default:
+				continue
 			}
-			desktopMu.Unlock()
-			if sig.Name == "org.freedesktop.Notifications.ActionInvoked" && page != "" {
-				openCoveyPage(conn, page)
-			}
+			handleDesktopNotifSignal(conn, sig.Name, id, reason, action)
 		}
 	}()
 	desktopBus = conn
@@ -98,6 +167,7 @@ func desktopAlert(state string, a alerts.Alert) {
 		key = a.FromID + "|" + a.Chat
 	}
 	if a.Kind == alerts.KindClear {
+		stopDesktopChime()
 		// Always clear the tray's attention list even if D-Bus notifications are unavailable.
 		if key != "" {
 			_ = attentionRemove(state, key)
@@ -115,7 +185,7 @@ func desktopAlert(state string, a alerts.Alert) {
 			_ = obj.Call("org.freedesktop.Notifications.CloseNotification", 0, prev).Err
 			desktopMu.Lock()
 			delete(desktopIDs, key)
-			delete(desktopPages, prev)
+			delete(desktopNotifs, prev)
 			desktopMu.Unlock()
 		}
 		return
@@ -150,13 +220,9 @@ func desktopAlert(state string, a alerts.Alert) {
 	if page != "" {
 		actions = []string{"default", "Open"}
 	}
-	switch {
-	case a.Kind == alerts.KindAttention:
-		// A looping chat stopped by itself: stays up until dismissed, and the chime repeats.
+	if a.Kind == alerts.KindAttention {
 		urgency, timeout = 2, 0
-		go desktopChime(state, 5)
-	case a.Kind != alerts.KindInfo:
-		go desktopChime(state, 1)
+		actions = append(actions, "dismiss", "Dismiss")
 	}
 	hints := map[string]dbus.Variant{
 		"urgency":        dbus.MakeVariant(urgency),
@@ -173,18 +239,34 @@ func desktopAlert(state string, a alerts.Alert) {
 				desktopIDs = map[string]uint32{key: id}
 			}
 		}
-		if page != "" {
-			desktopPages[id] = page
-			if len(desktopPages) > 200 {
-				desktopPages = map[uint32]string{id: page}
-			}
+		desktopNotifs[id] = desktopNotif{state: state, key: key, page: page, kind: a.Kind}
+		if len(desktopNotifs) > 200 {
+			desktopNotifs = map[uint32]desktopNotif{id: {state: state, key: key, page: page, kind: a.Kind}}
 		}
 		desktopMu.Unlock()
 	}
+	switch {
+	case a.Kind == alerts.KindAttention:
+		// A looping chat stopped by itself: repeats until dismissed, clicked, or a keyboard key is pressed.
+		notifID := id
+		go desktopChime(state, 5, func() {
+			if key != "" {
+				_ = attentionRemove(state, key)
+				refreshTray(conn)
+			}
+			if notifID != 0 {
+				_ = obj.Call("org.freedesktop.Notifications.CloseNotification", 0, notifID).Err
+			}
+		})
+	case a.Kind != alerts.KindInfo:
+		go desktopChime(state, 1, nil)
+	}
 }
 
-// desktopChime plays Covey's chime times times (2 s apart), unless a chime is playing.
-func desktopChime(state string, times int) {
+// desktopChime plays Covey's chime times times (2 s apart), stopping immediately when cancelled
+// (notification dismissed/clicked, KindClear, or a hardware keyboard key press when repeating).
+func desktopChime(state string, times int, onKeyStop func()) {
+	stopDesktopChime()
 	if !desktopChiming.TryLock() {
 		return
 	}
@@ -193,14 +275,97 @@ func desktopChime(state string, times int) {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(times)*3*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(times)*4*time.Second)
+	desktopMu.Lock()
+	desktopChimeCancel = cancel
+	desktopMu.Unlock()
+	defer func() {
+		cancel()
+		desktopMu.Lock()
+		desktopChimeCancel = nil
+		desktopMu.Unlock()
+	}()
+	if times > 1 {
+		go watchDesktopKeyPress(ctx, func() {
+			cancel()
+			if onKeyStop != nil {
+				onKeyStop()
+			}
+		})
+	}
 	for i := 0; i < times && ctx.Err() == nil; i++ {
 		if i > 0 {
-			time.Sleep(2 * time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 		if !playSound(ctx, path) {
 			return
+		}
+	}
+}
+
+// parseKeyboardInterruptCount sums hardware keyboard IRQ counts from Linux /proc/interrupts
+// (i8042 laptop keyboard controller and USB/HID keyboard lines).
+func parseKeyboardInterruptCount(data []byte) (uint64, bool) {
+	var total uint64
+	var found bool
+	for _, raw := range bytes.Split(data, []byte{'\n'}) {
+		line := strings.ToLower(string(raw))
+		if !strings.Contains(line, "i8042") && !strings.Contains(line, "kbd") && !strings.Contains(line, "keyboard") {
+			continue
+		}
+		colon := strings.IndexByte(line, ':')
+		if colon < 0 {
+			continue
+		}
+		fields := strings.Fields(line[colon+1:])
+		for _, f := range fields {
+			n, err := strconv.ParseUint(f, 10, 64)
+			if err != nil {
+				break
+			}
+			total += n
+			found = true
+		}
+	}
+	return total, found
+}
+
+// watchDesktopKeyPress invokes onPress once as soon as a hardware keyboard key is pressed on
+// the laptop while ctx is active (unprivileged, works across Wayland/COSMIC/Hyprland/X11).
+func watchDesktopKeyPress(ctx context.Context, onPress func()) {
+	// Short grace so a key being released right as the alert triggers doesn't silence it prematurely.
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(350 * time.Millisecond):
+	}
+	raw, err := os.ReadFile("/proc/interrupts")
+	if err != nil {
+		return
+	}
+	base, ok := parseKeyboardInterruptCount(raw)
+	if !ok {
+		return
+	}
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			raw, err := os.ReadFile("/proc/interrupts")
+			if err != nil {
+				return
+			}
+			if cur, ok := parseKeyboardInterruptCount(raw); ok && cur > base {
+				onPress()
+				return
+			}
 		}
 	}
 }
@@ -215,6 +380,9 @@ func playSound(ctx context.Context, path string) bool {
 		cmd.Stdout, cmd.Stderr = nil, nil
 		if cmd.Run() == nil {
 			return true
+		}
+		if ctx.Err() != nil {
+			return false
 		}
 	}
 	return false

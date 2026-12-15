@@ -548,7 +548,7 @@ Future<void> _openFolder(
   String folder, {
   bool settle = true,
 }) async {
-  final target = find.byKey(ValueKey('project-$folder'));
+  final target = find.byKey(ValueKey('project-list-$folder'));
   await tester.ensureVisible(target);
   final list = find.byKey(const ValueKey('agent-chats'));
   if (list.evaluate().isNotEmpty) {
@@ -784,7 +784,7 @@ void main() {
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final client = _FakeClient();
+      final client = _FakeClient()..keysTest = true;
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
       // A single New chat button, in the sidebar; the tools sit in its footer.
@@ -793,7 +793,7 @@ void main() {
       expect(find.byKey(const ValueKey('agent-accounts')), findsOneWidget);
       expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
 
-      // Chats show as Folder Tiles (with last chat title as subtitle); tapping drills in.
+      // Tapping a Folder Tile directly opens its last chat; only tapping ">" opens its chat list.
       final project = find.byKey(const ValueKey('project-null|/home/u/other'));
       expect(project, findsOneWidget);
       expect(find.text('Old chat'), findsOneWidget);
@@ -802,11 +802,22 @@ void main() {
         find.descendant(of: project, matching: find.text('other')),
       );
       await tester.pumpAndSettle();
+      // Directly opened last chat (c2) in the main pane without drilling into the folder list.
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-input')), findsOneWidget);
+      // Clicking ">" opens the folder's chat list.
+      await tester.tap(
+        find.byKey(const ValueKey('project-list-null|/home/u/other')),
+      );
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-row-c2')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
-      expect(find.text('Old chat'), findsOneWidget);
+      expect(
+        find.descendant(of: project, matching: find.text('Old chat')),
+        findsOneWidget,
+      );
 
       // + on a project opens New chat in the main pane for that folder, not a modal.
       await tester.tap(find.byTooltip('New chat in other'));
@@ -816,12 +827,9 @@ void main() {
       expect(sheet.cwd, '/home/u/other');
       await tester.tap(find.byKey(const ValueKey('new-chat-close')));
       await tester.pumpAndSettle();
-      // Back to the agents to start with, for any folder.
+      // Closing New chat returns cleanly to the opened chat in the main pane.
       expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
-      expect(
-        tester.widget<NewChatSheet>(find.byType(NewChatSheet)).cwd,
-        isNull,
-      );
+      expect(find.byKey(const ValueKey('chat-input')), findsOneWidget);
 
       // The sidebar's width follows a drag.
       final before = tester
@@ -1280,9 +1288,9 @@ void main() {
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
     await _openChatRow(tester, 'c1');
-    await tester.tap(find.byTooltip('More'));
+    await tester.tap(find.byKey(const ValueKey('chat-context')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('MCP servers and tools'));
+    await tester.tap(find.byKey(const ValueKey('context-mcp')));
     await tester.pumpAndSettle();
     expect(find.text('docs'), findsOneWidget);
     expect(
@@ -1473,16 +1481,35 @@ void main() {
         'remember': true,
       });
 
-      // The menu reaches every setting, with its state.
+      // Direct chat-screen controls replace duplicated/bloated overflow menu entries.
+      expect(find.byKey(const ValueKey('chat-alerts-btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-context')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pill-signins')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-usage')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('chat-menu')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('menu-loop')), findsOneWidget);
-      expect(find.byKey(const ValueKey('menu-retry')), findsOneWidget);
-      expect(find.byKey(const ValueKey('menu-failover')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('menu-usage')));
+      expect(find.byKey(const ValueKey('menu-signins')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-usage')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-alerts')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-loop')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-retry')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-failover')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-instructions')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-mcp')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-copy')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(inSheet(find.text('Weekly')), findsOneWidget);
-      await tester.tapAt(const Offset(700, 40));
+
+      await tester.tap(find.byKey(const ValueKey('chat-usage')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Weekly'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
       // Instruction files the agent reads, with their text.
@@ -1552,7 +1579,7 @@ void main() {
         expect(find.text('All green.'), findsOneWidget);
 
         if (!wide) {
-          // Phones: compact settings, icons with tooltips; the context button lives in the menu.
+          // Phones: compact settings, direct Alerts/Context/Focus in app bar, Sign-ins & Usage in composer, lean overflow menu.
           expect(
             find.descendant(
               of: find.byKey(const ValueKey('pill-answers')),
@@ -1560,15 +1587,19 @@ void main() {
             ),
             findsNothing,
           );
-          expect(find.byKey(const ValueKey('chat-context')), findsNothing);
+          expect(find.byKey(const ValueKey('chat-alerts-btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('chat-context')), findsOneWidget);
+          expect(find.byKey(const ValueKey('pill-signins')), findsOneWidget);
+          expect(find.byKey(const ValueKey('chat-usage')), findsOneWidget);
           final box = tester.getSize(find.byKey(const ValueKey('chat-box')));
           expect(box.height, lessThan(125));
           await tester.tap(find.byKey(const ValueKey('chat-menu')));
           await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('menu-instructions')),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('menu-instructions')), findsNothing);
+          expect(find.byKey(const ValueKey('menu-signins')), findsNothing);
+          expect(find.byKey(const ValueKey('menu-usage')), findsNothing);
+          expect(find.byKey(const ValueKey('menu-alerts')), findsNothing);
+          expect(find.byKey(const ValueKey('menu-copy')), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
         await tester.pumpWidget(const SizedBox());
@@ -2897,7 +2928,7 @@ void _signinsSheetMain() {
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final client = _FakeClient();
+      final client = _FakeClient()..keysTest = true;
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
       // Overview shows New chat using shared ProfileLimitTile + ProfileGroupStrip.
@@ -3169,7 +3200,9 @@ void _signinsSheetMain() {
           tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
         ),
       );
-      await tester.tap(find.byKey(const ValueKey('project-null|/home/u/proj')));
+      await tester.tap(
+        find.byKey(const ValueKey('project-list-null|/home/u/proj')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();

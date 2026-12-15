@@ -2306,8 +2306,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       [for (final c in chats) c.info],
       now,
     );
+    void openFolderList() => setState(() {
+      _openFolderKey = key;
+      if (isQuick) {
+        _lastActiveFolderKey = key;
+      } else if (cwd.isNotEmpty) {
+        _noteActiveFolder(hostId, cwd);
+      }
+    });
     return FolderChatTile(
       tileKey: ValueKey('project-$key'),
+      openListKey: ValueKey('project-list-$key'),
       folderName: name,
       fullPath: cwd,
       hostName: hostLabel,
@@ -2316,14 +2325,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       isCurrentFolder: key == _currentFolderKey,
       isQuickChat: isQuick,
       isPinned: pinned,
-      onTap: () => setState(() {
-        _openFolderKey = key;
-        if (isQuick) {
-          _lastActiveFolderKey = key;
-        } else if (cwd.isNotEmpty) {
-          _noteActiveFolder(hostId, cwd);
+      onTap: () {
+        final last = summary.lastChat;
+        if (last != null && _client != null) {
+          _open(hostId, last, wide: wide);
+          return;
         }
-      }),
+        openFolderList();
+      },
+      onOpenList: openFolderList,
       onNewChat: _client == null
           ? null
           : () => wide
