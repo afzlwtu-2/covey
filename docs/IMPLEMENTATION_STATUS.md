@@ -1,5 +1,18 @@
 # Implementation status
 
+**2026-12-15T06:26Z · 0.2.44 · Fix Android idle persistent-notification wake-loop and replace chat lists with shared Folder Tiles showing working times on Android and laptop.**
+
+- Feature commit `5bb444c`, release commit `9963d85`. Not pushed or tagged.
+- **Android idle deep Doze & remote poll wake-loop fix**:
+  - Live POCO diagnostics (`logcat`) showed `BackgroundService` yielded cleanly to deep Doze, then laptop's 6 s `ChatList._refresh` timer dialed POCO over `covey-relay` and triggered high-priority FCM wakes 37 s later; additionally `MainActivity.onResume` restarted `BackgroundService` while the UI was open.
+  - Android Kotlin (`BackgroundService.kt`, `PushWake.kt`, `KeepAwake.kt`, `MainActivity.kt`): replaced yield logic with `shouldKeepBackgroundService` so `MainActivity` runs the agent directly while open (no persistent `"Covey is online"` notification when FCM push wake is ready), `BackgroundService` runs only during closed-UI active agent work, short FCM push-wake handling (`20 s` grace, `8 s` after `relayConnected`), offline LAN with `"Stay reachable offline"` enabled, or devices lacking FCM; added Android 12+ foreground-contract guard on early `stopSelf()`; toggling `"Stay reachable offline"` immediately syncs `BackgroundService`.
+  - Flutter (`chat_list.dart`): added `_remoteHostNeedsPoll` so background 6 s `_refresh` and 60 s `_loadUpdates` ticks never wake idle sleeping remote devices over `covey-relay` FCM.
+- **Shared Folder Tiles & working-time tracking (Android & laptop)**:
+  - Go (`internal/agentchat/{model,session}.go`): added `LastTurnMS` (`last_turn_ms`) and `LastWorked` (`last_worked`) on `Info`, updated on turn start/end alongside `WorkedMS` and `TurnStarted`.
+  - Flutter (`app/lib/features/chat/folder_chat_tile.dart`, `chat_list.dart`): added `formatWorkedDuration`, `formatLastWorkedAgo`, `FolderChatSummary`, `FolderChatTile`, and `FolderChatsHeader`. Both laptop wide sidebar and Android phone Agents tab now show project **Folder Tiles** (folder name, last chat title as subtitle, last running time `Run …`, last chat total `Last chat …`, all-chats total `All …`, and last worked time `Working now` / `... ago`) with tap-to-drill-in + `←` / system Back support, and per-chat run/total times on chat rows.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestSessionRecordsLastTurnMSAndLastWorked`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; all 54 Flutter tests in `chat_limits_panel_test.dart` + `agent_chats_test.dart` passed; all 46 Android Kotlin unit tests (`:app:testDebugUnitTest --offline`) passed; 360 dp portrait Waydroid (`agy-folders`, released & deleted) verified both the Folder Tiles screen and drill-in folder chats screen with zero overflow and zero runtime errors.
+- Local release `0.2.44+2002044`: signed arm64 APK `artifacts/android-arm64/covey-0.2.44-arm64-v8a.apk` (XXH64 `9421ebd521a8e450`, 99.48 MiB). Laptop bundle installed (rollback `.release-0.2.44.rollback.EY4Tq8`, `covey-restart-0244` queued). POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.44` over office Wi-Fi ADB (battery exemption `user,com.termux,10434` preserved). Vivo V50 only on mobile-data Relay (still on `0.2.37`).
+
 **2026-12-15T05:45Z · 0.2.43 · Android idle deep Doze with FCM push wake, lent-out profile lock & force-stop borrow, and stable current working folder ordering.**
 
 - Feature commit `e6d2d37`, release commit `969037b`. Not pushed or tagged.
