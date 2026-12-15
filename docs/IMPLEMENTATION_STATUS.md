@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-15T05:16Z · 0.2.42 · Transfer and merge `known_models` for borrowed sign-ins and fix `ModelSheet` hiding Effort chips on default model.**
+
+- Feature commit `4747a84`, release commit `ae5c046`. Not pushed or tagged.
+- Go backend (`internal/agentchat/{knownmodels,lend,borrow_hold}.go`): `LendReply` now carries `Known *KnownModels` populated via `knownForAccount` (exact account → sibling login-family account → provider family fallback with cleared choice), and `completeBorrow` / `borrowEnv` immediately call `seedKnownModels` so borrowed sign-ins have the full model & effort catalog in `STATE/agentchat/models.json` before running any chat.
+- Flutter UI (`app/lib/features/chat/{agent_tiles,chat_new,chat_thread,chat_list}.dart`): added `mergeKnownModels` and `claude` ↔ `claude-acp` family fallback in `knownModelsForTarget`; `ChatList` merges paired devices' `known_models` from `_overviews` into every `NewChatSheet` and `ChatThreadView` (`SigninsSheet` + composer fallback); fixed `ModelSheet` so Effort chips fall back to `widget.models.first` when `"Agent's default"` is selected with an empty `defaultModel`.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestBorrowedSigninSeedsKnownModelsAndEfforts`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; all 50 tests in `chat_limits_panel_test.dart` + `agent_chats_test.dart` passed; 360 dp portrait Waydroid (`agy-borrow`, released & deleted) verified `ModelSheet` (full model list + Effort chips visible on `"Agent's default"`) and `NewChatSheet` (`gpt-5.4 · xhigh` chip) with zero overflow and zero runtime errors.
+- Local release `0.2.42+2002042`: signed arm64 APK `artifacts/android-arm64/covey-0.2.42-arm64-v8a.apk` (XXH64 `e432067c4a9f329b`, 99.45 MiB). Laptop bundle installed (rollback `.release-0.2.42.rollback.bummKK`, `covey-restart-0242` queued). POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.42` over office Wi-Fi ADB (battery exemption `user,com.termux,10434` preserved). Vivo V50 only on mobile-data Relay (still on `0.2.37`).
+
 **2026-12-14T22:11Z · 0.2.41 · Unify model & effort picker (`TargetModelChips`) across New chat and "Switch or manage sign-ins".**
 
 - Feature commit `25fdb89`, release commit `ffaf8de`. Not pushed or tagged.
