@@ -1,5 +1,17 @@
 # Implementation status
 
+**2026-12-15T12:28Z · 0.2.52 · Per-device Wake button & initial OS/LAN discovery + Folder Tile Polyglot Project Inspector & Locked Multi-Framework Folder Borrow.**
+
+- Feature commit `1400e87`, release commit `792745c`. Not pushed or tagged.
+- **Per-device Wake & first-refresh OS/LAN discovery**:
+  - `cmd/covey-core/{peer_status,main}.go`: normalizes recorded transport (`peerlink.NormalizeTransport`), persists `RecordVerifiedEndpoint` in `verifyAdvertisedLAN`, allows one initial wake-capable handshake on `peerStatusCheck` when `last.OS == ""` to learn OS and LAN vs Relay once (preventing sleeping phones from sticking on `"Not reachable"`), and preserves `last_handshake_at` on passive fallback.
+  - `app/lib/features/home_dashboard.dart`, `app/lib/main.dart`, `app/test/widget_test.dart`: added per-device **Wake** (`⚡`) button with inline spinner on Home Quick terminals and Devices tab calling `peer-status <id> refresh`.
+- **Polyglot Project Inspector & Locked Multi-Framework Folder Borrow**:
+  - Go (`internal/agentchat/{project_inspect,project_inspect_test,project_borrow,project_snapshot,api,manager,claude}.go`, `internal/server/chat.go`): `GET /v1/chat/project-inspect` and `GET /v1/chat/project-file` (redacting secret values to keys-only) inspect docs (`AGENTS.md`, `CLAUDE.md`, `agents/INDEX.md`, `INDEX.md`, `docs/PROJECT_MAP.md`, `PROGRESS.md`, `HANDOFF.md`, `DECISSIONS.md`, `README.md`), multi-framework stacks & full dependencies (Go, Flutter/Dart, Android/Gradle/NDK, Node/Next/Vite/React/Vue, Rust, Python, Firebase, Appwrite), env/signing configs & external release keystores, opt-in borrow options (`.git`, package dirs like `node_modules`/`vendor`/`.venv`, detected generated dirs excluded by default, external keystores), offline-readiness warnings, and exclusive folder locks (`project_loans` in overview, `Create`/`Prompt` lock guard, `POST /v1/chat/projects/unlock/{id}`). Also fixed a pre-existing shallow-pointer data race in `claude.go` (`readCompactPoint`).
+  - Flutter (`app/lib/features/chat/{project_inspect_sheet,folder_chat_tile,chat_list,chat_client}.dart`, `app/test/project_inspect_test.dart`): added `Project` action on `FolderChatTile`, dimmed/locked `Lent` folder tiles (disabled until returned), `Borrowed` badge + Return action, and 3-tab `ProjectInspectSheet` (`Docs & Env`, `Deps`, `Borrow`).
+- **Checks**: `scripts/check.sh` passed (full Go `-race` suite including `TestInspectPolyglotProjectAndRedactedPreviews` and `TestProjectBorrowWithOptionsAndExclusiveFolderLock`); `flutter analyze` clean; all 160 Flutter tests passed; 360×800 portrait Waydroid verified Home (`⚡` Wake), Devices (`⚡` Wake), Agents Folder Tile (`Project`), and all 3 `ProjectInspectSheet` tabs with zero overflow and zero runtime errors.
+- **Local release `0.2.52+2002052`**: signed arm64 APK `artifacts/android-arm64/covey-0.2.52-arm64-v8a.apk` (XXH64 `c28698498745ac06`, 99.75 MiB). Laptop bundle installed (rollback `.release-0.2.52.rollback.X9tQZM`, `covey-restart-0252` queued). Physical Android evidence: POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.52` over unmetered office Wi-Fi ADB at `2026-12-15T12:27Z` (battery exemption `user,com.termux,10434` preserved). Vivo V50 not on local ADB (still on `0.2.37`).
+
 **2026-12-15T11:43Z · 0.2.51 · Detect foreground/awake Android peers without FCM wake & compact Last handshake formatting.**
 
 - Fix commit `2a5812f`, release commit `94be49c`. Not pushed or tagged.
