@@ -90,6 +90,10 @@ func pathIsAncestorOfAny(rel string, patterns []string) bool {
 }
 
 func (o ProjectBorrowOptions) omits(rel, name string, directory bool) bool {
+	return o.omitsWithIgnore(rel, name, directory, nil)
+}
+
+func (o ProjectBorrowOptions) omitsWithIgnore(rel, name string, directory bool, gi *projectGitignore) bool {
 	if name == ".agent-session-lock" || name == ".agent-session-lock.guard" ||
 		strings.HasPrefix(name, ".covey-sync-") || name == ".covey-borrowed" {
 		return true
@@ -107,6 +111,9 @@ func (o ProjectBorrowOptions) omits(rel, name string, directory bool) bool {
 		if directory && pathIsAncestorOfAny(rel, o.IncludePaths) {
 			return false
 		}
+	}
+	if gi != nil && gi.Matches(rel, directory) {
+		return true
 	}
 	return omitProjectEntry(name, directory)
 }
@@ -144,6 +151,7 @@ type projectView struct {
 	filesproviders.Provider
 	only map[string]bool // nil means the full filtered tree
 	opts ProjectBorrowOptions
+	gi   *projectGitignore
 }
 
 func (p projectView) List(ctx context.Context, relative, token string, limit int) (protocol.Listing, error) {
@@ -155,7 +163,7 @@ func (p projectView) List(ctx context.Context, relative, token string, limit int
 		// Project archives contain regular files. A symlink can reference the
 		// owner's installed dependencies or credentials outside this directory.
 		return e.Kind != "file" && e.Kind != "directory" ||
-			p.opts.omits(e.Path, e.Name, e.Kind == "directory") || p.only != nil && !p.only[e.Path]
+			p.opts.omitsWithIgnore(e.Path, e.Name, e.Kind == "directory", p.gi) || p.only != nil && !p.only[e.Path]
 	})
 	return list, nil
 }
@@ -227,7 +235,8 @@ func projectManifestWithOptions(ctx context.Context, folder string, opts Project
 		entriesLimit = maxOptInProjectEntries
 		bytesLimit = int64(maxOptInProjectBytes)
 	}
-	m, err := files.ManifestWithin(ctx, projectView{Provider: p, opts: opts}, ".", entriesLimit, bytesLimit, func(int64) error { return ctx.Err() })
+	gi := loadProjectGitignore(folder)
+	m, err := files.ManifestWithin(ctx, projectView{Provider: p, opts: opts, gi: gi}, ".", entriesLimit, bytesLimit, func(int64) error { return ctx.Err() })
 	if err != nil {
 		return projectSnapshot{}, err
 	}
@@ -359,7 +368,8 @@ func writeProjectTarWithOptions(ctx context.Context, folder string, only map[str
 		return err
 	}
 	defer src.Close()
-	return transfer.WriteTar(ctx, projectView{Provider: src, only: only, opts: opts.normalized()}, ".", "gzip", out,
+	gi := loadProjectGitignore(folder)
+	return transfer.WriteTar(ctx, projectView{Provider: src, only: only, opts: opts.normalized(), gi: gi}, ".", "gzip", out,
 		func(int64) error { return ctx.Err() })
 }
 

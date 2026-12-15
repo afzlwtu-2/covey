@@ -2595,7 +2595,10 @@ class _BridgeHomeState extends State<BridgeHome> {
   String _pairedConnectionLabel(Map? reading, {bool unreachable = false}) {
     if (reading?['status'] == 'sleeping') return 'Sleeping or offline';
     if (reading?['status'] == 'unverified') {
-      return unreachable ? 'Not reachable' : 'Sleeping or offline';
+      if (unreachable) return 'Not reachable';
+      return reading?['last_handshake_transport'] == 'relay'
+          ? 'Off this LAN'
+          : 'Route unverified';
     }
     if (reading == null) {
       return unreachable ? 'Not reachable' : 'Route unverified';

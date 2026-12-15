@@ -216,3 +216,82 @@ func newInspectTestManager(t *testing.T, home string) *Manager {
 		Env: func() []string { return []string{"HOME=" + home, "PATH=/usr/bin:/bin"} },
 	})
 }
+
+func TestRecursiveGitignoreFiltersBorrowWhileProtectingEnvAndAllowingOptIn(t *testing.T) {
+	ownerHome := t.TempDir()
+	borrowerHome := t.TempDir()
+	proj := filepath.Join(ownerHome, "@Projects", "giapp")
+	mustWrite := func(p, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Root .gitignore ignores custom_gen/, *.log (except keep.log), AND .env + key.properties!
+	mustWrite(filepath.Join(proj, ".gitignore"), "custom_gen/\n*.log\n!keep.log\n.env\nkey.properties\n")
+	mustWrite(filepath.Join(proj, "src", "main.go"), "package main\n")
+	mustWrite(filepath.Join(proj, "keep.log"), "kept\n")
+	mustWrite(filepath.Join(proj, "debug.log"), "ignored\n")
+	mustWrite(filepath.Join(proj, ".env"), "TOKEN=abc\n")
+	mustWrite(filepath.Join(proj, "key.properties"), "storePassword=pw\n")
+	mustWrite(filepath.Join(proj, "custom_gen", "a.bin"), "gen")
+
+	// Nested subdir .gitignore ignores scratch/ inside web/
+	mustWrite(filepath.Join(proj, "web", ".gitignore"), "scratch/\n")
+	mustWrite(filepath.Join(proj, "web", "app.js"), "console.log(1)\n")
+	mustWrite(filepath.Join(proj, "web", "scratch", "tmp.txt"), "ignored-sub")
+
+	owner := newInspectTestManager(t, ownerHome)
+	borrower := newInspectTestManager(t, borrowerHome)
+
+	// Inspect must detect both root custom_gen and nested web/scratch from .gitignore.
+	info, err := owner.InspectProject(proj)
+	if err != nil {
+		t.Fatalf("InspectProject: %v", err)
+	}
+	foundOpts := map[string]string{}
+	for _, o := range info.BorrowOptions {
+		foundOpts[o.Path] = o.Label
+	}
+	if !strings.Contains(foundOpts["custom_gen"], ".gitignore") || !strings.Contains(foundOpts["web/scratch"], ".gitignore") {
+		t.Fatalf("expected .gitignore dirs in borrow options, got %+v", foundOpts)
+	}
+
+	ownerMux := owner.Handler()
+	borrower.ProjectRequest = func(ctx context.Context, peer, method, endpoint string, body io.Reader) (*http.Response, error) {
+		var buf bytes.Buffer
+		if body != nil {
+			if _, err := io.Copy(&buf, body); err != nil {
+				return nil, err
+			}
+		}
+		req := httptest.NewRequest(method, endpoint, &buf).WithContext(ctx)
+		req.Header.Set(PeerHeader, "poco-id")
+		rec := httptest.NewRecorder()
+		ownerMux.ServeHTTP(rec, req)
+		return rec.Result(), nil
+	}
+
+	// Borrow opting into custom_gen while leaving web/scratch and debug.log excluded.
+	item, err := borrower.checkoutProject(context.Background(), projectCheckout{
+		projectItem: projectItem{Relative: "giapp", Peer: "laptop-id"},
+		Options:     ProjectBorrowOptions{IncludePaths: []string{"custom_gen"}},
+	})
+	if err != nil {
+		t.Fatalf("checkoutProject: %v", err)
+	}
+	for _, want := range []string{"src/main.go", "keep.log", ".env", "key.properties", "web/app.js", "custom_gen/a.bin"} {
+		if _, err := os.Stat(filepath.Join(item.Path, filepath.FromSlash(want))); err != nil {
+			t.Fatalf("expected %s to be borrowed: %v", want, err)
+		}
+	}
+	for _, omit := range []string{"debug.log", "web/scratch/tmp.txt"} {
+		if _, err := os.Stat(filepath.Join(item.Path, filepath.FromSlash(omit))); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be omitted by .gitignore", omit)
+		}
+	}
+}

@@ -789,7 +789,7 @@ func run() error {
 			if s.LastPeerContact(peer.ID).OS == "" {
 				budget = 25 * time.Second
 			} else {
-				budget = 10 * time.Second
+				budget = 20 * time.Second
 			}
 		case peerStatusRefresh:
 			budget = 25 * time.Second

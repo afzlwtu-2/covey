@@ -94,6 +94,13 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	}, peer, http.MethodGet, "/v1/device", nil, &device)
 	if err != nil {
 		if mode != peerStatusRefresh && !errors.Is(err, netgw.ErrBlocked) {
+			if mode == peerStatusLocal && last.LastTransport == "relay" {
+				// Not on this LAN does not mean sleeping when the peer was last reached remotely
+				// over a relay (e.g. an older phone always online on relay, or a foreground phone
+				// on mobile data). Refresh Home ("check") verifies live relay presence without FCM.
+				last.Status = "unverified"
+				return last, nil
+			}
 			if last.OS == "android" || (mode == peerStatusLocal && last.LastHandshakeAt > 0) {
 				return last, nil
 			}

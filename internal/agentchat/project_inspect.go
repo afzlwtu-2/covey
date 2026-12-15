@@ -233,7 +233,9 @@ func (m *Manager) InspectProject(rawPath string) (ProjectInspection, error) {
 		})
 	}
 
-	// 3. Walk up to depth 3 for polyglot manifests, env/credential files, package dirs, and generated dirs.
+	// 3. Load recursive .gitignore rules and walk up to depth 3 for polyglot manifests,
+	// env/credential files, package dirs, and generated/ignored dirs.
+	gi := loadProjectGitignore(dir)
 	seenEnv := map[string]bool{}
 	seenOpt := map[string]bool{}
 	externalRefs := map[string]ProjectEnvFile{}
@@ -306,11 +308,31 @@ func (m *Manager) InspectProject(rawPath string) (ProjectInspection, error) {
 					continue
 				}
 				if opt, ok := classifyProjectDir(name, childRel, full, names); ok {
+					if opt.Category == "generated" && gi.Matches(childRel, true) {
+						opt.Label = fmt.Sprintf("%s (generated · .gitignore)", childRel)
+					}
 					if !seenOpt[childRel] {
 						seenOpt[childRel] = true
 						out.BorrowOptions = append(out.BorrowOptions, opt)
 					}
 					continue // do not recurse into package/generated dirs
+				}
+				if gi.Matches(childRel, true) {
+					if !seenOpt[childRel] {
+						seenOpt[childRel] = true
+						sz, cnt := dirStatsBounded(full, 15000)
+						out.BorrowOptions = append(out.BorrowOptions, ProjectBorrowOption{
+							ID:             "gen:" + childRel,
+							Path:           childRel,
+							Label:          fmt.Sprintf("%s (.gitignore)", childRel),
+							Category:       "generated",
+							Bytes:          sz,
+							Files:          cnt,
+							DefaultInclude: false,
+							Warning:        "Ignored by .gitignore — excluded by default to keep transfers clean",
+						})
+					}
+					continue
 				}
 				if strings.HasPrefix(name, ".") {
 					continue

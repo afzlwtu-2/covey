@@ -533,6 +533,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `project_borrow.go` — Checks out projects over the paired LAN and returns verified changes to their owner. · projectItem, projectCheckout, projectLoan, sameOrUnderFolder, validSecretSelection, folderIdentity, parseProjectChanges
+- `project_gitignore.go` — Parses .gitignore files recursively across a project and its subdirectories while protecting env and credential files from accidental exclusion. · gitignoreRule, projectGitignore, loadProjectGitignore, globMatch, matchSegs, isProtectedEnvOrCredentialPath
 - `project_inspect.go` — Inspects polyglot project folders for docs, multi-framework dependencies, env/credential files, borrow options, and offline-readiness checks. · ProjectDoc, ProjectDep, ProjectStack, ProjectEnvFile, ProjectBorrowOption, ProjectReadinessItem, ProjectLoanState, ProjectInspection, ProjectFilePreview
 - `project_snapshot.go` — Filters generated project output and compares verified checkouts with their return deltas. · ProjectBorrowOptions
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
@@ -1184,4 +1185,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_930 files indexed, 100 without a descriptive header._
+_931 files indexed, 100 without a descriptive header._

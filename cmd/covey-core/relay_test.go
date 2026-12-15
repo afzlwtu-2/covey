@@ -67,14 +67,18 @@ func TestAndroidStatusUsesLastAuthenticatedHandshakeWhenSleepingAndLiveWhenAwake
 	s.RecordPeerContact(android.ID, "relay", "", at)
 	s.RecordPeerContact(android.ID, "lan", "android", at.Add(-time.Second))
 
-	// When the Android phone is closed/sleeping (not listening on LAN or online on relay),
-	// local and check return the saved handshake without waking it.
-	for _, mode := range []peerStatusMode{peerStatusLocal, peerStatusCheck} {
-		reading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", mode)
-		if err != nil || reading.Status != "sleeping" || reading.OS != "android" ||
-			reading.LastTransport != "relay" || reading.LastHandshakeAt != at.Unix() || reading.Capabilities != nil {
-			t.Fatalf("sleeping Android status (%s): %+v, %v", mode, reading, err)
-		}
+	// Last handshake was over relay: local (LAN-only) reports "unverified" (off this LAN)
+	// rather than falsely claiming "sleeping", while check verifies relay presence (without FCM)
+	// and confirms "sleeping".
+	localReading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", peerStatusLocal)
+	if err != nil || localReading.Status != "unverified" || localReading.OS != "android" ||
+		localReading.LastTransport != "relay" || localReading.LastHandshakeAt != at.Unix() || localReading.Capabilities != nil {
+		t.Fatalf("off-LAN Android local status: %+v, %v", localReading, err)
+	}
+	checkReading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", peerStatusCheck)
+	if err != nil || checkReading.Status != "sleeping" || checkReading.OS != "android" ||
+		checkReading.LastTransport != "relay" || checkReading.LastHandshakeAt != at.Unix() || checkReading.Capabilities != nil {
+		t.Fatalf("sleeping Android check status: %+v, %v", checkReading, err)
 	}
 
 	// When the Android app is open in the foreground and listening on LAN, local and check

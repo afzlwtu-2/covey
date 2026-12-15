@@ -218,8 +218,12 @@ func dialPeerRoute(
 	if preferred != relay.ID {
 		dctx := ctx
 		if preferred == "" {
+			directTimeout := 6 * time.Second
+			if netgw.IsNoPushWake(ctx) {
+				directTimeout = 2500 * time.Millisecond
+			}
 			var cancel context.CancelFunc
-			dctx, cancel = context.WithTimeout(ctx, 6*time.Second)
+			dctx, cancel = context.WithTimeout(ctx, directTimeout)
 			defer cancel()
 		}
 		conn, _, use, err := dialAgentStreamDirect(dctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
