@@ -1,5 +1,19 @@
 # Implementation status
 
+**2026-12-15T05:45Z · 0.2.43 · Android idle deep Doze with FCM push wake, lent-out profile lock & force-stop borrow, and stable current working folder ordering.**
+
+- Feature commit `e6d2d37`, release commit `969037b`. Not pushed or tagged.
+- **Android idle deep Doze & FCM push wake**:
+  - Go (`cmd/covey-core/{relay_doze,agent_relay,agentchat}.go`, `internal/agentchat/manager.go`): added `Manager.HasWorking()`, integrated it into `relayActivity.busyNow()`, and emitted `{"agent_busy":true|false}` on stderr whenever peer connections, SSH/desktop sessions, or active local agent chats start or finish.
+  - Android Kotlin (`BackgroundService.kt`, `PushWake.kt`, `KeepAwake.kt`, `LanCoordinator.kt`, `AndroidAgent.kt`, `MainActivity.kt`, `TerminalService.kt`, `TransferService.kt`, `ProxyService.kt`, `DesktopHostService.kt`, `StartReceiver.kt`): added pure `shouldYieldToDoze` and `PushWake.isWakeReady` so closing Covey (or finishing the last terminal/transfer/proxy/desktop/agent session while closed) stops `BackgroundService` and clears its persistent notification when internet + `covey-relay` FCM push wake are ready, letting Android enter deep Doze; incoming high-priority FCM pushes wake Covey via `BackgroundService.wakeForPush` with a 60 s grace window. Documented identical Standard/Shizuku/Root behavior in `connections_hub.dart` and `wiki_screen.dart`.
+- **Lent-out profiles non-selectable & force-stop borrow**:
+  - Go (`internal/agentchat/{model,accounts,quota,api,lend,manager,borrow_hold}.go`): exposed `lent_to` in `/v1/chat` overview accounts and quotas, refused `Manager.Create` for lent-out sign-ins, and added `Force` to `Borrow`/`LendRequest` with `forceStopSignin` stopping live/starting chats and terminal provider PIDs on lender when explicitly confirmed by the borrower.
+  - Flutter (`chat_limits_panel.dart`, `agent_tiles.dart`, `chat_new.dart`, `chat_controls.dart`, `chat_client.dart`, `accounts_screen.dart`): disabled and dimmed lent-out profiles (`Lent to <device>`) across New chat, "Switch or manage sign-ins", Failover order, and Terminal sign-ins; added destructive `"Force stop & borrow"` confirmation dialog when lending device reports `signin_busy`; fixed borrowed tag clipping on `(from ...)` titles.
+- **Stable current working folder ordering**:
+  - Flutter (`chat_list.dart`): added `_currentFolderKey`, `_lastActiveFolderKey`, and shared `_groupedChats` so both the laptop sidebar and phone Agents list keep the current working folder pinned above other folders while keeping all folders and chats stably ordered by creation time (`_chatsByStart.reversed`) instead of `updated`.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestForceBorrowStopsActiveChatAndRefusesLentCreate`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; all 52 Flutter tests in `chat_limits_panel_test.dart` + `agent_chats_test.dart` passed; all 46 Android Kotlin unit tests (`:app:testDebugUnitTest --offline`, including `KeepAwakeTest` for `shouldYieldToDoze` & `PushWake.isWakeReady`) passed; 360 dp portrait Waydroid (`agy-lent`, released & deleted) verified `NewChatSheet` and `SigninsSheet` lent-out states with zero overflow and zero runtime errors.
+- Local release `0.2.43+2002043`: signed arm64 APK `artifacts/android-arm64/covey-0.2.43-arm64-v8a.apk` (XXH64 `a51fe97d38f9e767`, 99.47 MiB). Laptop bundle installed (rollback `.release-0.2.43.rollback.R6qHqc`, `covey-restart-0243` queued). POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.43` over office Wi-Fi ADB (battery exemption `user,com.termux,10434` preserved). Vivo V50 only on mobile-data Relay (still on `0.2.37`).
+
 **2026-12-15T05:16Z · 0.2.42 · Transfer and merge `known_models` for borrowed sign-ins and fix `ModelSheet` hiding Effort chips on default model.**
 
 - Feature commit `4747a84`, release commit `ae5c046`. Not pushed or tagged.
