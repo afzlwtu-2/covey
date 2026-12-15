@@ -22,6 +22,7 @@ import 'chat_keys.dart';
 import 'chat_limits_panel.dart';
 import 'chat_new.dart';
 import 'chat_thread.dart';
+import 'folder_chat_tile.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
 
@@ -128,21 +129,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// kept pinned above other folders without jumping on background activity.
   String? _lastActiveFolderKey;
 
-  /// Project groups folded in the sidebar (host|folder).
-  final Set<String> _folded = {};
-
-  /// Project groups whose idle chats the owner unfolded (host|folder). Otherwise a folder
-  /// lists only its chats at work, waiting or looping, and the open one (or its newest when
-  /// none works), so busy folders get the room.
-  final Set<String> _idleShown = {};
-
-  /// Whether a chat is at work or will be soon: working, starting, waiting for the owner,
-  /// looping, waiting for quota or retrying.
-  static bool _active(_Chat c) =>
-      const {'working', 'starting', 'waiting'}.contains(c.status) ||
-      c.info['loop'] == true ||
-      ((c.info['quota_wait'] as num?) ?? 0) > 0 ||
-      ((c.info['retrying'] as num?) ?? 0) > 0;
+  /// When non-null, the Agents list drills into this folder's chats (`host|cwd`); null shows
+  /// the Folder Tiles overview on both Android and laptop.
+  String? _openFolderKey;
 
   /// Wide screens: the sidebar's width and the step viewer's, dragged by the owner and kept
   /// in the desktop settings.
@@ -411,6 +400,28 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return m.isEmpty ? null : m;
   }
 
+  /// Whether a remote paired device should be polled on background timer ticks.
+  /// Idle sleeping phones are not polled every 6 s so they stay in Android deep Doze
+  /// instead of being repeatedly woken over covey-relay FCM.
+  bool _remoteHostNeedsPoll(String hostId) {
+    if (!_overviews.containsKey(hostId) && !_remembered.contains(hostId)) {
+      return true;
+    }
+    if (_thread?.host == hostId || _routeThread?.value.host == hostId) {
+      return true;
+    }
+    final sessions = _overviews[hostId]?['sessions'];
+    if (sessions is List) {
+      for (final s in sessions) {
+        if (s is Map &&
+            const {'working', 'waiting', 'starting'}.contains('${s['status']}')) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   Future<void> _refresh({bool force = false}) async {
     final client = _client;
     if (client == null || !mounted) return;
@@ -430,8 +441,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
     await Future.wait([
       for (final h in hosts)
-        // Devices that refused (old Covey, no grant) are retried only on demand.
-        if (force || h.id == null || !_errors.containsKey(h.id))
+        // Devices that refused (old Covey, no grant) are retried only on demand;
+        // idle remote devices are not woken on background 6 s ticks.
+        if (h.id == null ||
+            ((force || !_errors.containsKey(h.id)) &&
+                (force || _remoteHostNeedsPoll(h.id!))))
           _refreshHost(client, h.id),
     ]);
     unawaited(_loadUpdates(force: force));
@@ -448,9 +462,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _updatesAt = DateTime.now();
     await Future.wait([
       for (final h in _hosts)
-        // Every paired device's updates show, whichever device chip is picked.
+        // Avoid waking idle sleeping remote devices just to poll tool updates.
         if (h.id == null ||
-            (!_errors.containsKey(h.id) &&
+            ((force || h.id == _filter) &&
+                !_errors.containsKey(h.id) &&
                 (force || !_updatesFailed.contains(h.id))))
           () async {
             try {
@@ -1027,9 +1042,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   void _noteActiveFolder(String? host, String cwd) {
     if (cwd.isEmpty) return;
-    final key = '$host|$cwd';
-    _lastActiveFolderKey = key;
-    _folded.remove(key);
+    _lastActiveFolderKey = '$host|$cwd';
   }
 
   ({Map<String, List<_Chat>> groups, List<String> order}) _groupedChats(
@@ -1886,14 +1899,18 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// The wide screen's sidebar: one New chat, the device filter, chats that need you, then
-  /// chats grouped by project folder, and the tab's tools in a footer.
+  /// project Folder Tiles (tap to drill into that folder's chats), and the tab's tools below.
   Widget _sidebar(AgentsPalette p) {
     // Rows keep their place while chats work: newest started first, never by last
     // activity, so two working chats do not swap places under the pointer. The current
     // working folder sits cleanly at the top while remaining stable.
     final chats = _chatsByStart.reversed.toList();
-    final waiting = chats.where((c) => c.status == 'waiting').length;
+    final waiting = chats.where((c) => c.status == 'waiting').toList();
     final (:groups, :order) = _groupedChats(chats);
+    final openFolder =
+        _openFolderKey != null && groups.containsKey(_openFolderKey)
+        ? _openFolderKey
+        : null;
     final hosts = _hosts;
     final localError = _errors[null];
     final error =
@@ -1966,13 +1983,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 key: const ValueKey('agent-chats'),
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  if (waiting > 0)
-                    AgentsSectionHeader(
-                      key: const ValueKey('chats-need-you'),
-                      label: 'Needs you · $waiting',
-                    ),
-                  for (final k in order)
-                    ..._folder(p, k, groups[k]!, wide: true),
+                  if (openFolder != null) ..._openFolderWidgets(
+                    p,
+                    openFolder,
+                    groups[openFolder]!,
+                    wide: true,
+                  ) else ...[
+                    if (waiting.isNotEmpty) ...[
+                      AgentsSectionHeader(
+                        key: const ValueKey('chats-need-you'),
+                        label: 'Needs you · ${waiting.length}',
+                      ),
+                      for (final c in waiting) ..._rows(p, c, wide: true),
+                    ],
+                    for (final k in order)
+                      _folderTile(p, k, groups[k]!, wide: true),
+                  ],
                   if (chats.isEmpty && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
@@ -2112,65 +2138,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     await _loadQuota(refresh: true);
   }
 
-  /// A folder's header and rows. A folded folder still shows a chat that needs you; an open
-  /// one shows its active chats and the open chat, with its idle chats behind one row.
-  List<Widget> _folder(
-    AgentsPalette p,
-    String k,
-    List<_Chat> chats, {
-    required bool wide,
-  }) {
-    final folded = _folded.contains(k);
-    final idleShown = _idleShown.contains(k);
-    final current = _currentKey;
-    // A folder with nothing at work keeps its newest chat in sight.
-    final newest = chats.any(_active) ? null : chats.first.key;
-    final shown = [
-      for (final c in chats)
-        if (folded
-            ? c.status == 'waiting'
-            : idleShown ||
-                  _active(c) ||
-                  c.key == current ||
-                  c.earlier.any((e) => e.key == current) ||
-                  c.key == newest)
-          c,
-    ];
-    final hidden = folded ? 0 : chats.length - shown.length;
-    return [
-      _projectHeader(p, k, chats, wide: wide),
-      for (final c in shown) ..._rows(p, c, wide: wide),
-      if (!folded && (hidden > 0 || idleShown && chats.any((c) => !_active(c))))
-        InkWell(
-          key: ValueKey('project-idle-$k'),
-          onTap: () => setState(
-            () => idleShown ? _idleShown.remove(k) : _idleShown.add(k),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(38, 6, 14, 6),
-            child: Row(
-              children: [
-                Icon(
-                  idleShown ? Icons.expand_less : Icons.expand_more,
-                  size: 16,
-                  color: p.tertiary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  idleShown
-                      ? 'Hide idle chats'
-                      : '$hidden idle chat${hidden == 1 ? '' : 's'}',
-                  style: TextStyle(fontSize: 12, color: p.tertiary),
-                ),
-              ],
-            ),
-          ),
-        ),
-    ];
-  }
-
-  /// A project folder in the sidebar or phone list: fold it, or start a chat there.
-  Widget _projectHeader(
+  /// Folder Tile for one project folder (used identically on laptop sidebar and Android phone).
+  Widget _folderTile(
     AgentsPalette p,
     String key,
     List<_Chat> chats, {
@@ -2179,75 +2148,82 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final first = chats.first;
     final cwd = '${first.info['cwd'] ?? ''}';
     final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
-    final folded = _folded.contains(key);
-    final working = chats.where((c) => c.status == 'working').length;
-    return InkWell(
-      key: ValueKey('project-$key'),
-      onTap: () =>
-          setState(() => folded ? _folded.remove(key) : _folded.add(key)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 4, 2),
-        child: Row(
-          children: [
-            Icon(
-              folded ? Icons.folder_outlined : Icons.folder_open_outlined,
-              size: 16,
-              color: p.muted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Tooltip(
-                message: [
-                  if (cwd.isNotEmpty) cwd,
-                  if (first.host.id != null) first.host.name,
-                ].join(' · '),
-                child: Text(
-                  [
-                    name,
-                    if (first.host.id != null) first.host.name,
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.muted,
-                  ),
-                ),
-              ),
-            ),
-            Text(
-              working > 0 ? '$working working' : '${chats.length}',
-              style: TextStyle(
-                fontSize: 11,
-                color: working > 0 ? p.working : p.tertiary,
-              ),
-            ),
-            IconButton(
-              tooltip: 'New chat in $name',
-              visualDensity: VisualDensity.compact,
-              iconSize: 16,
-              icon: const Icon(Icons.add),
-              onPressed: _client == null
-                  ? null
-                  : () => wide
-                        ? _compose(
-                            host: first.host.id,
-                            cwd: cwd.isEmpty ? null : cwd,
-                            pickHost: false,
-                          )
-                        : unawaited(
-                            _newChat(
-                              wide: false,
-                              host: first.host.id,
-                              localProject: cwd.isEmpty ? null : cwd,
-                            ),
-                          ),
-            ),
-          ],
-        ),
-      ),
+    final now = DateTime.now();
+    final summary = FolderChatSummary.fromChats(
+      [for (final c in chats) c.info],
+      now,
     );
+    return FolderChatTile(
+      tileKey: ValueKey('project-$key'),
+      folderName: name,
+      fullPath: cwd,
+      hostName: first.host.id == null ? null : first.host.name,
+      summary: summary,
+      now: now,
+      isCurrentFolder: key == _currentFolderKey,
+      onTap: () => setState(() {
+        _openFolderKey = key;
+        if (cwd.isNotEmpty) _noteActiveFolder(first.host.id, cwd);
+      }),
+      onNewChat: _client == null
+          ? null
+          : () => wide
+                ? _compose(
+                    host: first.host.id,
+                    cwd: cwd.isEmpty ? null : cwd,
+                    pickHost: false,
+                  )
+                : unawaited(
+                    _newChat(
+                      wide: false,
+                      host: first.host.id,
+                      localProject: cwd.isEmpty ? null : cwd,
+                    ),
+                  ),
+    );
+  }
+
+  /// Drill-in view showing one folder's header bar and all of its chats.
+  List<Widget> _openFolderWidgets(
+    AgentsPalette p,
+    String key,
+    List<_Chat> chats, {
+    required bool wide,
+  }) {
+    final first = chats.first;
+    final cwd = '${first.info['cwd'] ?? ''}';
+    final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
+    final now = DateTime.now();
+    final summary = FolderChatSummary.fromChats(
+      [for (final c in chats) c.info],
+      now,
+    );
+    return [
+      FolderChatsHeader(
+        folderName: name,
+        fullPath: cwd,
+        hostName: first.host.id == null ? null : first.host.name,
+        summary: summary,
+        now: now,
+        onBack: () => setState(() => _openFolderKey = null),
+        onNewChat: _client == null
+            ? null
+            : () => wide
+                  ? _compose(
+                      host: first.host.id,
+                      cwd: cwd.isEmpty ? null : cwd,
+                      pickHost: false,
+                    )
+                  : unawaited(
+                      _newChat(
+                        wide: false,
+                        host: first.host.id,
+                        localProject: cwd.isEmpty ? null : cwd,
+                      ),
+                    ),
+      ),
+      for (final c in chats) ..._rows(p, c, wide: wide),
+    ];
   }
 
   Widget _list(AgentsPalette p, {required bool wide}) {
@@ -2256,10 +2232,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final chats = _chatsByStart.reversed.toList();
     final terminals = _terminalSessions;
     final waiting = chats.where((c) => c.status == 'waiting').toList();
-    final (:groups, :order) = _groupedChats(chats, skipWaiting: true);
+    final (:groups, :order) = _groupedChats(chats);
+    final openFolder =
+        _openFolderKey != null && groups.containsKey(_openFolderKey)
+        ? _openFolderKey
+        : null;
     final hosts = _hosts;
     final localError = _errors[null];
-    return Material(
+    return PopScope(
+      canPop: openFolder == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _openFolderKey != null) {
+          setState(() => _openFolderKey = null);
+        }
+      },
+      child: Material(
       color: p.screen,
       child: Stack(
         children: [
@@ -2380,17 +2367,25 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
                 _quotaStrip(p),
                 _notifyOffers(p),
-                if (waiting.isNotEmpty) ...[
-                  AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
-                  for (final c in waiting) ..._rows(p, c, wide: wide),
+                if (openFolder != null) ..._openFolderWidgets(
+                  p,
+                  openFolder,
+                  groups[openFolder]!,
+                  wide: wide,
+                ) else ...[
+                  if (waiting.isNotEmpty) ...[
+                    AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
+                    for (final c in waiting) ..._rows(p, c, wide: wide),
+                  ],
+                  if (terminals.isNotEmpty) ...[
+                    AgentsSectionHeader(
+                      label: 'In terminals · ${terminals.length}',
+                    ),
+                    for (final c in terminals) _terminalRow(p, c),
+                  ],
+                  for (final k in order)
+                    _folderTile(p, k, groups[k]!, wide: wide),
                 ],
-                if (terminals.isNotEmpty) ...[
-                  AgentsSectionHeader(
-                    label: 'In terminals · ${terminals.length}',
-                  ),
-                  for (final c in terminals) _terminalRow(p, c),
-                ],
-                for (final k in order) ..._folder(p, k, groups[k]!, wide: wide),
                 if (chats.isEmpty && terminals.isEmpty && _client != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
@@ -2436,6 +2431,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -2643,6 +2639,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final running = status == 'working' || status == 'starting';
     final now = DateTime.now();
     final background = (info['background'] as num?)?.toInt() ?? 0;
+    final lastRunMs = chatLastRunMs(info, now);
+    final totalWorkedMs = chatTotalWorkedMs(info, now);
     final subtitle = [
       [
         '${info['provider_name'] ?? info['provider']}',
@@ -2655,7 +2653,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             : '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
       if (background > 0) '$background in background',
-      _tail('${info['cwd'] ?? ''}'),
+      if (lastRunMs > 0) 'Run ${formatWorkedDuration(lastRunMs)}',
+      if (totalWorkedMs > 0 && totalWorkedMs != lastRunMs)
+        'Total ${formatWorkedDuration(totalWorkedMs)}',
     ].where((s) => s.isNotEmpty).join(' · ');
     final activity = '${info['activity'] ?? ''}';
     final error = '${info['error'] ?? ''}';

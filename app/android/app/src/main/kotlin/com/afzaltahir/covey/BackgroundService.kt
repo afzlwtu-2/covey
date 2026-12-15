@@ -17,39 +17,41 @@ import android.os.SystemClock
 import android.provider.Settings
 
 /**
- * Pure decision helper for yielding [BackgroundService] to Android deep Doze:
- * when the UI is closed, internet is up, FCM push wake is registered with covey-relay,
- * and no terminal, transfer, proxy, remote desktop or active agent work is running,
- * Covey stops its foreground service and clears its persistent notification so Android
- * can put the app into deep Doze until opened or woken by a high-priority FCM push.
+ * Pure decision helper for whether [BackgroundService] (and its persistent "Covey is online"
+ * notification) should run right now.
+ *
+ * When internet + covey-relay FCM push wake are ready:
+ * - While the UI is open, MainActivity itself runs the agent and LAN listener with no
+ *   persistent foreground notification.
+ * - When the UI closes and no terminal/transfer/proxy/desktop/active agent work is running
+ *   (and "Stay reachable offline" isn't holding an offline LAN), Covey runs NO foreground
+ *   service so Android puts the app into deep Doze; paired devices wake it via FCM push.
+ * - Terminal tabs, file transfers, SOCKS5 proxy and remote desktop each own their own
+ *   foreground service and notification while active.
  */
-internal fun shouldYieldToDoze(
+internal fun shouldKeepBackgroundService(
     uiVisible: Boolean,
+    enabled: Boolean,
     pushWakeReady: Boolean,
     hasInternet: Boolean,
-    hasTerminal: Boolean,
-    hasTransfer: Boolean,
-    hasProxy: Boolean,
-    hasDesktop: Boolean,
+    offlineSetting: Boolean,
     agentBusy: Boolean,
     pushWakeGraceActive: Boolean,
-): Boolean =
-    !uiVisible &&
-        pushWakeReady &&
-        hasInternet &&
-        !hasTerminal &&
-        !hasTransfer &&
-        !hasProxy &&
-        !hasDesktop &&
-        !agentBusy &&
-        !pushWakeGraceActive
+): Boolean {
+    if (!enabled) return false
+    if (pushWakeGraceActive) return true
+    if (!uiVisible && agentBusy) return true
+    if (!pushWakeReady) return true
+    if (!hasInternet && offlineSetting) return true
+    return false
+}
 
 /**
- * Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online while the app
- * needs them in the background. When internet + covey-relay FCM push wake are ready and
- * no terminal, transfer, proxy, remote desktop or active agent work is running after the
- * UI closes, this service stops itself so the persistent notification disappears and
- * Android can enter deep Doze; paired devices wake it on demand via FCM.
+ * Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online when needed in the
+ * background (active peer work / chats while closed, brief FCM push-wake handling, offline LAN
+ * when "Stay reachable offline" is enabled, or devices without FCM push wake). When closed and
+ * idle with FCM push wake ready, this service stops itself so the persistent notification
+ * disappears and Android can enter deep Doze.
  */
 class BackgroundService : Service() {
     companion object {
@@ -58,10 +60,11 @@ class BackgroundService : Service() {
         const val ACTION_PUSH_WAKE = "push_wake"
         const val ACTION_BOOT_SYNC = "boot_sync"
         private const val ACTION_OFFLINE = "offline"
-        private const val IDLE_CLOSE_DELAY_MS = 5_000L
-        private const val TASK_REMOVED_DELAY_MS = 1_500L
-        private const val PUSH_WAKE_GRACE_MS = 60_000L
-        private const val BOOT_SYNC_GRACE_MS = 20_000L
+        private const val IDLE_CLOSE_DELAY_MS = 2_000L
+        private const val TASK_REMOVED_DELAY_MS = 1_000L
+        private const val PUSH_WAKE_GRACE_MS = 20_000L
+        private const val PUSH_WAKE_AFTER_CONNECT_MS = 8_000L
+        private const val BOOT_SYNC_GRACE_MS = 12_000L
 
         private val main = Handler(Looper.getMainLooper())
         @Volatile private var uiVisible = false
@@ -82,14 +85,33 @@ class BackgroundService : Service() {
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         }
 
+        private fun shouldRunNow(context: Context): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            return shouldKeepBackgroundService(
+                uiVisible = uiVisible,
+                enabled = enabled(context),
+                pushWakeReady = PushWake.isWakeReady(context),
+                hasInternet = hasValidatedInternet(context),
+                offlineSetting = KeepAwake.enabled(context),
+                agentBusy = agentBusy,
+                pushWakeGraceActive = now < pushWakeUntil,
+            )
+        }
+
         /** Called from MainActivity onResume/onStop/onDestroy. */
         fun onUiVisible(context: Context, visible: Boolean, immediate: Boolean = false) {
             uiVisible = visible
             val app = context.applicationContext
             if (visible) {
+                // Once the user opens the app, no push-wake grace is needed; MainActivity holds
+                // the agent directly while visible, so clear any unneeded background notification.
+                pushWakeUntil = 0L
                 cancelIdleCheck()
                 sync(app)
             } else {
+                if (shouldRunNow(app)) {
+                    sync(app)
+                }
                 scheduleIdleCheck(app, if (immediate) TASK_REMOVED_DELAY_MS else IDLE_CLOSE_DELAY_MS)
             }
         }
@@ -104,6 +126,17 @@ class BackgroundService : Service() {
                 app.startForegroundService(Intent(app, BackgroundService::class.java).setAction(ACTION_PUSH_WAKE))
             } catch (error: IllegalStateException) {
                 android.util.Log.w("Covey.Online", "Android deferred push-wake service", error)
+            }
+        }
+
+        /** Called when the relay connects after a push wake so idle devices return to deep Doze promptly. */
+        fun onRelayConnected(context: Context) {
+            val app = context.applicationContext
+            val now = SystemClock.elapsedRealtime()
+            val soon = now + PUSH_WAKE_AFTER_CONNECT_MS
+            if (pushWakeUntil > soon) {
+                pushWakeUntil = soon
+                if (!uiVisible) scheduleIdleCheck(app, PUSH_WAKE_AFTER_CONNECT_MS)
             }
         }
 
@@ -122,10 +155,12 @@ class BackgroundService : Service() {
         /** Called when the agent reports busy state changes (peer connections, SSH, working chats). */
         fun onAgentBusy(context: Context, busy: Boolean) {
             agentBusy = busy
+            val app = context.applicationContext
             if (busy) {
                 cancelIdleCheck()
+                if (!uiVisible && enabled(app)) sync(app)
             } else if (!uiVisible) {
-                scheduleIdleCheck(context.applicationContext, IDLE_CLOSE_DELAY_MS)
+                scheduleIdleCheck(app, IDLE_CLOSE_DELAY_MS)
             }
         }
 
@@ -134,7 +169,6 @@ class BackgroundService : Service() {
             val app = context.applicationContext
             main.post {
                 cancelIdleCheck()
-                if (uiVisible) return@post
                 val now = SystemClock.elapsedRealtime()
                 val graceLeft = (pushWakeUntil - now).coerceAtLeast(0L)
                 val wait = maxOf(delayMs, graceLeft)
@@ -154,21 +188,9 @@ class BackgroundService : Service() {
 
         private fun evaluateIdleYield(context: Context) {
             val svc = instance ?: return
-            val parts = CoveyStatus.parts()
             val now = SystemClock.elapsedRealtime()
             val graceActive = now < pushWakeUntil
-            val yieldNow = shouldYieldToDoze(
-                uiVisible = uiVisible,
-                pushWakeReady = PushWake.isWakeReady(context),
-                hasInternet = hasValidatedInternet(context),
-                hasTerminal = TerminalService.keepingWorkspace || CoveyStatus.TERMINAL in parts,
-                hasTransfer = CoveyStatus.TRANSFER in parts || KeepAwake.isTransferBusy(),
-                hasProxy = CoveyStatus.PROXY in parts,
-                hasDesktop = DesktopHostService.running,
-                agentBusy = agentBusy,
-                pushWakeGraceActive = graceActive,
-            )
-            if (yieldNow) {
+            if (!shouldRunNow(context)) {
                 android.util.Log.i("Covey.Online", "idle with FCM push wake ready: yielding foreground service for Android deep Doze")
                 svc.stopSelf()
             } else if (!uiVisible && graceActive) {
@@ -176,28 +198,10 @@ class BackgroundService : Service() {
             }
         }
 
-        /** Starts or stops the service to match the setting. */
+        /** Starts or stops the service to match current state and settings. */
         fun sync(context: Context) {
             val intent = Intent(context, BackgroundService::class.java)
-            if (enabled(context)) {
-                val now = SystemClock.elapsedRealtime()
-                val parts = CoveyStatus.parts()
-                // Do not needlessly respawn the persistent notification while closed and idle with push wake ready.
-                if (shouldYieldToDoze(
-                        uiVisible = uiVisible,
-                        pushWakeReady = PushWake.isWakeReady(context),
-                        hasInternet = hasValidatedInternet(context),
-                        hasTerminal = TerminalService.keepingWorkspace || CoveyStatus.TERMINAL in parts,
-                        hasTransfer = CoveyStatus.TRANSFER in parts || KeepAwake.isTransferBusy(),
-                        hasProxy = CoveyStatus.PROXY in parts,
-                        hasDesktop = DesktopHostService.running,
-                        agentBusy = agentBusy,
-                        pushWakeGraceActive = now < pushWakeUntil,
-                    )
-                ) {
-                    context.stopService(intent)
-                    return
-                }
+            if (shouldRunNow(context)) {
                 try {
                     context.startForegroundService(intent)
                 } catch (error: IllegalStateException) {
@@ -234,10 +238,7 @@ class BackgroundService : Service() {
         instance = this
         if (intent?.action == ACTION_OFFLINE) {
             DeviceSettings.prefs(this).edit().putBoolean(PREF, false).apply()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (!enabled(this)) {
+            runCatching { CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -245,6 +246,13 @@ class BackgroundService : Service() {
             pushWakeUntil = maxOf(pushWakeUntil, SystemClock.elapsedRealtime() + PUSH_WAKE_GRACE_MS)
         } else if (intent?.action == ACTION_BOOT_SYNC) {
             pushWakeUntil = maxOf(pushWakeUntil, SystemClock.elapsedRealtime() + BOOT_SYNC_GRACE_MS)
+        }
+        if (!shouldRunNow(this)) {
+            // If Android started us via startForegroundService just as state flipped idle,
+            // satisfy the foreground contract briefly before stopping so Android 12+ never throws.
+            runCatching { CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) }
+            stopSelf()
+            return START_NOT_STICKY
         }
         CoreRuntime.stateDir(this)
         AgentAlerts.start(this)

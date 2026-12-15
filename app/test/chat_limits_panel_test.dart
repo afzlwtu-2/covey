@@ -6,6 +6,7 @@ import 'package:covey/features/chat/agent_tiles.dart'
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_new.dart';
+import 'package:covey/features/chat/folder_chat_tile.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -733,6 +734,110 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('formatWorkedDuration, formatLastWorkedAgo and FolderChatSummary compute exact folder stats', () {
+    expect(formatWorkedDuration(0), '0s');
+    expect(formatWorkedDuration(42000), '42s');
+    expect(formatWorkedDuration(252000), '4m 12s');
+    expect(formatWorkedDuration(8100000), '2h 15m');
+
+    final now = DateTime.fromMillisecondsSinceEpoch(1_700_000_000_000);
+    expect(
+      formatLastWorkedAgo(now.millisecondsSinceEpoch - 5 * 60 * 1000, now),
+      '5m ago',
+    );
+    expect(
+      formatLastWorkedAgo(now.millisecondsSinceEpoch - 2 * 3600 * 1000, now),
+      '2h ago',
+    );
+
+    final summary = FolderChatSummary.fromChats([
+      {
+        'id': 'c1',
+        'provider': 'claude',
+        'title': 'Older chat',
+        'status': 'idle',
+        'worked_ms': 3600 * 1000, // 1h
+        'last_turn_ms': 120 * 1000, // 2m
+        'last_worked': now.millisecondsSinceEpoch - 2 * 3600 * 1000,
+      },
+      {
+        'id': 'c2',
+        'provider': 'codex',
+        'title': 'Latest work',
+        'status': 'idle',
+        'worked_ms': 18 * 60 * 1000, // 18m
+        'last_turn_ms': 252 * 1000, // 4m 12s
+        'last_worked': now.millisecondsSinceEpoch - 5 * 60 * 1000,
+      },
+    ], now);
+
+    expect(summary.lastChatTitle, 'Latest work');
+    expect(summary.lastChatProvider, 'codex');
+    expect(summary.lastRunMs, 252 * 1000);
+    expect(summary.lastChatTotalMs, 18 * 60 * 1000);
+    expect(summary.allChatsTotalMs, (60 + 18) * 60 * 1000);
+    expect(summary.lastWorkedMs, now.millisecondsSinceEpoch - 5 * 60 * 1000);
+    expect(summary.chatCount, 2);
+  });
+
+  testWidgets(
+    'FolderChatTile renders folder title, last chat subtitle, run/chat/all working times and last worked cleanly at 280 dp and 360 dp',
+    (tester) async {
+      final now = DateTime.fromMillisecondsSinceEpoch(1_700_000_000_000);
+      final summary = FolderChatSummary.fromChats([
+        {
+          'id': 'c1',
+          'provider': 'claude',
+          'title': 'Older refactor',
+          'status': 'idle',
+          'worked_ms': 2 * 3600 * 1000,
+          'last_turn_ms': 90 * 1000,
+          'last_worked': now.millisecondsSinceEpoch - 3 * 3600 * 1000,
+        },
+        {
+          'id': 'c2',
+          'provider': 'codex',
+          'title': 'UI Profile Management and Workspaces',
+          'status': 'idle',
+          'worked_ms': 18 * 60 * 1000,
+          'last_turn_ms': 252 * 1000,
+          'last_worked': now.millisecondsSinceEpoch - 5 * 60 * 1000,
+        },
+      ], now);
+
+      for (final width in const [280.0, 360.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: FolderChatTile(
+                  tileKey: const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+                  folderName: 'covey',
+                  fullPath: '/home/afzl/@Projects/mine/covey',
+                  summary: summary,
+                  now: now,
+                  isCurrentFolder: true,
+                  onTap: () {},
+                  onNewChat: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('covey'), findsOneWidget);
+        expect(find.text('UI Profile Management and Workspaces'), findsOneWidget);
+        expect(find.text('Run 4m 12s'), findsOneWidget);
+        expect(find.text('Last chat 18m'), findsOneWidget);
+        expect(find.text('All 2h 18m'), findsOneWidget);
+        expect(find.text('5m ago'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 }

@@ -129,11 +129,13 @@ internal object PushWake {
     // until the agent reports a relay connection, plus time for its parked connections.
     private const val HOLD_MS = 30_000L
     private const val AFTER_CONNECT_MS = 5_000L
+    @Volatile private var appContext: Context? = null
     private var lock: PowerManager.WakeLock? = null
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val release = Runnable { synchronized(this) { lock?.takeIf { it.isHeld }?.release() } }
 
     private fun holdUntilConnected(context: Context) {
+        appContext = context.applicationContext
         synchronized(this) {
             val l = lock ?: context.applicationContext.getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "covey:push-wake")
@@ -145,6 +147,7 @@ internal object PushWake {
 
     /** The agent printed {"relay_connected":…}; ends a push wake lock shortly after. */
     fun relayConnected() {
+        appContext?.let { BackgroundService.onRelayConnected(it) }
         synchronized(this) {
             if (lock?.isHeld != true) return
             main.removeCallbacks(release)

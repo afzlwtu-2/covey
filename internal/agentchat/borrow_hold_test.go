@@ -377,3 +377,23 @@ func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
 		t.Fatalf("codex/hrm missing from overview accounts: %+v", ov.Accounts)
 	}
 }
+
+func TestSessionRecordsLastTurnMSAndLastWorked(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := m.Get(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.setStatus(StatusWorking, "Working")
+	time.Sleep(25 * time.Millisecond)
+	sess.setStatus(StatusIdle, "")
+
+	got := sess.Info()
+	if got.WorkedMS < 20 || got.LastTurnMS < 20 || got.LastWorked == 0 {
+		t.Fatalf("expected WorkedMS/LastTurnMS >= 20 and LastWorked > 0, got %+v", got)
+	}
+}

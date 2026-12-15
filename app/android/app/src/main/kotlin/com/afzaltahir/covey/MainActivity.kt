@@ -714,8 +714,15 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        BackgroundService.onUiVisible(applicationContext, true)
+        CoreRuntime.stateDir(this)
+        AgentAlerts.start(this)
+        NetworkState.start(this)
+        DeviceRing.start(this)
         ShellUserServer.start(this)
+        DesktopHost.startIfEnabled(applicationContext)
+        KeepAwake.start(this)
+        PushWake.refresh(this)
+        BackgroundService.onUiVisible(applicationContext, true)
         applyAwakeSetting()
         if (::lan.isInitialized) lan.visible(true)
         if (::tailnet.isInitialized) {

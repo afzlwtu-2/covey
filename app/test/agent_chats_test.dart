@@ -543,6 +543,40 @@ Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
   ),
 );
 
+Future<void> _openFolder(
+  WidgetTester tester,
+  String folder, {
+  bool settle = true,
+}) async {
+  await tester.tap(find.byKey(ValueKey('project-$folder')));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+}
+
+Future<void> _openChatRow(
+  WidgetTester tester,
+  String id, {
+  String folder = 'null|/home/u/proj',
+  bool settle = true,
+}) async {
+  if (find.byKey(ValueKey('chat-row-$id')).evaluate().isEmpty) {
+    await _openFolder(tester, folder, settle: settle);
+  }
+  await tester.tap(find.byKey(ValueKey('chat-row-$id')));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+}
+
 void main() {
   _signinsSheetMain();
   testWidgets(
@@ -567,8 +601,7 @@ void main() {
       client.items.removeWhere((item) => item['kind'] == 'request');
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
 
       final chip = find.byKey(const ValueKey('pill-model'));
       final box = tester.getRect(find.byKey(const ValueKey('chat-box')));
@@ -636,6 +669,7 @@ void main() {
         find.text('a-long-project-folder-name · Claude Code · hsaan · YOLO'),
         findsOneWidget,
       );
+      await _openFolder(tester, 'null|/home/u/other');
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('chat-row-c2')),
@@ -643,6 +677,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.tap(find.byKey(const ValueKey('folder-back')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('terminal-row-cli-1-1')));
       await tester.pumpAndSettle();
       expect(find.text('YOLO (none)'), findsOneWidget);
@@ -663,7 +699,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Needs you · 1'), findsOneWidget);
-    expect(find.text('Fruit chat'), findsOneWidget);
+    expect(find.text('Fruit chat'), findsWidgets);
     expect(find.text('Old chat'), findsOneWidget);
     // Nothing open: the agents to start a chat with show at once, not behind a button.
     expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
@@ -712,10 +748,14 @@ void main() {
     client.extra = {'created': 100};
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    final fruit = tester.getTopLeft(find.byKey(const ValueKey('chat-row-c1')));
-    final old = tester.getTopLeft(find.byKey(const ValueKey('chat-row-c2')));
-    expect(old.dy, lessThan(fruit.dy));
-    // A chat that needs you stays in its place and says so.
+    final proj = tester.getTopLeft(
+      find.byKey(const ValueKey('project-null|/home/u/proj')),
+    );
+    final other = tester.getTopLeft(
+      find.byKey(const ValueKey('project-null|/home/u/other')),
+    );
+    expect(other.dy, lessThan(proj.dy));
+    // A chat that needs you stays reachable at top and says so.
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('chat-row-c1')),
@@ -741,19 +781,19 @@ void main() {
       expect(find.byKey(const ValueKey('agent-accounts')), findsOneWidget);
       expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
 
-      // Chats group under their project folder, which folds.
+      // Chats show as Folder Tiles (with last chat title as subtitle); tapping drills in.
       final project = find.byKey(const ValueKey('project-null|/home/u/other'));
       expect(project, findsOneWidget);
       expect(find.text('Old chat'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
       await tester.tap(
         find.descendant(of: project, matching: find.text('other')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Old chat'), findsNothing);
-      await tester.tap(
-        find.descendant(of: project, matching: find.text('other')),
-      );
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
       expect(find.text('Old chat'), findsOneWidget);
 
       // + on a project opens New chat in the main pane for that folder, not a modal.
@@ -971,7 +1011,7 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await settle();
         expect(c1, findsNothing);
-        expect(find.byKey(const ValueKey('chat-row-c2')), findsOneWidget);
+        expect(find.byKey(const ValueKey('project-null|/home/u/other')), findsOneWidget);
 
         // c: New chat (the pane on wide screens, the sheet on phones).
         await prefix(LogicalKeyboardKey.keyC);
@@ -1197,6 +1237,7 @@ void main() {
       client.status = 'idle';
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
+      await _openFolder(tester, 'null|/home/u/proj');
       // A chat started here alerts this device until someone changes its list.
       await tester.tap(
         find.byKey(const ValueKey('chat-row-c1')),
@@ -1226,8 +1267,7 @@ void main() {
     client.status = 'idle';
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('MCP servers and tools'));
@@ -1271,6 +1311,7 @@ void main() {
     };
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
+    await _openFolder(tester, 'null|/home/u/proj');
     expect(find.textContaining('waiting for quota'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
     await tester.pumpAndSettle();
@@ -1313,8 +1354,7 @@ void main() {
       };
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
       // Every limit window shows in the header, apart from the chat's settings.
       String label(String key) => tester
           .widget<Text>(
@@ -1479,8 +1519,7 @@ void main() {
         ];
         await tester.pumpWidget(_app(client));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-        await tester.pumpAndSettle();
+        await _openChatRow(tester, 'c1');
         // The row never grows in the timeline: its output is not there.
         expect(find.text('ok  covey/internal 1.2s'), findsNothing);
         final reply = tester.getTopLeft(find.text('All green.'));
@@ -1562,10 +1601,7 @@ void main() {
     ];
     await tester.pumpWidget(_app(client));
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await _openChatRow(tester, 'c1', settle: false);
     // The subagent's text is inside its card, not in the timeline.
     expect(find.text('sub says hi'), findsNothing);
     expect(find.textContaining('Explore · background'), findsOneWidget);
@@ -1692,10 +1728,7 @@ void main() {
     ];
     await tester.pumpWidget(_app(client));
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await _openChatRow(tester, 'c1', settle: false);
     expect(
       find.text('6 steps · 4 commands, 2 reads · 1 failed'),
       findsOneWidget,
@@ -1760,10 +1793,7 @@ void main() {
     ];
     await tester.pumpWidget(_app(client));
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await _openChatRow(tester, 'c1', settle: false);
     // Running shells, the background one tagged, with how long each has run.
     expect(find.byKey(const ValueKey('chat-running')), findsOneWidget);
     expect(find.text('Running · 2 shells'), findsOneWidget);
@@ -1837,10 +1867,7 @@ void main() {
     addTearDown(() => ChatFiles.debugClipboard = null);
     await tester.pumpWidget(_app(client));
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await _openChatRow(tester, 'c1', settle: false);
     // A sent message's files show under it.
     expect(find.byKey(const ValueKey('user-files-u0')), findsOneWidget);
     expect(find.text('notes.md'), findsOneWidget);
@@ -2375,7 +2402,7 @@ void main() {
         findsOneWidget,
       );
       // The list still shows this device's chats under POCO's chip.
-      expect(find.text('Fruit chat'), findsOneWidget);
+      expect(find.text('Fruit chat'), findsWidgets);
       await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
       await tester.pumpAndSettle();
       expect(
@@ -2383,14 +2410,18 @@ void main() {
         contains('agents subscribe phone on'),
       );
       expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-      // Following POCO: its chats join the list, each saying where it runs.
+      // Following POCO: its folder tile joins the list, labeled with POCO; tapping shows its chats.
       await tester.tap(find.widgetWithText(ChoiceChip, 'This device'));
       await tester.pumpAndSettle();
       expect(find.text('Phone chat'), findsOneWidget);
+      expect(find.byKey(const ValueKey('project-phone|/data/home/app')), findsOneWidget);
+      await _openFolder(tester, 'phone|/data/home/app');
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('chat-device-p1'))).data,
         'POCO',
       );
+      await tester.tap(find.byKey(const ValueKey('folder-back')));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('chat-device-c1'))).data,
         'This device',
@@ -2425,6 +2456,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Started from here'), findsOneWidget);
       expect(find.text('Phone chat'), findsNothing);
+      await _openFolder(tester, 'phone|/data/home/app');
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('chat-device-p2'))).data,
         'POCO',
@@ -2594,8 +2626,7 @@ void main() {
       ];
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
 
       // Composer carries the usage pill (not duplicated under Limits on the left).
       expect(
@@ -2668,25 +2699,24 @@ void main() {
         findsOneWidget,
       );
 
-      // Filtering to Gymfi hides the Personal chat; tapping All brings it back.
+      // Filtering to Gymfi hides the Personal folder tile; tapping All brings it back.
       await tester.ensureVisible(
         find.byKey(const ValueKey('workspace-chip-Gymfi')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-Gymfi')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('chat-row-c1')), findsNothing);
+      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsNothing);
       await tester.ensureVisible(
         find.byKey(const ValueKey('workspace-chip-all')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-all')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('chat-row-c1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsOneWidget);
 
-      // Open the chat: collapsed thought shows its preview line, and composer limits align right.
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-      await tester.pumpAndSettle();
+      // Drill into the folder tile and open the chat: collapsed thought shows its preview line, and composer limits align right.
+      await _openChatRow(tester, 'c1');
       expect(
         find.text(
           'Checking Termux apt mirror configuration for 404 responses.',

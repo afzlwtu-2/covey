@@ -148,7 +148,13 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 	fn(&s.info)
 	// Every way a turn ends clears TurnStarted: its time adds to the chat's running time.
 	if started > 0 && s.info.TurnStarted != started {
-		s.info.WorkedMS += max(0, nowMS()-started)
+		now := nowMS()
+		dur := max(0, now-started)
+		s.info.WorkedMS += dur
+		if dur > 0 {
+			s.info.LastTurnMS = dur
+		}
+		s.info.LastWorked = now
 	}
 	s.m.fillCompactPoint(&s.info)
 	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
@@ -166,7 +172,8 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 func (s *Session) setStatus(status, activity string) {
 	s.update(func(i *Info) {
 		if status == StatusWorking && i.Status != StatusWorking && i.Status != StatusWaiting {
-			i.TurnStarted, i.TurnTokens, i.turnBase = nowMS(), 0, 0
+			now := nowMS()
+			i.TurnStarted, i.LastWorked, i.TurnTokens, i.turnBase = now, now, 0, 0
 			if i.Usage != nil {
 				i.turnBase = i.Usage.OutputTokens
 			}

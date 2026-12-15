@@ -207,6 +207,10 @@ type Info struct {
 	// WorkedMS is how long the agent has worked in this chat over its ended turns (add the
 	// running turn's time since TurnStarted for the total).
 	WorkedMS int64 `json:"worked_ms,omitempty"`
+	// LastTurnMS is how long the most recent completed turn ran (ms).
+	LastTurnMS int64 `json:"last_turn_ms,omitempty"`
+	// LastWorked is when the agent last worked on a turn in this chat (unix ms).
+	LastWorked int64 `json:"last_worked,omitempty"`
 	// ResolvedModel is the exact model reported by the agent, even for an alias like default.
 	ResolvedModel string `json:"resolved_model,omitempty"`
 	// Images is true when the agent takes images in a message (see Option.NoImages per model).

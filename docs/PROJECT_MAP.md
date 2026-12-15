@@ -133,7 +133,7 @@ first comment does not describe it yet; adding one improves this map.
 - `AndroidWifiTethering.kt` — (no header) · AndroidWifiTethering
 - `AppBackup.kt` — Backs up and restores Covey's own data (identity, pairings, settings, vaults, shares, sync and private network state) with the Go core's encrypted `app-backup` format, s… · AppBackup
 - `AppUpdates.kt` — (no header) · AppUpdates
-- `BackgroundService.kt` — Pure decision helper for yielding [BackgroundService] to Android deep Doze: when the UI is closed, internet is up, FCM push wake is registered with covey-relay, and no t… · BackgroundService
+- `BackgroundService.kt` — Pure decision helper for whether [BackgroundService] (and its persistent "Covey is online" notification) should run right now. · BackgroundService
 - `BatterySnapshot.kt` — Observes Android's existing battery broadcast and exposes it to the native Covey agent. · BatterySnapshot
 - `CloudDictation.kt` — Records one spoken message for AI transcription (Live mode's Roman Urdu, which Android's own recognizers do not offer): it stops by itself once the speaker pauses, encod… · CloudDictation
 - `CoreRuntime.kt` — Only a fixed, packaged executable; no shell and no privileged process. · CoreRuntime
@@ -323,6 +323,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
 - `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, UsagePillPart, UsagePill, ChatUsagePanel
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
+- `folder_chat_tile.dart` — Shared project-folder tile and drill-in header for the Agents screen on both Android and laptop: shows each folder with its last chat title as subtitle, last running tim… · FolderChatSummary, FolderChatTile, FolderChatsHeader
 - `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
 - `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves (the originals are deleted once verified)… · HubMigrationCard, HubMigrateSheet
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
@@ -1172,4 +1173,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_920 files indexed, 100 without a descriptive header._
+_921 files indexed, 100 without a descriptive header._

@@ -41,29 +41,102 @@ class KeepAwakeTest {
 
     @Test
     fun backgroundServiceYieldsToDeepDozeOnlyWhenClosedIdleAndPushReady() {
-        assertTrue(
-            shouldYieldToDoze(
+        // Closed, idle, FCM push wake ready, offline setting off -> NO BackgroundService (deep Doze).
+        assertFalse(
+            shouldKeepBackgroundService(
                 uiVisible = false,
+                enabled = true,
                 pushWakeReady = true,
                 hasInternet = true,
-                hasTerminal = false,
-                hasTransfer = false,
-                hasProxy = false,
-                hasDesktop = false,
+                offlineSetting = false,
                 agentBusy = false,
                 pushWakeGraceActive = false,
             )
         )
-        // Each active workload or lack of FCM push/internet prevents yielding.
-        assertFalse(shouldYieldToDoze(true, true, true, false, false, false, false, false, false))
-        assertFalse(shouldYieldToDoze(false, false, true, false, false, false, false, false, false))
-        assertFalse(shouldYieldToDoze(false, true, false, false, false, false, false, false, false))
-        assertFalse(shouldYieldToDoze(false, true, true, true, false, false, false, false, false))
-        assertFalse(shouldYieldToDoze(false, true, true, false, true, false, false, false, false))
-        assertFalse(shouldYieldToDoze(false, true, true, false, false, true, false, false, false))
-        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, true, false, false))
-        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, false, true, false))
-        assertFalse(shouldYieldToDoze(false, true, true, false, false, false, false, false, true))
+        // Visible UI with FCM push ready -> MainActivity runs agent directly (no persistent notification).
+        assertFalse(
+            shouldKeepBackgroundService(
+                uiVisible = true,
+                enabled = true,
+                pushWakeReady = true,
+                hasInternet = true,
+                offlineSetting = false,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Offline without "Stay reachable offline" -> stays off.
+        assertFalse(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = true,
+                hasInternet = false,
+                offlineSetting = false,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Offline WITH "Stay reachable offline" -> stays on for offline LAN.
+        assertTrue(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = true,
+                hasInternet = false,
+                offlineSetting = true,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Closed with active agent chat / SSH -> stays on until work finishes.
+        assertTrue(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = true,
+                hasInternet = true,
+                offlineSetting = false,
+                agentBusy = true,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Woken by FCM push -> stays on for push-wake grace window.
+        assertTrue(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = true,
+                hasInternet = true,
+                offlineSetting = false,
+                agentBusy = false,
+                pushWakeGraceActive = true,
+            )
+        )
+        // Without FCM push (no Play Services / no relay push) -> stays on as classic fallback.
+        assertTrue(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = false,
+                hasInternet = true,
+                offlineSetting = false,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        // Disabled in settings -> never runs.
+        assertFalse(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = false,
+                pushWakeReady = false,
+                hasInternet = false,
+                offlineSetting = true,
+                agentBusy = true,
+                pushWakeGraceActive = true,
+            )
+        )
     }
 
     @Test

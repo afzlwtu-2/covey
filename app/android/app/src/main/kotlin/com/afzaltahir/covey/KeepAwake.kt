@@ -161,7 +161,10 @@ internal object KeepAwake {
 
     /** The setting changed. */
     @Synchronized
-    fun settingChanged() = apply()
+    fun settingChanged() {
+        apply()
+        appContext?.let { BackgroundService.sync(it) }
+    }
 
     /** Why the lock is held, for Settings and tests: "wake", "offline" or "". */
     @Synchronized
