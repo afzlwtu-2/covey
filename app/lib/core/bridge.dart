@@ -1481,7 +1481,7 @@ class LocalCore implements CoreBridge {
         if (op == 'finish' &&
             e.toString().contains('remote approval still pending')) {
           rethrow;
-        } else if (op == 'resolve' || op == 'discover') {
+        } else if (op == 'resolve' || op == 'discover' || op == 'peer-status') {
           DebugTrace.logCore(op, 'CLI probe failed', detail: '$args -> $e');
         } else {
           DebugTrace.logError('LocalCore', '$op failed', error: '$args -> $e');
@@ -1574,7 +1574,7 @@ class LocalCore implements CoreBridge {
         } catch (_) {
           /* non-JSON core error */
         }
-        if (op == 'resolve' || op == 'discover') {
+        if (op == 'resolve' || op == 'discover' || op == 'peer-status') {
           DebugTrace.logCore(op, 'CLI probe failed: $message', detail: '$args');
         } else {
           DebugTrace.logError(
