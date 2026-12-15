@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.43
+
+- On Android, closing Covey with no running terminal, file transfer, proxy, remote desktop or active agent work now clears the persistent notification and lets Android enter deep Doze whenever internet and `covey-relay` FCM push wake are ready; lent-out sign-ins are now non-selectable on the lender while borrowers can confirm force-stopping a busy sign-in to borrow it; and the current working folder's chats stay stably pinned above other folders without jumping up and down.
+
 ## What's new in 0.2.42
 
 - Borrowed sign-ins now inherit the lender's known models and efforts immediately on checkout and merge paired devices' known models across New chat, "Switch or manage sign-ins", and the composer model picker, with Effort chips always available even when "Agent's default" is selected.

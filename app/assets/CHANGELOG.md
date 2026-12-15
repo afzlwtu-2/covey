@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.43
+
+- Android now stops `BackgroundService` and clears its persistent notification so the phone can enter deep Doze when Covey is closed, internet is up, FCM push wake is registered with `covey-relay`, and no terminal, file transfer, proxy, remote desktop or active agent work is running; paired devices wake it on demand via high-priority FCM push.
+- Lent-out sign-in profiles are now clearly marked (`Lent to <device>`) and non-selectable on the lending device across New chat, "Switch or manage sign-ins", Failover order, and Terminal sign-ins (and refused by the backend); borrowing a busy sign-in now offers an explicit confirmation to force-stop the lender's active chats/terminal agents and proceed.
+- Your current working folder's chats now sit cleanly at the top above other project folders across both the laptop sidebar and the phone Agents list, ordered stably by start time so folders and chats never jump up and down while agents work.
+
 ## 0.2.42
 
 - Borrowing a sign-in now transfers the lender's known models and efforts (`models.json`) immediately on checkout, and New chat, "Switch or manage sign-ins", and the chat model picker merge known models across paired devices as a fallback so borrowed sign-ins always offer the full model and effort picker right away.
