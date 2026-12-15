@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.47
+
+- Clicking a project Folder Tile on the Agents tab now opens its last chat directly; clicking the `>` chevron at the end of the tile opens the folder's chat list.
+- Automatic sign-in switching and 2-minute quota auto-refresh/resume now work whenever multiple sign-ins are enrolled (or auto-switch is enabled in "Switch or manage sign-ins") even when **Loop mode** is off; Loop mode remains focused on continuing pending work and handling errors.
+- De-bloated the chat screen's overflow menu by removing duplicated items ("Switch or manage sign-ins", "Usage and limits", "Alerts for this chat", Loop, Retries, Failover, Instruction files, MCP servers, Live) and exposing **Alerts**, **Instruction files & MCP**, and **Focus** directly in the app bar plus **Sign-ins** and **Usage** directly in the composer on both desktop and Android.
+- Fixed Linux desktop alarms (`KindAttention` chime and Find/ring alarm) continuing to ring after dismissing the notification or pressing laptop keyboard keys, and fixed the Covey tray icon staying stuck on "Needs you" after dismissing or clicking the notification or tray entry.
+
 ## 0.2.46
 
 - Added a **Quick Chat** folder always pinned at the top of the Agents tab that starts anonymous chats in isolated `/tmp/chat-id-xxxxxxx` (or Termux `$PREFIX/tmp/chat-id-xxxxxxx`) folders with `0750` permissions, automatically deletes legacy chats rooted directly in `$HOME` / Termux home, and lets you pin, unpin, and delete other folders' chats from the folder menu.

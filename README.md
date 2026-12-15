@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.47
+
+- Tapping a Folder Tile now opens its last chat directly while the trailing `>` chevron opens the folder's chat list; enrolled sign-ins automatically switch and auto-refresh quota even when Loop mode is off; the chat screen's overflow menu is de-bloated with Alerts, Instruction files & MCP, Focus, Sign-ins, and Usage directly on screen on both desktop and Android; and Linux alarms stop immediately on notification dismiss/click or hardware keyboard press while clearing the tray's "Needs you" badge.
+
 ## What's new in 0.2.46
 
 - Added a top-pinned **Quick Chat** folder creating isolated `/tmp/chat-id-xxxxxxx` (and Termux `$PREFIX/tmp/chat-id-xxxxxxx`) chats while purging legacy `$HOME` chats, added pin/manage controls for project folders, kept working folders and active chats stably promoted above idle ones on the Agents tab, added concurrent `agy acp` mid-turn steering (v1.5.0+), and added a **Static color** keyboard decoration mode with custom color picking that also lights the composer, terminal window, and text boxes across every screen.
