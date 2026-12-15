@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.54
+
+- Replaced the Agents tab with Projects across mobile and desktop: every device now lists all projects under ~/@Projects (merged cleanly with chat folders without duplicates) and treats any @-prefixed folder inside ~/@Projects (such as @Firmawares or gymfi/@BE) as a workspace filter holding its monorepos and directories.
+- Switched project borrowing to a pull-based workflow: tap Borrow on the Projects tab of the borrowing device to choose a paired lending device, browse all its .gitignore projects (with workspace, search, and sub-project filters, and locked indicators for lent folders), and pull a locked copy onto the borrowing device instead of defaulting to push to a fixed peer.
+
 ## 0.2.53
 
 - Fixed remote online phones (such as older Covey versions always connected on the relay or foreground phones on another network) being falsely shown as "Sleeping or offline" before refreshing, and fixed relay status checks timing out mid-handshake: off-LAN relay peers now show "Off this LAN" on passive local checks and connect cleanly over the relay with zero FCM wake on Refresh Home.

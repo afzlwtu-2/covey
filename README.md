@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.54
+
+- Replaced the **Agents** tab with **Projects** across mobile and desktop: each device lists all projects under `~/@Projects` (merged cleanly with existing chat folders) and recognizes `@`-prefixed directories inside `~/@Projects` (such as `@Firmawares` or `gymfi/@BE`) as workspaces containing monorepos and subdirectories.
+- Switched project borrowing to a pull-based flow: open **Projects → Borrow** on the borrowing device to pick any paired lending device, browse its `.gitignore` projects by workspace/search/sub-project, see lent-lock status, and pull a locked copy onto the borrowing device.
+
 ## What's new in 0.2.53
 
 - Fixed off-LAN peers online on the Covey relay (including older Covey versions) being falsely shown as **Sleeping or offline** and fixed relay check timeouts: passive local checks now show **Off this LAN** for remote relay peers, and **Refresh Home** connects cleanly to already-online relay peers with zero FCM wake.
