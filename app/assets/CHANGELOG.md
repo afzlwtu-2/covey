@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.51
+
+- Fixed connected Android phones showing "Sleeping or offline" even while Covey is open in the foreground: passive status checks now probe LAN directly and refresh checks verify live relay presence without sending an FCM push wake, so awake foreground phones immediately report their live route and battery while closed idle phones show Sleeping or offline.
+- Compacted the last handshake label across Home, Devices, and Device details to relative time ("Last handshake: LAN · 5s ago") for recent handshakes and short date/24-hour time ("Last handshake: LAN · Dec 13, 22:10") for older ones.
+
 ## 0.2.50
 
 - Android now stops its background agent when closed and idle unless Stay reachable offline is turned on or active work is running, waking on demand via Firebase push instead of staying awake in the background.
