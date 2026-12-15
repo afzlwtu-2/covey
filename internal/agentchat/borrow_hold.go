@@ -206,6 +206,9 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow) error {
 		return err
 	}
 	m.mergeWarmup(b.Provider, b.Local, rep.Warmup)
+	if rep.Known != nil {
+		m.seedKnownModels(b.Provider, b.Local, *rep.Known)
+	}
 	if err := storeBorrowFile(filepath.Join(dir, b.credential()), rep.Credentials); err != nil {
 		return err
 	}
@@ -367,7 +370,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, err
 		}
 		data, err := readLoanCredential(parked)
-		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name)}, err
+		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name), Known: m.knownForAccount(provider, name)}, err
 	}
 	if !same {
 		if len(req.Credentials) != 0 {

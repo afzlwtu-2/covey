@@ -241,3 +241,59 @@ func TestDefaultSigninIsUnavailableUntilUnchangedReturn(t *testing.T) {
 		t.Fatal("borrowed credential is still present")
 	}
 }
+
+func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
+	ctx := context.Background()
+	owner, _ := newTestManager(t)
+	borrower, _ := newTestManager(t)
+
+	cred := filepath.Join(owner.defaultLoanDir("codex"), "auth.json")
+	writeFile(t, cred, `{"tokens":{"access_token":"fake-token"}}`)
+	if err := owner.SaveSettings(Settings{Lend: []string{"codex/" + defaultLoanProfile}}); err != nil {
+		t.Fatal(err)
+	}
+	owner.rememberModels(Info{
+		Provider: "codex",
+		Model:    "gpt-5.4",
+		Effort:   "high",
+		Models: []Option{
+			{ID: "gpt-5.4", Name: "gpt-5.4", Efforts: []string{"low", "medium", "high", "xhigh"}},
+			{ID: "gpt-5.3-codex", Name: "gpt-5.3-codex", Efforts: []string{"medium", "high"}},
+		},
+	})
+
+	borrower.PeerJSON = peerJSONTo(owner, "phone")
+	loan, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: defaultLoanProfile, Peer: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := borrower.Known()[knownKey("codex", loan.Local)]
+	if !ok || len(got.Models) != 2 || got.Models[0].ID != "gpt-5.4" || len(got.Models[0].Efforts) != 4 ||
+		got.Model != "gpt-5.4" || got.Effort != "high" {
+		t.Fatalf("borrowed sign-in did not inherit lender known models: %+v", got)
+	}
+
+	// Lending a named account when the lender only ran a sibling provider in the same login family
+	// (claude-acp -> claude/work) still transfers the model list with choice cleared.
+	claudeCred := filepath.Join(owner.signinDir("claude", "work"), signinCredential("claude"))
+	writeFile(t, claudeCred, `{"claudeAiOauth":{"accessToken":"fake-claude"}}`)
+	if err := owner.SaveSettings(Settings{Lend: []string{"codex/" + defaultLoanProfile, "claude/work"}}); err != nil {
+		t.Fatal(err)
+	}
+	owner.rememberModels(Info{
+		Provider: "claude-acp",
+		Model:    "sonnet",
+		Effort:   "medium",
+		Models: []Option{
+			{ID: "sonnet", Name: "Sonnet", Efforts: []string{"low", "medium", "high"}},
+		},
+	})
+	claudeLoan, err := borrower.acquireSignin(ctx, Borrow{Provider: "claude", Name: "work", Peer: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cGot, ok := borrower.Known()[knownKey("claude", claudeLoan.Local)]
+	if !ok || len(cGot.Models) != 1 || cGot.Models[0].ID != "sonnet" || cGot.Model != "" || cGot.Effort != "" {
+		t.Fatalf("borrowed claude sign-in did not inherit family models with cleared choice: %+v", cGot)
+	}
+}

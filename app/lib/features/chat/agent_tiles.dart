@@ -21,13 +21,55 @@ String targetChoiceKey(Map t) =>
     '${t['provider']}'
     '${'${t['account'] ?? ''}'.isEmpty ? '' : '/${t['account']}'}';
 
+String _providerFamily(String provider) =>
+    provider == 'claude-acp' ? 'claude' : provider;
+
+bool _hasKnownModels(Object? entry) =>
+    entry is Map && (entry['models'] as List?)?.isNotEmpty == true;
+
+/// Merges [primary] `known_models` with [fallback] (for example, from paired devices'
+/// overviews). Entries already present with models in [primary] win; fallback entries clear
+/// their last chosen `model` and `effort` so another device's preference is never shown as
+/// this device's default.
+Map<String, dynamic> mergeKnownModels(Map primary, Map fallback) {
+  final out = <String, dynamic>{};
+  for (final e in primary.entries) {
+    if (e.value is Map) out['${e.key}'] = Map<String, dynamic>.from(e.value as Map);
+  }
+  for (final e in fallback.entries) {
+    final k = '${e.key}';
+    if (_hasKnownModels(out[k]) || !_hasKnownModels(e.value)) continue;
+    final m = Map<String, dynamic>.from(e.value as Map)
+      ..['model'] = ''
+      ..['effort'] = '';
+    out[k] = m;
+  }
+  return out;
+}
+
 /// Resolves a sign-in's known models from `/v1/chat`'s `known_models` map, falling back
-/// to the provider default or another sign-in of the same agent.
+/// to the provider default, another sign-in of the same agent, or another provider in
+/// the same login family (e.g. `claude` ↔ `claude-acp`).
 Map<String, dynamic> knownModelsForTarget(Map knownModels, Map t) {
-  final k = knownModels[targetChoiceKey(t)] ?? knownModels['${t['provider']}'];
-  if (k is Map) return Map<String, dynamic>.from(k);
+  final exact = knownModels[targetChoiceKey(t)];
+  if (_hasKnownModels(exact)) return Map<String, dynamic>.from(exact as Map);
+  final provider = '${t['provider'] ?? ''}';
+  final account = '${t['account'] ?? ''}';
+  final base = knownModels[provider];
+  if (_hasKnownModels(base)) {
+    final m = Map<String, dynamic>.from(base as Map);
+    if (account.isNotEmpty) m['model'] = '';
+    return m;
+  }
   for (final e in knownModels.entries) {
-    if ('${e.key}'.split('/').first == '${t['provider']}' && e.value is Map) {
+    if ('${e.key}'.split('/').first == provider && _hasKnownModels(e.value)) {
+      return {...Map<String, dynamic>.from(e.value as Map), 'model': ''};
+    }
+  }
+  final fam = _providerFamily(provider);
+  for (final e in knownModels.entries) {
+    if (_providerFamily('${e.key}'.split('/').first) == fam &&
+        _hasKnownModels(e.value)) {
       return {...Map<String, dynamic>.from(e.value as Map), 'model': ''};
     }
   }

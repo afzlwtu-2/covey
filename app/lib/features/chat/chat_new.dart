@@ -39,6 +39,7 @@ class NewChatSheet extends StatefulWidget {
     this.provider,
     this.quotas = const [],
     this.profileGroups = const [],
+    this.fallbackKnownModels = const {},
     this.onProfileGroupsChanged,
     this.onOpen,
     this.onClose,
@@ -61,6 +62,10 @@ class NewChatSheet extends StatefulWidget {
 
   /// Profile workspaces on [host] (Paid Profiles, Free Profiles, Borrowed Profiles…).
   final List<String> profileGroups;
+
+  /// Fallback `known_models` merged from paired devices' overviews when [host] has not
+  /// yet observed models for a sign-in (such as a newly borrowed sign-in).
+  final Map<String, dynamic> fallbackKnownModels;
 
   /// Notifies the host tab when a profile group is added or an account is moved.
   final VoidCallback? onProfileGroupsChanged;
@@ -331,7 +336,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// Every sign-in a plan can use (see [signinTargets]).
   List<Map<String, dynamic>> get _targets => signinTargets(overview);
 
-  Map get _knownModels => (overview?['known_models'] as Map?) ?? const {};
+  Map get _knownModels => mergeKnownModels(
+    (overview?['known_models'] as Map?) ?? const {},
+    widget.fallbackKnownModels,
+  );
 
   Map<String, dynamic> _target(Map t) => targetWithModelPayload(
     t,

@@ -25,6 +25,7 @@ import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
+import 'agent_tiles.dart' show knownModelsForTarget, mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
@@ -66,10 +67,15 @@ class ChatThreadView extends StatefulWidget {
     this.focusComposer = false,
     this.selfId,
     this.onOpenChat,
+    this.fallbackKnownModels = const {},
   });
 
   /// Opens another chat of the same device (the one a switch to another agent started).
   final ValueChanged<Map<String, dynamic>>? onOpenChat;
+
+  /// Fallback `known_models` merged from paired devices' overviews so sign-in and model
+  /// pickers still list models & efforts before this device has run a first chat.
+  final Map<String, dynamic> fallbackKnownModels;
 
   /// This device's ID: pages an agent opens for it (`covey operator open`) open here.
   final String? selfId;
@@ -1932,7 +1938,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         info: Map<String, dynamic>.from(t.info),
         targets: targets,
         quotas: _quotas,
-        knownModels: (ov['known_models'] as Map?) ?? const {},
+        knownModels: mergeKnownModels(
+          (ov['known_models'] as Map?) ?? const {},
+          widget.fallbackKnownModels,
+        ),
         profileGroups: _profileGroups.isNotEmpty
             ? _profileGroups
             : kDefaultProfileGroups,
@@ -3988,10 +3997,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Widget _composer(AgentsPalette p, {required bool blocked}) {
     final info = t.info;
-    final models = [
+    final reportedModels = [
       for (final m in (info['models'] as List?) ?? const [])
         if (m is Map) m,
     ];
+    final models = reportedModels.isNotEmpty || widget.fallbackKnownModels.isEmpty
+        ? reportedModels
+        : [
+            for (final m
+                in (knownModelsForTarget(widget.fallbackKnownModels, {
+                      'provider': info['provider'],
+                      'account': info['account'],
+                    })['models']
+                    as List?) ??
+                    const [])
+              if (m is Map) m,
+          ];
     final modes = [
       for (final m in (info['modes'] as List?) ?? const [])
         if (m is Map) m,
@@ -4731,7 +4752,10 @@ class _ModelSheetState extends State<ModelSheet> {
     final shown = model.isEmpty ? widget.defaultModel : model;
     final current = widget.models.firstWhere(
       (m) => m['id'] == shown,
-      orElse: () => const {},
+      orElse: () =>
+          (shown.isEmpty || shown == 'default') && widget.models.isNotEmpty
+              ? widget.models.first
+              : const {},
     );
     final efforts = [
       for (final e in (current['efforts'] as List?) ?? const [])

@@ -66,6 +66,7 @@ type LendReply struct {
 	Credential  string           `json:"credential,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // take only
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
+	Known       *KnownModels     `json:"known,omitempty"`
 }
 
 // Lendable is one sign-in a device offers to lend.
@@ -166,7 +167,7 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 		cur.Expires = now.Add(leaseTTL).Unix()
 		leases[key] = cur
 		writeJSON(m.leasesFile(), leases)
-		return LendReply{Lease: cur.ID, Expires: cur.Expires, Credentials: b}, nil
+		return LendReply{Lease: cur.ID, Expires: cur.Expires, Credentials: b, Known: m.knownForAccount(provider, name)}, nil
 	case "renew", "return":
 		if !held || cur.ID != req.Lease || cur.Holder != peer {
 			return LendReply{}, fmt.Errorf("%w: the lease on %s has ended", ErrConflict, key)
@@ -279,6 +280,9 @@ func (m *Manager) borrowEnv(ctx context.Context, b Borrow) (map[string]string, e
 		}
 		if err := writeAtomic(cred, rep.Credentials); err != nil {
 			return nil, err
+		}
+		if rep.Known != nil {
+			m.seedKnownModels(loginFamily(b.Provider), b.Local, *rep.Known)
 		}
 		r = &borrowRun{lease: rep.Lease, expires: time.Unix(rep.Expires, 0), pushed: rep.Credentials}
 	}

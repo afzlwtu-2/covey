@@ -1,6 +1,8 @@
 // The wide sidebar's limits list shows every sign-in's windows with what is left and when each resets, in 5-hour, weekly, monthly order, and a Sign in button for a signed-out account instead of its error.
 import 'dart:async';
 
+import 'package:covey/features/chat/agent_tiles.dart'
+    show knownModelsForTarget, mergeKnownModels;
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -475,6 +477,172 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.creates, hasLength(1));
       expect(opened?.info['id'], 'c-new');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('mergeKnownModels prefers primary, clears fallback choice, and matches provider family', () {
+    final merged = mergeKnownModels(
+      const {
+        'claude/local': {
+          'models': [
+            {'id': 'opus', 'name': 'Opus'},
+          ],
+          'model': 'opus',
+        },
+      },
+      const {
+        'claude/local': {
+          'models': [
+            {'id': 'old', 'name': 'Old'},
+          ],
+          'model': 'old',
+        },
+        'claude-acp': {
+          'models': [
+            {
+              'id': 'sonnet',
+              'name': 'Sonnet',
+              'efforts': ['low', 'high'],
+            },
+          ],
+          'model': 'sonnet',
+          'effort': 'high',
+        },
+      },
+    );
+    expect(merged['claude/local']['model'], 'opus');
+    expect(merged['claude-acp']['model'], '');
+    expect(merged['claude-acp']['effort'], '');
+
+    final resolved = knownModelsForTarget(merged, const {
+      'provider': 'claude',
+      'account': 'borrower-abc',
+    });
+    expect((resolved['models'] as List).first['id'], 'opus');
+    expect(resolved['model'], '');
+
+    final familyResolved = knownModelsForTarget(
+      {'claude-acp': merged['claude-acp']},
+      const {'provider': 'claude', 'account': 'borrower-abc'},
+    );
+    expect((familyResolved['models'] as List).first['id'], 'sonnet');
+  });
+
+  testWidgets(
+    'borrowed Codex profile in NewChatSheet offers full models and efforts via fallbackKnownModels even on default model',
+    (tester) async {
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/data/data/com.termux/files/home',
+          'recent': ['/data/data/com.termux/files/home/proj'],
+          'providers': [
+            {'id': 'codex', 'name': 'Codex', 'available': true},
+          ],
+          'accounts': [
+            {
+              'provider': 'codex',
+              'account': 'borrower-1234',
+              'name': 'Codex · Default (from Laptop)',
+              'group': 'Borrowed Profiles',
+              'borrowed_from': 'Laptop',
+              'hold_state': 'borrowed',
+            },
+          ],
+          'quotas': [
+            {
+              'provider': 'codex',
+              'account': 'borrower-1234',
+              'borrowed_from': 'Laptop',
+              'hold_state': 'borrowed',
+              'limits': [
+                {'window': '5h', 'used_percent': 15},
+              ],
+            },
+          ],
+          'known_models': const {},
+          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        },
+        quotaFuture: Future.value(const {'quotas': []}),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              hosts: const [
+                ChatHost(null, 'POCO'),
+                ChatHost('laptop', 'Laptop'),
+              ],
+              host: const ChatHost(null, 'POCO'),
+              fallbackKnownModels: const {
+                'codex': {
+                  'models': [
+                    {
+                      'id': 'gpt-5.4',
+                      'name': 'gpt-5.4',
+                      'efforts': ['low', 'medium', 'high', 'xhigh'],
+                    },
+                    {
+                      'id': 'gpt-5.4-mini',
+                      'name': 'gpt-5.4-mini',
+                      'efforts': ['low', 'medium', 'high'],
+                    },
+                  ],
+                  'model': 'gpt-5.4',
+                  'effort': 'high',
+                },
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('new-chat-agent-codex-borrower-1234')),
+      );
+      await tester.pumpAndSettle();
+
+      final modelChip = find.byKey(
+        const ValueKey('new-chat-model-codex-borrower-1234'),
+      );
+      expect(modelChip, findsOneWidget);
+      await tester.ensureVisible(modelChip);
+      await tester.tap(modelChip);
+      await tester.pumpAndSettle();
+
+      // Even while "Agent's default" is selected (with empty defaultModel from peer fallback),
+      // the full model list and Effort chips must be visible.
+      expect(find.byKey(const ValueKey('model-default')), findsOneWidget);
+      expect(find.text('gpt-5.4'), findsOneWidget);
+      expect(find.text('gpt-5.4-mini'), findsOneWidget);
+      expect(find.byKey(const ValueKey('effort-default')), findsOneWidget);
+      expect(find.byKey(const ValueKey('effort-low')), findsOneWidget);
+      expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
+      expect(find.byKey(const ValueKey('effort-xhigh')), findsOneWidget);
+
+      await tester.tap(find.text('gpt-5.4'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('effort-xhigh')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-use')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('gpt-5.4 · xhigh'), findsOneWidget);
+
+      final startBtn = find.byKey(const ValueKey('new-chat-start'));
+      await tester.ensureVisible(startBtn);
+      await tester.tap(startBtn);
+      await tester.pumpAndSettle();
+
+      expect(client.creates, hasLength(1));
+      final payload = client.creates.single as Map<String, dynamic>;
+      expect(payload['provider'], 'codex');
+      expect(payload['account'], 'borrower-1234');
+      expect(payload['model'], 'gpt-5.4');
+      expect(payload['effort'], 'xhigh');
       expect(tester.takeException(), isNull);
     },
   );

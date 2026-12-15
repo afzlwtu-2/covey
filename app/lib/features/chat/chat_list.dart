@@ -15,6 +15,7 @@ import '../../core/bridge.dart';
 import '../device_alerts.dart';
 import 'accounts_screen.dart';
 import 'agent_hub.dart';
+import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_keys.dart';
@@ -523,6 +524,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ];
     }
     return const [];
+  }
+
+  /// Known models collected across all known devices' overviews, used as a fallback so a
+  /// freshly borrowed sign-in (or a device that has not run an agent yet) still offers
+  /// the full model & effort list everywhere.
+  Map<String, dynamic> _fallbackKnownModels() {
+    var merged = const <String, dynamic>{};
+    for (final ov in _overviews.values) {
+      final km = ov['known_models'];
+      if (km is Map && km.isNotEmpty) {
+        merged = mergeKnownModels(merged, km);
+      }
+    }
+    return merged;
   }
 
   /// Whether [host]'s chats are listed: this device, and paired devices this one follows
@@ -1049,6 +1064,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 hostName: _hostName,
                 deviceMode: _deviceMode,
                 focusComposer: _focusOnOpen.remove(thread),
+                fallbackKnownModels: _fallbackKnownModels(),
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => Navigator.pop(c),
                 onOpenChat: (info) =>
@@ -1309,6 +1325,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         cwd: localProject,
         quotas: _quotasForHost(targetHost.id),
         profileGroups: _quotaHost == targetHost.id ? _profileGroups : const [],
+        fallbackKnownModels: _fallbackKnownModels(),
         onProfileGroupsChanged: () {
           unawaited(_refresh(force: true));
           unawaited(_loadQuota());
@@ -1663,6 +1680,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 quotas: _quotasForHost(_host(c.host).id),
                 profileGroups:
                     _quotaHost == _host(c.host).id ? _profileGroups : const [],
+                fallbackKnownModels: _fallbackKnownModels(),
                 onProfileGroupsChanged: () {
                   unawaited(_refresh(force: true));
                   unawaited(_loadQuota());
@@ -1689,6 +1707,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         hostName: _hostName,
         deviceMode: _deviceMode,
         focusComposer: _focusOnOpen.remove(t),
+        fallbackKnownModels: _fallbackKnownModels(),
         stepWidth: _stepWidth,
         onStepWidth: (w) {
           _stepWidth = w;
@@ -1740,6 +1759,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       profileGroups: _quotaHost == _host(_filter).id
                           ? _profileGroups
                           : const [],
+                      fallbackKnownModels: _fallbackKnownModels(),
                       onProfileGroupsChanged: () {
                         unawaited(_refresh(force: true));
                         unawaited(_loadQuota());

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 )
 
@@ -81,6 +83,85 @@ func (m *Manager) rememberModels(info Info) {
 		modes = old.Modes
 	}
 	all[key] = KnownModels{Models: info.Models, Model: info.Model, Effort: info.Effort, Modes: modes, At: nowMS()}
+	b, err := json.MarshalIndent(all, "", " ")
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(m.knownPath()), 0o700)
+	_ = writeAtomic(m.knownPath(), b)
+}
+
+func cloneKnownModels(km KnownModels, clearChoice bool) *KnownModels {
+	out := KnownModels{
+		Models: make([]Option, len(km.Models)),
+		Modes:  slices.Clone(km.Modes),
+		At:     km.At,
+	}
+	for i, o := range km.Models {
+		o.Efforts = slices.Clone(o.Efforts)
+		out.Models[i] = o
+	}
+	if !clearChoice {
+		out.Model = km.Model
+		out.Effort = km.Effort
+	}
+	return &out
+}
+
+// knownForAccount returns remembered models for a sign-in (falling back to another sign-in of
+// the same provider family so a borrower gets the full model & effort list on checkout).
+func (m *Manager) knownForAccount(provider, account string) *KnownModels {
+	if provider == "" {
+		return nil
+	}
+	all := m.Known()
+	if km, ok := all[knownKey(provider, account)]; ok && len(km.Models) > 0 {
+		return cloneKnownModels(km, false)
+	}
+	fam := loginFamily(provider)
+	var sameAccount, sameFamily *KnownModels
+	for k, km := range all {
+		if len(km.Models) == 0 {
+			continue
+		}
+		kProv, kAcc, _ := strings.Cut(k, "/")
+		if loginFamily(kProv) != fam {
+			continue
+		}
+		if kAcc == account {
+			if sameAccount == nil || km.At > sameAccount.At {
+				sameAccount = cloneKnownModels(km, false)
+			}
+			continue
+		}
+		if sameFamily == nil || km.At > sameFamily.At {
+			sameFamily = cloneKnownModels(km, true)
+		}
+	}
+	if sameAccount != nil {
+		return sameAccount
+	}
+	return sameFamily
+}
+
+// seedKnownModels stores remembered models handed over by a lender when this device has not yet
+// observed any models for that local sign-in.
+func (m *Manager) seedKnownModels(provider, account string, km KnownModels) {
+	if len(km.Models) == 0 || provider == "" {
+		return
+	}
+	knownMu.Lock()
+	defer knownMu.Unlock()
+	all := m.readKnown()
+	key := knownKey(provider, account)
+	if len(all[key].Models) > 0 {
+		return
+	}
+	seeded := *cloneKnownModels(km, false)
+	if seeded.At == 0 {
+		seeded.At = nowMS()
+	}
+	all[key] = seeded
 	b, err := json.MarshalIndent(all, "", " ")
 	if err != nil {
 		return
