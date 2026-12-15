@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-15T06:50Z · 0.2.45 · Wake paired phones strictly on demand (eliminate laptop background LAN and relay/FCM polling).**
+
+- Feature commit `1142acc`, release commit `621d7cc`. Not pushed or tagged.
+- **Root-cause audit & fixes**:
+  - Go (`cmd/covey-core/{agent_main,toolupdate}.go`, `internal/toolupdate/{manager,api,lan_sync_test}.go`): removed `learnLANViaRelay` fallback from `lanPeers` (which dialed `covey-relay` and triggered FCM push wakes on sleeping phones whenever LAN failed) and stopped desktop `toolupdate.Manager.Run` from polling paired peers every 15 minutes in the background (desktop checks peers strictly on demand via `POST /v1/chat/updates/check` or `Update`; Android still checks LAN once on LAN join).
+  - Flutter (`app/lib/main.dart`, `app/lib/features/chat/{quick_chats,chat_list,chat_client,chat_device_stats}.dart`, `app/lib/features/remote_files.dart`): made Home/Devices `_refreshDeviceReadings` strictly on-demand (pull-to-refresh or opening a device, while keeping local `terminal-usage` ordering), limited Home `QuickAgentChats._refreshRemote` to hosts with active (`working`/`waiting`/`starting`) chats, removed uncached/idle remote startup polls and persistent remote `_watchQuota` long-polls in `ChatList`, and paused idle remote `ChatThread` event streams, 2 s `/system` stats polls, and `DeviceDetail` 15 s route probes whenever `!ChatPresence.active`.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestDesktopRunDoesNotPollPeersInBackground`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; all 100 tests in `widget_test.dart` plus `home_quick_chats_test.dart`, `chat_device_stats_test.dart`, `chat_presence_test.dart`, `agent_chats_test.dart`, and `chat_limits_panel_test.dart` passed.
+- Local release `0.2.45+2002045`: signed arm64 APK `artifacts/android-arm64/covey-0.2.45-arm64-v8a.apk` (XXH64 `2b38e7ac92e36b91`, 99.48 MiB). Laptop bundle installed (rollback `.release-0.2.45.rollback.NJjx6H`, `covey-restart-0245` queued). POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.45` over office Wi-Fi ADB at `2026-12-15T06:50Z`. Vivo V50 not on local ADB (still on `0.2.37`).
+
 **2026-12-15T06:26Z · 0.2.44 · Fix Android idle persistent-notification wake-loop and replace chat lists with shared Folder Tiles showing working times on Android and laptop.**
 
 - Feature commit `5bb444c`, release commit `9963d85`. Not pushed or tagged.
