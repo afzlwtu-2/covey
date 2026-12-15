@@ -17,6 +17,19 @@ import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/**
+ * Whether [LanCoordinator] should wait briefly before stopping the running agent after UI
+ * visibility and background holders both drop. A short grace bridges the async handoff from
+ * MainActivity.onStop() to BackgroundService.onStartCommand() as well as brief app switches
+ * (OAuth browser, pickers, permission dialogs), while an explicit Settings disable stops at once.
+ */
+internal fun shouldDelayAgentStop(
+    agentEnabled: Boolean,
+    visible: Boolean,
+    terminalActive: Boolean,
+    hasActiveProcess: Boolean,
+): Boolean = agentEnabled && !visible && !terminalActive && hasActiveProcess
+
 /** Keeps the LAN listener on the best available link while the app or Terminal service is active. */
 class LanCoordinator(
     private val context: Context,
@@ -76,6 +89,7 @@ class LanCoordinator(
     }
     private var visible = false
     private var terminalActive = false
+    private var pendingHideStop: Runnable? = null
     @Volatile private var staleRetries = 0
     private var initialized = false
     private var watching = false
@@ -441,14 +455,51 @@ class LanCoordinator(
         }
     }
 
+    /** Ensures the local agent is running when the UI needs chat.sock (e.g. cold open or recovery). */
+    fun ensureRunning() {
+        if (Looper.myLooper() != main.looper) {
+            main.post { ensureRunning() }
+            return
+        }
+        cancelHideStop()
+        if (!agentEnabled()) return
+        initialized = true
+        val alive = try { child?.isAlive == true } catch (_: Exception) { false }
+        if (!alive && signature.isNotEmpty()) {
+            signature = ""
+        }
+        refresh()
+    }
+
+    private fun cancelHideStop() {
+        pendingHideStop?.let { main.removeCallbacks(it) }
+        pendingHideStop = null
+    }
+
+    private fun scheduleHideStop() {
+        if (pendingHideStop != null) return
+        val task = Runnable {
+            pendingHideStop = null
+            if ((!visible && !terminalActive) || !agentEnabled()) {
+                stopReceiver()
+                serveSecondHostedLink(null)
+                KeepAwake.lanAvailable(context, false)
+            }
+        }
+        pendingHideStop = task
+        main.postDelayed(task, HIDE_STOP_DELAY_MS)
+    }
+
     fun visible(value: Boolean) {
         visible = value
+        if (value) cancelHideStop()
         updateWatch()
         updateDiscoveryLock()
     }
 
     fun terminalActive(value: Boolean) {
         terminalActive = value
+        if (value) cancelHideStop()
         updateWatch()
         updateDiscoveryLock()
     }
@@ -606,9 +657,18 @@ class LanCoordinator(
         val uid = try { File(proc, "status").readLines().firstOrNull { it.startsWith("Uid:") }?.trim()?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() } catch (_: Exception) { null }
         if (uid != android.os.Process.myUid()) return
         android.os.Process.sendSignal(pid, 15)
+        fun gone(): Boolean = !File(proc, "cmdline").exists() ||
+            try { File(proc, "cmdline").length() == 0L && File(proc, "cmdline").readBytes().isEmpty() } catch (_: Exception) { true }
         val until = android.os.SystemClock.elapsedRealtime() + 2000
         while (android.os.SystemClock.elapsedRealtime() < until) {
-            if (!File(proc, "cmdline").exists() || try { File(proc, "cmdline").length() == 0L && File(proc, "cmdline").readBytes().isEmpty() } catch (_: Exception) { true }) return
+            if (gone()) return
+            Thread.sleep(25)
+        }
+        // Escalate to SIGKILL if a previous agent got wedged during shutdown.
+        runCatching { android.os.Process.sendSignal(pid, 9) }
+        val killUntil = android.os.SystemClock.elapsedRealtime() + 1000
+        while (android.os.SystemClock.elapsedRealtime() < killUntil) {
+            if (gone()) return
             Thread.sleep(25)
         }
         error("Previous Covey agent is still stopping")
@@ -647,6 +707,7 @@ class LanCoordinator(
 
     private fun refresh(tetheringChanged: Boolean = false) {
         if (!agentEnabled()) {
+            cancelHideStop()
             stopReceiver(); stopDirectListener()
             worker.execute {
                 try { stopOrphanedMainAgent() } catch (e: Exception) {
@@ -659,7 +720,22 @@ class LanCoordinator(
             KeepAwake.lanAvailable(context, false)
             return
         }
-        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); serveSecondHostedLink(null); KeepAwake.lanAvailable(context, false); return }
+        if (!initialized) {
+            cancelHideStop()
+            stopReceiver(); serveSecondHostedLink(null); KeepAwake.lanAvailable(context, false)
+            return
+        }
+        if (!visible && !terminalActive) {
+            val hasProcess = signature.isNotEmpty() || child != null
+            if (shouldDelayAgentStop(agentEnabled = true, visible = false, terminalActive = false, hasActiveProcess = hasProcess)) {
+                scheduleHideStop()
+            } else {
+                cancelHideStop()
+                stopReceiver(); serveSecondHostedLink(null); KeepAwake.lanAvailable(context, false)
+            }
+            return
+        }
+        cancelHideStop()
         var policy = prefs.getString("policy", null)?.let { JSONObject(it) }
         val options = networks()
         var selected = matchPolicy(policy, options)
@@ -725,6 +801,7 @@ class LanCoordinator(
         // and outgoing network selection change when Android changes networks.
         if (alreadyStarted) return
         val owner = ++generation
+        val launchStartedAt = android.os.SystemClock.elapsedRealtime()
         worker.execute {
             try {
                 if (owner != generation) return@execute
@@ -797,6 +874,9 @@ class LanCoordinator(
                     if (owner == generation) {
                         signature = ""
                         emitState("receiver_error", mapOf("state" to "receiver_error", "network" to currentSelected, "error" to e.message))
+                        if ((visible || terminalActive) && agentEnabled()) {
+                            restartAfterExit(launchStartedAt)
+                        }
                     }
                 }
             }
@@ -807,6 +887,7 @@ class LanCoordinator(
         const val RESTART_MIN_MS = 3_000L
         const val HOSTED_SCAN_MS = 15_000L
         const val RESTART_MAX_MS = 60_000L
+        const val HIDE_STOP_DELAY_MS = 5_000L
         fun nextRestartDelay(current: Long): Long = (current * 2).coerceAtMost(RESTART_MAX_MS)
 
         /** The bundled core, an older install's name, or a hot-swapped core (`core_<gen>.bin`). */

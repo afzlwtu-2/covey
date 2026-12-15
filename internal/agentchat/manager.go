@@ -84,6 +84,9 @@ type Manager struct {
 	// so this device clears any local notification or Linux tray "needs you" badge even
 	// when no alert went to other devices (and across agent restarts).
 	OnLocalResolved func(Info)
+	// OnActivity is called when active local work (working/waiting chats or interactive
+	// sign-ins) starts or ends, so Android updates BackgroundService without waiting for a poll.
+	OnActivity func()
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
 	// loopQuietDelay overrides the idle handoff delay for this manager in tests.
@@ -1136,17 +1139,25 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	return s.Info(), nil
 }
 
-// HasWorking reports whether any chat currently has a live agent running a turn.
+// HasWorking reports whether any chat has a live agent running a turn or an
+// interactive account sign-in is waiting for the owner to finish in a browser.
 func (m *Manager) HasWorking() bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	for _, s := range m.sessions {
 		info := s.Info()
 		if info.Live && (info.Status == StatusWorking || info.Status == StatusWaiting) {
+			m.mu.Unlock()
 			return true
 		}
 	}
-	return false
+	m.mu.Unlock()
+	return m.hasActiveLogin()
+}
+
+func (m *Manager) notifyActivity() {
+	if m.OnActivity != nil {
+		m.OnActivity()
+	}
 }
 
 // Stop ends the chat's agent process; the chat stays and resumes on the next message.

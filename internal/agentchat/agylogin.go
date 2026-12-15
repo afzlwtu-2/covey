@@ -198,6 +198,7 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 		stop()
 		hold()
 		close(r.done)
+		m.notifyActivity()
 		// A sign-in nobody finished is forgotten after it ends.
 		time.AfterFunc(time.Minute, func() { m.dropAgyLogin(r.ID) })
 	}()
@@ -218,6 +219,7 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	}
 	m.agyLogins[r.ID] = r
 	m.agyLoginMu.Unlock()
+	m.notifyActivity()
 	return r.AgyLogin, nil
 }
 
@@ -310,10 +312,24 @@ func (m *Manager) CancelAgyLogin(id string) {
 	m.dropAgyLogin(id)
 }
 
-func (m *Manager) dropAgyLogin(id string) {
+func (m *Manager) hasActiveLogin() bool {
 	m.agyLoginMu.Lock()
 	defer m.agyLoginMu.Unlock()
+	for _, r := range m.agyLogins {
+		select {
+		case <-r.done:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) dropAgyLogin(id string) {
+	m.agyLoginMu.Lock()
 	delete(m.agyLogins, id)
+	m.agyLoginMu.Unlock()
+	m.notifyActivity()
 }
 
 // RemoveAgyAccount forgets an Antigravity account Covey signed in.

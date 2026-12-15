@@ -114,6 +114,11 @@ class _Interrupted implements Exception {
   const _Interrupted();
 }
 
+/// Opening the Unix socket failed before any request bytes were sent (agent starting/stopped).
+class _ConnectFailed implements Exception {
+  const _ConnectFailed();
+}
+
 /// An error reply from the chat API.
 class ChatError implements Exception {
   ChatError(this.code, this.message);
@@ -141,6 +146,28 @@ class ChatClient {
   final _http = HttpClient();
   final _polls = <HttpClientRequest>{};
 
+  /// Optional platform hook (Android: MethodChannel `ensureAgent`) called when `chat.sock`
+  /// refuses connections so the host can wake/restart the local Covey agent before retrying.
+  static Future<void> Function()? onAgentDown;
+
+  /// Tests: overrides the retry delays after a failed socket connect.
+  @visibleForTesting
+  static List<Duration>? debugConnectRetryDelays;
+
+  static List<Duration> get _connectRetryDelays {
+    if (debugConnectRetryDelays != null) return debugConnectRetryDelays!;
+    if (onAgentDown != null) {
+      return const [
+        Duration(milliseconds: 200),
+        Duration(milliseconds: 350),
+        Duration(milliseconds: 500),
+        Duration(milliseconds: 700),
+        Duration(milliseconds: 1000),
+      ];
+    }
+    return const [Duration(milliseconds: 200)];
+  }
+
   static Map<String, String> get _active => {
     'active': ChatPresence.active ? '1' : '0',
   };
@@ -160,6 +187,40 @@ class ChatClient {
 
   static String _base(String? host) => host == null ? '' : '/peer/$host';
 
+  Future<HttpClientRequest> _openWithRetry(
+    String method,
+    Uri uri,
+    Duration timeout,
+  ) async {
+    final deadline = DateTime.now().add(timeout);
+    var woken = false;
+    final delays = _connectRetryDelays;
+    for (var attempt = 0; ; attempt++) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw ChatError('timeout', 'The device did not answer in time.');
+      }
+      try {
+        return await _http.openUrl(method, uri).timeout(remaining);
+      } on SocketException {
+        if (attempt >= delays.length) throw const _ConnectFailed();
+        if (!woken) {
+          woken = true;
+          final wake = onAgentDown;
+          if (wake != null) {
+            try {
+              await wake();
+            } catch (_) {}
+          }
+        }
+        final wait = delays[attempt];
+        final left = deadline.difference(DateTime.now());
+        if (left <= Duration.zero) throw const _ConnectFailed();
+        await Future<void>.delayed(wait < left ? wait : left);
+      }
+    }
+  }
+
   Future<dynamic> request(
     String method,
     String? host,
@@ -170,12 +231,24 @@ class ChatClient {
   }) async {
     try {
       return await _request(method, host, path, body, query, timeout);
+    } on _ConnectFailed {
+      throw ChatError(
+        'agent_down',
+        'The Covey agent on this device is not running.',
+      );
     } on ChatError catch (e) {
       // A read that met a connection the agent had just closed (or the agent restarting)
       // is asked again once before the owner sees "Reconnecting…".
       if (e.code != 'agent_down' || method != 'GET') rethrow;
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      return _request(method, host, path, body, query, timeout);
+      try {
+        return await _request(method, host, path, body, query, timeout);
+      } on _ConnectFailed {
+        throw ChatError(
+          'agent_down',
+          'The Covey agent on this device is not running.',
+        );
+      }
     }
   }
 
@@ -195,7 +268,7 @@ class ChatClient {
     );
     HttpClientRequest? pending;
     try {
-      final req = await _http.openUrl(method, uri).timeout(timeout);
+      final req = await _openWithRetry(method, uri, timeout);
       pending = req;
       if ((query?['wait'] ?? '0') != '0') _polls.add(req);
       if (body != null) {
@@ -215,6 +288,11 @@ class ChatClient {
       return decoded;
     } on _Interrupted {
       throw ChatError('interrupted', '');
+    } on _ConnectFailed {
+      throw ChatError(
+        'agent_down',
+        'The Covey agent on this device is not running.',
+      );
     } on HttpException {
       throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
     } on SocketException {
@@ -392,9 +470,11 @@ class ChatClient {
     );
     try {
       final total = await file.length();
-      final req = await _http
-          .openUrl('POST', uri)
-          .timeout(const Duration(seconds: 40));
+      final req = await _openWithRetry(
+        'POST',
+        uri,
+        const Duration(seconds: 40),
+      );
       req.headers.contentType = ContentType.binary;
       req.contentLength = total;
       var sent = 0;
@@ -421,6 +501,11 @@ class ChatClient {
         );
       }
       return Map<String, dynamic>.from(decoded as Map);
+    } on _ConnectFailed {
+      throw ChatError(
+        'agent_down',
+        'The Covey agent on this device is not running.',
+      );
     } on HttpException {
       throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
     } on SocketException {

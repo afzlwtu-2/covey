@@ -234,6 +234,19 @@ class BackgroundService : Service() {
 
     private var holding = false
 
+    override fun onCreate() {
+        super.onCreate()
+        // Satisfy Android's startForegroundService() contract even if stopService() races
+        // before onStartCommand() runs (prevents ForegroundServiceDidNotStartInTimeException).
+        runCatching {
+            CoveyStatus.enter(
+                this,
+                CoveyStatus.ONLINE,
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
+            )
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
         if (intent?.action == ACTION_OFFLINE) {

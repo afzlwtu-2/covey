@@ -190,6 +190,9 @@ func (s *Session) setStatus(status, activity string) {
 			i.Error = ""
 		}
 	})
+	if s.m != nil {
+		s.m.notifyActivity()
+	}
 }
 
 // cloneItem deep-copies an item. Stored items are never changed in place: clients hold

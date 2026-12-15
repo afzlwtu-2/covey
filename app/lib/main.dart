@@ -54,6 +54,13 @@ void main() {
   }
   final binding = WidgetsFlutterBinding.ensureInitialized();
   DevServer.install();
+  if (Platform.isAndroid) {
+    ChatClient.onAgentDown = () async {
+      try {
+        await LocalCore.channel.invokeMethod<void>('ensureAgent');
+      } catch (_) {}
+    };
+  }
   final prevFlutterErr = FlutterError.onError;
   FlutterError.onError = (details) {
     DevServer.noteError(

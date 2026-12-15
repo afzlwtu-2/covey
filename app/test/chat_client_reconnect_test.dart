@@ -1,0 +1,90 @@
+// Tests ChatClient reconnect and wake-hook retries when chat.sock binds slightly after app resume.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:covey/features/chat/chat_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() {
+    tempDir = Directory.systemTemp.createTempSync('covey-chat-reconnect-');
+    ChatClient.onAgentDown = null;
+    ChatClient.debugConnectRetryDelays = null;
+  });
+
+  tearDown(() {
+    ChatClient.onAgentDown = null;
+    ChatClient.debugConnectRetryDelays = null;
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
+  });
+
+  test('POST wakes Android agent hook and succeeds once chat.sock binds', () async {
+    final sockPath = '${tempDir.path}/chat.sock';
+    HttpServer? server;
+    var wakeCalls = 0;
+
+    ChatClient.debugConnectRetryDelays = const [
+      Duration(milliseconds: 50),
+      Duration(milliseconds: 100),
+      Duration(milliseconds: 150),
+    ];
+    ChatClient.onAgentDown = () async {
+      wakeCalls++;
+      // Simulate libcovey_core.so binding chat.sock shortly after ensureAgent.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      server = await HttpServer.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
+      );
+      server!.listen((req) async {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({'ok': true, 'method': req.method}));
+        await req.response.close();
+      });
+    };
+
+    final client = ChatClient(sockPath);
+    try {
+      final res = await client.request(
+        'POST',
+        null,
+        '/accounts/agy-login',
+        body: const {'provider': 'claude', 'account': 'work'},
+      );
+      expect(wakeCalls, 1);
+      expect(res, {'ok': true, 'method': 'POST'});
+    } finally {
+      client.close();
+      await server?.close(force: true);
+    }
+  });
+
+  test('POST does not retry after the socket connected and dropped mid-response', () async {
+    final sockPath = '${tempDir.path}/chat.sock';
+    var hits = 0;
+    final rawServer = await ServerSocket.bind(
+      InternetAddress(sockPath, type: InternetAddressType.unix),
+      0,
+    );
+    rawServer.listen((socket) {
+      hits++;
+      socket.destroy();
+    });
+
+    final client = ChatClient(sockPath);
+    try {
+      await expectLater(
+        () => client.request('POST', null, '/sessions', body: const {}),
+        throwsA(isA<ChatError>().having((e) => e.code, 'code', 'agent_down')),
+      );
+      expect(hits, 1);
+    } finally {
+      client.close();
+      await rawServer.close();
+    }
+  });
+}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -43,6 +44,8 @@ echo "Signed in as a@example.com"
 	m := NewManager(t.TempDir(), &Launcher{Env: func() []string {
 		return []string{"PATH=" + bin, "HOME=" + home, "DISPLAY=:9", "WAYLAND_DISPLAY=wayland-9"}
 	}})
+	var activityCalls atomic.Int32
+	m.OnActivity = func() { activityCalls.Add(1) }
 	defer m.stopKeyrings()
 	ctx := context.Background()
 
@@ -61,13 +64,27 @@ echo "Signed in as a@example.com"
 		t.Fatal("a failed sign-in was kept")
 	}
 
+	activityCalls.Store(0)
+	if m.HasWorking() {
+		t.Fatal("HasWorking before login should be false")
+	}
+
 	l, err = m.StartAgyLogin(ctx, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !m.HasWorking() {
+		t.Fatal("HasWorking should be true while an interactive sign-in is active")
+	}
+	if activityCalls.Load() == 0 {
+		t.Fatal("OnActivity should fire when interactive sign-in starts")
+	}
 	a, err := m.FinishAgyLogin(ctx, l.ID, "good-code")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if m.HasWorking() {
+		t.Fatal("HasWorking should return false once interactive sign-in finishes")
 	}
 	if !a.Covey || a.Account != "work" || a.Provider != "agy" {
 		t.Fatalf("account: %+v", a)

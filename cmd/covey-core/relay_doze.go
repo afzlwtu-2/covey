@@ -110,6 +110,11 @@ func (a *relayActivity) touch() { a.last.Store(time.Now().UnixNano()) }
 func (a *relayActivity) opened() {
 	a.open.Add(1)
 	a.touch()
+	a.kickBusy()
+}
+
+// kickBusy notifies the relay loop immediately when local busy work (chats, sign-ins) changes.
+func (a *relayActivity) kickBusy() {
 	select {
 	case a.kick <- struct{}{}:
 	default:

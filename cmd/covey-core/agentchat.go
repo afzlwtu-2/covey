@@ -53,6 +53,7 @@ func newChatManager(state string) *agentchat.Manager {
 	m.OnNotice = func(n agentchat.Notice) { chatNotice(state, n) }
 	m.OnResolved = func(info agentchat.Info) { chatResolved(state, info) }
 	m.OnLocalResolved = func(info agentchat.Info) { chatResolvedLocal(state, info) }
+	m.OnActivity = agentActivity.kickBusy
 	agentActivity.setBusyCheck(m.HasWorking)
 	return m
 }
@@ -366,9 +367,25 @@ func passwdShell() string {
 // /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
 func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial routedPeerDialer, upgrade directWatcher, grant func(peer, path string) string) {
 	path := chatSocket(state)
-	if c, err := gwsocket.DialTimeout("unix", path, time.Second); err == nil {
-		// Another agent with this state serves chats; never take its socket.
+	// Wait briefly for a stopping predecessor to close chat.sock during an Android or
+	// systemd restart instead of giving up permanently on the first busy probe.
+	inUse := false
+	for attempt := 0; attempt < 20; attempt++ {
+		c, err := gwsocket.DialTimeout("unix", path, 500*time.Millisecond)
+		if err != nil {
+			inUse = false
+			break
+		}
 		_ = c.Close()
+		inUse = true
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	if inUse {
+		// Another live agent with this state serves chats; never take its socket.
 		fmt.Fprintln(os.Stderr, `{"chat_socket":"in use by another agent"}`)
 		return
 	}
@@ -378,7 +395,13 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		fmt.Fprintln(os.Stderr, `{"chat_socket":"`+err.Error()+`"}`)
 		return
 	}
+	if ul, ok := ln.(*net.UnixListener); ok {
+		// Remove the path ourselves only if it is still this listener's socket, so a
+		// stopping agent can never unlink a newer replacement agent's chat.sock.
+		ul.SetUnlinkOnClose(false)
+	}
 	_ = os.Chmod(path, 0o600)
+	sockInfo, sockErr := os.Stat(path)
 	// The route each paired device's chats are reached by, for the chat screen's link chip.
 	chatLinks := &peerlink.Recorder{StateDir: state, Service: peerlink.ServiceChat, PID: os.Getpid()}
 	defer chatLinks.Release()
@@ -420,7 +443,11 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 		snap.save()
-		_ = os.Remove(path)
+		if sockErr == nil {
+			if cur, err := os.Stat(path); err == nil && os.SameFile(sockInfo, cur) {
+				_ = os.Remove(path)
+			}
+		}
 	}()
 	_ = srv.Serve(ln)
 }

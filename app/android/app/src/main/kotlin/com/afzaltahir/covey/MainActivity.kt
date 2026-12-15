@@ -722,9 +722,15 @@ class MainActivity : FlutterActivity() {
         DesktopHost.startIfEnabled(applicationContext)
         KeepAwake.start(this)
         PushWake.refresh(this)
-        BackgroundService.onUiVisible(applicationContext, true)
         applyAwakeSetting()
-        if (::lan.isInitialized) lan.visible(true)
+        // Mark the UI visible and activate the local agent BEFORE BackgroundService yields,
+        // so an active push-wake agent is never stopped and cold launches start libcovey_core.so
+        // immediately instead of waiting for Flutter's activateLan call.
+        if (::lan.isInitialized) {
+            lan.visible(true)
+            lan.activateIfNeeded()
+        }
+        BackgroundService.onUiVisible(applicationContext, true)
         if (::tailnet.isInitialized) {
             tailnet.visible(true)
             AndroidTailnet.syncProxy(this, tailnet, deviceSettings.tsnetConfig())
@@ -903,7 +909,6 @@ class MainActivity : FlutterActivity() {
         CoreRuntime.directNetworkProvider = { directLink.joinedNetworkBinding() }
         AndroidAgent.directEnvironment = { directLink.environment() }
         AndroidAgent.screenChanged = lanScreenChanged
-        BackgroundService.sync(applicationContext)
         networkStatus = lan.statusSnapshot()
         worker.execute {
             try {
@@ -1469,6 +1474,11 @@ class MainActivity : FlutterActivity() {
                 "refreshExports" -> { lan.refreshExports(); result.success(null) }
                 "networks" -> result.success(lan.networks())
                 "activateLan" -> { lan.activate(call.argument<Map<String, Any?>>("network")); result.success(null) }
+                "ensureAgent" -> {
+                    lan.visible(true)
+                    lan.ensureRunning()
+                    result.success(true)
+                }
                 "useLan" -> {
                     try { lan.use(call.argument<Map<String, Any?>>("network") ?: emptyMap()); result.success(null) }
                     catch (e: Exception) { result.error("network_changed", e.message, null) }

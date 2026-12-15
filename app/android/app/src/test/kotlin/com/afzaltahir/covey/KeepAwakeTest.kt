@@ -159,4 +159,52 @@ class KeepAwakeTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun lanCoordinatorDelaysStopOnlyForEnabledHiddenIdleProcess() {
+        // Hidden while a live agent is running and enabled -> delay stop for handoff / browser switch.
+        assertTrue(
+            shouldDelayAgentStop(
+                agentEnabled = true,
+                visible = false,
+                terminalActive = false,
+                hasActiveProcess = true,
+            )
+        )
+        // Explicitly disabled in Settings -> stop immediately without waiting.
+        assertFalse(
+            shouldDelayAgentStop(
+                agentEnabled = false,
+                visible = false,
+                terminalActive = false,
+                hasActiveProcess = true,
+            )
+        )
+        // Visible UI or BackgroundService/terminal holder -> never stop.
+        assertFalse(
+            shouldDelayAgentStop(
+                agentEnabled = true,
+                visible = true,
+                terminalActive = false,
+                hasActiveProcess = true,
+            )
+        )
+        assertFalse(
+            shouldDelayAgentStop(
+                agentEnabled = true,
+                visible = false,
+                terminalActive = true,
+                hasActiveProcess = true,
+            )
+        )
+        // No active process -> no delayed stop needed.
+        assertFalse(
+            shouldDelayAgentStop(
+                agentEnabled = true,
+                visible = false,
+                terminalActive = false,
+                hasActiveProcess = false,
+            )
+        )
+    }
 }

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestChatCommandPostBody(t *testing.T) {
@@ -49,4 +51,73 @@ func TestChatCommandPostBody(t *testing.T) {
 	if err := chatCommand(state, []string{"chat", "post", "/v1/chat/smoke", "qwen"}, strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "not valid JSON") {
 		t.Fatalf("bad body accepted: %v", err)
 	}
+}
+
+func TestRunChatSocketHandoffPreservesNewSocket(t *testing.T) {
+	state, err := os.MkdirTemp("/tmp", "covey-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(state)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		runChatSocket(ctx1, state, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"gen":1}`))
+		}), nil, nil, nil, nil)
+	}()
+
+	// Wait for the first listener to bind chat.sock.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, err := net.DialTimeout("unix", chatSocket(state), 100*time.Millisecond); err == nil {
+			_ = c.Close()
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	// Start the replacement listener BEFORE stopping the first one (simulates Android restart overlap).
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		runChatSocket(ctx2, state, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"gen":2}`))
+		}), nil, nil, nil, nil)
+	}()
+
+	time.Sleep(200 * time.Millisecond)
+	cancel1()
+	<-done1
+
+	// Give the replacement listener a moment to take over and verify it answers gen=2
+	// (and that the stopping predecessor did not unlink the new chat.sock).
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", chatSocket(state))
+		},
+	}}
+	var body string
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get("http://covey/v1/chat/ping")
+		if err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			body = string(b)
+			if strings.Contains(body, `"gen":2`) {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(body, `"gen":2`) {
+		t.Fatalf("expected replacement chat.sock to serve gen=2, got %q", body)
+	}
+	cancel2()
+	<-done2
 }
