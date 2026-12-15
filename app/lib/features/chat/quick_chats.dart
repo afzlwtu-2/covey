@@ -148,14 +148,31 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     }
   }
 
-  /// Reads again the overviews of listed devices that are older than [_refreshAfter].
+  /// Whether [host]'s last known overview shows an active chat that still needs polling.
+  /// Idle sleeping phones are never woken by Home's background refresh.
+  bool _hostHasActiveChat(String host) {
+    final ov = _remote[host]?.body ?? _snap?.overviews[host];
+    final sessions = ov?['sessions'];
+    if (sessions is! List) return false;
+    for (final s in sessions) {
+      if (s is Map &&
+          const {'working', 'waiting', 'starting'}.contains('${s['status']}')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Reads again the overviews of listed devices that currently have active chats and are
+  /// older than [_refreshAfter].
   Future<void> _refreshRemote(ChatClient client) async {
     final now = DateTime.now();
     final due = [
       for (final host in _listedHosts())
-        if (_at(host) case final at
-            when at == null || now.difference(at) > _refreshAfter)
-          host,
+        if (_hostHasActiveChat(host))
+          if (_at(host) case final at
+              when at == null || now.difference(at) > _refreshAfter)
+            host,
     ];
     await Future.wait([
       for (final host in due)

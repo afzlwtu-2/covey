@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -145,14 +144,11 @@ func copyFileAtomic(src, dst string, mode os.FileMode) error {
 }
 
 // lanPeers reaches paired devices over direct LAN connections only: copies of large
-// installations never go over the relay or the internet.
+// installations never go over the relay or the internet, and never wake sleeping phones via
+// relay push notifications.
 type lanPeers struct {
 	store *storage.Store
 	dial  alertPeerDialer
-	// learn finds a peer's current LAN address another way (its device record over the relay,
-	// a few hundred bytes) when its known ones fail: an agent listens on a new port after a
-	// restart, and a phone that is the hotspot does not hear the others' LAN announcements.
-	learn func(peerID string)
 }
 
 func (p lanPeers) Peers() []toolupdate.Peer {
@@ -172,13 +168,7 @@ func (p lanPeers) Peers() []toolupdate.Peer {
 func (p lanPeers) Client(peerID string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			ctx = netgw.WithFeature(ctx, "tools")
-			conn, err := p.dial(ctx, peerID)
-			if err == nil || p.learn == nil || ctx.Err() != nil || errors.Is(err, netgw.ErrBlocked) {
-				return conn, err
-			}
-			p.learn(peerID)
-			return p.dial(ctx, peerID)
+			return p.dial(netgw.WithFeature(ctx, "tools"), peerID)
 		},
 		ResponseHeaderTimeout: 10 * time.Minute, // a large bundle is built before it is sent
 		DisableKeepAlives:     true,

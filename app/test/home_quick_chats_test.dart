@@ -18,6 +18,7 @@ class _Client extends ChatClient {
 
   /// The laptop's own answers: its chat finished, or it cannot be reached.
   int laptopReads = 0;
+  int tabletReads = 0;
   bool laptopDown = false;
 
   Map<String, dynamic> session(
@@ -88,6 +89,10 @@ class _Client extends ChatClient {
       return {
         'sessions': [session('new', 'Fresh local chat', 400)],
       };
+    }
+    if (path == '' && host == 'tablet') {
+      tabletReads++;
+      return {'sessions': [session('t2', 'Started from here', 50, mine: true)]};
     }
     if (path == '' && host == 'laptop') {
       laptopReads++;
@@ -237,9 +242,11 @@ void main() {
               .data!;
 
       // The snapshot (read long ago) says working; the laptop says the chat finished.
+      // An idle remote peer (tablet) is never woken on Home's background refresh.
       final client = _Client();
       await show(client);
       expect(client.laptopReads, 1);
+      expect(client.tabletReads, 0);
       expect(detail('l1'), contains('Claude Code'));
       expect(detail('l2'), contains('Needs you'));
 

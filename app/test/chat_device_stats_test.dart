@@ -171,4 +171,25 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('pauses remote device polling when owner is inactive', (
+    tester,
+  ) async {
+    addTearDown(() => ChatPresence.debugActive = null);
+    ChatPresence.debugActive = true;
+    final c = _FakeClient();
+    await _pump(tester, c);
+    expect(c.hosts, ['laptop']);
+
+    ChatPresence.debugActive = false;
+    ChatPresence.changes.value++;
+    await tester.pump(const Duration(seconds: 4));
+    expect(c.hosts, ['laptop']);
+
+    ChatPresence.debugActive = true;
+    ChatPresence.changes.value++;
+    await tester.pump();
+    expect(c.hosts.length, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

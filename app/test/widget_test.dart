@@ -1982,11 +1982,19 @@ void main() {
     expect(find.text('owner@laptop.local:2222'), findsNothing);
   });
 
-  testWidgets('Home checks the relay when the saved Direct route is gone', (
+  testWidgets('Home checks the relay on pull-to-refresh when the saved Direct route is gone', (
     tester,
   ) async {
     final core = _MobileDataCore();
     await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    // Opening Home never wakes sleeping paired devices automatically.
+    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
+    await tester.fling(
+      find.byKey(const ValueKey('home-dashboard')),
+      const Offset(0, 300),
+      1000,
+    );
     await tester.pumpAndSettle();
     final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
     await tester.scrollUntilVisible(
@@ -2015,11 +2023,18 @@ void main() {
     );
   });
 
-  testWidgets('Home names a USB tether route and an unreachable device', (
+  testWidgets('Home names a USB tether route and an unreachable device on refresh', (
     tester,
   ) async {
     final core = _UsbTetherCore();
     await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
+    await tester.fling(
+      find.byKey(const ValueKey('home-dashboard')),
+      const Offset(0, 300),
+      1000,
+    );
     await tester.pumpAndSettle();
     final scrollable = find
         .descendant(
@@ -2137,11 +2152,18 @@ void main() {
     },
   );
 
-  testWidgets('Home ranks two SSH shortcuts and shows their device status', (
+  testWidgets('Home ranks two SSH shortcuts and shows their device status on refresh', (
     tester,
   ) async {
     final core = _QuickTerminalCore();
     await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
+    await tester.fling(
+      find.byKey(const ValueKey('home-dashboard')),
+      const Offset(0, 300),
+      1000,
+    );
     await tester.pumpAndSettle();
 
     final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));

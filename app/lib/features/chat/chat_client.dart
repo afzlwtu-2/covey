@@ -1300,6 +1300,16 @@ class ChatThread extends ChangeNotifier {
         await Future<void>.delayed(const Duration(seconds: 2));
         continue;
       }
+      // An idle remote chat left open in a desktop split pane pauses its long poll once
+      // the owner steps away or unfocuses the window, so it never pins a phone awake.
+      if (host != null &&
+          loaded &&
+          !working &&
+          status != 'waiting' &&
+          !ChatPresence.active) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        continue;
+      }
       try {
         final ev = await client.events(
           host,

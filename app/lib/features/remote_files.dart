@@ -30,6 +30,7 @@ import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
 import 'ssh_names.dart';
+import 'chat/chat_client.dart' show ChatPresence;
 import 'peer_link_badge.dart';
 
 /// The client transport (`--transport`) for a route a `resolve` reading reports.
@@ -401,6 +402,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         _recoveringPath ||
         widget.peer['status'] == 'revoked' ||
         ModalRoute.of(context)?.isCurrent == false ||
+        !ChatPresence.active ||
         (WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
                 AppLifecycleState.resumed)) {

@@ -292,9 +292,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       setState(() {});
-      // An older Covey cannot say when it read its limits again: ask every two minutes.
+      // An older Covey cannot say when it read its limits again: ask every two minutes
+      // on this device only (never wake a remote sleeping phone on a background timer).
       final at = _quotaAt;
-      if (_quotaSeq == null &&
+      if (_quotaTarget == null &&
+          _quotaSeq == null &&
           !_quotaLoading &&
           _visible &&
           at != null &&
@@ -401,13 +403,18 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// Whether a remote paired device should be polled on background timer ticks.
-  /// Idle sleeping phones are not polled every 6 s so they stay in Android deep Doze
-  /// instead of being repeatedly woken over covey-relay FCM.
+  /// Idle sleeping phones are never polled in the background (neither on LAN nor via
+  /// covey-relay FCM); they are only queried on demand (selecting the device, tapping
+  /// Refresh, opening New chat) or while a chat on that device is actively running.
   bool _remoteHostNeedsPoll(String hostId) {
-    if (!_overviews.containsKey(hostId) && !_remembered.contains(hostId)) {
+    if (_filter == hostId && ChatPresence.active) {
       return true;
     }
-    if (_thread?.host == hostId || _routeThread?.value.host == hostId) {
+    final openThread = _thread?.host == hostId
+        ? _thread
+        : (_routeThread?.value.host == hostId ? _routeThread!.value : null);
+    if (openThread != null &&
+        (openThread.working || openThread.status == 'waiting')) {
       return true;
     }
     final sessions = _overviews[hostId]?['sessions'];
@@ -700,11 +707,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
-  /// Waits on [host] for its next readout of its limits and shows it, until another device is
-  /// picked or the tab closes. The device that runs the agents reads them every two minutes
-  /// while anyone looks, so every device showing them updates together.
+  /// Waits on this device for its next readout of its limits and shows it, until another
+  /// device is picked or the tab closes. Remote devices are never long-polled for limits
+  /// so an open connection cannot pin a paired phone awake on LAN or over covey-relay.
   void _watchQuota(ChatClient client, String? host) {
     final gen = ++_quotaWatch;
+    if (host != null) return;
     unawaited(() async {
       while (mounted && gen == _quotaWatch && host == _quotaTarget) {
         final seq = _quotaSeq;

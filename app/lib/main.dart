@@ -725,8 +725,6 @@ class _BridgeHomeState extends State<BridgeHome> {
     _lastDeviceProbe = now;
     _lastProbedDevices = ids;
     final core = widget.core;
-    final readings = <String, Map>{};
-    final unreachable = <String>{};
     final usage = core
         .run(['terminal-usage'])
         .then<Map?>(
@@ -734,6 +732,22 @@ class _BridgeHomeState extends State<BridgeHome> {
           onError: (Object _) => null,
         );
     try {
+      // Never dial paired devices over LAN or relay from background Home/Devices refreshes:
+      // probing sleeping phones wakes them via covey-relay FCM or resets their LAN doze timer.
+      // Read local terminal-usage for Quick Terminal ordering; probe peers strictly on demand
+      // (pull-to-refresh or opening a device).
+      if (!force) {
+        final history = await usage;
+        if (mounted && history != null) {
+          setState(() {
+            _lastDeviceNetwork = network;
+            _terminalUsage = history;
+          });
+        }
+        return;
+      }
+      final readings = <String, Map>{};
+      final unreachable = <String>{};
       final ordered = ids.toList();
       for (var i = 0; i < ordered.length && _canProbeDevices; i += 3) {
         await Future.wait(
@@ -2739,7 +2753,12 @@ class _BridgeHomeState extends State<BridgeHome> {
         nearby.putIfAbsent(id, () => candidate);
       }
     }
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: () async {
+        await refreshPeers();
+        await _refreshDeviceReadings(force: true);
+      },
+      child: ListView(
       padding: const EdgeInsets.all(24),
       children: [
         Wrap(
@@ -2866,6 +2885,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             ),
         ],
       ],
+      ),
     );
   }
 

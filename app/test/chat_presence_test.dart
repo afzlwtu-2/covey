@@ -49,4 +49,41 @@ void main() {
     expect(seen.current['active'], '0');
     expect(thread.error, isNull);
   });
+
+  test('an idle remote chat pauses long polling when owner is inactive', () async {
+    final dir = await Directory.systemTemp.createTemp('covey-presence-remote');
+    addTearDown(() => dir.delete(recursive: true));
+    addTearDown(() => ChatPresence.debugActive = null);
+    final path = '${dir.path}/chat.sock';
+    final server = await HttpServer.bind(
+      InternetAddress(path, type: InternetAddressType.unix),
+      0,
+    );
+    addTearDown(() => server.close(force: true));
+    var remotePolls = 0;
+    server.listen((req) async {
+      final q = req.uri.queryParameters;
+      if (q['after'] == '0') {
+        req.response.write(
+          jsonEncode({
+            'seq': 1,
+            'info': {'id': 'c1', 'status': 'idle'},
+          }),
+        );
+        await req.response.close();
+        return;
+      }
+      remotePolls++;
+    });
+
+    ChatPresence.debugActive = false;
+    final client = ChatClient(path);
+    addTearDown(client.close);
+    final thread = ChatThread(client, 'poco', 'c1')..start();
+    addTearDown(thread.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // Initial sync ran once, then paused because the remote chat is idle and owner is inactive.
+    expect(thread.loaded, isTrue);
+    expect(remotePolls, 0);
+  });
 }

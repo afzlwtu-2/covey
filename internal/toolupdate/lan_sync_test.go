@@ -119,3 +119,43 @@ func TestUniversalModelAndArtifactLANSync(t *testing.T) {
 		t.Fatalf("mismatched arch artifact should not have been accepted: %+v", gotArtifact)
 	}
 }
+
+type countingPeerSource struct {
+	peers  []Peer
+	client *http.Client
+	calls  int
+}
+
+func (c *countingPeerSource) Peers() []Peer {
+	c.calls++
+	return c.peers
+}
+func (c *countingPeerSource) Client(string) *http.Client { return c.client }
+
+func TestDesktopRunDoesNotPollPeersInBackground(t *testing.T) {
+	src := New(filepath.Join(t.TempDir(), "src"), func() []string { return nil }, "/bin/sh")
+	srv := httptest.NewServer(src.Mount(http.NotFoundHandler()))
+	defer srv.Close()
+
+	mgr := New(filepath.Join(t.TempDir(), "dst"), func() []string { return nil }, "/bin/sh")
+	mgr.Android = false
+	peers := &countingPeerSource{
+		peers:  []Peer{{ID: "poco", Name: "POCO"}},
+		client: &http.Client{Transport: rewriteTransport{base: srv.Client().Transport, target: srv.URL}},
+	}
+	mgr.Peers = peers
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mgr.Run(ctx)
+	}()
+	mgr.TriggerLANSync()
+	cancel()
+	<-done
+
+	if peers.calls != 0 {
+		t.Fatalf("desktop background Run polled peers %d times, want 0", peers.calls)
+	}
+}

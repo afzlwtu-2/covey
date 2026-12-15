@@ -88,6 +88,7 @@ class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
     WidgetsBinding.instance.addObserver(this);
     widget.input.addListener(_sync);
     chatStatsIntervalMs.addListener(_restart);
+    ChatPresence.changes.addListener(_sync);
     _stats = _fresh(_lastStats[_key]);
     _sync();
   }
@@ -110,6 +111,7 @@ class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
     WidgetsBinding.instance.removeObserver(this);
     widget.input.removeListener(_sync);
     chatStatsIntervalMs.removeListener(_restart);
+    ChatPresence.changes.removeListener(_sync);
     _timer?.cancel();
     super.dispose();
   }
@@ -127,6 +129,7 @@ class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
       chatStatsIntervalMs.value > 0 &&
       widget.input.value.text.isEmpty &&
       !_unsupported.contains(_key) &&
+      (widget.host == null || ChatPresence.active) &&
       (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
           AppLifecycleState.resumed;
 

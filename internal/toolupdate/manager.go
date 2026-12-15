@@ -854,11 +854,12 @@ func (m *Manager) Run(ctx context.Context) {
 			lanTriggered = true
 		}
 		set := m.Settings()
-		cooldown := 15 * time.Minute
-		if lanTriggered {
-			cooldown = 20 * time.Second
-		}
-		if m.Peers != nil && on(set.FromPeers) && time.Since(lastPeers) > cooldown {
+		// Never run periodic background LAN scans against paired devices: polling sleeping
+		// phones on LAN wakes their radios or extends their awake window. On Android, a single
+		// LAN check still runs when the phone itself actively joins a new LAN (so it can pull
+		// from an always-on laptop); desktops check peers strictly on demand (explicit Check or
+		// Update).
+		if m.Peers != nil && on(set.FromPeers) && m.Android && lanTriggered && time.Since(lastPeers) > 20*time.Second {
 			lastPeers = time.Now()
 			m.findPeers(ctx)
 		}

@@ -22,7 +22,11 @@ func (m *Manager) Mount(next http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Prefix, func(w http.ResponseWriter, r *http.Request) { send(w, m.Status()) })
 	mux.HandleFunc("POST "+Prefix+"/check", func(w http.ResponseWriter, r *http.Request) {
-		send(w, m.Check(r.Context()))
+		m.Check(r.Context())
+		if m.Peers != nil && on(m.Settings().FromPeers) {
+			m.findPeers(r.Context())
+		}
+		send(w, m.Status())
 	})
 	mux.HandleFunc("PUT "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
 		var s Settings
