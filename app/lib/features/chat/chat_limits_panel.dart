@@ -1542,8 +1542,11 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
     );
 
     final signedOut = shown.where((q) => q['signin'] == true).length;
+    // Used-up accounts are counted on their own, so "lowest" speaks of the usable ones.
+    final spent = shown.where((q) => quotaUsedUp(q)).length;
     int? least;
     for (final q in shown) {
+      if (quotaUsedUp(q)) continue;
       for (final l in (q['limits'] as List?) ?? const []) {
         if (l is! Map) continue;
         final left = 100 - ((l['used_percent'] as num?)?.round() ?? 0);
@@ -1551,7 +1554,12 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
       }
     }
     final summary = [
-      if (least != null) 'lowest ${least.clamp(0, 100)}% left',
+      // Used-up accounts first, then the lowest usable one, so a clipped line keeps the news.
+      if (spent > 0) '$spent used up',
+      if (least != null)
+        spent > 0
+            ? 'lowest ${least.clamp(0, 100)}%'
+            : 'lowest ${least.clamp(0, 100)}% left',
       if (signedOut > 0) '$signedOut signed out',
     ].join(' · ');
 

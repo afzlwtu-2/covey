@@ -3033,8 +3033,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           quotas: quotas,
           open: _quotaOpen,
           onToggle: () => setState(() => _quotaOpen = !_quotaOpen),
-          title:
-              'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+          // The device chip above says whose limits these are.
+          title: 'Usage limits',
           checkedAt: _quotaAt,
           loading: _quotaLoading,
           onRefresh: () => unawaited(_loadQuota(refresh: true)),

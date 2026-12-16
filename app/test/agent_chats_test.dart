@@ -2656,7 +2656,7 @@ void main() {
         ],
       });
       await tester.pumpAndSettle();
-      expect(find.textContaining('Usage limits · POCO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('quota-agy-')), findsOneWidget);
       expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
       expect(
         find.text(
