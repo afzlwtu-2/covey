@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.62
+
+- Read one reply aloud: the speaker button under an agent's reply reads just that reply in the chat voice; tap it again to stop.
+- Select text: the button under a reply opens the whole reply as plain text, where every part (code, tables, lists) can be selected, with Copy all.
+
 ## 0.2.61
 
 - Covey no longer sends a 5-hour warm-up to an account with no quota left in any of its windows (5-hour, week or month), and its warm-up button is hidden until the limit resets. Warm-ups stay switched on for after the reset.
