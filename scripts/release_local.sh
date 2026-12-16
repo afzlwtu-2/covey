@@ -120,7 +120,9 @@ EOF
   if [[ "${RESTART_NOW:-0}" == 1 ]]; then
     "$restart" now
   else
-    systemctl --user stop "covey-restart-${version//./}" 2>/dev/null || true
+    # One pending restart only: an older release's job would restart the agent again.
+    systemctl --user list-units --plain --no-legend 'covey-restart-*.service' |
+      awk '{print $1}' | xargs -r systemctl --user stop 2>/dev/null || true
     systemd-run --user --unit "covey-restart-${version//./}" --collect "$restart" >/dev/null
     log "agent restart queued as covey-restart-${version//./} (waits for idle chats; log $state/.restart-after-idle.log)"
   fi
