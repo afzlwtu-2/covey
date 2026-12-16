@@ -31,6 +31,10 @@ const tabArg = "string: Tab id from action=tabs (default: the active tab)."
 
 const deviceArg = "Omit for the device operating this chat, \"this\" for this device, or a paired device's name or ID."
 
+// autoWakeTools reach another device; withWake retries them once after a silent wake.
+var autoWakeTools = map[string]bool{"run_command": true, "files_roots": true, "files_list": true, "files_send": true, "files_pull": true,
+	"port_forward": true, "port_expose": true, "dev": true, "device_info": true, "browser": true}
+
 func mcpTools() []mcpTool {
 	tools := []mcpTool{
 		// --- session ---
@@ -121,6 +125,13 @@ func mcpTools() []mcpTool {
 			Schema: schema(nil), run: toolCLITools},
 	}
 	tools = append(tools, legacyBrowserTools()...)
+	tools = append(tools, deviceTools()...)
+	// Tools that reach another device wake it once (silently) when it does not answer.
+	for i := range tools {
+		if autoWakeTools[tools[i].Name] {
+			tools[i].run = withWake(tools[i].run)
+		}
+	}
 	tools = append(tools, chatSummaryTools()...)
 	return append(tools, projectTools()...)
 }
@@ -336,6 +347,8 @@ func toolDevicesList(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 	}
 	list := []any{this}
 	all := argBool(a, "all")
+	tail := tailnetPeers(ctx)
+	adbList, haveADB := adbDevices(ctx)
 	for _, p := range peers {
 		if p.Status != "paired" && !all {
 			continue
@@ -344,18 +357,21 @@ func toolDevicesList(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 		if p.Alias != "" {
 			d["name"], d["advertised_name"] = p.Alias, protocol.DeviceDisplayName(p.Name)
 		}
-		if n, ok := e.sshName(p.ID); ok {
-			d["ssh"] = "ssh " + n
+		if r := e.sshRoutes(p.ID, tail); r != nil {
+			d["ssh"] = r
 		}
 		if p.ID == opDevice {
 			d["operating_this_chat"] = true
 		}
+		var addrs []deviceAddress
 		if eps, err := e.store.EndpointRecords(p.ID); err == nil && len(eps) > 0 {
-			var addrs []string
-			for _, ep := range eps {
-				addrs = append(addrs, ep.Endpoint+" ("+ep.Network+")")
-			}
+			addrs = peerAddresses(eps, time.Now())
 			d["addresses"] = addrs
+		}
+		if e.store.LastPeerContact(p.ID).OS == "android" {
+			if st := adbState(ctx, addrs, adbList, haveADB); st != nil {
+				d["adb"] = st
+			}
 		}
 		if links := e.liveLinks(ctx, p.ID); len(links) > 0 {
 			short := map[string]string{}
@@ -370,7 +386,7 @@ func toolDevicesList(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 		}
 		list = append(list, d)
 	}
-	return map[string]any{"devices": list, "hint": "device_info DEVICE shows features and permissions; names work as `device` arguments."}, nil
+	return map[string]any{"devices": list, "hint": "Addresses are newest first (fresh = seen in the last 15 min). ssh.covey always works through Covey (LAN, Tailscale or relay, waking the phone); device_wake and adb_connect reach a sleeping phone; names work as `device` arguments."}, nil
 }
 
 func (e *mcpEnv) sshName(peer string) (string, bool) {
@@ -427,6 +443,20 @@ func toolDeviceInfo(ctx context.Context, e *mcpEnv, a map[string]any) (any, erro
 	}
 	if links := e.liveLinks(ctx, peer); len(links) > 0 {
 		out["links"] = links
+	}
+	var addrs []deviceAddress
+	if eps, err := e.store.EndpointRecords(peer); err == nil && len(eps) > 0 {
+		addrs = peerAddresses(eps, time.Now())
+		out["addresses"] = addrs
+	}
+	if r := e.sshRoutes(peer, tailnetPeers(ctx)); r != nil {
+		out["ssh"] = r
+	}
+	if e.store.LastPeerContact(peer).OS == "android" {
+		list, have := adbDevices(ctx)
+		if st := adbState(ctx, addrs, list, have); st != nil {
+			out["adb"] = st
+		}
 	}
 	if token := e.grant(ctx, peer); token != "" {
 		var g map[string]any

@@ -1920,11 +1920,23 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Who runs it, who drives it',
-                        'session_status names the device the chat runs on, the device you operate it from (your '
-                            'phone driving a laptop chat) and the mode. ask_user puts a question with buttons on the '
+                        'session_start begins an agent\'s session in one call: the mode, the project lock, recent '
+                            'chats with their last request and reply, PROGRESS.md, memories, metered network and '
+                            'credential state. session_status names the device the chat runs on, the device you '
+                            'operate it from (your phone driving a laptop chat) and the mode. ask_user puts a question with buttons on the '
                             'operating device and in the chat; unattended, Covey answers it at once with the '
                             'recommended option. notify_user alerts, rings or vibrates any paired device that allows '
                             'it.',
+                      ),
+                      (
+                        'Waking a device for an agent',
+                        'When an agent\'s command, file or browser call finds a phone asleep, Covey wakes it once '
+                            'with the same silent push the relay uses (no sound or vibration), waits for a direct LAN '
+                            'or Tailscale link and retries. device_wake does it on request and can hold a phone awake '
+                            'for a test over ADB (screen on, Doze off), restoring the recorded settings when the '
+                            'time ends; adb_connect connects ADB over Wi-Fi. This works the same on Root, Shizuku and '
+                            'Standard phones: the push wake needs no privilege, and the keep-awake settings go '
+                            'through ADB from the laptop.',
                       ),
                       (
                         'Operator grant',
