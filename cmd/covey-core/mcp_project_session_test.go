@@ -9,11 +9,9 @@ import (
 )
 
 func TestMCPProjectLockLifecycleAndLegacyMigration(t *testing.T) {
-	state := filepath.Join(t.TempDir(), "state")
+	state := shortState(t)
+	fakeChatAPI(t, state) // the agent answers, so the legacy owner is known to be inactive
 	project := filepath.Join(t.TempDir(), "myproj")
-	if err := os.MkdirAll(state, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
