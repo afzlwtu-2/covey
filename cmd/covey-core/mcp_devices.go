@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/storage"
 )
 
@@ -184,7 +185,7 @@ func adbDevices(ctx context.Context) ([]adbDevice, bool) {
 func tcpOpen(ctx context.Context, addr string, d time.Duration) bool {
 	cctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	c, err := (&net.Dialer{}).DialContext(cctx, "tcp", addr)
+	c, err := (&gwsocket.Dialer{}).DialContext(cctx, "tcp", addr)
 	if err != nil {
 		return false
 	}
