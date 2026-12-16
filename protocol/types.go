@@ -40,8 +40,14 @@ type BatteryStatus struct {
 	Plugged bool `json:"plugged,omitempty"`
 }
 
+// DeviceKindServer is DeviceCapabilities.Kind for a server agent: a full Covey agent without a
+// UI on an always-on machine, which may also run the relay. Apps label it "Server Agent".
+const DeviceKindServer = "server"
+
 type DeviceCapabilities struct {
-	OS                 string   `json:"os,omitempty"`
+	OS string `json:"os,omitempty"`
+	// Kind is "" for an ordinary device or DeviceKindServer for a server agent.
+	Kind               string   `json:"kind,omitempty"`
 	Wifi5GHz           bool     `json:"wifi_5ghz,omitempty"`
 	Wifi6              bool     `json:"wifi_6,omitempty"`
 	Wifi6GHz           bool     `json:"wifi_6ghz,omitempty"`

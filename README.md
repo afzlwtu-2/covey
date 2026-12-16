@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new (unreleased)
+
+- A Covey server is now a **Server Agent**: a full Covey agent with no screen, listed in **Devices** as Server Agent. Terminal, files, Projects and Agents (accounts, seats, chats running there) work on it like on any device; its 5-hour warm-ups stay off until you turn them on for an account. Install over SSH → **Ghost mode** → **Server Agent**; **Also relay for my devices** makes it your relay too.
+
 ## What's new in 0.2.58
 
 - A chat no longer **shakes while you read further up** as the agent writes: the text stays still, and the chat follows new lines only when you are at the bottom (laptop and phones).

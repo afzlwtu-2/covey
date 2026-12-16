@@ -70,6 +70,30 @@ func (s *Store) RecordPeerContact(peer, transport, os string, at time.Time) {
 	`, "contact."+peer, transport, os, at.UnixMilli(), peer)
 }
 
+const peerKindPrefix = "peer-kind."
+
+// RecordPeerKind keeps the device kind a paired device last reported in its authenticated
+// /v1/device answer (protocol.DeviceKindServer for a server agent); "" forgets it, so a
+// device that stops being a server agent loses the label on its next answer.
+func (s *Store) RecordPeerKind(peer, kind string) {
+	if kind == "" {
+		_, _ = s.DB.Exec("DELETE FROM preferences WHERE key=?", peerKindPrefix+peer)
+		return
+	}
+	_, _ = s.DB.Exec(`
+		INSERT INTO preferences(key,value)
+		SELECT ?, ? WHERE EXISTS (SELECT 1 FROM peers WHERE id=? AND status='paired')
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value
+	`, peerKindPrefix+peer, kind, peer)
+}
+
+// PeerKind is the device kind RecordPeerKind kept for a paired device ("" when ordinary).
+func (s *Store) PeerKind(peer string) string {
+	var kind string
+	_ = s.DB.QueryRow("SELECT value FROM preferences WHERE key=?", peerKindPrefix+peer).Scan(&kind)
+	return kind
+}
+
 // RecordHandshake records a successful authenticated connection without changing route preferences.
 func (s *Store) RecordHandshake(peer string, at time.Time) {
 	_, _ = s.DB.Exec(`

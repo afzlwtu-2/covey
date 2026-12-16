@@ -92,10 +92,12 @@ type Request struct {
 	// icon (an existing one is removed), and this device gets every access resource, because
 	// nobody is at the target's screen to turn things on.
 	Ghost bool `json:"ghost,omitempty"`
-	// Server makes the ghost install a Covey server: it only holds seats and never runs
-	// agents, warm-ups or limit reads (so the agents' companies never see a server address
-	// on the owner's sign-ins). RelayName also runs a relay there for this device's devices,
-	// on RelayListen (default 0.0.0.0:4317, opened in the firewall when it is public).
+	// Server makes the ghost install a Server Agent: a full agent without a UI (SSH, files,
+	// projects, agents and seats all work) whose 5-hour warm-ups stay off until the owner
+	// turns them on per account, so the agents' companies see a server address only by
+	// choice. Paired devices label it "Server Agent". RelayName also runs a relay there for
+	// this device's devices, on RelayListen (default 0.0.0.0:4317, opened in the firewall
+	// when it is public).
 	Server      bool   `json:"server,omitempty"`
 	RelayName   string `json:"relay_name,omitempty"`
 	RelayListen string `json:"relay_listen,omitempty"`
@@ -850,7 +852,7 @@ func Bootstrap(ctx context.Context, s *storage.Store, id *auth.Identity, req Req
 			}
 		}
 	} else if req.RelayName != "" {
-		return res, errors.New("a relay runs only on a Covey server")
+		return res, errors.New("a relay runs only on a Server Agent")
 	}
 	if req.Ghost {
 		if req.TermuxCompanion || (!req.AutoPair && !req.Reinstall) {
@@ -1275,7 +1277,7 @@ fi
 			res.ServerError = strings.TrimSpace(firstNonEmpty(details, err.Error()))
 		} else {
 			res.ServerStatus = strings.TrimSpace(out)
-			res.Steps = append(res.Steps, "Covey server: holds seats only, no agents, warm-ups or limit reads")
+			res.Steps = append(res.Steps, "Server Agent: a full agent without a UI; 5-hour warm-ups off until turned on for an account")
 			if req.RelayName != "" {
 				res.Steps = append(res.Steps, "Relay "+req.RelayName+" running on "+req.RelayListen)
 				if host, port, _ := net.SplitHostPort(req.RelayListen); !isLoopbackHost(host) {

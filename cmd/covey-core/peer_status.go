@@ -28,6 +28,8 @@ type peerReading struct {
 	LastTransport   string                       `json:"last_handshake_transport,omitempty"`
 	Status          string                       `json:"status,omitempty"`
 	OS              string                       `json:"os,omitempty"`
+	// Kind is the device kind it last reported (protocol.DeviceKindServer for a server agent).
+	Kind string `json:"kind,omitempty"`
 }
 
 type peerStatusMode string
@@ -64,7 +66,7 @@ func peerContactReading(s *storage.Store, state, peer string) peerReading {
 	} else if last.OS == "android" {
 		status = "sleeping"
 	}
-	return peerReading{LastHandshakeAt: at / 1000, LastTransport: transport, Status: status, OS: last.OS}
+	return peerReading{LastHandshakeAt: at / 1000, LastTransport: transport, Status: status, OS: last.OS, Kind: s.PeerKind(peer)}
 }
 
 // Passive status ("local") checks LAN only so an awake foreground Android phone is
@@ -151,10 +153,11 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	}
 	handshake := time.Now().UTC()
 	s.RecordHandshake(peer, handshake)
-	os := ""
+	os, kind := "", ""
 	if device.Capabilities != nil {
-		os = device.Capabilities.OS
+		os, kind = device.Capabilities.OS, device.Capabilities.Kind
 	}
+	s.RecordPeerKind(peer, kind)
 	normTransport := peerlink.NormalizeTransport(use.cand.Transport)
 	if normTransport == "" {
 		normTransport = use.cand.Transport
@@ -169,7 +172,7 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	return peerReading{
 		Candidate: &use.cand, Capabilities: device.Capabilities, Software: device.Software,
 		Features: device.Features, DesktopReason: device.DesktopUnavailable,
-		LastHandshakeAt: handshake.Unix(), LastTransport: normTransport, OS: os,
+		LastHandshakeAt: handshake.Unix(), LastTransport: normTransport, OS: os, Kind: kind,
 	}, nil
 }
 

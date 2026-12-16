@@ -1689,7 +1689,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'runs in Termux Home on Standard, Shizuku and Root without an elevated permission.',
                       ),
                       (
-                        'Accounts, seats and cloud holders',
+                        'Accounts, seats and Server Agents',
                         'The Agents tab starts with Quick chats (chats without a project folder) and the Agent Hub, then a device strip (This device first, then your paired devices) and one card per agent account of the picked device with the limits its seats share. '
                             'Another device shows its agents only when it gave this one Terminal and commands; otherwise its chip is marked and the tab says what to turn on there. '
                             'A seat is one sign-in of that account with its own token: + Seat signs in to the same '
@@ -1704,22 +1704,26 @@ class _WikiScreenState extends State<WikiScreen> {
                             'tokens rotate and two copies would sign each other out: while a seat moves it is parked '
                             '(not used) on the giver until the receiver confirms, Covey retries a move whose receiver '
                             'did not answer, and Cancel move asks the receiver first. A device that is off cannot lend '
-                            'or take back its seats, so you can park seats on an always-on Covey server set as a cloud '
-                            'holder (role cloud): it only stores and hands over seats and never runs agents, reads '
-                            'limits, warms up or refreshes tokens, so the agents\' companies never see a server '
-                            'address on your sign-ins. Warm-ups and limit reads run only on your own laptop and '
-                            'phones. Filters: All, Here, Lent, Borrowed. These moves use the same paired, encrypted '
+                            'or take back its seats, so you can park seats on an always-on Server Agent: it lends '
+                            'every seat it keeps to your devices, and it can also use them itself. Its 5-hour warm-ups '
+                            'stay off until you turn them on for an account, so the agents\' companies see a server '
+                            'address on your sign-ins only when you choose; your laptops warm up first, then phones, '
+                            'then borrowed seats. Filters: All, Here, Lent, Borrowed. These moves use the same paired, encrypted '
                             'links on Standard, Shizuku and Root; no tier changes them.',
                       ),
                       (
-                        'Covey server and relay',
-                        'A Covey server is a headless install on an always-on machine: Add device → install over '
-                            'SSH → Ghost mode → Covey server. It holds seats (role cloud) and never runs agents, '
-                            'warm-ups or limit checks. Turn on Also relay for my devices and the same install relays '
+                        'Server Agent and relay',
+                        'A Server Agent is a full Covey agent with no screen on an always-on machine: Add device → '
+                            'install over SSH → Ghost mode → Server Agent. Once paired it is listed in Devices as '
+                            'Server Agent, and everything a device offers works on it: Terminal and commands (Agent '
+                            'SSH), file transfers, Projects (browse, borrow, New Project) and Agents (accounts, seats '
+                            'and chats running there). Its 5-hour warm-ups default off; turn them on per account. '
+                            'Turn on Also relay for my devices and the same install relays '
                             'for your phones and laptops when they are not on one network (TCP 4317; the relay runs '
                             'inside covey-core, no second program), and this device adds it to its relays. On the '
                             'server itself: covey-core server setup --relay NAME --fleet OWNER_ID, server status, '
-                            'server off, server relay off. Phones use it the same way on Standard, Shizuku and Root; '
+                            'server off (an ordinary device again), server relay off. Phones use it the same way on '
+                            'Standard, Shizuku and Root; '
                             'a dozing phone is woken by push when the server has the push gateway set up.',
                       ),
                       (

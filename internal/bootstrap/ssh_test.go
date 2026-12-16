@@ -613,7 +613,7 @@ func TestDialTargetTCPHonorsSelectedTransports(t *testing.T) {
 
 func TestServerOptionsAreCheckedBeforeConnecting(t *testing.T) {
 	ctx := context.Background()
-	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", RelayName: "dxb", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "only on a Covey server") {
+	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", RelayName: "dxb", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "only on a Server Agent") {
 		t.Fatalf("relay without server: %v", err)
 	}
 	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", Server: true, RelayName: "dxb", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "owner") {

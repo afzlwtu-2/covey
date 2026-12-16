@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Deploys covey-core to a Linux server over SSH and makes it a Covey server that relays (covey-core server setup).
+# Deploys covey-core to a Linux server over SSH and makes it a Server Agent that relays (covey-core server setup).
 #
+# A Server Agent is a full Covey agent without a UI (covey-agent.service): SSH, files, projects and
+# agents work on it once it is paired, and its 5-hour warm-ups stay off until the owner turns them on
+# per account. This script does not pair it; pair it afterwards (see the end of its output).
 # Usage: scripts/deploy_covey_server.sh SSH_TARGET RELAY_NAME [FLEET_ID] [LISTEN]
 #   SSH_TARGET  ssh destination, for example ubuntu@dubai
 #   RELAY_NAME  relay name the devices know it by (dxb, sin)
@@ -10,7 +13,10 @@
 # covey-core needs cgo (SQLite), so the server builds it from the committed tree with its own Go and gcc:
 # only the ~1.3 MB source archive crosses the network. The old binary and units are kept for rollback:
 #   ~/.local/bin/covey-core.pre-server-<UTC>, ~/.config/systemd/user/<unit>.pre-covey-core-<UTC>
-# Rollback: scripts/deploy_covey_server.sh --rollback SSH_TARGET
+# covey-agent.service is written once (by `server setup`, or earlier by an install over SSH) and
+# restarted on later deploys so it runs the new binary; that ends chats running there.
+# Rollback: scripts/deploy_covey_server.sh --rollback SSH_TARGET (also stops and removes an
+# agent service that a deploy created, marked by covey-agent.service.created-by-deploy).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,6 +32,11 @@ for unit in covey-relay.service covey-push-gateway.service; do
   last=$(ls -1 "$unit".pre-covey-core-* 2>/dev/null | sort | tail -1 || true)
   [[ -n "$last" ]] && cp -p "$last" "$unit" && echo "restored $unit from $last"
 done
+if [[ -f covey-agent.service.created-by-deploy ]]; then
+  systemctl --user disable --now covey-agent.service 2>/dev/null || true
+  rm -f covey-agent.service covey-agent.service.created-by-deploy
+  echo "removed the agent service the deploy created"
+fi
 systemctl --user daemon-reload
 systemctl --user restart covey-relay.service covey-push-gateway.service
 systemctl --user is-active covey-relay.service covey-push-gateway.service
@@ -66,10 +77,21 @@ install -m 755 covey-core.built "$bin.new" && mv "$bin.new" "$bin"
 state=~/.local/share/covey
 mkdir -p "$state" && chmod 700 "$state"
 "$bin" --state "$state" init "$(hostname -s)" >/dev/null
+# An install over SSH looks for the agent here first, so pairing from the app reuses this build.
+mkdir -p "$state/bin"
+[[ -e "$state/bin/covey-core" ]] || ln -s "$bin" "$state/bin/covey-core"
+units=~/.config/systemd/user
+had_agent=0
+[[ -f $units/covey-agent.service ]] && had_agent=1
 "$bin" --state "$state" server setup --relay "$NAME" --fleet "$FLEET" --listen "$LISTEN"
+if [[ $had_agent == 0 ]]; then
+  touch "$units/covey-agent.service.created-by-deploy"
+else
+  systemctl --user restart covey-agent.service
+fi
 echo
 sleep 3
-systemctl --user is-active covey-relay.service
+systemctl --user is-active covey-agent.service covey-relay.service
 journalctl --user -u covey-relay.service --since "-30s" --no-pager | tail -3
 EOF
 
@@ -77,6 +99,8 @@ echo "== check this laptop reconnects to $NAME"
 for _ in $(seq 1 20); do
   if covey relay status | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["agent"]["relays"].get(sys.argv[1])=="connected" else 1)' "$NAME"; then
     echo "$NAME connected"
+    echo "Pair the Server Agent: in the app, Devices > Add device > Install over SSH > $TARGET >"
+    echo "Ghost mode > Server Agent (leave 'Also relay for my devices' off: it already relays)."
     exit 0
   fi
   sleep 2

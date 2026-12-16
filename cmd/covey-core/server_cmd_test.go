@@ -1,4 +1,4 @@
-// Tests for `covey-core server`: the relay and push-gateway units it writes and the hold-only role set without a running agent.
+// Tests for `covey-core server`: the agent, relay and push-gateway units it writes and the Server Agent role set without a running agent, including settings from older installs.
 package main
 
 import (
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"covey/internal/agentchat"
+	"covey/internal/bootstrap"
 )
 
 func TestRelayUnitRunsCoveyCoreWithTheRustRelaysFlags(t *testing.T) {
@@ -34,15 +35,22 @@ func TestServerRoleWithoutARunningAgent(t *testing.T) {
 	state := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(state, "agentchat"), 0o700)
 	_ = os.WriteFile(settingsPath(state), []byte(`{"interaction":"attended"}`), 0o600)
-	if err := setAgentRole(state, agentchat.RoleCloud); err != nil {
+	if err := setAgentRole(state, agentchat.RoleServer); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(settingsPath(state))
-	if role, _ := agentRole(state); role != agentchat.RoleCloud || !strings.Contains(string(b), `"interaction": "attended"`) {
+	if role, _ := agentRole(state); role != agentchat.RoleServer || !strings.Contains(string(b), `"interaction": "attended"`) {
 		t.Fatalf("role not set or other settings lost: %s", b)
 	}
-	if st := serverState(state); st.Role != "server" {
+	if st := serverState(state); st.Role != "server agent" || !strings.Contains(st.Warmups, "off") {
 		t.Fatalf("status %+v", st)
+	}
+	// An install from before the Server Agent stored role "cloud"; "server" is read alike.
+	for _, old := range []string{`{"role":"cloud"}`, `{"role":"server"}`} {
+		_ = os.WriteFile(settingsPath(state), []byte(old), 0o600)
+		if st := serverState(state); st.Role != "server agent" {
+			t.Fatalf("%s: status %+v", old, st)
+		}
 	}
 	if err := setAgentRole(state, ""); err != nil {
 		t.Fatal(err)
@@ -63,5 +71,43 @@ func TestWriteUserUnitKeepsTheOldUnit(t *testing.T) {
 	matches, _ := filepath.Glob(userUnitPath(relayUnitName) + ".pre-covey-core-*")
 	if b, _ := os.ReadFile(userUnitPath(relayUnitName)); string(b) != "new" || len(matches) != 1 {
 		t.Fatalf("unit %q, backups %v", b, matches)
+	}
+}
+
+func TestServerAgentUnitRunsTheFullAgent(t *testing.T) {
+	u := serverAgentUnit("/home/u/.local/bin/covey-core", "/home/u/.local/share/covey")
+	for _, want := range []string{
+		"ExecStart=/home/u/.local/bin/covey-core agent --state /home/u/.local/share/covey --interface auto --lan-cidr auto --port 8731 --system-tailnet",
+		"Restart=always",
+		"WantedBy=default.target",
+	} {
+		if !strings.Contains(u, want) {
+			t.Fatalf("agent unit lacks %q:\n%s", want, u)
+		}
+	}
+}
+
+func TestServerSetupWritesTheAgentUnitOnlyWhenMissing(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	state := t.TempDir()
+	if err := serverSetup(state, nil, []string{"--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(userUnitPath(bootstrap.AgentUnit))
+	if err != nil || !strings.Contains(string(b), " agent --state ") {
+		t.Fatalf("agent unit: %s %v", b, err)
+	}
+	if role, _ := agentRole(state); role != agentchat.RoleServer {
+		t.Fatalf("role %q", role)
+	}
+	// An install over SSH wrote its own unit first: setup keeps it.
+	if err := os.WriteFile(userUnitPath(bootstrap.AgentUnit), []byte("ssh install"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := serverSetup(state, nil, []string{"--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(userUnitPath(bootstrap.AgentUnit)); string(b) != "ssh install" {
+		t.Fatalf("the install's agent unit was replaced: %s", b)
 	}
 }

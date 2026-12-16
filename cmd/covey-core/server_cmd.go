@@ -1,4 +1,4 @@
-// `covey-core server`: turns a headless (ghost) install into a Covey server that only holds seats (no agents, warm-ups or limit reads) and optionally relays for the owner's devices with `relay-serve` and the push gateway as systemd user services.
+// `covey-core server`: makes a headless Linux install a Server Agent (a full Covey agent without a UI, run by covey-agent.service, with 5-hour warm-ups off until chosen per account) that can be paired and optionally relays for the owner's devices with `relay-serve` and the push gateway as systemd user services.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"covey/internal/agentchat"
+	"covey/internal/bootstrap"
 	"covey/internal/relayserver"
 	"covey/internal/storage"
 )
@@ -22,11 +23,17 @@ const (
 	relayUnitName       = "covey-relay.service"
 	pushGatewayUnitName = "covey-push-gateway.service"
 	pushGatewayListen   = "127.0.0.1:4318"
+	// serverAgentPort is the agent's port when `server setup` writes covey-agent.service, the
+	// same as an install over SSH.
+	serverAgentPort = 8731
 )
 
 type serverStatus struct {
-	Role        string   `json:"role"`
-	Holds       string   `json:"holds"`
+	// Role is "server agent" or "device".
+	Role string `json:"role"`
+	// Agent is covey-agent.service's state; Warmups says how 5-hour warm-ups default.
+	Agent       string   `json:"agent"`
+	Warmups     string   `json:"warmups"`
 	Relay       string   `json:"relay"`
 	PushGateway string   `json:"push_gateway"`
 	Steps       []string `json:"steps,omitempty"`
@@ -42,13 +49,13 @@ func serverCmd(state string, s *storage.Store, args []string) error {
 	case "setup":
 		return serverSetup(state, s, args[1:])
 	case "off":
-		// Back to an ordinary device: agents, warm-ups and limit reads on again. A relay
-		// keeps running until `server relay off`.
+		// Back to an ordinary device: account warm-ups default on again. The agent service
+		// and a relay keep running (`server relay off` stops the relay).
 		if err := setAgentRole(state, ""); err != nil {
 			return err
 		}
 		st := serverState(state)
-		st.Steps = []string{"Agents, warm-ups and limit reads are on again"}
+		st.Steps = []string{"An ordinary device again: 5-hour warm-ups default on for each account"}
 		return output(st)
 	case "relay":
 		if len(args) == 2 && args[1] == "off" {
@@ -70,10 +77,11 @@ func serverCmd(state string, s *storage.Store, args []string) error {
 }
 
 func serverState(state string) serverStatus {
-	st := serverStatus{Role: "device", Holds: "runs agents", Relay: unitState(relayUnitName), PushGateway: unitState(pushGatewayUnitName)}
-	if role, _ := agentRole(state); role == agentchat.RoleCloud {
-		st.Role = "server"
-		st.Holds = "holds seats only: no agents, warm-ups or limit reads"
+	st := serverStatus{Role: "device", Agent: unitState(bootstrap.AgentUnit), Warmups: "on by default for each account",
+		Relay: unitState(relayUnitName), PushGateway: unitState(pushGatewayUnitName)}
+	if role, _ := agentRole(state); (agentchat.Settings{Role: role}).ServerAgent() {
+		st.Role = "server agent"
+		st.Warmups = "off until turned on for an account"
 	}
 	return st
 }
@@ -92,11 +100,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	var steps []string
-	if err := setAgentRole(state, agentchat.RoleCloud); err != nil {
-		return err
-	}
-	steps = append(steps, "Covey server: holds seats only, with no agents, warm-ups or limit reads")
+	// Check the relay's owner before changing anything.
 	if *relayName != "" {
 		if len(fleets) == 0 && s != nil {
 			if cfg, err := s.RelaySettings(context.Background()); err == nil && relayserver.IsDeviceID(cfg.Fleet) {
@@ -111,13 +115,40 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 				return fmt.Errorf("--fleet %q is not a device ID", f)
 			}
 		}
-		bin, err := os.Executable()
-		if err != nil {
+	}
+	if abs, err := filepath.Abs(state); err == nil {
+		state = abs
+	}
+	var steps []string
+	if err := setAgentRole(state, agentchat.RoleServer); err != nil {
+		return err
+	}
+	steps = append(steps, "Server Agent: a full agent without a UI; 5-hour warm-ups stay off until you turn them on for an account")
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if b, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = b
+	}
+	// The agent itself: an install over SSH has already written covey-agent.service (kept as
+	// it is); a server set up by hand or by scripts/deploy_covey_server.sh gets the same unit.
+	if !unitInstalled(bootstrap.AgentUnit) {
+		if err := writeUserUnit(bootstrap.AgentUnit, serverAgentUnit(bin, state)); err != nil {
 			return err
 		}
-		if b, err := filepath.EvalSymlinks(bin); err == nil {
-			bin = b
+		steps = append(steps, "Agent service "+bootstrap.AgentUnit+" on port "+fmt.Sprint(serverAgentPort))
+		if !*noStart {
+			if out, err := systemctlUser("daemon-reload"); err != nil {
+				return fmt.Errorf("systemctl --user daemon-reload: %v (%s)", err, out)
+			}
+			if out, err := systemctlUser("enable", "--now", bootstrap.AgentUnit); err != nil {
+				return fmt.Errorf("start %s: %v (%s)", bootstrap.AgentUnit, err, out)
+			}
+			steps = append(steps, "Started the agent; pair it from your laptop or phone")
 		}
+	}
+	if *relayName != "" {
 		push := fileExists(*pushKey) && fileExists(*pushClient)
 		if push {
 			if _, err := relayserver.LoadPushClient(*pushClient); err != nil {
@@ -201,6 +232,12 @@ LimitNOFILE=65536
 [Install]
 WantedBy=default.target
 `, name, after, wants, strings.Join(args, " "))
+}
+
+// serverAgentUnit is covey-agent.service for a Server Agent: the unit an install over SSH
+// writes, on every interface and the system Tailscale address when there is one.
+func serverAgentUnit(bin, state string) string {
+	return bootstrap.SystemdUnit(systemdQuote(bin), systemdQuote(state), "auto", "auto", serverAgentPort, true)
 }
 
 func pushGatewayUnit(bin, key string) string {

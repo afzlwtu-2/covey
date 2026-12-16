@@ -1,4 +1,4 @@
-// Seats: several sign-ins of one agent account (each with its own refresh token) are grouped under the account whose limits they share, so one seat can be lent while the others stay; STATE/agentchat/seats.json names each sign-in's account, and a cloud holder (Settings.Role "cloud") only keeps seats and never uses them.
+// Seats: several sign-ins of one agent account (each with its own refresh token) are grouped under the account whose limits they share, so one seat can be lent while the others stay; STATE/agentchat/seats.json names each sign-in's account, and a server agent (Settings.Role) lends every seat it keeps.
 package agentchat
 
 import (
@@ -11,10 +11,19 @@ import (
 	"strings"
 )
 
-// RoleCloud is a device that only holds seats for the owner's other devices: it never runs
-// agents, reads limits, warms up or refreshes tokens, so the agents' companies never see a
-// server's address on the owner's sign-ins.
-const RoleCloud = "cloud"
+// RoleServer marks a server agent (owner, 2026-12-16): a full Covey agent without a UI on an
+// always-on machine that may also run the relay. It runs agents, reads limits and keeps seats
+// like any device, lends every seat it keeps, and leaves 5-hour warm-ups off until the owner
+// turns them on per account, so the agents' companies see a server address only by choice.
+// The stored value stays "cloud", what installs before then wrote, so older binaries still
+// load it; "server" is accepted as a synonym.
+const RoleServer = "cloud"
+
+// roleServerAlias is the readable spelling of RoleServer that SaveSettings stores as RoleServer.
+const roleServerAlias = "server"
+
+// ServerAgent reports whether these settings make the device a server agent.
+func (s Settings) ServerAgent() bool { return s.Role == RoleServer || s.Role == roleServerAlias }
 
 // seatMeta is what Covey remembers about one sign-in as a seat of an account.
 type seatMeta struct {
@@ -145,9 +154,6 @@ func (m *Manager) signinPending(provider, name string) bool {
 // StartSeat signs in another seat of an existing account: a new sign-in (its own refresh
 // token) that shares the account's limits, so one seat can be lent while another stays.
 func (m *Manager) StartSeat(ctxSignin func(name string) (AgyLogin, error), provider, of string) (AgyLogin, error) {
-	if m.cloud() {
-		return AgyLogin{}, errCloudRole
-	}
 	label := strings.TrimSpace(of)
 	if meta := m.seatMetas()[leaseKey(provider, of)]; meta.Account != "" {
 		label = meta.Account
@@ -168,8 +174,3 @@ func (m *Manager) StartSeat(ctxSignin func(name string) (AgyLogin, error), provi
 	}
 	return l, err
 }
-
-// cloud reports whether this device only holds seats (Settings.Role "cloud").
-func (m *Manager) cloud() bool { return m.Settings().Role == RoleCloud }
-
-var errCloudRole = fmt.Errorf("%w: this device is a cloud holder; it keeps seats for your other devices and never uses them", ErrBadRequest)

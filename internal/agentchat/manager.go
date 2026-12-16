@@ -354,9 +354,6 @@ func newID() string {
 
 // Create starts a chat (or resumes an agent's saved session) and sends its first prompt.
 func (m *Manager) Create(req CreateRequest) (Info, error) {
-	if m.cloud() {
-		return Info{}, errCloudRole
-	}
 	if req.Plan != nil {
 		if err := m.checkPlan(&req); err != nil {
 			return Info{}, err

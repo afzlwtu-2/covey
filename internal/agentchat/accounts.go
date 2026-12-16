@@ -113,7 +113,7 @@ type Settings struct {
 	Borrow []Borrow `json:"borrow,omitempty"`
 	// Loop holds the loop settings new chats start with.
 	Loop LoopDefaults `json:"loop,omitempty"`
-	// Role is "" for the owner's own devices or RoleCloud for a server that only holds seats.
+	// Role is "" for an ordinary device or RoleServer for a server agent (no UI, may relay).
 	Role string `json:"role,omitempty"`
 }
 
@@ -133,14 +133,22 @@ func warmable(provider string) bool {
 	return provider == "codex" || provider == "claude" || provider == "agy"
 }
 
-// A cloud holder never warms up: the agents' companies must not see a server's address.
+// WarmupsEnabled is the global warm-up switch, the same on a server agent so the owner can
+// turn on one account there (accountWarmupDefault keeps each account off until then).
 func (s Settings) WarmupsEnabled() bool {
-	return s.Role != RoleCloud && boolOr(s.Warmups, runtime.GOOS != "android")
+	return boolOr(s.Warmups, runtime.GOOS != "android")
+}
+
+// accountWarmupDefault is an account's warm-up switch until the owner sets it: on for
+// computers, off on Android (battery) and on a server agent, whose pings would show the
+// agent's company a server address on the owner's sign-in.
+func (s Settings) accountWarmupDefault() bool {
+	return runtime.GOOS != "android" && !s.ServerAgent()
 }
 
 // SmokeEnabled reports whether protocol checks run after CLI updates.
 func (s Settings) SmokeEnabled() bool {
-	return s.Role != RoleCloud && boolOr(s.SmokeChecks, runtime.GOOS != "android")
+	return boolOr(s.SmokeChecks, runtime.GOOS != "android")
 }
 
 func accountKey(provider, account string) string { return provider + "/" + account }
@@ -361,8 +369,12 @@ func (m *Manager) SaveSettings(s Settings) error {
 	if err := checkOperatorScopes(s.OperatorScopes, s.OperatorHours); err != nil {
 		return err
 	}
-	if s.Role != "" && s.Role != RoleCloud {
-		return fmt.Errorf("%w: role is empty or %q", ErrBadRequest, RoleCloud)
+	switch s.Role {
+	case "", RoleServer:
+	case roleServerAlias:
+		s.Role = RoleServer
+	default:
+		return fmt.Errorf("%w: role is empty (a device) or %q (a server agent)", ErrBadRequest, roleServerAlias)
 	}
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)
@@ -583,7 +595,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				a.CanWarmup, a.CanTerminal, a.Lendable = false, false, false
 			}
 			pref := set.Accounts[accountKey(p.ID, n)]
-			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, runtime.GOOS != "android")
+			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, set.accountWarmupDefault())
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
 			a.Alerts = boolOr(pref.Alerts, false)
 			if g := strings.TrimSpace(pref.Group); g != "" {
@@ -618,9 +630,6 @@ func (m *Manager) accountQuota(ctx context.Context, provider, account string, re
 }
 
 func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string, maxAge time.Duration) Quota {
-	if m.cloud() {
-		return Quota{Provider: provider, Account: account, Error: "a cloud holder does not read limits", Updated: time.Now().Unix()}
-	}
 	return m.cachedQuota(accountKey(provider, account), maxAge, func() Quota {
 		p, err := m.provider(provider)
 		if err != nil {

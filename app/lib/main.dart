@@ -24,6 +24,7 @@ import 'features/registry.dart';
 import 'features/remote_files.dart';
 import 'features/device_addresses.dart';
 import 'features/device_status.dart';
+import 'features/device_kind.dart';
 import 'features/incoming_pair.dart';
 import 'features/pair_dialog.dart';
 import 'features/connections_hub.dart';
@@ -3043,151 +3044,165 @@ class _BridgeHomeState extends State<BridgeHome> {
     return 'a paired device';
   }
 
-  Widget _peerCard(dynamic p) => Card(
-    child: ListTile(
-      leading: Icon(
-        p['status'] == 'revoked' ? Icons.block_outlined : Icons.computer,
-      ),
-      title: Text('${p['name']}'),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DeviceAddresses(
-            peer: Map<String, dynamic>.from(p),
-            candidates: candidates,
-          ),
-          if (_peerBattery(p['id']) case final battery?
-              when p['status'] == 'paired')
-            DeviceBatteryLabel(battery),
-          if (p['status'] == 'paired') ...[
-            if (_deviceReadings[p['id']]?['status'] == 'sleeping')
-              const Text('Sleeping or offline'),
-            if (deviceHandshakeText(context, _deviceReadings[p['id']])
-                case final last?)
-              Text(last, style: Theme.of(context).textTheme.bodySmall),
-          ],
-          if ((p['tags'] as List?)?.isNotEmpty == true)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                (p['tags'] as List? ?? const []).join(' · '),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          if (groups?.of('${p['id']}') case final g?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                g.name,
-                key: ValueKey('peer-group-${p['id']}'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          if ((p['introduced_by'] as String?)?.isNotEmpty == true)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                'Introduced by ${_peerName(p['introduced_by'] as String)}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-        ],
-      ),
-      trailing: switch (p['status']) {
-        'pending' => const Text('Approve request'),
-        'outbound' => Text(
-          _isWaitingForApproval(p['id'] as String)
-              ? 'Waiting for approval'
-              : 'Check approval',
+  Widget _peerCard(dynamic p) {
+    final serverAgent = isServerAgent(p, reading: _deviceReadings[p['id']]);
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          p['status'] == 'revoked'
+              ? Icons.block_outlined
+              : serverAgent
+              ? serverAgentIcon
+              : Icons.computer,
         ),
-        'paired' => Row(
+        title: Text('${p['name']}'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_wakingDevices.contains(p['id']))
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 10),
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+            if (serverAgent)
+              Text(
+                serverAgentLabel,
+                key: ValueKey('peer-kind-${p['id']}'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            DeviceAddresses(
+              peer: Map<String, dynamic>.from(p),
+              candidates: candidates,
+            ),
+            if (_peerBattery(p['id']) case final battery?
+                when p['status'] == 'paired')
+              DeviceBatteryLabel(battery),
+            if (p['status'] == 'paired') ...[
+              if (_deviceReadings[p['id']]?['status'] == 'sleeping')
+                const Text('Sleeping or offline'),
+              if (deviceHandshakeText(context, _deviceReadings[p['id']])
+                  case final last?)
+                Text(last, style: Theme.of(context).textTheme.bodySmall),
+            ],
+            if ((p['tags'] as List?)?.isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  (p['tags'] as List? ?? const []).join(' · '),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-              )
-            else
-              IconButton(
-                key: ValueKey('device-wake-${p['id']}'),
-                tooltip:
-                    _needsWakeIcon(
-                      _deviceReadings[p['id']],
-                      peer: p is Map ? p : null,
-                      unreachable:
-                          _lastDeviceNetwork == _deviceNetwork &&
-                          _unreachableDevices.contains(p['id']),
-                    )
-                    ? 'Wake and refresh link'
-                    : 'Refresh link',
-                constraints: const BoxConstraints.tightFor(
-                  width: 40,
-                  height: 40,
+              ),
+            if (groups?.of('${p['id']}') case final g?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  g.name,
+                  key: ValueKey('peer-group-${p['id']}'),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                padding: EdgeInsets.zero,
-                icon: Icon(
-                  _needsWakeIcon(
+              ),
+            if ((p['introduced_by'] as String?)?.isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Introduced by ${_peerName(p['introduced_by'] as String)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+        trailing: switch (p['status']) {
+          'pending' => const Text('Approve request'),
+          'outbound' => Text(
+            _isWaitingForApproval(p['id'] as String)
+                ? 'Waiting for approval'
+                : 'Check approval',
+          ),
+          'paired' => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_wakingDevices.contains(p['id']))
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else
+                IconButton(
+                  key: ValueKey('device-wake-${p['id']}'),
+                  tooltip:
+                      _needsWakeIcon(
                         _deviceReadings[p['id']],
                         peer: p is Map ? p : null,
                         unreachable:
                             _lastDeviceNetwork == _deviceNetwork &&
                             _unreachableDevices.contains(p['id']),
                       )
-                      ? Icons.bolt_outlined
-                      : Icons.refresh,
-                  size: 20,
+                      ? 'Wake and refresh link'
+                      : 'Refresh link',
+                  constraints: const BoxConstraints.tightFor(
+                    width: 40,
+                    height: 40,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    _needsWakeIcon(
+                          _deviceReadings[p['id']],
+                          peer: p is Map ? p : null,
+                          unreachable:
+                              _lastDeviceNetwork == _deviceNetwork &&
+                              _unreachableDevices.contains(p['id']),
+                        )
+                        ? Icons.bolt_outlined
+                        : Icons.refresh,
+                    size: 20,
+                  ),
+                  onPressed: () =>
+                      unawaited(_wakeDevice(Map<String, dynamic>.from(p))),
                 ),
-                onPressed: () =>
-                    unawaited(_wakeDevice(Map<String, dynamic>.from(p))),
-              ),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
-        _ => const Icon(Icons.chevron_right),
-      },
-      onTap:
-          busy ||
-              (p['status'] == 'outbound' &&
-                  _isWaitingForApproval(p['id'] as String))
-          ? null
-          : () async {
-              if (p['status'] == 'pending') {
-                final allow = await showDialog<bool>(
-                  context: context,
-                  builder: (_) =>
-                      IncomingPairDialog(peer: Map<String, dynamic>.from(p)),
-                );
-                if (allow != null) {
-                  await task(() async {
-                    await widget.core.run([
-                      'approve',
-                      p['id'] as String,
-                      'all',
-                      '8760h',
-                      '1099511627776',
-                    ]);
-                    // Paired in the app: every service starts off, files only if ticked.
-                    await widget.core.run([
-                      'access',
-                      p['id'] as String,
-                      'set',
-                      allow ? 'files:browse,files:read' : 'none',
-                    ]);
-                    await refreshPeers();
-                  });
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+          _ => const Icon(Icons.chevron_right),
+        },
+        onTap:
+            busy ||
+                (p['status'] == 'outbound' &&
+                    _isWaitingForApproval(p['id'] as String))
+            ? null
+            : () async {
+                if (p['status'] == 'pending') {
+                  final allow = await showDialog<bool>(
+                    context: context,
+                    builder: (_) =>
+                        IncomingPairDialog(peer: Map<String, dynamic>.from(p)),
+                  );
+                  if (allow != null) {
+                    await task(() async {
+                      await widget.core.run([
+                        'approve',
+                        p['id'] as String,
+                        'all',
+                        '8760h',
+                        '1099511627776',
+                      ]);
+                      // Paired in the app: every service starts off, files only if ticked.
+                      await widget.core.run([
+                        'access',
+                        p['id'] as String,
+                        'set',
+                        allow ? 'files:browse,files:read' : 'none',
+                      ]);
+                      await refreshPeers();
+                    });
+                  }
+                } else if (p['status'] == 'outbound') {
+                  await task(() => _finishInvitation(p['id'] as String));
+                } else if (p['status'] == 'paired' ||
+                    p['status'] == 'revoked') {
+                  await _openPeerDetails(Map<String, dynamic>.from(p));
                 }
-              } else if (p['status'] == 'outbound') {
-                await task(() => _finishInvitation(p['id'] as String));
-              } else if (p['status'] == 'paired' || p['status'] == 'revoked') {
-                await _openPeerDetails(Map<String, dynamic>.from(p));
-              }
-            },
-    ),
-  );
+              },
+      ),
+    );
+  }
 }

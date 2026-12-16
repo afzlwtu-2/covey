@@ -239,10 +239,6 @@ func (m *Manager) Handler() http.Handler {
 			reply(w, l, err)
 			return
 		}
-		if m.cloud() {
-			fail(w, errCloudRole)
-			return
-		}
 		l, err := m.StartSignin(ctx, req.Provider, strings.TrimSpace(req.Account), req.Again)
 		reply(w, l, err)
 	})

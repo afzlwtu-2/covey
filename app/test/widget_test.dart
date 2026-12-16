@@ -766,6 +766,20 @@ void main() {
     expect(find.text('POCO late'), findsWidgets);
   });
 
+  testWidgets('A paired Server Agent is labelled so in the Devices list', (
+    tester,
+  ) async {
+    await tester.pumpWidget(CoveyApp(core: _ServerAgentCore()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('peer-kind-dubai')), findsOneWidget);
+    expect(find.text('Server Agent'), findsOneWidget);
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    // An ordinary device keeps its computer icon and gets no label.
+    expect(find.byKey(const ValueKey('peer-kind-laptop')), findsNothing);
+  });
+
   testWidgets('The first app screen uses the saved theme', (tester) async {
     final core = _PendingThemeCore();
     await tester.pumpWidget(CoveyApp(core: core));
@@ -3030,6 +3044,19 @@ class _LatePairingCore extends FakeCore {
     if (arguments.first == 'peers') {
       return [
         if (paired) {'id': 'poco', 'name': 'POCO late', 'status': 'paired'},
+      ];
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+class _ServerAgentCore extends FakeCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.first == 'peers') {
+      return [
+        {'id': 'dubai', 'name': 'dubai', 'status': 'paired', 'kind': 'server'},
+        {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
       ];
     }
     return super.run(arguments, input: input);
@@ -7472,7 +7499,7 @@ void registerRelayOptionTests() {
     expect(req['relay_class'], 'limited');
   });
 
-  testWidgets('a ghost install can be a Covey server that relays', (
+  testWidgets('a ghost install can be a Server Agent that relays', (
     tester,
   ) async {
     final core = _RelayOwnerCore();
@@ -7484,13 +7511,20 @@ void registerRelayOptionTests() {
     await tester.pumpAndSettle();
     final server = find.byKey(const ValueKey('ssh-covey-server'));
     await tester.ensureVisible(server);
+    expect(
+      find.descendant(of: server, matching: find.text('Server Agent')),
+      findsOneWidget,
+    );
     await tester.tap(server);
     await tester.pumpAndSettle();
     final relay = find.byKey(const ValueKey('ssh-server-relay'));
     await tester.ensureVisible(relay);
     await tester.tap(relay);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('ssh-relay-name')), 'dxb2');
+    await tester.enterText(
+      find.byKey(const ValueKey('ssh-relay-name')),
+      'dxb2',
+    );
     await tester.tap(find.text('Run Setup'));
     await tester.pumpAndSettle();
     final req = core.bootstrapRequest!;

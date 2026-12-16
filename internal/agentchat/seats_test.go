@@ -1,10 +1,12 @@
-// Tests for seats: sign-ins grouped under the account whose limits they share, naming another seat, one warm-up per account, and a cloud holder that never uses sign-ins.
+// Tests for seats: sign-ins grouped under the account whose limits they share, naming another seat, one warm-up per account, and a server agent that is a full agent with warm-ups off until chosen.
 package agentchat
 
 import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -76,26 +78,74 @@ func TestStartSeatRecordsTheAccountAndUndoesOnFailure(t *testing.T) {
 	}
 }
 
-func TestCloudHolderNeverUsesSignins(t *testing.T) {
+// A server agent (owner, 2026-12-16) is a full agent without a UI: it runs chats, reads limits
+// and signs in seats; only its 5-hour warm-ups start off, per account, until the owner turns
+// them on. Settings written by installs before then ("cloud") load as a server agent.
+func TestServerAgentIsAFullAgentWithWarmupsOff(t *testing.T) {
 	m, _ := newTestManager(t)
+	writeFile(t, filepath.Join(m.signinDir("codex", "gymfi"), "auth.json"), `{"tokens":{"access_token":"x"}}`)
+	warmup := func() bool {
+		for _, a := range m.accountList(context.Background()) {
+			if a.Provider == "codex" && a.Account == "gymfi" {
+				if !a.CanWarmup {
+					t.Fatalf("account cannot warm up: %+v", a)
+				}
+				return a.Warmup
+			}
+		}
+		t.Fatal("codex/gymfi is not listed")
+		return false
+	}
+	if runtime.GOOS != "android" && !warmup() {
+		t.Fatal("a laptop's account warm-up must default on")
+	}
+
+	// An install from before the server agent wrote role "cloud": it loads as a server agent.
+	writeFile(t, m.settingsFile(), `{"role":"cloud","interaction":"attended"}`)
 	s := m.Settings()
-	s.Role = RoleCloud
+	if !s.ServerAgent() || s.Interaction != ModeAttended {
+		t.Fatalf("old cloud settings: %+v", s)
+	}
+	if warmup() {
+		t.Fatal("a server agent's account warm-up must default off")
+	}
+	if !s.WarmupsEnabled() && runtime.GOOS != "android" {
+		t.Fatal("the global switch must stay on so one account can be turned on")
+	}
+	if !s.SmokeEnabled() && runtime.GOOS != "android" {
+		t.Fatal("protocol checks must run on a server agent like on any computer")
+	}
+	on := true
+	s.Accounts = map[string]AccountPrefs{accountKey("codex", "gymfi"): {Warmup: &on}}
 	if err := m.SaveSettings(s); err != nil {
 		t.Fatal(err)
 	}
-	if m.Settings().WarmupsEnabled() || m.Settings().SmokeEnabled() {
-		t.Fatal("a cloud holder must not warm up or run checks")
+	if !warmup() {
+		t.Fatal("the owner turned this account's warm-up on")
 	}
-	if q := m.accountQuotaAge(context.Background(), "codex", "x", 0); q.Error == "" {
-		t.Fatal("a cloud holder must not read limits")
+
+	// Limit reads, chats and seat sign-ins are not refused because of the role.
+	if q := m.accountQuotaAge(context.Background(), "codex", "gymfi", 0); strings.Contains(q.Error, "cloud") || strings.Contains(q.Error, "server") {
+		t.Fatalf("limit read refused: %q", q.Error)
 	}
-	if _, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "hi"}); !errors.Is(err, ErrBadRequest) {
-		t.Fatalf("chat on a cloud holder: %v", err)
+	if _, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "hi"}); err != nil {
+		t.Fatalf("chat refused on a server agent: %v", err)
 	}
-	if _, err := m.StartSeat(func(string) (AgyLogin, error) { return AgyLogin{}, nil }, "codex", "x"); err == nil {
-		t.Fatal("a cloud holder must not sign in")
+	boom := errors.New("signing in")
+	if _, err := m.StartSeat(func(string) (AgyLogin, error) { return AgyLogin{}, boom }, "codex", "gymfi"); !errors.Is(err, boom) {
+		t.Fatalf("a server agent must sign in seats: %v", err)
 	}
+
+	// "server" is stored as the compatible "cloud"; unknown roles are refused.
+	s = m.Settings()
 	s.Role = "server"
+	if err := m.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Settings().Role; got != RoleServer {
+		t.Fatalf("stored role %q", got)
+	}
+	s.Role = "relay"
 	if err := m.SaveSettings(s); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("unknown role saved: %v", err)
 	}

@@ -3,7 +3,8 @@
 The owner's agent sign-ins, the projects they work on, their limits and the 5-hour warm-up
 grew as separate features (Accounts & limits, lend/borrow, profile groups, the Projects tab).
 This plan gives them one model and one screen. Decisions are logged in `DECISSIONS.md`
-(2026-12-16T05:49Z).
+(2026-12-16T05:49Z). The owner replaced the hold-only "cloud holder" with the **Server Agent**
+later on 2026-12-16 (rule 4 below).
 
 ## Words
 
@@ -13,7 +14,7 @@ This plan gives them one model and one screen. Decisions are logged in `DECISSIO
 | **Seat** | One sign-in (its own refresh token) of an account. Signing in to the same account again adds a seat: *gymfi #1*, *gymfi #2*. Seats are what move between devices. |
 | **Holder** | The one device that has a seat's credentials right now. Only the holder can use or hand over the seat. |
 | **Home** | Where a seat goes back to by default (the device that signed it in, unless moved). |
-| **Cloud holder** | An always-on Covey agent on a server (dubai, sin) that only stores and hands over seats. |
+| **Server Agent** | A full Covey agent without a UI on an always-on server (dubai, sin) that may also run the relay. It is paired like any device and listed in Devices as "Server Agent". |
 
 ## Rules
 
@@ -22,24 +23,31 @@ This plan gives them one model and one screen. Decisions are logged in `DECISSIO
    Refresh tokens rotate, so two live copies would sign each other out.
 2. **Any holder can hand a seat to any of the owner's paired devices**: lend it (home stays),
    move it (the receiver becomes home), or return it (back home, or to another device that
-   should become its home). No central server is needed; a cloud holder is just a device
+   should become its home). No central server is needed; a Server Agent is just a device
    that is always on.
 3. **If the holder is off, its seats wait.** A laptop that keeps seats can lend them only
-   while it runs; parking seats on a cloud holder keeps them available.
-4. **Cloud holders hold only.** They never run agents, refresh tokens, read limits or warm up,
-   so the provider never sees a Dubai or Singapore address on the owner's sign-ins.
-5. **Warm-ups and limit reads run only on the owner's own devices** (laptop and phones in
-   Pakistan), once per account, not once per seat, and in the existing device order so two
-   devices never both ping.
+   while it runs; parking seats on a Server Agent keeps them available. A Server Agent lends
+   every seat it keeps (a seat its own chats are using is refused until they stop).
+4. **A Server Agent is a full agent** (owner, 2026-12-16, replacing "cloud holders hold only").
+   Everything a device offers works on it: Agent SSH and the terminal, file transfers, Projects
+   (browse, borrow, New Project) and Agents (accounts, seats, limit reads and chats running
+   there). One safe default remains: **its 5-hour warm-ups are off** until the owner turns them
+   on per account, because a warm-up shows the provider a Dubai or Singapore address on the
+   owner's sign-in. The stored setting stays `role: "cloud"` (installs from before load as a
+   Server Agent; `"server"` is accepted and stored as `"cloud"`).
+5. **Warm-ups run once per account, not once per seat**, in the existing device order so two
+   devices never both ping: computers by device ID, then phones, borrowed seats last. A Server
+   Agent takes part only for the accounts whose warm-ups the owner turned on there (it then
+   counts as a computer).
 
 ## Phases
 
 | Phase | What | Evidence |
 | --- | --- | --- |
-| P1 | Accounts with seats: `seats.json`, "+ Seat" (sign in again to the same account), one warm-up per account, cloud role switch (hold only). New **Agents** screen: one card per account, shared limits, seat chips, filters All · Here · Lent · Borrowed; settings move to **Agent settings**. Profile groups leave the UI. | Go tests, Flutter tests, portrait Waydroid screenshots |
+| P1 | Accounts with seats: `seats.json`, "+ Seat" (sign in again to the same account), one warm-up per account, Server Agent role. New **Agents** screen: one card per account, shared limits, seat chips, filters All · Here · Lent · Borrowed; settings move to **Agent settings**. Profile groups leave the UI. | Go tests, Flutter tests, portrait Waydroid screenshots |
 | P2 | Custody moves: seat identity travels with every hand-over; **Move to device** (receiver becomes home), **Keep here** (a borrower becomes holder and home), **Return to…** another device; idempotent transfers with parked copies until confirmed; old lend/hold peers keep working. | Go tests incl. interrupted transfers; laptop + Waydroid pair |
-| P3 | Cloud holder: headless `covey-core agent` on dubai and sin with `role: cloud`, installed over SSH and paired as the owner's devices; seats stored in a vault, lent with the same protocol. | In code (0.2.57): `covey-core server setup`, SSH install option "Covey server"; deployment needs the owner's go-ahead |
-| P4 | Relay role inside `covey-core` on the cloud holders (WebSocket through Caddy, signed policy, push wake). The Rust relay keeps running until the Go relay has soaked. | In code (0.2.57): `covey-core relay-serve` (`internal/relayserver`) passes the relay client suite; the Rust relay stays the fallback |
+| P3 | Server Agent: headless `covey-core agent` (`covey-agent.service`) on dubai and sin with the Server Agent role, installed over SSH (or `scripts/deploy_covey_server.sh`) and paired as the owner's devices; a full agent whose 5-hour warm-ups default off; paired devices learn its kind from `/v1/device` (`capabilities.kind: "server"`) and label it "Server Agent". | In code: `covey-core server setup` writes `covey-agent.service` when missing; SSH install option "Server Agent"; Devices list and host pickers show the label. Deploying and pairing dxb and sin need the owner's go-ahead |
+| P4 | Relay role inside `covey-core` on the Server Agents (WebSocket through Caddy, signed policy, push wake). The Rust relay keeps running until the Go relay has soaked. | In code (0.2.57): `covey-core relay-serve` (`internal/relayserver`) passes the relay client suite; the Rust relay stays the fallback |
 | P5 | Projects on the same custody model (home, holder, return to any device) and a tidier Projects tab: projects list with Here · Lent · Borrowed filters, borrow from any device that holds a copy. | Go + Waydroid |
 
 ## Agents screen (P1)
@@ -74,4 +82,7 @@ Agents                                          ↻  ⋮ (Agent settings, Borrow
 `STATE/agentchat/seats.json`: `{"<agent>/<sign-in>": {"account": "gymfi", "id": "<16 hex>",
 "home": "<device id>"}}`. A sign-in without an entry is its own account (seat 1). The API adds
 `seat_account`, `seat`, `seat_id` and `seats` (count) to each account; older apps ignore them.
-`Settings.role` is `""` (device) or `"cloud"` (hold only).
+`Settings.role` is `""` (device) or `"cloud"` (Server Agent; `"server"` is stored as `"cloud"`).
+A paired device's `/v1/device` answer carries `capabilities.kind: "server"` on a Server Agent;
+the caller keeps it as `peer-kind.<id>` and the `peers` list and `peer-status` return it as
+`kind`.
