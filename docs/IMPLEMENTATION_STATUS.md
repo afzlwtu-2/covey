@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-16T17:04Z · 0.2.64 · Workspaces only at the two @ levels; names shown without @.**
+
+- Go: `ProjectTargets` (`project_new.go`, `atChildren`) and the `projectCatalog` walk (`project_borrow.go`, `wsLevel`) treat only @ folders directly in ~/@Projects (or an added root itself) as workspaces and @ folders directly in a workspace as subworkspaces; `gymfi/@BE`, `@Firm/app/@Inner` and `@Firm/@Sub/@Deep` are plain folders. Tests in `project_new_test.go` and `project_inspect_test.go`.
+- App: `workspaceName`/`workspaceKey` (`core/formatters.dart`) drop the @ in chips, badges, workspace cards and the New project sheet ("Workspace Home (~/@Projects)"); a workspace card is badged with its parent only. Tests in `new_project_sheet_test.dart` and `project_inspect_test.dart`.
+- Portrait 360 dp Waydroid (`claude-ui060`, sample folders `@Firm/@Abc/shop`, `@Firm/@Abc/@Deep`, `gymfi/@BE`, `mine/app`, removed afterwards): chips All, Firm, Firm/Abc (no `gymfi/@BE`, no `mine`); the Firm card is titled Firm without a self badge; New project lists Workspace Home (~/@Projects) and Firm, then subworkspace Abc only. Installed on the laptop and the POCO.
+
 **2026-12-16T16:25Z · 0.2.61–0.2.63 · No warm-up for used-up accounts; they sort last, dimmed; Read aloud and Select text per reply.**
 
 - Go: `windowBlocked` counts a window at ≥ 99.5 % used; `WarmupNow` refuses a used-up account in plain words. Test `TestWarmupSkipsAnAccountWhoseLongerWindowIsUsedUp`.
