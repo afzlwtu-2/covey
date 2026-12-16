@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -156,7 +157,7 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 		if a.Warmup && a.CanWarmup && warmups && !m.accountWorking(a.Provider, a.Account) {
 			var due []string
 			for _, l := range q.Limits {
-				if !strings.HasPrefix(l.Window, "5h") || windowStarted(l, now) {
+				if !strings.HasPrefix(l.Window, "5h") || windowStarted(l, now) || windowBlocked(l, q.Limits, now) {
 					continue
 				}
 				if prev != nil && prev.Receipts[l.Window] > now {
@@ -232,6 +233,55 @@ func (m *Manager) accountWorking(provider, account string) bool {
 func windowStarted(l Limit, now int64) bool {
 	return l.UsedPercent >= 1 || l.ResetsAt > now
 }
+
+// windowBlocked reports whether a longer window of the same model (or of the whole account)
+// is used up, so a ping could not start the 5-hour window and would only fail.
+func windowBlocked(l Limit, limits []Limit, now int64) bool {
+	model := windowModel(l.Window)
+	for _, o := range limits {
+		if o.Window == l.Window || strings.HasPrefix(o.Window, "5h") || o.UsedPercent < 100 {
+			continue
+		}
+		if o.ResetsAt > 0 && o.ResetsAt <= now {
+			continue
+		}
+		if m := windowModel(o.Window); m == "" || m == model {
+			return true
+		}
+	}
+	return false
+}
+
+// windowModel is the model part of a window name such as "Week · Gemini", or "".
+func windowModel(window string) string {
+	if _, model, ok := strings.Cut(window, "·"); ok {
+		return strings.TrimSpace(model)
+	}
+	return ""
+}
+
+// warmupErrorLine keeps the line of an agent's failure output that says what went wrong,
+// not the log lines (MCP start-up warnings and the like) printed before it.
+func warmupErrorLine(msg string) string {
+	lines := strings.Split(strings.TrimSpace(msg), "\n")
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if rest, ok := strings.CutPrefix(ln, "ERROR:"); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" || logLinePrefix.MatchString(ln) {
+			continue
+		}
+		return ln
+	}
+	return strings.TrimSpace(msg)
+}
+
+// logLinePrefix matches a timestamped log line such as "2026-12-16T12:51:14Z  WARN …".
+var logLinePrefix = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+(TRACE|DEBUG|INFO|WARN|ERROR)\b`)
 
 // rollingSlack is how close to "now + 5 hours" a reset time must be to count as a rolling one
 // (a window nobody has started) rather than a running clock: read latency and clock skew.
@@ -387,7 +437,7 @@ func (m *Manager) warmup(ctx context.Context, a Account, window string) {
 	}
 	m.editKeeper(key, func(ks *keepState) {
 		if err != nil {
-			ks.WarmupError = clipN(err.Error(), 300)
+			ks.WarmupError = clipN(warmupErrorLine(err.Error()), 300)
 			// Try again in half an hour, not every tick.
 			ks.Receipts[window] = now + 1800
 			return

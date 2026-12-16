@@ -288,6 +288,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ],
               ),
               actions: [
+                if (!widget.settingsOnly &&
+                    hasOtherModelLimits(
+                      _accounts.map((a) => a['quota'] as Map?),
+                    ))
+                  const OtherModelLimitsToggle(),
                 IconButton(
                   tooltip: 'Read the limits again',
                   icon: loading
@@ -1092,11 +1097,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
       for (final g in out)
         if (matches(g) &&
             switch (_filter) {
-          'here' => g.any(_here),
-          'lent' => g.any((a) => '${a['lent_to'] ?? ''}'.isNotEmpty),
-          'borrowed' => g.any((a) => '${a['borrowed_from'] ?? ''}'.isNotEmpty),
-          _ => true,
-        })
+              'here' => g.any(_here),
+              'lent' => g.any((a) => '${a['lent_to'] ?? ''}'.isNotEmpty),
+              'borrowed' => g.any(
+                (a) => '${a['borrowed_from'] ?? ''}'.isNotEmpty,
+              ),
+              _ => true,
+            })
           g,
     ];
   }
@@ -1111,6 +1118,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // One switch for every card: it shows or hides all "other models" windows.
+              if (hasOtherModelLimits(_accounts.map((a) => a['quota'] as Map?)))
+                const OtherModelLimitsToggle(),
               IconButton(
                 key: const ValueKey('agents-refresh'),
                 tooltip: 'Read the limits again',
@@ -1178,7 +1188,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(switch (_filter) {
-            _ when _query.trim().isNotEmpty => 'No agent matches "${_query.trim()}".',
+            _ when _query.trim().isNotEmpty =>
+              'No agent matches "${_query.trim()}".',
             'lent' => 'No seat is lent to another device.',
             'borrowed' => 'No seat is borrowed from another device.',
             _ =>
@@ -1275,7 +1286,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   ),
                   if ('${q['plan'] ?? ''}'.isNotEmpty)
                     AgentsPill(label: '${q['plan']}', color: p.muted),
-                  if (hasOtherModelLimits([q])) const OtherModelLimitsToggle(),
                   if (canWarm)
                     IconButton(
                       key: ValueKey('warm-now-$k'),

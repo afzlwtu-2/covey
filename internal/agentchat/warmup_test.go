@@ -166,3 +166,32 @@ func TestSignedOutSignInIsNoSeat(t *testing.T) {
 		t.Fatalf("seats: %+v", out)
 	}
 }
+
+func TestWarmupSkipsAnAccountWhoseLongerWindowIsUsedUp(t *testing.T) {
+	now := time.Now().Unix()
+	five := Limit{Window: "5h", ResetsAt: now + 5*3600}
+	if !windowBlocked(five, []Limit{five, {Window: "Week", UsedPercent: 100, ResetsAt: now + 86400}}, now) {
+		t.Fatal("a used-up week must block the 5-hour warm-up")
+	}
+	if windowBlocked(five, []Limit{five, {Window: "Week", UsedPercent: 87, ResetsAt: now + 86400}}, now) {
+		t.Fatal("a week with room left must not block")
+	}
+	gem := Limit{Window: "5h · Gemini"}
+	other := []Limit{gem, {Window: "Week · Claude", UsedPercent: 100, ResetsAt: now + 86400}}
+	if windowBlocked(gem, other, now) {
+		t.Fatal("another model's used-up week must not block Gemini")
+	}
+	if !windowBlocked(gem, append(other, Limit{Window: "Week · Gemini", UsedPercent: 100}), now) {
+		t.Fatal("Gemini's own used-up week must block")
+	}
+}
+
+func TestWarmupErrorKeepsTheMeaningfulLine(t *testing.T) {
+	raw := "2026-12-16T12:51:14.226225Z  WARN codex_mcp_startup: MCP server unavailable\nERROR: You've hit your usage limit."
+	if got := warmupErrorLine(raw); got != "You've hit your usage limit." {
+		t.Fatalf("got %q", got)
+	}
+	if got := warmupErrorLine("2026-12-16T12:51:14Z INFO start\nnetwork unreachable"); got != "network unreachable" {
+		t.Fatalf("got %q", got)
+	}
+}

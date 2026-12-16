@@ -604,7 +604,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				a.Group = InferProfileGroup(p.ID, m.cachedQuotaPlan(p.ID, n), a.BorrowedFrom, a.HoldState, groups)
 			}
 			if ks := st[accountKey(p.ID, n)]; ks != nil {
-				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, ks.WarmupError, ks.NextCheck
+				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, warmupErrorLine(ks.WarmupError), ks.NextCheck
 				for _, until := range ks.Receipts {
 					a.WarmupUntil = max(a.WarmupUntil, until)
 				}

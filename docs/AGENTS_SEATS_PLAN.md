@@ -38,7 +38,9 @@ later on 2026-12-16 (rule 4 below).
 5. **Warm-ups run once per account, not once per seat**, in the existing device order so two
    devices never both ping: computers by device ID, then phones, borrowed seats last. A Server
    Agent takes part only for the accounts whose warm-ups the owner turned on there (it then
-   counts as a computer).
+   counts as a computer). A seat is a signed-in sign-in: a signed-out one is no seat and never
+   pings, and an account without a 5-hour window, or whose longer window of the same model is
+   used up, is not pinged (`windowBlocked`).
 
 ## Phases
 

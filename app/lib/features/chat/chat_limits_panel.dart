@@ -813,11 +813,38 @@ class ProfileLimitWindow extends StatelessWidget {
     required this.limit,
     required this.now,
     this.width = 178,
+    this.labelWidth = 66,
   });
 
   final Map limit;
   final DateTime now;
   final double width;
+
+  /// The label column; a list passes its longest label's width so long model names
+  /// ("Week Gemini") stay whole and the bars still line up.
+  final double labelWidth;
+
+  static const labelStyle = TextStyle(fontSize: 10.5);
+
+  /// The label column that fits every window of [limits] without clipping.
+  static double labelWidthFor(BuildContext context, Iterable<Map> limits) {
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = 0.0;
+    for (final l in limits) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: limitShortName('${l['window'] ?? ''}'),
+          style: DefaultTextStyle.of(context).style.merge(labelStyle),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (tp.width > widest) widest = tp.width;
+      tp.dispose();
+    }
+    return (widest + 6).clamp(40.0, 110.0).ceilToDouble();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -837,12 +864,12 @@ class ProfileLimitWindow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 66,
+            width: labelWidth,
             child: Text(
               limitShortName('${limit['window'] ?? ''}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, color: p.foreground),
+              style: labelStyle.copyWith(color: p.foreground),
             ),
           ),
           SizedBox(
@@ -858,10 +885,12 @@ class ProfileLimitWindow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 30,
+            width: 34,
             child: Text(
               '${left.round()}%',
               textAlign: TextAlign.end,
+              maxLines: 1,
+              softWrap: false,
               style: small,
             ),
           ),
@@ -922,12 +951,20 @@ class ProfileLimitsWrap extends StatelessWidget {
     }
     final limits = sortedProfileLimits(q);
     if (limits.isNotEmpty) {
+      // A long label widens every window of the list by the same amount, so bars align.
+      final label = ProfileLimitWindow.labelWidthFor(context, limits);
+      final width = windowWidth + (label > 66 ? label - 66 : 0);
       return Wrap(
         spacing: 8,
         runSpacing: 3,
         children: [
           for (final l in limits)
-            ProfileLimitWindow(limit: l, now: now, width: windowWidth),
+            ProfileLimitWindow(
+              limit: l,
+              now: now,
+              width: width,
+              labelWidth: label < 66 ? 66 : label,
+            ),
         ],
       );
     }
