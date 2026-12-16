@@ -314,11 +314,11 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/lib/features/chat/`
 
-- `accounts_screen.dart` — Agents: one card per agent account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with ea… · AccountsScreen, SigninNeeded, SigninDialog
+- `accounts_screen.dart` — Agents: one device's agent accounts (this one or a paired one), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats… · AccountsScreen, SigninNeeded, SigninDialog
 - `agent_hub.dart` — The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail… · HubSection, AgentHubScreen
 - `agent_tiles.dart` — New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows a… · AgentTarget, TargetModelChips, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle, AgentsSearchField
-- `agents_tab.dart` — The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), and this device's agent accounts with t… · AgentsTab
+- `agents_tab.dart` — The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), and the agent accounts of this device o… · AgentsTab
 - `chat_attachments.dart` — Agent chat attachments in the app: files waiting in the message box (thumbnails, upload progress, remove), the files a sent message carried (image previews fetched from… · PendingFile, AttachmentStrip, SentFiles, MentionList
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost, ChatSnapshot
 - `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView, SigninsSheet
@@ -535,7 +535,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `instructions.go` — Instruction files per chat: which AGENTS.md, CLAUDE.md, GEMINI.md or QWEN.md files the chat's agent reads for its folder (by each agent's own lookup rules) and their tex… · InstructionFile, Instructions
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
 - `knownmodels.go` — Remembers each sign-in's models and efforts as its agent last reported them (STATE/agentchat/models.json), so New chat can offer a model and an effort before the agent s… · KnownModels
-- `lend.go` — Lending a sign-in between the owner's devices (opt-in, for a device that cannot sign in itself): the lender hands a Claude Code or Codex sign-in to one paired device at… · Borrow, Lease, LendRequest, LendReply, Lendable
+- `lend.go` — Lending a sign-in between the owner's devices (any signed-in seat, to any paired device whose access allows agents): the lender hands a Claude Code or Codex sign-in to o… · Borrow, Lease, LendRequest, LendReply, Lendable
 - `limits_format.go` — Shared agent rate-limit window filtering, reset duration formatting, and terminal summary rendering. · LimitAppliesToModel, CodexWindowName, FormatResetDuration, FormatLimits
 - `logins.go` — Extra agent sign-ins: a wrapper command (Claude through the owner's `ch run --`) or a separate configuration folder per login (CLAUDE_CONFIG_DIR, CODEX_HOME), so several… · Login
 - `lost_work.go` — Background work that outlives a turn: names the agent's background tasks, keeps its process alive while they run, and records, announces and hands back work lost when th… · BackgroundTask, LostWork
@@ -567,7 +567,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `stop.go` — Stopping an agent process gently: it exits at the end of its input and closes its MCP servers' input so they can clean up; signals come only when it does not. · stopProcess
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1214,4 +1214,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_971 files indexed, 100 without a descriptive header._
+_972 files indexed, 100 without a descriptive header._

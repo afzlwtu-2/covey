@@ -100,7 +100,7 @@ func toolSigninsList(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 	if err := e.chatAPI(ctx, http.MethodGet, chatPath(peer, "/accounts"), nil, &out); err != nil {
 		return nil, err
 	}
-	keep := []string{"provider", "account", "name", "lendable", "lent", "lent_to", "borrowed_from", "hold_state", "quota", "warmup_until", "last_warmup"}
+	keep := []string{"provider", "account", "name", "lendable", "lent_to", "borrowed_from", "hold_state", "quota", "warmup_until", "last_warmup"}
 	var list []map[string]any
 	for _, acc := range out.Accounts {
 		row := map[string]any{}

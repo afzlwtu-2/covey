@@ -224,9 +224,6 @@ func TestLendSigninToPairedDevice(t *testing.T) {
 	lender.PeerName = func(id string) string { return map[string]string{"B": "vivo", "C": "poco"}[id] }
 	cred := filepath.Join(lender.signinDir("claude", "max"), ".credentials.json")
 	writeFile(t, cred, `{"v":1}`)
-	if err := lender.SaveSettings(Settings{Lend: []string{"claude/max"}}); err != nil {
-		t.Fatal(err)
-	}
 	if got := lender.Lendables(); len(got) != 1 || got[0].Name != "max" || got[0].LentTo != "" {
 		t.Fatalf("lendable: %+v", got)
 	}

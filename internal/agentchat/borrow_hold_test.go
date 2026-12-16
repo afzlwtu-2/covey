@@ -23,9 +23,6 @@ func TestHeldSigninReturnAndLostReply(t *testing.T) {
 	refreshed := `{"claudeAiOauth":{"accessToken":"fake-refreshed","refreshToken":"fake-rotated"}}`
 	cred := filepath.Join(owner.signinDir("claude", "work"), signinCredential("claude"))
 	writeFile(t, cred, original)
-	if err := owner.SaveSettings(Settings{Lend: []string{"claude/work"}}); err != nil {
-		t.Fatal(err)
-	}
 	until := time.Now().Add(time.Hour).Unix()
 	owner.mergeWarmup("claude", "work", map[string]int64{"5h": until})
 	peer := peerJSONTo(owner, "phone")
@@ -209,9 +206,6 @@ func TestDefaultSigninIsUnavailableUntilUnchangedReturn(t *testing.T) {
 	const original = `{  "tokens": { "access_token": "fake-token" } }`
 	cred := filepath.Join(owner.defaultLoanDir("codex"), "auth.json")
 	writeFile(t, cred, original)
-	if err := owner.SaveSettings(Settings{Lend: []string{"codex/" + defaultLoanProfile}}); err != nil {
-		t.Fatal(err)
-	}
 	borrower.PeerJSON = peerJSONTo(owner, "phone")
 	ctx := context.Background()
 	b, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: defaultLoanProfile, Peer: "owner"})
@@ -249,9 +243,6 @@ func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
 
 	cred := filepath.Join(owner.defaultLoanDir("codex"), "auth.json")
 	writeFile(t, cred, `{"tokens":{"access_token":"fake-token"}}`)
-	if err := owner.SaveSettings(Settings{Lend: []string{"codex/" + defaultLoanProfile}}); err != nil {
-		t.Fatal(err)
-	}
 	owner.rememberModels(Info{
 		Provider: "codex",
 		Model:    "gpt-5.4",
@@ -277,9 +268,6 @@ func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
 	// (claude-acp -> claude/work) still transfers the model list with choice cleared.
 	claudeCred := filepath.Join(owner.signinDir("claude", "work"), signinCredential("claude"))
 	writeFile(t, claudeCred, `{"claudeAiOauth":{"accessToken":"fake-claude"}}`)
-	if err := owner.SaveSettings(Settings{Lend: []string{"codex/" + defaultLoanProfile, "claude/work"}}); err != nil {
-		t.Fatal(err)
-	}
 	owner.rememberModels(Info{
 		Provider: "claude-acp",
 		Model:    "sonnet",
@@ -305,9 +293,6 @@ func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
 
 	cred := filepath.Join(owner.signinDir("codex", "hrm"), signinCredential("codex"))
 	writeFile(t, cred, `{"tokens":{"access_token":"fake-hrm-token"}}`)
-	if err := owner.SaveSettings(Settings{Lend: []string{"codex/hrm"}}); err != nil {
-		t.Fatal(err)
-	}
 
 	// Simulate a live chat actively using codex/hrm on the lender.
 	info, err := owner.Create(CreateRequest{Provider: "codex", Account: "hrm", Cwd: t.TempDir()})

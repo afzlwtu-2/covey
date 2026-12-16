@@ -338,7 +338,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, fmt.Errorf("%w: this sign-in is lent to %s", ErrBusy, firstNonEmpty(cur.HolderName, cur.Holder))
 		}
 		if !same {
-			if !slices.Contains(m.lendKeys(m.Settings()), key) || !m.canOfferLoan(provider, name) || file == "" {
+			if !m.canLend(provider, name) || file == "" {
 				return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
 			}
 			// This check runs inside lendMu, including starting (not yet live) Covey agents.

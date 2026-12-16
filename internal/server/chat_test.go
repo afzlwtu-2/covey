@@ -1,4 +1,4 @@
-// Tests for the chat API served to paired devices: the grant, and the body limits for long messages and attached files.
+// Tests for the chat API served to paired devices: the grant (borrowing a seat included), and the body limits for long messages and attached files.
 package server
 
 import (
@@ -198,5 +198,77 @@ func TestPeerHubGrantLevels(t *testing.T) {
 	}
 	if body, err := call(http.MethodGet, chatPrefix+"/sessions"); err == nil || !strings.Contains(body, "ssh_approval_required") {
 		t.Fatalf("chats without the terminal: %s %v", body, err)
+	}
+}
+
+// Borrowing a seat goes through the chat API, so it needs the same grant as running agents
+// ("Terminal and commands"): a paired device without it never reaches the lender, and one
+// with it arrives with its own device ID as the borrower.
+func TestPeerBorrowNeedsAgentGrant(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	open := func(name string) (*storage.Store, *auth.Identity) {
+		t.Helper()
+		store, err := storage.Open(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		id, err := auth.Load(store, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store, id
+	}
+	laptop, laptopID := open("laptop")
+	phone, phoneID := open("phone")
+	if err := phone.TrustOutbound(laptopID.ID, "laptop", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	if err := laptop.TrustOutbound(phoneID.ID, "phone", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	srv := New(laptop, laptopID, &filesproviders.Registry{})
+	reached := make(chan string, 4)
+	srv.Chat = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- r.URL.Path + " " + r.Header.Get(chatPeerHeader)
+		w.Header().Set("X-Covey-Version", "1")
+		_, _ = io.WriteString(w, `{}`)
+	})
+	go func() { _ = srv.Serve(ctx, listener) }()
+	provider, err := direct.NewCIDR("lo", "127.0.0.1/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := client.New(phoneID, phone, provider, transport.Candidate{DeviceID: laptopID.ID, Endpoint: listener.Addr().String()})
+	defer c.Close()
+	lend := chatPrefix + "/signins/claude/work/lend"
+	var out map[string]any
+	if err := c.PostJSON(ctx, lend, map[string]string{"action": "hold", "lease": "0123456789abcdef"}, &out); err == nil || !strings.Contains(err.Error(), "ssh_approval_required") {
+		t.Fatalf("borrow without the grant: %v", err)
+	}
+	if err := c.JSON(ctx, chatPrefix+"/signins/lendable", nil, &out); err == nil || !strings.Contains(err.Error(), "ssh_approval_required") {
+		t.Fatalf("offers without the grant: %v", err)
+	}
+	select {
+	case got := <-reached:
+		t.Fatalf("the lender was reached without the grant: %s", got)
+	default:
+	}
+	if _, err := laptop.SetAgentSSHAccess(ctx, phoneID.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PostJSON(ctx, lend, map[string]string{"action": "hold", "lease": "0123456789abcdef"}, &out); err != nil {
+		t.Fatalf("borrow with the grant: %v", err)
+	}
+	if got := <-reached; got != lend+" "+phoneID.ID {
+		t.Fatalf("the lender saw %q", got)
 	}
 }

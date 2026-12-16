@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-16T13:01Z · unreleased · Agents tab shows other devices' agents; every signed-in seat is lendable (no lend switch).**
+
+- Go (`internal/agentchat/{lend,borrow_hold,accounts,seat_move}.go`): `Settings.Lend` removed (old files load; the list is ignored and dropped on save); `canLend` = a signed-in seat this device holds (credentials present, last limits read not a sign-in error, not moving); `lendKeys`/`Lendables` list every such seat; `holdLend` and timed `take` use it, renew/return still work while the files last. The grant check is unchanged: `internal/server/chat.go` passes only paired devices with Terminal and commands. Tests: `lend_any_seat_test.go`, `TestPeerBorrowNeedsAgentGrant`; `go test ./internal/agentchat/ -count=1` passes.
+- Flutter: `agents_tab.dart` adds the shared `HostChipStrip` (This device, then paired devices) under Quick chats and the Agent Hub; `accounts_screen.dart` switches device in place (per-device cache, stale replies dropped), shows plain-language errors for a refusing or unreachable device, removes Lend / Stop lending, adds Borrow to this device on another device's seat, and limits Cancel move / Take back to this device's seats. Widget tests at 360 dp pass. Not yet checked on portrait Waydroid.
+
 **2026-12-16T10:45Z · 0.2.58 · A chat scrolled up holds still while the agent writes.**
 
 - Fix `9abf786`, release `4854f4c`. Not pushed or tagged. The reversed timeline's newest turn grew line by line and pushed the text above it up; `ReadingAnchor` (scroll physics `adjustPositionForNewDimensions`) moves the position by that growth in the same layout when the owner is more than 24 px from the bottom. `keep_reading_place_test.dart` reproduces the shake (failed at 37 px per line with a plain `correctBy`, passes now) and checks following at the bottom; the chat widget tests pass. Not checked live on Waydroid or a phone (needs a streaming chat there).

@@ -25,9 +25,6 @@ func TestBorrowQwenProfiles(t *testing.T) {
 			borrower, _ := newTestManager(t)
 			from := filepath.Join(owner.defaultLoanDir("qwen"), c.file)
 			writeFile(t, from, c.token)
-			if err := owner.SaveSettings(Settings{Lend: []string{"qwen/" + defaultLoanProfile}}); err != nil {
-				t.Fatal(err)
-			}
 			if offers := owner.Lendables(); len(offers) != 1 || offers[0].Provider != "qwen" {
 				t.Fatalf("the lender did not offer Qwen: %v", offers)
 			}
@@ -90,9 +87,6 @@ func TestBorrowAgyUsesPrivateKeyringAndReturnsRefresh(t *testing.T) {
 	from := owner.agyKeyringFile(name)
 	writeFile(t, from, string(raw))
 	owner.mergeWarmup("agy", name, map[string]int64{"5h": time.Now().Add(time.Hour).Unix()})
-	if err := owner.SaveSettings(Settings{Lend: []string{"agy/" + name}}); err != nil {
-		t.Fatal(err)
-	}
 	borrower.PeerJSON = peerJSONTo(owner, "phone")
 	ctx := context.Background()
 	b, err := borrower.acquireSignin(ctx, Borrow{Provider: "agy", Name: name, Peer: "owner"})

@@ -1,4 +1,4 @@
-/// The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), and this device's agent accounts with their seats, limits and warm-up; project chats live in the Projects tab.
+/// The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), and the agent accounts of this device or a paired one (picked in a device strip) with their seats, limits and warm-up; project chats live in the Projects tab.
 library;
 
 import 'dart:async';
@@ -9,6 +9,7 @@ import '../../core/bridge.dart';
 import 'accounts_screen.dart';
 import 'agent_hub.dart' show openAgentHub;
 import 'chat_client.dart';
+import 'chat_limits_panel.dart' show HostChipStrip;
 import 'chat_list.dart' show ChatNewRequest, chatNewRequests;
 import 'quick_chats.dart';
 
@@ -41,6 +42,12 @@ class _AgentsTabState extends State<AgentsTab> {
   ChatClient? _client;
   bool _own = false;
 
+  /// The device whose accounts are shown (null: this one).
+  String? _host;
+
+  /// What failed on each device the last time its accounts were read.
+  final _errors = <String?, String>{};
+
   static const _projectsTab = 3;
   static const _agentsTab = 4;
 
@@ -70,6 +77,12 @@ class _AgentsTabState extends State<AgentsTab> {
   @override
   Widget build(BuildContext context) {
     final client = _client;
+    final hosts = [const ChatHost(null, 'This device'), ..._hosts];
+    // A device that was unpaired meanwhile falls back to this one.
+    final shown = hosts.firstWhere(
+      (h) => h.id == _host,
+      orElse: () => hosts.first,
+    );
     if (client == null) {
       return const Center(
         child: Padding(
@@ -81,10 +94,20 @@ class _AgentsTabState extends State<AgentsTab> {
     return AccountsScreen(
       key: const ValueKey('agents-tab'),
       client: client,
-      host: null,
-      hostName: 'This device',
+      host: shown.id,
+      hostName: shown.name,
       peers: _hosts,
       embedded: true,
+      onHostError: (error) {
+        if (!mounted || _errors[shown.id] == error) return;
+        setState(() {
+          if (error == null) {
+            _errors.remove(shown.id);
+          } else {
+            _errors[shown.id] = error;
+          }
+        });
+      },
       header: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -114,13 +137,22 @@ class _AgentsTabState extends State<AgentsTab> {
             overflow: TextOverflow.ellipsis,
           ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(
-            openAgentHub(
-              context,
-              client: client,
-              hosts: [const ChatHost(null, 'This device'), ..._hosts],
-            ),
-          ),
+          onTap: () =>
+              unawaited(openAgentHub(context, client: client, hosts: hosts)),
+        ),
+        // Whose agents: this device first, then the paired ones.
+        HostChipStrip(
+          key: const ValueKey('agents-hosts'),
+          hosts: hosts,
+          selectedHostId: shown.id,
+          errors: _errors,
+          keyPrefix: 'agents-host',
+          horizontalPadding: 16,
+          height: 46,
+          tooltipFor: (h, err) => err != null
+              ? '${h.name}: $err'
+              : '${h.name}: agent accounts and seats',
+          onSelect: (h) => setState(() => _host = h.id),
         ),
       ],
     );

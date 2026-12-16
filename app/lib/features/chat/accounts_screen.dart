@@ -1,4 +1,4 @@
-/// Agents: one card per agent account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with each seat's actions (terminal, lend, move, keep, return, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks and operator grants.
+/// Agents: one device's agent accounts (this one or a paired one), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with each seat's actions (terminal, borrow, move, keep, return, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks and operator grants.
 library;
 
 import 'dart:async';
@@ -27,6 +27,7 @@ class AccountsScreen extends StatefulWidget {
     this.settingsOnly = false,
     this.embedded = false,
     this.header = const [],
+    this.onHostError,
   });
 
   final ChatClient client;
@@ -44,8 +45,12 @@ class AccountsScreen extends StatefulWidget {
   /// menu sit beside the filters.
   final bool embedded;
 
-  /// Shown above the accounts (the Agents tab's Quick chats and Agent Hub).
+  /// Shown above the accounts (the Agents tab's Quick chats, Agent Hub and device picker).
   final List<Widget> header;
+
+  /// Told after each load what failed on [host] (null when it answered), so a device picker
+  /// can mark the device.
+  final ValueChanged<String?>? onHostError;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -60,6 +65,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
   String _query = '';
   Timer? _poll;
 
+  /// Each device's last accounts, so switching back shows them at once while they reload.
+  final _byHost = <String?, Map<String, dynamic>>{};
+
+  /// Bumped when the device changes, so a reply from the previous one is dropped.
+  int _generation = 0;
+
   @override
   void initState() {
     super.initState();
@@ -72,25 +83,52 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }
 
   @override
+  void didUpdateWidget(AccountsScreen old) {
+    super.didUpdateWidget(old);
+    if (old.host == widget.host) return;
+    // Another device: nothing of the previous one's accounts, seats or errors stays.
+    _generation++;
+    final d = data;
+    if (d != null) _byHost[old.host] = d;
+    data = _byHost[widget.host];
+    error = null;
+    loading = true;
+    warming.clear();
+    checking.clear();
+    unawaited(_load(quiet: true));
+  }
+
+  @override
   void dispose() {
     _poll?.cancel();
     super.dispose();
   }
 
   Future<void> _load({bool refresh = false, bool quiet = false}) async {
+    final generation = _generation;
+    final host = widget.host;
     if (!quiet) setState(() => loading = true);
     try {
-      final d = await widget.client.accounts(widget.host, refresh: refresh);
-      if (mounted) {
+      final d = await widget.client.accounts(host, refresh: refresh);
+      if (mounted && generation == _generation) {
         setState(() {
           data = d;
           error = null;
         });
+        widget.onHostError?.call(null);
       }
     } catch (e) {
-      if (mounted) setState(() => error = agentsErrorText(e));
+      if (mounted && generation == _generation) {
+        final text = host == null
+            ? agentsErrorText(e)
+            : hostAgentsErrorText(widget.hostName, e);
+        setState(() => error = text);
+        widget.onHostError?.call(text);
+      }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && generation == _generation) {
+        setState(() => loading = false);
+      }
     }
   }
 
@@ -265,17 +303,21 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 if (!widget.settingsOnly) _overflow(),
               ],
             ),
-      body: d == null && error == null
+      body:
+          d == null &&
+              error == null &&
+              (widget.settingsOnly || widget.header.isEmpty)
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : ListView(
               padding: const EdgeInsets.only(bottom: 32),
               children: [
+                if (!widget.settingsOnly) ...widget.header,
                 if (error != null)
                   Padding(
+                    key: const ValueKey('agents-error'),
                     padding: const EdgeInsets.all(16),
                     child: Text(error!, style: TextStyle(color: p.danger)),
                   ),
-                if (!widget.settingsOnly) ...widget.header,
                 if (!widget.settingsOnly) ..._accountsBody(p, now),
                 if (widget.settingsOnly) ...[
                   const AgentsSectionHeader(label: 'Questions from agents'),
@@ -534,14 +576,16 @@ class _AccountsScreenState extends State<AccountsScreen> {
               shrinkWrap: true,
               children: [
                 Text(
-                  'Choose a sign-in offered in Accounts → Lend to my devices. '
-                  'Use it here until you return it. The other device waits for your return.',
+                  'Choose a signed-in seat on one of your devices. Use it here until you '
+                  'return it; that device cannot use it meanwhile.',
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
                 if (offers.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
-                    child: Text('No paired device lends a sign-in yet.'),
+                    child: Text(
+                      'No paired device has a signed-in seat to lend.',
+                    ),
                   ),
                 for (final (h, l) in offers)
                   ListTile(
@@ -648,15 +692,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
       switch (action) {
         case 'terminal':
           await widget.client.useInTerminal(widget.host, provider, name);
-        case 'lend':
-        case 'unlend':
-          final key = '$provider/${name.isEmpty ? '~default' : name}';
-          final lend = [
-            for (final k in (_settings['lend'] as List?) ?? const [])
-              if ('$k' != key) '$k',
-            if (action == 'lend') key,
-          ];
-          await _save(_settings..['lend'] = lend);
+        case 'borrow-here':
+          // The seat is on the device shown; borrow it to this one.
+          await _borrowWithForcePrompt(
+            provider: provider,
+            name: name.isEmpty ? '~default' : name,
+            label: _label(a),
+            peerId: widget.host!,
+            peerName: widget.hostName,
+          );
           return;
         case 'takeback':
           await widget.client.takeBack(widget.host, provider, name);
@@ -1124,6 +1168,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
           ],
         ),
+      if (data == null && error == null)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: _LateSpinner()),
+        ),
       for (final g in groups) _accountGroup(p, g, now),
       if (_accounts.isNotEmpty && groups.isEmpty)
         Padding(
@@ -1132,14 +1181,16 @@ class _AccountsScreenState extends State<AccountsScreen> {
             _ when _query.trim().isNotEmpty => 'No agent matches "${_query.trim()}".',
             'lent' => 'No seat is lent to another device.',
             'borrowed' => 'No seat is borrowed from another device.',
-            _ => 'No seat is on this device.',
+            _ =>
+              'No seat is on ${widget.host == null ? 'this device' : widget.hostName}.',
           }, style: TextStyle(color: p.muted)),
         ),
-      if (_accounts.isEmpty)
+      if (data != null && _accounts.isEmpty)
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            'No agent with usage limits is installed on this device.',
+            'No agent with usage limits is installed on '
+            '${widget.host == null ? 'this device' : widget.hostName}.',
             style: TextStyle(color: p.muted),
           ),
         ),
@@ -1381,22 +1432,34 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final hold = '${a['hold_state'] ?? ''}';
     final lentTo = '${a['lent_to'] ?? ''}';
     final peer = '${a['peer'] ?? ''}';
+    final q = a['quota'] is Map ? a['quota'] as Map : const {};
+    final broken = q['signin'] == true || a['seat'] == 0;
     final actions = <(String, IconData, String)>[
       if (a['can_terminal'] == true &&
           a['active'] != true &&
           !isTargetLentOut(a))
         ('terminal', Icons.terminal, 'Use in new terminals'),
-      if (a['lendable'] == true && a['lent'] != true && hold.isEmpty)
-        ('lend', Icons.share_outlined, 'Lend to my devices'),
-      if (a['lent'] == true) ('unlend', Icons.block, 'Stop lending'),
+      // Every signed-in seat on another device can be borrowed here (no lend switch).
+      if (widget.host != null &&
+          a['lendable'] == true &&
+          !broken &&
+          hold.isEmpty &&
+          lentTo.isEmpty &&
+          '${a['borrowed_from'] ?? ''}'.isEmpty)
+        ('borrow-here', Icons.download_outlined, 'Borrow to this device'),
       if (_canMove &&
           movable &&
           a['covey'] == true &&
           hold.isEmpty &&
           lentTo.isEmpty)
         ('move', Icons.drive_file_move_outline, 'Move to another device…'),
-      if (hold == 'moving') ('cancel-move', Icons.undo, 'Cancel move'),
-      if (lentTo.isNotEmpty && hold != 'lent' && hold != 'moving')
+      // Moves and take-backs run on the seat's holder: only for this device's seats.
+      if (widget.host == null && hold == 'moving')
+        ('cancel-move', Icons.undo, 'Cancel move'),
+      if (widget.host == null &&
+          lentTo.isNotEmpty &&
+          hold != 'lent' &&
+          hold != 'moving')
         ('takeback', Icons.undo, 'Take back now'),
       if (widget.host == null && hold == 'pending')
         ('retry-borrow', Icons.refresh, 'Retry borrowing'),
@@ -1600,6 +1663,57 @@ class _AccountsScreenState extends State<AccountsScreen> {
         );
       },
     ),
+  );
+}
+
+/// What failed when another device's agents could not be read, and what to do, in plain
+/// words (no codes or device IDs).
+String hostAgentsErrorText(String hostName, Object error) {
+  final code = error is ChatError ? error.code : '';
+  return switch (code) {
+    'ssh_approval_required' =>
+      '$hostName does not share its agents with this device. On $hostName, open Devices, '
+          'select this device and turn on Terminal and commands.',
+    'peer_unreachable' || 'timeout' =>
+      '$hostName cannot be reached right now. Check that it is on and Covey is running '
+          'there, then refresh.',
+    'chat_unavailable' || 'not_found' =>
+      'Covey on $hostName is too old to show its agents. Update Covey there.',
+    'agent_down' => error.toString(),
+    _ => 'Could not read the agents on $hostName: ${agentsErrorText(error)}',
+  };
+}
+
+/// A progress ring that appears only when loading takes longer than about 300 ms.
+class _LateSpinner extends StatefulWidget {
+  const _LateSpinner();
+
+  @override
+  State<_LateSpinner> createState() => _LateSpinnerState();
+}
+
+class _LateSpinnerState extends State<_LateSpinner> {
+  Timer? _timer;
+  bool _show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _show = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 22,
+    child: _show ? const CircularProgressIndicator(strokeWidth: 2) : null,
   );
 }
 

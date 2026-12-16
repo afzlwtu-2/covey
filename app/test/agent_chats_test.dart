@@ -255,7 +255,6 @@ class _FakeClient extends ChatClient {
               'name': 'Codex · gem-2',
               'covey': true,
               'lendable': true,
-              'lent': true,
               'lent_to': 'POCO',
               'hold_state': 'lent',
               'seat_account': 'gem',
@@ -653,6 +652,7 @@ Future<void> _openChatRow(
 
 void main() {
   _signinsSheetMain();
+  _agentsDevicesMain();
   testWidgets(
     'composer shows the runtime model while the picker keeps aliases',
     (tester) async {
@@ -2292,93 +2292,103 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('accounts: Codex sign-in, terminal, lending and borrowing', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(420, 1400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final client = _FakeClient();
-    await tester.pumpWidget(_app(client));
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(_agentsApp(client));
-    await tester.pumpAndSettle();
-    Future<void> show(Finder f) async {
-      await tester.scrollUntilVisible(
-        f,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.ensureVisible(f);
+  testWidgets(
+    'accounts: Codex sign-in, terminal, no lend switch and borrowing',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-    }
+      await tester.pumpWidget(_agentsApp(client));
+      await tester.pumpAndSettle();
+      Future<void> show(Finder f) async {
+        await tester.scrollUntilVisible(
+          f,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+      }
 
-    // Codex: the page and a one-time code; nothing to paste back.
-    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('signin-codex')));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Sign in to Codex'),
-      ),
-      findsOneWidget,
-    );
-    await tester.enterText(find.byKey(const ValueKey('agy-login-name')), 'w2');
-    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
-    await tester.pumpAndSettle();
-    expect(client.bodies['POST /accounts/agy-login'], {
-      'provider': 'codex',
-      'account': 'w2',
-    });
-    expect(find.text('ABCD-12345'), findsOneWidget);
-    expect(find.byKey(const ValueKey('agy-login-code')), findsNothing);
-    await tester.tap(find.text('I have signed in'));
-    await tester.pumpAndSettle();
-    expect(client.bodies['POST /accounts/agy-login/L2'], {'code': ''});
-    expect(find.text('Codex · w2 signed in'), findsOneWidget);
+      // Codex: the page and a one-time code; nothing to paste back.
+      await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('signin-codex')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Sign in to Codex'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('agy-login-name')),
+        'w2',
+      );
+      await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /accounts/agy-login'], {
+        'provider': 'codex',
+        'account': 'w2',
+      });
+      expect(find.text('ABCD-12345'), findsOneWidget);
+      expect(find.byKey(const ValueKey('agy-login-code')), findsNothing);
+      await tester.tap(find.text('I have signed in'));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /accounts/agy-login/L2'], {'code': ''});
+      expect(find.text('Codex · w2 signed in'), findsOneWidget);
 
-    // Lend the Codex sign-in to the owner's devices.
-    final menu = find.byKey(const ValueKey('seat-codex-gem'));
-    await tester.ensureVisible(menu);
-    await tester.pumpAndSettle();
-    await tester.tap(menu);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Use in new terminals'),
-      findsNothing,
-    ); // already the terminal's
-    await tester.tap(find.text('Lend to my devices'));
-    await tester.pumpAndSettle();
-    expect((client.bodies['POST /settings'] as Map)['lend'], ['codex/gem']);
+      // Every signed-in seat is lendable to the owner's devices: no lend switch to turn on.
+      final menu = find.byKey(const ValueKey('seat-codex-gem'));
+      await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Use in new terminals'),
+        findsNothing,
+      ); // already the terminal's
+      expect(find.text('Lend to my devices'), findsNothing);
+      expect(find.text('Stop lending'), findsNothing);
+      expect(find.byKey(const ValueKey('seat-action-lend')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('seat-action-borrow-here')),
+        findsNothing,
+      );
+      await tester.tapAt(const Offset(10, 10)); // close the sheet
+      await tester.pumpAndSettle();
 
-    // Borrow the POCO's Claude sign-in.
-    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('borrow-signin')));
-    await tester.pumpAndSettle();
-    expect(client.calls, contains('GET phone/signins/lendable'));
-    await tester.tap(find.byKey(const ValueKey('borrow-phone-claude-max')));
-    await tester.pumpAndSettle();
-    expect(client.bodies['POST /borrow/signin'], {
-      'provider': 'claude',
-      'name': 'max',
-      'peer': 'phone',
-    });
+      // Borrow the POCO's Claude sign-in.
+      await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('borrow-signin')));
+      await tester.pumpAndSettle();
+      expect(client.calls, contains('GET phone/signins/lendable'));
+      await tester.tap(find.byKey(const ValueKey('borrow-phone-claude-max')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /borrow/signin'], {
+        'provider': 'claude',
+        'name': 'max',
+        'peer': 'phone',
+      });
 
-    // The command and folder logins sit under Advanced, in Agent settings.
-    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agent-settings')));
-    await tester.pumpAndSettle();
-    await show(find.byKey(const ValueKey('advanced-logins')));
-    expect(find.byKey(const ValueKey('add-login')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('advanced-logins')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('add-login')), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+      // The command and folder logins sit under Advanced, in Agent settings.
+      await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agent-settings')));
+      await tester.pumpAndSettle();
+      await show(find.byKey(const ValueKey('advanced-logins')));
+      expect(find.byKey(const ValueKey('add-login')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('advanced-logins')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('add-login')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('agents tab: quick chats and the Hub here, not in Projects', (
     tester,
@@ -3441,4 +3451,173 @@ void _signinsSheetMain() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+/// The Agents tab reads another device's accounts: POCO shares its agents, the tablet refuses.
+class _DevicesClient extends _FakeClient {
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    if (method == 'GET' && path == '/accounts' && host != null) {
+      calls.add('$method $host$path');
+      if (host == 'tablet') {
+        throw ChatError(
+          'ssh_approval_required',
+          'Turn on Terminal and commands for this device on the other one first.',
+        );
+      }
+      return {
+        'settings': <String, dynamic>{},
+        'accounts': [
+          {
+            'provider': 'claude',
+            'account': 'max',
+            'name': 'Claude Code · max',
+            'covey': true,
+            'lendable': true,
+            'seat_account': 'max',
+            'seat': 1,
+            'seats': 1,
+          },
+          {
+            'provider': 'codex',
+            'account': 'work',
+            'name': 'Codex · work',
+            'covey': true,
+            'lendable': true,
+            'lent_to': 'probook',
+            'hold_state': 'lent',
+            'seat_account': 'work',
+            'seat': 1,
+            'seats': 1,
+          },
+        ],
+      };
+    }
+    return super.request(
+      method,
+      host,
+      path,
+      body: body,
+      query: query,
+      timeout: timeout,
+    );
+  }
+}
+
+void _agentsDevicesMain() {
+  testWidgets('agents tab: pick a device to see its seats and borrow one', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _DevicesClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AgentsTab(
+            core: LocalCore(),
+            peers: const [
+              {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
+              {'id': 'tablet', 'name': 'Tab', 'status': 'paired'},
+              {'id': 'old', 'name': 'Old', 'status': 'revoked'},
+            ],
+            client: client,
+            onGoToTab: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // Quick chats and the Hub stay above; This device comes first, then the paired ones.
+    expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
+    final local = find.byKey(const ValueKey('agents-host-local'));
+    final poco = find.byKey(const ValueKey('agents-host-phone'));
+    final tab = find.byKey(const ValueKey('agents-host-tablet'));
+    expect(local, findsOneWidget);
+    expect(poco, findsOneWidget);
+    expect(tab, findsOneWidget);
+    expect(find.byKey(const ValueKey('agents-host-old')), findsNothing);
+    expect(tester.getTopLeft(local).dx, lessThan(tester.getTopLeft(poco).dx));
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('agents-hub'))).dy,
+      lessThan(tester.getTopLeft(local).dy),
+    );
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
+
+    // POCO: its own seats, nothing of this device's.
+    await tester.tap(poco);
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('GET phone/accounts'));
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsNothing);
+    expect(find.byKey(const ValueKey('account-claude-max')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // A seat there offers Borrow to this device; moves and take-backs stay with POCO.
+    final seat = find.byKey(const ValueKey('seat-claude-max'));
+    await tester.ensureVisible(seat);
+    await tester.pumpAndSettle();
+    await tester.tap(seat);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('seat-action-move')), findsNothing);
+    expect(find.text('Lend to my devices'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('seat-action-borrow-here')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /borrow/signin'], {
+      'provider': 'claude',
+      'name': 'max',
+      'peer': 'phone',
+    });
+
+    // A seat POCO lent out cannot be borrowed or taken back from here.
+    final lent = find.byKey(const ValueKey('seat-codex-work'));
+    await tester.ensureVisible(lent);
+    await tester.pumpAndSettle();
+    await tester.tap(lent);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('seat-action-borrow-here')), findsNothing);
+    expect(find.byKey(const ValueKey('seat-action-takeback')), findsNothing);
+    expect(find.byKey(const ValueKey('seat-action-cancel-move')), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // The tablet refuses: a plain error with what to do, and the chip shows it.
+    await tester.ensureVisible(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('GET tablet/accounts'));
+    expect(find.byKey(const ValueKey('account-claude-max')), findsNothing);
+    final error = find.byKey(const ValueKey('agents-error'));
+    expect(error, findsOneWidget);
+    final text = tester.widget<Text>(
+      find.descendant(of: error, matching: find.byType(Text)),
+    );
+    expect(text.data, contains('Tab does not share its agents'));
+    expect(text.data, contains('turn on Terminal and commands'));
+    expect(text.data, isNot(contains('tablet')));
+    expect(text.data, isNot(contains('ssh_approval_required')));
+    expect(
+      find.descendant(of: tab, matching: find.byIcon(Icons.cloud_off)),
+      findsOneWidget,
+    );
+
+    // Back to this device: its own accounts, no error.
+    await tester.ensureVisible(local);
+    await tester.pumpAndSettle();
+    await tester.tap(local);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agents-error')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

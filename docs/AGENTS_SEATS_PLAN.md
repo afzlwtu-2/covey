@@ -45,7 +45,8 @@ This plan gives them one model and one screen. Decisions are logged in `DECISSIO
 ## Agents screen (P1)
 
 ```
-Agents · probook-450-g9                         ↻  ⋮ (Agent settings, Borrow, Add login)
+Agents                                          ↻  ⋮ (Agent settings, Borrow, Add login)
+[This device] [POCO] [Vivo] [dubai]
 [All] [Here] [Lent] [Borrowed]
 ┌ ◆ Antigravity · gymfi                        Pro ┐
 │ 5h  ███████░░░░  62%   resets 14:05Z            │
@@ -55,8 +56,15 @@ Agents · probook-450-g9                         ↻  ⋮ (Agent settings, Borro
 └──────────────────────────────────────────────────┘
 ```
 
-- Tapping a seat opens its sheet: Use in new terminals, Lend to my devices / Stop lending,
-  Move to device…, Return, Keep here, Sign in again, Sign out. Only actions that apply show.
+- Tapping a seat opens its sheet: Use in new terminals, Borrow to this device (a seat on another
+  device), Move to device…, Return, Keep here, Sign in again, Sign out. Only actions that apply show.
+- **No lend switch (owner, 2026-12-16).** Every signed-in seat a device holds is lendable to the
+  owner's paired devices whose access allows agents ("Terminal and commands"; the server refuses
+  the others before the chat API). A signed-out sign-in is no seat and cannot be lent. Settings
+  files with the old `lend` list still load; the list is ignored and dropped on the next save.
+- **Device strip (owner, 2026-12-16).** Above the accounts: This device, then the paired devices.
+  Picking one shows its accounts and seats through the chat API; a device that refuses or cannot
+  be reached shows what failed and what to do, and its chip is marked.
 - The card's limits come from a seat on this device (any seat reads the same account).
 - **Agent settings** (overflow): Questions from agents, warm-ups on this device, failover order,
   advanced logins, protocol checks, chats I operate on other devices.
