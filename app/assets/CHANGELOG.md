@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.61
+
+- Covey no longer sends a 5-hour warm-up to an account with no quota left in any of its windows (5-hour, week or month), and its warm-up button is hidden until the limit resets. Warm-ups stay switched on for after the reset.
+- Accounts with no quota left sort to the bottom and show dimmed in Agents, the Limits panel and New chat. Antigravity's other-model windows do not count.
+
 ## 0.2.60
 
 - Search in Projects and in Agents: type part of a folder, chat, agent or account name to narrow the list.

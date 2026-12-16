@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.61
+
+- **No warm-up for an account with no quota left** (5-hour, week or month); such accounts **sort last and show dimmed** in Agents, Limits and New chat.
+
 ## What's new in 0.2.60
 
 - **Search** in Projects and Agents; **compact Agents cards** with warm-up and alert switches behind the tune button.
