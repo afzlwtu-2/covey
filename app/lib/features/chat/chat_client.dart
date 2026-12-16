@@ -10,6 +10,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../device_kind.dart' show isServerAgent;
+
 /// Whether the owner is at this device's Covey: its window is in front and was touched or
 /// typed in within [idleAfter]. Chat requests carry it as active=1/0, so a chat open here only
 /// counts as watched while someone is looking, and the agent tells this device alone (not the
@@ -1628,9 +1630,20 @@ class ChatThread extends ChangeNotifier {
 
 /// A device whose chats are shown: this one ([id] null) or a paired device.
 class ChatHost {
-  const ChatHost(this.id, this.name);
+  const ChatHost(this.id, this.name, {this.serverAgent = false});
+
+  /// A paired device from its `peers` entry.
+  factory ChatHost.peer(Map p) => ChatHost(
+    '${p['id']}',
+    '${p['name'] ?? p['id']}',
+    serverAgent: isServerAgent(p),
+  );
+
   final String? id;
   final String name;
+
+  /// The device is a Server Agent (no UI, may relay); pickers label it so.
+  final bool serverAgent;
 
   @override
   bool operator ==(Object other) => other is ChatHost && other.id == id;

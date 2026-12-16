@@ -188,10 +188,12 @@ token unregistered. A dial to a device with no connection but a token triggers o
 dialer and target per 30 s, 200 per target per day) and waits up to 20 s for the device to
 connect. The push carries only `{"w":"1","n":nonce}`.
 
-### Covey server (headless install that relays)
+### Server Agent (headless agent that can relay)
 
-A Covey server is a ghost install (agent only, no app) that holds agent seats for the owner's
-devices and never runs agents, warm-ups or limit reads (`role: cloud`). On the server itself:
+A Server Agent is a ghost install (agent only, no app): a full Covey agent that the owner's
+devices pair with and list as "Server Agent". Terminal, files, Projects and Agents work on it;
+its 5-hour warm-ups stay off until the owner turns them on per account (`role: cloud` in its
+agent-chat settings, kept from the earlier hold-only server). On the server itself:
 
 ```
 covey-core --state ~/.local/share/covey server setup --relay dxb --fleet OWNER_DEVICE_ID \
@@ -199,21 +201,25 @@ covey-core --state ~/.local/share/covey server setup --relay dxb --fleet OWNER_D
 covey-core --state ~/.local/share/covey server status | off | relay off
 ```
 
-`server setup` writes `covey-relay.service` running `covey-core relay-serve` with the flags
+`server setup` writes `covey-agent.service` (the agent, port 8731) when no install over SSH
+wrote one, and with `--relay` `covey-relay.service` running `covey-core relay-serve` with the flags
 above, state in `~/.local/state/covey-relay/`, and, when `~/.config/covey-relay/fcm-sa.json`
 and `push-client.json` exist, `covey-push-gateway.service` for wakes. A different earlier unit
 (the Rust relay's) is kept as `covey-relay.service.pre-covey-core-<UTC>` for rollback. From
-the app, Add device → install over SSH → Ghost mode → Covey server → Also relay for my devices
-does the same and adds the relay to the installing device's relays (TCP 4317, opened in the
+the app, Add device → install over SSH → Ghost mode → Server Agent → Also relay for my devices
+does the same, pairs the Server Agent and adds the relay to the installing device's relays (TCP 4317, opened in the
 firewall). The relay tests in `internal/transport/relay` run against the Go relay in process;
 set `COVEY_RELAY_BIN` to test another relay program (for example `relay/target/debug/covey-relay`).
 
-To move an existing relay host (dxb, sin) from the Rust relay to a Covey server, run
+To move an existing relay host (dxb, sin) from the Rust relay to a Server Agent, run
 `scripts/deploy_covey_server.sh ubuntu@dubai dxb` from the laptop: the server builds the
 committed tree with its own Go and gcc (covey-core needs cgo for SQLite, so a `CGO_ENABLED=0`
 cross-build fails at `init`), installs it with a `covey-core.pre-server-<UTC>` backup, runs
-`server setup` and waits for this laptop to reconnect. `--rollback ubuntu@dubai` restores the
-previous units. dxb runs the Go relay since 2026-12-16; sin stays on Rust as the fallback.
+`server setup`, restarts an existing `covey-agent.service` on the new binary, links
+`~/.local/share/covey/bin/covey-core` so a later install over SSH reuses this build, and waits
+for this laptop to reconnect. It does not pair: pair afterwards from the app (install over SSH
+→ Ghost mode → Server Agent, relay off). `--rollback ubuntu@dubai` restores the previous relay
+units and removes an agent service the deploy created. dxb runs the Go relay since 2026-12-16; sin stays on Rust as the fallback.
 
 ## Adding relays and enrolling devices
 

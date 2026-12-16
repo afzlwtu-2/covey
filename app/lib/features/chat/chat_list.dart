@@ -458,7 +458,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (p['status'] == 'paired' &&
           p['id'] != widget.selfId &&
           !_hidden.contains('${p['id']}'))
-        ChatHost('${p['id']}', '${p['name'] ?? p['id']}'),
+        ChatHost.peer(p),
   ];
 
   String _hostName(String? id) {

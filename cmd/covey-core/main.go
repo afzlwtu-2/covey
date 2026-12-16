@@ -138,11 +138,12 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 	if err == nil {
 		c.recordConnectLink(id, v)
 		if authenticate && c.verifiedDevice.ID == id {
-			os := ""
+			os, kind := "", ""
 			if c.verifiedDevice.Capabilities != nil {
-				os = c.verifiedDevice.Capabilities.OS
+				os, kind = c.verifiedDevice.Capabilities.OS, c.verifiedDevice.Capabilities.Kind
 			}
 			c.state.RecordPeerContact(id, v.Transport, os, time.Now())
+			c.state.RecordPeerKind(id, kind)
 		}
 	}
 	return cl, v, err
@@ -1253,6 +1254,8 @@ func run() error {
 			SSHTarget      string   `json:"ssh_target,omitempty"`
 			Tags           []string `json:"tags,omitempty"`
 			IntroducedBy   string   `json:"introduced_by,omitempty"`
+			// Kind is the device kind the peer last reported (protocol.DeviceKindServer).
+			Kind string `json:"kind,omitempty"`
 		}
 		summaries := make([]peerSummary, 0, len(peers))
 		for _, peer := range peers {
@@ -1270,6 +1273,7 @@ func run() error {
 				summary.Tags = tags
 			}
 			summary.IntroducedBy = s.IntroducedBy(context.Background(), peer.ID)
+			summary.Kind = s.PeerKind(peer.ID)
 			if peer.Status == "paired" {
 				if profile, err := s.PeerSSH(peer.ID, nil); err == nil && profile.Host != "" {
 					port := profile.Port
@@ -1710,7 +1714,7 @@ func run() error {
 			}
 		}
 		if res.RelayHost != "" {
-			// The new Covey server relays for this device's devices: add it to this device's
+			// The new Server Agent relays for this device's devices: add it to this device's
 			// relays (the relay may take a moment to start) and push the policy.
 			var addErr error
 			for i := 0; i < 10; i++ {

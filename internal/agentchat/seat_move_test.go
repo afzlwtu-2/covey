@@ -1,4 +1,4 @@
-// Tests for moving seats between devices: a move that completes, is refused, is interrupted and retried or cancelled; a borrower keeping a seat or handing it to a third device; and a cloud holder lending every seat it keeps.
+// Tests for moving seats between devices: a move that completes, is refused, is interrupted and retried or cancelled; a borrower keeping a seat or handing it to a third device; and a server agent lending every seat it keeps.
 package agentchat
 
 import (
@@ -204,9 +204,9 @@ func TestBorrowerKeepsOrHandsSeatToThirdDevice(t *testing.T) {
 		t.Fatal("the borrower kept a copy")
 	}
 
-	// dubai is a cloud holder: it lends every seat it keeps without a Lend setting.
+	// dubai is a server agent: it lends every seat it keeps without a Lend setting.
 	ds := dubai.Settings()
-	ds.Role = RoleCloud
+	ds.Role = RoleServer
 	if err := dubai.SaveSettings(ds); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestBorrowerKeepsOrHandsSeatToThirdDevice(t *testing.T) {
 		t.Fatalf("keep: %q %v", name, err)
 	}
 	if dubai.isCoveySignin("codex", "gymfi-2") {
-		t.Fatal("cloud holder kept a seat its borrower kept")
+		t.Fatal("the server agent kept a seat its borrower kept")
 	}
 	if _, err := os.Stat(poco.heldBorrowDir(heldBorrow{Borrow: Borrow{Provider: "codex", Local: b2.Local}})); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the borrowed copy's folder was left behind")

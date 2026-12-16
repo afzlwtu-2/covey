@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A Covey server is now a **Server Agent**: a full Covey agent with no screen. Once paired it appears in Devices as Server Agent, and the terminal, file transfers, Projects and Agents (accounts, seats and chats running there) work on it as on any device. Its 5-hour warm-ups stay off until you turn them on for an account. Add device → install over SSH → Ghost mode → Server Agent, with Also relay for my devices as before.
+- Device pickers in Projects and Agents mark a Server Agent with a server icon.
+
 ## 0.2.59
 
 - Android uses less battery on busy Wi-Fi: Covey listens for other devices on the network only for a few seconds while it looks for them, instead of for as long as a command or transfer runs.

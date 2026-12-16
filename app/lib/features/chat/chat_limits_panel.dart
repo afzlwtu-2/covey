@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart' show CoreBridge;
 import '../../core/ui_helpers.dart' show showCoveyPrompt;
+import '../device_kind.dart' show serverAgentIcon, serverAgentLabel;
 import 'accounts_screen.dart' show SigninNeeded, showSigninDialog;
 import 'agents_style.dart';
 import 'chat_client.dart' show ChatClient, ChatHost;
@@ -470,10 +471,14 @@ class HostChipStrip extends StatelessWidget {
           key: keyPrefix == null
               ? null
               : ValueKey('$keyPrefix-${h.id ?? 'local'}'),
-          tooltip: tooltipFor?.call(h, errors[h.id]),
+          tooltip:
+              tooltipFor?.call(h, errors[h.id]) ??
+              (h.serverAgent ? serverAgentLabel : null),
           label: Text(h.name),
           avatar: errors.containsKey(h.id)
               ? Icon(Icons.cloud_off, size: 14, color: p.warning)
+              : h.serverAgent
+              ? Icon(serverAgentIcon, size: 14, semanticLabel: serverAgentLabel)
               : null,
           selected: h.id == selectedHostId,
           onSelected: (_) => onSelect(h),
@@ -1289,8 +1294,7 @@ List<Map<String, dynamic>> mergeSeatQuotas(List<Map<String, dynamic>> quotas) {
         groups[k]!.first
       else
         {
-          ...(groups[k]!.toList()
-                ..sort((a, b) => score(b).compareTo(score(a))))
+          ...(groups[k]!.toList()..sort((a, b) => score(b).compareTo(score(a))))
               .first,
           'seat_count': groups[k]!
               .where((q) => q['signin'] != true && q['seat'] != 0)

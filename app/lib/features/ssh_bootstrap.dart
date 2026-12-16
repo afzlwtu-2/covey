@@ -90,8 +90,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   /// Ghost mode: agent only, every access for this device, all owner relays.
   bool _ghost = false;
 
-  /// A ghost install as a Covey server: it only holds agent seats (no agents, warm-ups or
-  /// limit reads) and can relay for the owner's devices.
+  /// A ghost install as a Server Agent: a full Covey agent without a UI (terminal, files,
+  /// projects and agents all work) whose 5-hour warm-ups stay off until turned on per account,
+  /// and which can relay for the owner's devices.
   bool _server = false;
   bool _serverRelay = false;
   final relayNameCtrl = TextEditingController();
@@ -286,7 +287,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     return ok ? label.toLowerCase() : 'relay';
   }
 
-  /// Covey server choices under Ghost mode.
+  /// Server Agent choices under Ghost mode.
   List<Widget> _serverOptions() => [
     CheckboxListTile(
       key: const ValueKey('ssh-covey-server'),
@@ -298,10 +299,10 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
               _server = v ?? false;
               if (!_server) _serverRelay = false;
             }),
-      title: const Text('Covey server (holds seats only)'),
+      title: const Text('Server Agent'),
       subtitle: const Text(
-        'Lends and takes back agent sign-ins while your other devices are off. '
-        'It never runs agents, warm-ups or limit checks.',
+        'An always-on agent with no screen. Terminal, files, projects and agents work as on '
+        'any device; 5-hour warm-ups stay off until you turn them on.',
       ),
     ),
     if (_server)
@@ -552,7 +553,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 'The agent is available. Pairing or setup could not finish. $message';
           } else if (parsed['server_error'] case final String message) {
             error =
-                'Agent installed. Could not make it a Covey server. $message';
+                'Agent installed. Could not make it a Server Agent. $message';
           } else if (parsed['association_error'] case final String message) {
             error = 'Agent paired. Could not link the SSH account. $message';
           } else if (parsed['relay_error'] case final String message) {

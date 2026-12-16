@@ -102,9 +102,10 @@ func (m *Manager) leases() map[string]Lease {
 }
 
 // lendKeys are the sign-ins this device offers to its other devices: the ones the owner
-// chose, or on a cloud holder every seat it keeps (holding them for others is its job).
+// chose, or on a server agent every seat it keeps (it is always on, so seats parked there
+// stay available; a seat in use there is still refused until its chats stop).
 func (m *Manager) lendKeys(set Settings) []string {
-	if set.Role != RoleCloud {
+	if !set.ServerAgent() {
 		return set.Lend
 	}
 	keys := slices.Clone(set.Lend)

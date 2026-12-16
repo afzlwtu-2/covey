@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-16 · Unreleased · Server Agent replaces the hold-only Covey server (code only, not deployed).**
+
+- Owner decision 2026-12-16: a Server Agent is a full agent without a UI that may relay. `internal/agentchat`: the role (stored `"cloud"`, `"server"` accepted) no longer refuses chats, limit reads or seat sign-ins; account warm-ups default off there (`Settings.accountWarmupDefault`), the global switch and protocol checks behave as on any computer, and it still lends every seat it keeps. `/v1/device` reports `capabilities.kind: "server"`; callers keep it (`storage.RecordPeerKind`) and return it in `peers` and `peer-status`. `covey-core server setup` writes `covey-agent.service` when missing; `scripts/deploy_covey_server.sh` restarts an existing agent, links `~/.local/share/covey/bin/covey-core` and its rollback removes an agent service it created.
+- App: Devices list shows "Server Agent" with `Icons.dns_outlined`; `HostChipStrip` marks Server Agents; the SSH install option is "Server Agent"; Wiki updated.
+- Evidence: Go tests `TestServerAgentIsAFullAgentWithWarmupsOff`, `TestServerSetupWritesTheAgentUnitOnlyWhenMissing`, `TestServerAgentUnitRunsTheFullAgent`, `TestPeerKindFollowsTheDevicesAnswer`; Flutter `server_agent_test.dart` and two `widget_test.dart` cases. Not exercised: a real deploy, pairing dxb or sin, Agent SSH/files/projects against a Server Agent, and the portrait Waydroid check of the changed screens.
+
 **2026-12-16T10:45Z · 0.2.58 · A chat scrolled up holds still while the agent writes.**
 
 - Fix `9abf786`, release `4854f4c`. Not pushed or tagged. The reversed timeline's newest turn grew line by line and pushed the text above it up; `ReadingAnchor` (scroll physics `adjustPositionForNewDimensions`) moves the position by that growth in the same layout when the owner is more than 24 px from the bottom. `keep_reading_place_test.dart` reproduces the shake (failed at 37 px per line with a plain `correctBy`, passes now) and checks following at the bottom; the chat widget tests pass. Not checked live on Waydroid or a phone (needs a streaming chat there).

@@ -568,6 +568,9 @@ func runAgent() error {
 		srv.Capabilities = func(ctx context.Context) *protocol.DeviceCapabilities {
 			caps := linkctl.DetectCapabilities(ctx)
 			caps.Battery = platform.Battery(*state)
+			if chatMgr != nil && chatMgr.Settings().ServerAgent() {
+				caps.Kind = protocol.DeviceKindServer
+			}
 			if overlays != nil {
 				refreshRoutes()
 				caps.TailnetEndpoint, caps.WireGuardEndpoints = overlays.endpoints()

@@ -63,8 +63,7 @@ class _AgentsTabState extends State<AgentsTab> {
 
   List<ChatHost> get _hosts => [
     for (final p in widget.peers.whereType<Map>())
-      if (p['status'] == 'paired' && p['id'] != widget.selfId)
-        ChatHost('${p['id']}', '${p['name'] ?? p['id']}'),
+      if (p['status'] == 'paired' && p['id'] != widget.selfId) ChatHost.peer(p),
   ];
 
   @override

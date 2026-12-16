@@ -480,3 +480,30 @@ func TestForgetStaleEndpoints(t *testing.T) {
 		t.Fatalf("records %+v, %v", recs, err)
 	}
 }
+
+// A paired device's reported kind (a server agent) is kept for the Devices list and forgotten
+// when it reports none; an unpaired ID gets no record.
+func TestPeerKindFollowsTheDevicesAnswer(t *testing.T) {
+	t.Parallel()
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	paired, stranger := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	if _, err := s.DB.Exec("INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)", paired, "dubai", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	s.RecordPeerKind(paired, "server")
+	s.RecordPeerKind(stranger, "server")
+	if got := s.PeerKind(paired); got != "server" {
+		t.Fatalf("paired kind %q", got)
+	}
+	if got := s.PeerKind(stranger); got != "" {
+		t.Fatalf("unpaired device recorded as %q", got)
+	}
+	s.RecordPeerKind(paired, "")
+	if got := s.PeerKind(paired); got != "" {
+		t.Fatalf("kind kept after the device reported none: %q", got)
+	}
+}
