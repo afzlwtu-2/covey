@@ -318,7 +318,11 @@ func TestPlanReturnOnOwnerMessage(t *testing.T) {
 	if info.Provider != "claude" {
 		t.Fatalf("every metered agent is full, so the chat starts on the fallback, got %s", info.Provider)
 	}
-	fb, _ := waitFor(t, m, info.ID, "first turn", func(i Info, items []Item) bool { return i.Status == StatusIdle })
+	// The first turn has ended (not just the idle state before it starts), so the quota change
+	// below cannot reach the first message.
+	fb, _ := waitFor(t, m, info.ID, "first turn", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "Done with Bash")
+	})
 	// Without loop mode the work stays put until the owner's next message, which then goes to
 	// the metered agent that has quota again.
 	m.quotaMu.Lock()
