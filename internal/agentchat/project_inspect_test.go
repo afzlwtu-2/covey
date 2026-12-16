@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -333,14 +332,13 @@ func TestProjectCatalogDiscoversAtWorkspacesAndGitignoreProjects(t *testing.T) {
 	for _, it := range items {
 		byRel[it.Relative] = it
 	}
-	if !slices.Contains(workspaces, "@Firmawares") || !slices.Contains(workspaces, "gymfi/@BE") || !slices.Contains(workspaces, "mine") {
-		t.Fatalf("missing expected workspaces: %v", workspaces)
+	// Only @ folders directly in ~/@Projects are workspaces: gymfi/@BE (inside a plain
+	// folder) and mine (a plain folder) are not.
+	if !slices.Equal(workspaces, []string{"@Firmawares"}) {
+		t.Fatalf("workspaces %v, want [@Firmawares]", workspaces)
 	}
-	if len(workspaces) < 2 || (!strings.HasPrefix(path.Base(workspaces[0]), "@") || !strings.HasPrefix(path.Base(workspaces[1]), "@")) {
-		t.Fatalf("expected @ workspaces sorted first, got %v", workspaces)
-	}
-	if !byRel["@Firmawares"].IsWorkspace || !byRel["gymfi/@BE"].IsWorkspace {
-		t.Fatalf("expected @ dirs marked as workspaces: %+v %+v", byRel["@Firmawares"], byRel["gymfi/@BE"])
+	if !byRel["@Firmawares"].IsWorkspace || byRel["gymfi/@BE"].IsWorkspace {
+		t.Fatalf("workspace flags: %+v %+v", byRel["@Firmawares"], byRel["gymfi/@BE"])
 	}
 	if _, ok := byRel["@Firmawares/poco"]; !ok {
 		t.Fatalf("expected child dir inside @Firmawares workspace")
@@ -354,8 +352,11 @@ func TestProjectCatalogDiscoversAtWorkspacesAndGitignoreProjects(t *testing.T) {
 	if !byRel["@Firmawares/vivo"].HasGitignore || byRel["@Firmawares/vivo"].Workspace != "@Firmawares" {
 		t.Fatalf("expected @Firmawares/vivo gitignore project in @Firmawares: %+v", byRel["@Firmawares/vivo"])
 	}
-	if !byRel["gymfi/@BE/Endpoints"].HasGitignore || byRel["gymfi/@BE/Endpoints"].IsSubproject {
-		t.Fatalf("children of @ workspace must be top-level workspace projects, not collapsed subprojects: %+v", byRel["gymfi/@BE/Endpoints"])
+	if !byRel["gymfi/@BE"].HasGitignore || byRel["gymfi/@BE"].Workspace != "" {
+		t.Fatalf("gymfi/@BE is a plain project outside any workspace: %+v", byRel["gymfi/@BE"])
+	}
+	if !byRel["gymfi/@BE/Endpoints"].IsSubproject || byRel["gymfi/@BE/Endpoints"].ParentRelative != "gymfi/@BE" {
+		t.Fatalf("gymfi/@BE/Endpoints is a subproject of gymfi/@BE: %+v", byRel["gymfi/@BE/Endpoints"])
 	}
 	if !byRel["mine/covey"].HasGitignore || byRel["mine/covey"].IsSubproject {
 		t.Fatalf("mine/covey must be primary project: %+v", byRel["mine/covey"])

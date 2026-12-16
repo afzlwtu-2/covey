@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/ui_helpers.dart' show showCoveyPrompt;
+import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart' show HostChipStrip;
@@ -128,7 +129,13 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
 
   String get _target => _sub ?? _workspace ?? '';
 
-  String _short(String path) => '~/$path';
+  /// A picker entry as people say it: ~/@Projects is the Workspace Home, other entries are
+  /// named without their @ (`@Projects/@Firm` → Firm, `@Teresol` → Teresol).
+  String _short(String path) => path == '@Projects'
+      ? 'Workspace Home (~/@Projects)'
+      : workspaceName(
+          path.startsWith('@Projects/') ? path.substring(10) : path,
+        );
 
   Future<void> _addWorkspaceRoot() async {
     final path = await showCoveyPrompt(
@@ -265,7 +272,9 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                         ? null
                         : (v) {
                             if (v == _addRoot) {
-                              setState(() => _wsReset++); // back to the current workspace
+                              setState(
+                                () => _wsReset++,
+                              ); // back to the current workspace
                               unawaited(_addWorkspaceRoot());
                               return;
                             }
@@ -291,7 +300,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                         DropdownMenuItem<String?>(
                           value: s,
                           child: Text(
-                            s.split('/').last,
+                            workspaceName(s.split('/').last),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -318,7 +327,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                 Text(
                   name.isEmpty
                       ? 'Creates a folder with a Git repository, then a new chat in it.'
-                      : 'Creates ${_short('$_target/$name')} with Git.',
+                      : 'Creates ~/$_target/$name with Git.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.muted),

@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
 import 'provider_mark.dart';
 
@@ -421,7 +422,7 @@ class FolderChatTile extends StatelessWidget {
       if (workspaceLabel != null && workspaceLabel!.isNotEmpty && !isQuickChat)
         _StatItem(
           icon: Icons.workspaces_outlined,
-          label: workspaceLabel!,
+          label: workspaceName(workspaceLabel!),
           tooltip: 'Workspace',
           color: (workspaceLabel!.startsWith('@') || workspaceLabel!.contains('/@'))
               ? p.primary

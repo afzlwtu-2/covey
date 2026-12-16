@@ -234,6 +234,13 @@ class _FakeInspectClient extends ChatClient {
         'has_gitignore': true,
       },
       {
+        'name': '@Lab',
+        'relative': '@Firmawares/@Lab',
+        'path': '/home/afzl/@Projects/@Firmawares/@Lab',
+        'workspace': '@Firmawares/@Lab',
+        'is_workspace': true,
+      },
+      {
         'name': 'covey',
         'relative': 'mine/covey',
         'path': '/home/afzl/@Projects/mine/covey',
@@ -250,7 +257,8 @@ class _FakeInspectClient extends ChatClient {
         'parent_relative': 'mine/covey',
       },
     ],
-    'project_workspaces': ['@Firmawares', 'mine'],
+    // An older Covey also sent plain folders and deeper @ folders; neither is a workspace.
+    'project_workspaces': ['@Firmawares', '@Firmawares/@Lab', 'mine', 'gymfi/@BE'],
   };
 
   @override
@@ -470,18 +478,18 @@ void main() {
       expect(find.text('locked-repo'), findsOneWidget);
       expect(find.text('Lent'), findsOneWidget);
 
-      // Filter by @Firmawares workspace chip.
-      await tester.ensureVisible(find.text('@Firmawares'));
+      // Filter by the @Firmawares workspace chip (shown without its @).
+      await tester.ensureVisible(find.text('Firmawares'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('@Firmawares'));
+      await tester.tap(find.text('Firmawares'));
       await tester.pumpAndSettle();
       expect(find.text('vivo-rom'), findsOneWidget);
       expect(find.text('covey'), findsNothing);
 
       // Clear workspace filter and enable Sub-projects chip.
-      await tester.ensureVisible(find.text('@Firmawares'));
+      await tester.ensureVisible(find.text('Firmawares'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('@Firmawares'));
+      await tester.tap(find.text('Firmawares'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Sub-projects'));
       await tester.pumpAndSettle();
@@ -526,10 +534,23 @@ void main() {
       expect(find.text('Borrow from a device'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
-      // @Firmawares appears in the workspace filter strip.
+      // @Firmawares appears in the workspace filter strip, named without its @; the plain
+      // folder mine and gymfi/@BE (inside a plain folder) are not workspaces.
       expect(
         find.byKey(const ValueKey('workspace-chip-@Firmawares')),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('workspace-chip-@Firmawares')),
+          matching: find.text('Firmawares'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('workspace-chip-mine')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('workspace-chip-gymfi/@BE')),
+        findsNothing,
       );
       // covey (which has a chat AND is in ~/@Projects) appears once, not duplicated.
       expect(
@@ -564,8 +585,33 @@ void main() {
         findsNothing,
       );
 
+      // The empty subworkspace @Firmawares/@Lab has a card titled Lab, badged with the
+      // workspace it belongs to, never with its own name.
+      final labChip = find.byKey(const ValueKey('workspace-chip-@Firmawares/@Lab'));
+      await tester.ensureVisible(labChip);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: labChip, matching: find.text('Firmawares/Lab')),
+        findsOneWidget,
+      );
+      await tester.tap(labChip);
+      await tester.pumpAndSettle();
+      final labCard = find.byKey(
+        const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/@Lab'),
+      );
+      expect(labCard, findsOneWidget);
+      expect(
+        find.descendant(of: labCard, matching: find.text('Lab')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: labCard, matching: find.text('Firmawares')),
+        findsOneWidget,
+      );
+      expect(find.text('@Lab'), findsNothing);
+
       // Search: back to all workspaces, then only folders whose path or chats match.
-      await tester.tap(find.byKey(const ValueKey('workspace-chip-@Firmawares')));
+      await tester.tap(labChip);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(

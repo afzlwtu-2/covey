@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'project_inspect_sheet.dart';
@@ -416,7 +417,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     for (final ws in workspaces) ...[
                       const SizedBox(width: 8),
                       ChoiceChip(
-                        label: Text(ws),
+                        label: Text(workspaceName(ws)),
                         selected: _workspaceFilter == ws,
                         onSelected: (sel) => setState(
                           () => _workspaceFilter = sel ? ws : '',

@@ -101,44 +101,38 @@ func (m *Manager) ProjectTargets() []ProjectTarget {
 			continue
 		}
 		out = append(out, ProjectTarget{Path: root, Root: root})
-		var walk func(rel, parent string, depth int)
-		walk = func(rel, parent string, depth int) {
-			if depth > 3 || len(out) > 300 {
-				return
+		// Workspaces are the @ folders directly in ~/@Projects; an added root (~/@Teresol) is
+		// itself a workspace. Subworkspaces are the @ folders directly in a workspace. An @
+		// folder anywhere else (gymfi/@BE) is just a folder.
+		if root == defaultWorkspaceRoot {
+			for _, ws := range atChildren(m.home(), root) {
+				out = append(out, ProjectTarget{Path: ws, Root: root, Parent: root})
+				for _, sub := range atChildren(m.home(), ws) {
+					out = append(out, ProjectTarget{Path: sub, Root: root, Parent: ws})
+				}
 			}
-			entries, err := os.ReadDir(filepath.Join(m.home(), filepath.FromSlash(rel)))
-			if err != nil {
-				return
-			}
-			for _, e := range entries {
-				name := e.Name()
-				if !e.IsDir() || strings.HasPrefix(name, ".") || omitProjectEntry(name, true) {
-					continue
-				}
-				child := path.Join(rel, name)
-				if strings.HasPrefix(name, "@") {
-					out = append(out, ProjectTarget{Path: child, Root: root, Parent: parent})
-					walk(child, child, depth+1)
-					continue
-				}
-				// A plain folder may hold workspaces (gymfi/@BE), but a project does not.
-				if !isProjectDir(filepath.Join(m.home(), filepath.FromSlash(child))) {
-					walk(child, parent, depth+1)
-				}
+		} else {
+			for _, sub := range atChildren(m.home(), root) {
+				out = append(out, ProjectTarget{Path: sub, Root: root, Parent: root})
 			}
 		}
-		walk(root, root, 1)
 	}
 	return out
 }
 
-func isProjectDir(dir string) bool {
-	for _, marker := range []string{".git", ".gitignore", "go.mod", "package.json", "pubspec.yaml", "Cargo.toml", "pyproject.toml"} {
-		if _, err := os.Lstat(filepath.Join(dir, marker)); err == nil {
-			return true
+// atChildren lists the @ folders directly inside home/rel, as home-relative paths.
+func atChildren(home, rel string) []string {
+	entries, err := os.ReadDir(filepath.Join(home, filepath.FromSlash(rel)))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if name := e.Name(); e.IsDir() && strings.HasPrefix(name, "@") && len(name) > 1 {
+			out = append(out, path.Join(rel, name))
 		}
 	}
-	return false
+	return out
 }
 
 // CreateProject makes a new project folder named name in target (a root, workspace or

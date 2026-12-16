@@ -2,6 +2,7 @@
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/new_project_sheet.dart';
+import 'package:covey/core/formatters.dart' show workspaceKey, workspaceName;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,20 +70,20 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('~/@Projects'), findsOneWidget);
+    expect(find.text('Workspace Home (~/@Projects)'), findsOneWidget);
     // No subworkspace picker for a root (its workspaces are in the first list).
     expect(find.text('Subworkspace (optional)'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('new-project-workspace')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('~/@Projects/@Firm').last);
+    await tester.tap(find.text('Firm').last);
     await tester.pumpAndSettle();
     expect(find.text('Subworkspace (optional)'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('new-project-sub-@Projects/@Firm')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('@Sub').last);
+    await tester.tap(find.text('Sub').last);
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -126,7 +127,7 @@ void main() {
       client.calls.any((c) => c.startsWith('PUT /workspace-roots')),
       isTrue,
     );
-    expect(find.text('~/@Teresol'), findsOneWidget);
+    expect(find.text('Teresol'), findsOneWidget);
     // The add entry never stays selected.
     expect(find.text('Add a workspace folder…'), findsNothing);
   });
@@ -185,5 +186,12 @@ void main() {
     expect(rows.first['account'], 'gymfi-2');
     expect(rows.first['seat_count'], 2);
     expect(rows.last['provider'], 'claude');
+  });
+
+  test('workspaces are named without their @ and compared that way', () {
+    expect(workspaceName('@Firm'), 'Firm');
+    expect(workspaceName('@Firm/@Abc'), 'Firm/Abc');
+    expect(workspaceName('Personal'), 'Personal');
+    expect(workspaceKey('@Teresol'), workspaceKey('Teresol'));
   });
 }

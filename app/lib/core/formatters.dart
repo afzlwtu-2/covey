@@ -71,3 +71,13 @@ String pathLeaf(String path) {
   final parts = path.split('/').where((s) => s.isNotEmpty).toList();
   return parts.isEmpty ? path : parts.last;
 }
+
+/// A workspace or subworkspace as people say it: its folders without the @
+/// (`@Firm/@Sub` → `Firm/Sub`).
+String workspaceName(String workspace) => [
+  for (final s in workspace.trim().split('/'))
+    s.length > 1 && s.startsWith('@') ? s.substring(1) : s,
+].join('/');
+
+/// What two workspace names are compared by: `@Teresol` and a saved `Teresol` are one.
+String workspaceKey(String workspace) => workspaceName(workspace).toLowerCase();

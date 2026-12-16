@@ -81,7 +81,8 @@ func (m *Manager) projectList(local bool) []projectItem {
 }
 
 // projectCatalog walks ~/@Projects discovering:
-//   - @-prefixed directories as Workspaces (which may contain many monorepos and directories)
+//   - @ folders directly in ~/@Projects as Workspaces, and @ folders directly in a workspace
+//     as subworkspaces (an @ folder anywhere else is a plain folder)
 //   - directories with .gitignore as borrowable Projects (nested .gitignore dirs under a
 //     project root are tagged is_subproject so monorepos stay uncluttered)
 //   - directories with .git or common language manifests (even without .gitignore yet)
@@ -117,8 +118,9 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 			}
 			return path.Join(prefix, relative)
 		}
-		var walk func(relative string, depth int, activeWS string, wsDepth int, parentProj string)
-		walk = func(relative string, depth int, activeWS string, wsDepth int, parentProj string) {
+		// wsLevel is 1 inside a workspace and 2 inside a subworkspace (0 outside both).
+		var walk func(relative string, depth int, activeWS string, wsDepth, wsLevel int, parentProj string)
+		walk = func(relative string, depth int, activeWS string, wsDepth, wsLevel int, parentProj string) {
 			if depth > 4 || len(result) >= 400 || visited >= 3500 {
 				return
 			}
@@ -133,13 +135,19 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 			}
 			nextWS := activeWS
 			nextWSDepth := wsDepth
+			nextWSLevel := wsLevel
 			nextParent := parentProj
 			emittedSelf := false
 			beforeChildren := len(result)
 			var baseName string
 			if relative != "" {
 				baseName = path.Base(relative)
-				isWs := strings.HasPrefix(baseName, "@")
+				// Workspaces are the @ folders directly in ~/@Projects (an added root is one
+				// itself); subworkspaces are the @ folders directly in a workspace. Any other @
+				// folder (gymfi/@BE) is a plain folder.
+				isAt := strings.HasPrefix(baseName, "@") && len(baseName) > 1
+				isWs := isAt && ((prefix == "" && depth == 1) ||
+					(wsLevel == 1 && depth == wsDepth+1 && parentProj == ""))
 				hasGitignore := false
 				hasGit := false
 				hasManifest := false
@@ -165,9 +173,8 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 					addWS(ws)
 					nextWS = ws
 					nextWSDepth = depth
+					nextWSLevel = wsLevel + 1
 					nextParent = ""
-				} else if ws == "" && strings.Contains(relative, "/") {
-					ws = strings.SplitN(relative, "/", 2)[0]
 				}
 
 				isProject := hasGitignore || hasGit || hasManifest
@@ -215,7 +222,7 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 				if relative != "" {
 					childRel = relative + "/" + name
 				}
-				walk(childRel, depth+1, nextWS, nextWSDepth, nextParent)
+				walk(childRel, depth+1, nextWS, nextWSDepth, nextWSLevel, nextParent)
 			}
 			// Top-level plain folders inside ~/@Projects with no nested projects/workspaces are
 			// still surfaced as directories so nothing in ~/@Projects disappears silently.
@@ -240,10 +247,10 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 		}
 		if info, err := os.Lstat(base); err == nil && info.IsDir() {
 			if prefix == "" {
-				walk("", 0, "", -1, "")
+				walk("", 0, "", -1, 0, "")
 			} else {
 				addWS(prefix)
-				walk("", 0, prefix, 0, "")
+				walk("", 0, prefix, 0, 1, "")
 			}
 		}
 	}

@@ -9,7 +9,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/formatters.dart' show pathLeaf;
+import '../../core/formatters.dart' show pathLeaf, workspaceKey, workspaceName;
 import '../../core/ui_helpers.dart' show showCoveyNotice;
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
@@ -281,25 +281,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     void add(String raw) {
       final w = raw.trim();
       if (w.isEmpty) return;
-      if (seen.add(w.toLowerCase())) out.add(w);
+      // `@Teresol` (a folder) and a saved `Teresol` are one workspace.
+      if (seen.add(workspaceKey(w))) out.add(w);
     }
 
-    // Surface @-prefixed workspaces from ~/@Projects first so monorepo/workspace groups
-    // like @Firmawares or gymfi/@BE are immediately reachable in the strip.
-    final nonAtProjectWorkspaces = <String>[];
+    // Folder workspaces first: the @ folders directly in ~/@Projects (or an added root such
+    // as ~/@Teresol) and their @ subworkspaces. An older Covey also sent plain folders and
+    // deeper @ folders (gymfi/@BE); those are not workspaces.
     for (final entry in _overviews.entries) {
       if (_filter != null && entry.key != _filter) continue;
       final raw = entry.value['project_workspaces'];
       if (raw is! List) continue;
       for (final item in raw) {
         final w = '$item'.trim();
-        if (w.isEmpty) continue;
-        final base = w.split('/').last;
-        if (base.startsWith('@')) {
-          add(w);
-        } else {
-          nonAtProjectWorkspaces.add(w);
-        }
+        final parts = w.split('/');
+        if (parts.length <= 2 && parts.every((s) => s.startsWith('@'))) add(w);
       }
     }
 
@@ -312,9 +308,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       for (final w in _defaultWorkspaces) {
         add(w);
       }
-    }
-    for (final w in nonAtProjectWorkspaces) {
-      add(w);
     }
     for (final e in _overviews.values) {
       for (final s in (e['sessions'] as List?) ?? const []) {
@@ -343,13 +336,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return null;
   }
 
-  bool _projectMatchesWorkspace(Map<String, dynamic> item, String targetLower) {
-    final ws = '${item['workspace'] ?? ''}'.trim().toLowerCase();
-    if (ws == targetLower) return true;
-    final rel = '${item['relative'] ?? ''}'.trim().toLowerCase();
+  bool _projectMatchesWorkspace(Map<String, dynamic> item, String target) {
+    final targetLower = workspaceKey(target);
+    final ws = workspaceKey('${item['workspace'] ?? ''}');
+    // A workspace holds its subworkspaces' projects too.
+    if (ws == targetLower || ws.startsWith('$targetLower/')) return true;
+    final rel = workspaceKey('${item['relative'] ?? ''}');
     if (rel == targetLower || rel.startsWith('$targetLower/')) return true;
-    final path = '${item['path'] ?? ''}'.toLowerCase().replaceAll('\\', '/');
-    final parts = path.split('/');
+    final path = '${item['path'] ?? ''}'.replaceAll('\\', '/');
+    final parts = path.split('/').map(workspaceKey).toList();
     if (targetLower != 'personal' && parts.any((p) => p == targetLower)) {
       return true;
     }
@@ -367,10 +362,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (catWs.isNotEmpty) return catWs;
     }
     final ws = _workspaces;
-    final cwd = '${c.info['cwd'] ?? ''}'.toLowerCase().replaceAll('\\', '/');
-    final parts = cwd.split('/');
+    final cwd = '${c.info['cwd'] ?? ''}'.replaceAll('\\', '/');
+    final parts = cwd.split('/').map(workspaceKey).toList();
     for (final w in ws) {
-      final wl = w.toLowerCase();
+      final wl = workspaceKey(w);
       if (wl == 'personal') continue;
       if (parts.any((p) => p == wl || p.contains(wl))) return w;
     }
@@ -852,10 +847,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     out.sort((a, b) => b.updated.compareTo(a.updated));
     final folded = foldHandoffs(out);
     if (_workspace == null) return folded;
-    final target = _workspace!.toLowerCase();
+    final target = workspaceKey(_workspace!);
     return [
       for (final c in folded)
-        if (_chatWorkspace(c).toLowerCase() == target) c,
+        if (workspaceKey(_chatWorkspace(c)) == target) c,
     ];
   }
 
@@ -884,10 +879,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
     out.sort((a, b) => b.updated.compareTo(a.updated));
     if (_workspace == null) return out;
-    final target = _workspace!.toLowerCase();
+    final target = workspaceKey(_workspace!);
     return [
       for (final c in out)
-        if (_chatWorkspace(c).toLowerCase() == target) c,
+        if (workspaceKey(_chatWorkspace(c)) == target) c,
     ];
   }
 
@@ -1289,7 +1284,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           : '${c.host.id}|$cwd';
       groups.putIfAbsent(key, () => []).add(c);
     }
-    final activeWorkspace = _workspace?.toLowerCase();
+    final activeWorkspace = _workspace;
     // Include active borrowed/lent project folders even before any chat is started in them.
     for (final h in _hosts) {
       if (_filter != null && _filter != h.id) continue;
@@ -1811,7 +1806,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               key: const ValueKey('chat-row-workspace'),
               leading: const Icon(Icons.workspaces_outlined),
               title: const Text('Move to workspace…'),
-              subtitle: Text(_chatWorkspace(c)),
+              subtitle: Text(workspaceName(_chatWorkspace(c))),
               onTap: () => Navigator.pop(s, 'workspace'),
             ),
             ListTile(
@@ -1888,8 +1883,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final target = await showMoveToNamedGroupSheet(
       context,
       title: 'Move chat to workspace',
-      current: _chatWorkspace(c),
-      groups: _workspaces,
+      current: workspaceName(_chatWorkspace(c)),
+      groups: [for (final w in _workspaces) workspaceName(w)],
       pickKeyPrefix: 'workspace-pick-',
       newKey: const ValueKey('workspace-pick-new'),
       newLabel: 'New workspace…',
@@ -1936,6 +1931,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         allKey: const ValueKey('workspace-chip-all'),
         addKey: const ValueKey('workspace-chip-add'),
         itemKeyPrefix: 'workspace-chip-',
+        labelOf: workspaceName,
         height: 40,
       );
 
@@ -2554,11 +2550,18 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         : (catalog != null && '${catalog['lent_to'] ?? ''}'.isNotEmpty
               ? '${catalog['lent_to']}'
               : null);
-    final rawWs = '${catalog?['workspace'] ?? ''}'.trim();
+    final isWs = catalog?['is_workspace'] == true;
+    var rawWs = '${catalog?['workspace'] ?? ''}'.trim();
+    // A workspace card is titled with its own name; its badge names only
+    // the workspace it belongs to (Firm on the Firm/Abc card).
+    if (isWs) {
+      final cut = rawWs.lastIndexOf('/');
+      rawWs = cut > 0 ? rawWs.substring(0, cut) : '';
+    }
     final showWs =
         rawWs.isNotEmpty &&
         (_workspace == null ||
-            rawWs.toLowerCase() != _workspace!.toLowerCase());
+            workspaceKey(rawWs) != workspaceKey(_workspace!));
     final now = DateTime.now();
     final summary = FolderChatSummary.fromChats([
       for (final c in chats) c.info,
@@ -2575,11 +2578,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       tileKey: ValueKey('project-$key'),
       openListKey: ValueKey('project-list-$key'),
       inspectKey: ValueKey('project-inspect-$key'),
-      folderName: name,
+      folderName: isWs ? workspaceName(name) : name,
       fullPath: cwd,
       hostName: hostLabel,
       workspaceLabel: showWs ? rawWs : null,
-      isWorkspace: catalog?['is_workspace'] == true,
+      isWorkspace: isWs,
       summary: summary,
       now: now,
       isCurrentFolder: key == _currentFolderKey,

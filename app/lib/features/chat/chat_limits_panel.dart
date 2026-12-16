@@ -339,6 +339,7 @@ class WorkspaceChipStrip extends StatelessWidget {
     this.itemKeyPrefix = 'group-',
     this.height = 36,
     this.wrap = false,
+    this.labelOf,
   });
 
   final List<String> items;
@@ -355,6 +356,9 @@ class WorkspaceChipStrip extends StatelessWidget {
   /// Wraps chips onto multiple lines instead of using a horizontal scrollable strip.
   final bool wrap;
 
+  /// The chip text for an item (the item itself when null).
+  final String Function(String item)? labelOf;
+
   @override
   Widget build(BuildContext context) {
     final chips = <Widget>[
@@ -370,7 +374,7 @@ class WorkspaceChipStrip extends StatelessWidget {
       for (final g in items)
         ChoiceChip(
           key: ValueKey('$itemKeyPrefix$g'),
-          label: Text(g),
+          label: Text(labelOf?.call(g) ?? g),
           selected: selected?.toLowerCase() == g.toLowerCase(),
           visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -12,7 +12,7 @@ import (
 func newProjectsHome(t *testing.T) (*Manager, string) {
 	t.Helper()
 	home := t.TempDir()
-	for _, d := range []string{"@Projects/@Firm/@Sub", "@Projects/mine/app/.git", "@Projects/gymfi/@BE", "@Teresol/uc/@Designer", "@Teresol/camunda"} {
+	for _, d := range []string{"@Projects/@Firm/@Sub/@Deep", "@Projects/@Firm/app/@Inner", "@Projects/mine/app/.git", "@Projects/gymfi/@BE", "@Teresol/@Ops", "@Teresol/uc/@Designer", "@Teresol/camunda"} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -32,13 +32,10 @@ func targetPaths(m *Manager) []string {
 func TestProjectTargetsAndAddedRoots(t *testing.T) {
 	m, home := newProjectsHome(t)
 	got := targetPaths(m)
-	for _, want := range []string{"@Projects<", "@Projects/@Firm<@Projects", "@Projects/@Firm/@Sub<@Projects/@Firm", "@Projects/gymfi/@BE<@Projects"} {
-		if !slices.Contains(got, want) {
-			t.Errorf("missing %s in %v", want, got)
-		}
-	}
-	if slices.ContainsFunc(got, func(s string) bool { return filepath.Base(s) == "app<@Projects" }) {
-		t.Errorf("a project is not a workspace: %v", got)
+	// Workspaces sit directly in ~/@Projects, subworkspaces directly in a workspace; any
+	// other @ folder (in a plain folder, a project or a subworkspace) is just a folder.
+	if want := []string{"@Projects<", "@Projects/@Firm<@Projects", "@Projects/@Firm/@Sub<@Projects/@Firm"}; !slices.Equal(got, want) {
+		t.Errorf("targets %v, want %v", got, want)
 	}
 	for _, bad := range []string{"/etc", "~/.ssh", "~", "../x", "~/@Missing"} {
 		if _, err := m.SaveWorkspaceRoots([]string{bad}); err == nil {
@@ -50,10 +47,9 @@ func TestProjectTargetsAndAddedRoots(t *testing.T) {
 		t.Fatalf("roots %v, %v", roots, err)
 	}
 	got = targetPaths(m)
-	for _, want := range []string{"@Teresol<", "@Teresol/uc/@Designer<@Teresol"} {
-		if !slices.Contains(got, want) {
-			t.Errorf("missing %s in %v", want, got)
-		}
+	// An added root is a workspace: its @ folders are subworkspaces; uc/@Designer is not.
+	if want := []string{"@Projects<", "@Projects/@Firm<@Projects", "@Projects/@Firm/@Sub<@Projects/@Firm", "@Teresol<", "@Teresol/@Ops<@Teresol"}; !slices.Equal(got, want) {
+		t.Errorf("targets %v, want %v", got, want)
 	}
 }
 
@@ -93,7 +89,9 @@ func TestCatalogListsAnAddedRootsProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, ws := m.projectCatalog(false)
-	if !slices.Contains(ws, "@Teresol") || !slices.Contains(ws, "@Teresol/uc/@Designer") || !slices.Contains(ws, "@Firm") {
+	// Workspaces and subworkspaces only: uc/@Designer and app/@Inner are plain folders, and
+	// @Firm/@Sub/@Deep (inside a subworkspace) is too.
+	if !slices.Equal(ws, []string{"@Firm", "@Firm/@Sub", "@Teresol", "@Teresol/@Ops"}) {
 		t.Fatalf("workspaces %v", ws)
 	}
 	found := false
@@ -110,6 +108,19 @@ func TestCatalogListsAnAddedRootsProjects(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("camunda missing from %+v", items)
+	}
+	// A subworkspace is listed as a workspace item of its own, with itself as its workspace.
+	sub := false
+	for _, it := range items {
+		if it.Relative == "@Firm/@Sub" {
+			sub = it.IsWorkspace && it.Workspace == "@Firm/@Sub"
+		}
+		if it.Relative == "@Firm/@Sub/@Deep" && it.IsWorkspace {
+			t.Fatalf("@Deep is a plain folder: %+v", it)
+		}
+	}
+	if !sub {
+		t.Fatalf("@Firm/@Sub missing or not a workspace in %+v", items)
 	}
 }
 
