@@ -36,8 +36,7 @@ type Account struct {
 	WarmupError   string `json:"warmup_error,omitempty"`  // the last warm-up's failure
 	Covey         bool   `json:"covey,omitempty"`         // a sign-in Covey holds (it can sign it out)
 	CanTerminal   bool   `json:"can_terminal,omitempty"`  // it can be made the terminal's sign-in
-	Lendable      bool   `json:"lendable,omitempty"`      // it can be lent to paired devices
-	Lent          bool   `json:"lent,omitempty"`          // the owner lends it
+	Lendable      bool   `json:"lendable,omitempty"`      // a paired device may borrow it (any signed-in seat)
 	LentTo        string `json:"lent_to,omitempty"`       // the device holding it now
 	BorrowedFrom  string `json:"borrowed_from,omitempty"` // the device it is borrowed from
 	HoldState     string `json:"hold_state,omitempty"`    // pending, borrowed, returning or lent
@@ -110,8 +109,6 @@ type Settings struct {
 	SmokeChecks *bool `json:"smoke_checks,omitempty"`
 	// Warmups switches every warm-up ping off at once (each account also has its own switch).
 	Warmups *bool `json:"warmups,omitempty"`
-	// Lend are the sign-ins (agent/name) this device lends to its paired devices, one at a time.
-	Lend []string `json:"lend,omitempty"`
 	// Borrow are sign-ins this device borrows from paired devices.
 	Borrow []Borrow `json:"borrow,omitempty"`
 	// Loop holds the loop settings new chats start with.
@@ -534,7 +531,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			heldByName[b.Local] = b
 		}
 		// The default sign-in is left out when it repeats a listed one or holds none.
-		if m.lentTo(p.ID, "") == "" && !slices.Contains(set.Lend, leaseKey(p.ID, "")) && m.hideDefault(p.ID, names[1:]) {
+		if m.lentTo(p.ID, "") == "" && m.hideDefault(p.ID, names[1:]) {
 			if same := m.defaultSignin(p.ID).same; same != "" && term[loginFamily(p.ID)] == "" && p.ID != "agy" {
 				term[loginFamily(p.ID)] = same // the terminal runs that account
 			}
@@ -550,8 +547,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
 			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {
-				a.Lendable = true
-				a.Lent = slices.Contains(set.Lend, leaseKey(p.ID, n))
+				a.Lendable = !m.signedOut(p.ID, n) // every signed-in seat (no lend switch)
 				a.LentTo = m.lentTo(p.ID, n)
 				if m.leases()[leaseKey(p.ID, n)].Persistent {
 					a.HoldState = "lent"

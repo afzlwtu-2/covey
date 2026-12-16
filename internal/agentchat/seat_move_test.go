@@ -57,9 +57,6 @@ func TestMoveSeatToAnotherDevice(t *testing.T) {
 	if err := laptop.setSeat("claude", "ch-2", seatMeta{Account: "ch"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := laptop.SaveSettings(Settings{Lend: []string{"claude/ch-2"}}); err != nil {
-		t.Fatal(err)
-	}
 	id := laptop.seatMetas()["claude/ch-2"].ID
 
 	// The receiver is unreachable: the seat stays parked here (unusable) and waits.
@@ -79,15 +76,18 @@ func TestMoveSeatToAnotherDevice(t *testing.T) {
 	if laptop.isCoveySignin("claude", "ch-2") || len(laptop.pendingMoves()) != 0 {
 		t.Fatal("the giver kept the moved seat")
 	}
-	if slices.Contains(laptop.Settings().Lend, "claude/ch-2") {
+	offers := func(m *Manager, name string) bool {
+		return slices.ContainsFunc(m.Lendables(), func(l Lendable) bool { return l.Provider == "claude" && l.Name == name })
+	}
+	if offers(laptop, "ch-2") {
 		t.Fatal("the giver still offers the moved seat")
 	}
 	if got := readFile(t, filepath.Join(dubai.signinDir("claude", "ch-2"), ".credentials.json")); got != `{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}` {
 		t.Fatalf("received credentials: %s", got)
 	}
 	meta := dubai.seatMetas()["claude/ch-2"]
-	if meta.Account != "ch" || meta.ID != id || !slices.Contains(dubai.Settings().Lend, "claude/ch-2") {
-		t.Fatalf("received seat: %+v lend %v", meta, dubai.Settings().Lend)
+	if meta.Account != "ch" || meta.ID != id || !offers(dubai, "ch-2") {
+		t.Fatalf("received seat: %+v lendable %v", meta, dubai.Lendables())
 	}
 }
 
@@ -173,9 +173,6 @@ func TestBorrowerKeepsOrHandsSeatToThirdDevice(t *testing.T) {
 		writeFile(t, filepath.Join(laptop.signinDir("codex", n), "auth.json"), `{"tokens":{"access_token":"`+n+`"}}`)
 	}
 	_ = laptop.setSeat("codex", "gymfi-2", seatMeta{Account: "gymfi"})
-	if err := laptop.SaveSettings(Settings{Lend: []string{"codex/gymfi", "codex/gymfi-2"}}); err != nil {
-		t.Fatal(err)
-	}
 
 	// Borrow seat 2: the borrower sees it as a seat of gymfi, and the laptop keeps seat 1.
 	b, err := poco.acquireSignin(ctx, Borrow{Provider: "codex", Name: "gymfi-2", Peer: "laptop"})
@@ -204,7 +201,7 @@ func TestBorrowerKeepsOrHandsSeatToThirdDevice(t *testing.T) {
 		t.Fatal("the borrower kept a copy")
 	}
 
-	// dubai is a cloud holder: it lends every seat it keeps without a Lend setting.
+	// dubai is a cloud holder: it lends every seat it keeps, like every device.
 	ds := dubai.Settings()
 	ds.Role = RoleCloud
 	if err := dubai.SaveSettings(ds); err != nil {

@@ -1,4 +1,4 @@
-// Lending a sign-in between the owner's devices (opt-in, for a device that cannot sign in itself): the lender hands a Claude Code or Codex sign-in to one paired device at a time under a lease, stops using it locally meanwhile, and gets the refreshed credentials back on every renewal and on return — what `ch run` does between two laptops, over Covey's own mTLS links.
+// Lending a sign-in between the owner's devices (any signed-in seat, to any paired device whose access allows agents): the lender hands a Claude Code or Codex sign-in to one paired device at a time under a lease, stops using it locally meanwhile, and gets the refreshed credentials back on every renewal and on return — what `ch run` does between two laptops, over Covey's own mTLS links.
 package agentchat
 
 import (
@@ -101,16 +101,56 @@ func (m *Manager) leases() map[string]Lease {
 	return l
 }
 
-// lendKeys are the sign-ins this device offers to its other devices: the ones the owner
-// chose, or on a cloud holder every seat it keeps (holding them for others is its job).
-func (m *Manager) lendKeys(set Settings) []string {
-	if set.Role != RoleCloud {
-		return set.Lend
+// canLend reports whether this device may lend a sign-in to the owner's paired devices: any
+// signed-in seat it holds (owner, 2026-12-16: no per-seat "Lend to my devices" switch). Who may
+// borrow is decided before the request gets here: the server passes on only paired devices
+// whose access allows agents ("Terminal and commands"). A signed-out sign-in (no credentials,
+// or its last limits read said it must sign in again) is no seat and cannot be lent, and a
+// seat moving to another device is not lent meanwhile.
+func (m *Manager) canLend(provider, name string) bool {
+	if _, moving := m.pendingMoves()[leaseKey(provider, name)]; moving {
+		return false
 	}
-	keys := slices.Clone(set.Lend)
-	for _, p := range movableProviders {
-		for _, n := range m.coveySignins(p) {
-			if k := leaseKey(p, n); !slices.Contains(keys, k) {
+	if !m.canOfferLoan(provider, name) && !(slices.Contains(signinAgents, provider) && m.isCoveySignin(provider, name)) {
+		return false
+	}
+	return !m.signedOut(provider, name)
+}
+
+// signedOut reports whether the last limits read found a sign-in that must sign in again.
+func (m *Manager) signedOut(provider, name string) bool {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	q, ok := m.quotas[accountKey(provider, name)]
+	return ok && signInError(q.Error)
+}
+
+// lendKeys are the sign-ins this device can lend now (agent/name, ~default for the default
+// sign-in): its own sign-ins, Covey's, extra logins with their own folder and seats lent out
+// now. The default sign-in is offered only where the Agents tab lists it (not when it
+// repeats another listed sign-in), so one token is never offered twice.
+func (m *Manager) lendKeys() []string {
+	set := m.Settings()
+	leases := m.leases()
+	var keys []string
+	for _, p := range loanProviders {
+		names := slices.Clone(m.coveySignins(p))
+		for _, l := range m.logins(set) {
+			if l.Provider == p && !slices.Contains(names, l.Name) {
+				names = append(names, l.Name)
+			}
+		}
+		for key, l := range leases {
+			if family, name, ok := strings.Cut(key, "/"); ok && family == p && l.Persistent &&
+				name != defaultLoanProfile && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+		if leases[leaseKey(p, "")].active() || !m.hideDefault(p, names) {
+			names = append([]string{""}, names...)
+		}
+		for _, n := range names {
+			if k := leaseKey(p, n); !slices.Contains(keys, k) && m.canLend(p, n) {
 				keys = append(keys, k)
 			}
 		}
@@ -131,19 +171,10 @@ func (m *Manager) lentTo(provider, name string) string {
 
 // Lendables lists the sign-ins this device lends and who holds each.
 func (m *Manager) Lendables() []Lendable {
-	set := m.Settings()
-	set.Lend = m.lendKeys(set)
 	out := []Lendable{}
-	for _, k := range set.Lend {
+	for _, k := range m.lendKeys() {
 		provider, name, _ := strings.Cut(k, "/")
-		account := name
-		if name == defaultLoanProfile {
-			account = ""
-		}
-		// Legacy timed borrowing remains available for previously saved offers.
-		if m.canOfferLoan(provider, account) || slices.Contains(signinAgents, provider) && m.isCoveySignin(provider, account) {
-			out = append(out, Lendable{Provider: provider, Name: name, Label: borrowLabel(name), LentTo: m.lentTo(provider, name), CanHold: true})
-		}
+		out = append(out, Lendable{Provider: provider, Name: name, Label: borrowLabel(name), LentTo: m.lentTo(provider, name), CanHold: true})
 	}
 	return out
 }
@@ -160,7 +191,8 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if !slices.Contains(signinAgents, provider) {
 		return LendReply{}, fmt.Errorf("%w: use explicit checkout and return for this agent", ErrBadRequest)
 	}
-	if !slices.Contains(m.Settings().Lend, key) || !m.isCoveySignin(provider, name) {
+	// A new loan needs a signed-in seat; a running one renews and returns while its files last.
+	if req.Action == "take" && !m.canLend(provider, name) || !m.isCoveySignin(provider, name) {
 		return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
 	}
 	cred := filepath.Join(m.signinDir(provider, name), signinCredential(provider))

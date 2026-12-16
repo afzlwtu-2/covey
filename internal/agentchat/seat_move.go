@@ -19,16 +19,18 @@ var movableProviders = []string{"claude", "codex", "agy"}
 
 // SeatTransfer carries one seat to a device that becomes its holder and home.
 type SeatTransfer struct {
-	Transfer    string           `json:"transfer"` // 16 hex digits, the same on every retry
-	Provider    string           `json:"provider"`
-	Name        string           `json:"name"`              // the sign-in's name on the giver
-	Account     string           `json:"account,omitempty"` // the account it is a seat of
-	SeatID      string           `json:"seat_id,omitempty"`
-	Credential  string           `json:"credential,omitempty"` // the file's format name
-	Credentials []byte           `json:"credentials,omitempty"`
-	Lend        bool             `json:"lend,omitempty"` // the giver lent it to its devices
-	Warmup      map[string]int64 `json:"warmup,omitempty"`
-	Known       *KnownModels     `json:"known,omitempty"`
+	Transfer    string `json:"transfer"` // 16 hex digits, the same on every retry
+	Provider    string `json:"provider"`
+	Name        string `json:"name"`              // the sign-in's name on the giver
+	Account     string `json:"account,omitempty"` // the account it is a seat of
+	SeatID      string `json:"seat_id,omitempty"`
+	Credential  string `json:"credential,omitempty"` // the file's format name
+	Credentials []byte `json:"credentials,omitempty"`
+	// Lend is always true: older receivers then keep the seat lendable (their per-seat lend
+	// list); since 2026-12-16 every signed-in seat is lendable and receivers ignore it.
+	Lend   bool             `json:"lend,omitempty"`
+	Warmup map[string]int64 `json:"warmup,omitempty"`
+	Known  *KnownModels     `json:"known,omitempty"`
 	// Abort asks the receiver to refuse this transfer from now on, or to say it has it.
 	Abort bool `json:"abort,omitempty"`
 }
@@ -148,7 +150,7 @@ func (m *Manager) parkForMove(provider, name, to string) (pendingMove, error) {
 	p := pendingMove{
 		SeatTransfer: SeatTransfer{
 			Transfer: newID(), Provider: provider, Name: name, Account: firstNonEmpty(meta.Account, name),
-			SeatID: firstNonEmpty(meta.ID, newID()), Credential: file, Lend: slices.Contains(m.Settings().Lend, key),
+			SeatID: firstNonEmpty(meta.ID, newID()), Credential: file, Lend: true,
 		},
 		To: to, Started: time.Now().Unix(),
 	}
@@ -219,15 +221,8 @@ func (m *Manager) forgetMovedSeat(key string, p pendingMove) error {
 	return m.storeMove(key, nil)
 }
 
-// dropSeatSettings stops lending a seat that left and clears it as the terminal's sign-in.
+// dropSeatSettings clears a seat that left as the terminal's sign-in.
 func (m *Manager) dropSeatSettings(provider, name string) error {
-	key := leaseKey(provider, name)
-	if s := m.Settings(); slices.Contains(s.Lend, key) {
-		s.Lend = slices.DeleteFunc(s.Lend, func(k string) bool { return k == key })
-		if err := m.SaveSettings(s); err != nil {
-			return err
-		}
-	}
 	if selection := m.terminalChoice(); selection[loginFamily(provider)] == name && name != "" {
 		delete(selection, loginFamily(provider))
 		if err := storeBorrowRecord(m.terminalFile(), selection); err != nil {
@@ -316,12 +311,6 @@ func (m *Manager) ReceiveSeat(peer string, t SeatTransfer) (SeatReceipt, error) 
 	}
 	if err := m.setSeat(t.Provider, name, seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID}); err != nil {
 		return SeatReceipt{}, err
-	}
-	if t.Lend {
-		if s := m.Settings(); !slices.Contains(s.Lend, leaseKey(t.Provider, name)) {
-			s.Lend = append(s.Lend, leaseKey(t.Provider, name))
-			_ = m.SaveSettings(s)
-		}
 	}
 	m.mergeWarmup(t.Provider, name, t.Warmup)
 	if t.Known != nil {
