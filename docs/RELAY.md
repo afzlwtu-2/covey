@@ -208,6 +208,13 @@ does the same and adds the relay to the installing device's relays (TCP 4317, op
 firewall). The relay tests in `internal/transport/relay` run against the Go relay in process;
 set `COVEY_RELAY_BIN` to test another relay program (for example `relay/target/debug/covey-relay`).
 
+To move an existing relay host (dxb, sin) from the Rust relay to a Covey server, run
+`scripts/deploy_covey_server.sh ubuntu@dubai dxb` from the laptop: the server builds the
+committed tree with its own Go and gcc (covey-core needs cgo for SQLite, so a `CGO_ENABLED=0`
+cross-build fails at `init`), installs it with a `covey-core.pre-server-<UTC>` backup, runs
+`server setup` and waits for this laptop to reconnect. `--rollback ubuntu@dubai` restores the
+previous units. dxb runs the Go relay since 2026-12-16; sin stays on Rust as the fallback.
+
 ## Adding relays and enrolling devices
 
 - **By host or IP.** `covey-core relay add relay-dxb.example.com` (also an IP, `host:port` or a `ws://` URL).

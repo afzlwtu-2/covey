@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Deploys covey-core to a Linux server over SSH and makes it a Covey server that relays (covey-core server setup).
+#
+# Usage: scripts/deploy_covey_server.sh SSH_TARGET RELAY_NAME [FLEET_ID] [LISTEN]
+#   SSH_TARGET  ssh destination, for example ubuntu@dubai
+#   RELAY_NAME  relay name the devices know it by (dxb, sin)
+#   FLEET_ID    owner device ID (default: this laptop's relay fleet)
+#   LISTEN      relay address (default 127.0.0.1:4317, behind Caddy)
+#
+# covey-core needs cgo (SQLite), so the server builds it from the committed tree with its own Go and gcc:
+# only the ~1.3 MB source archive crosses the network. The old binary and units are kept for rollback:
+#   ~/.local/bin/covey-core.pre-server-<UTC>, ~/.config/systemd/user/<unit>.pre-covey-core-<UTC>
+# Rollback: scripts/deploy_covey_server.sh --rollback SSH_TARGET
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+remote() { ssh -o ConnectTimeout=15 "$TARGET" 'bash -s' "$@"; }
+
+if [[ "${1:-}" == "--rollback" ]]; then
+  TARGET=${2:?SSH_TARGET}
+  remote <<'EOF'
+set -euo pipefail
+cd ~/.config/systemd/user
+for unit in covey-relay.service covey-push-gateway.service; do
+  last=$(ls -1 "$unit".pre-covey-core-* 2>/dev/null | sort | tail -1 || true)
+  [[ -n "$last" ]] && cp -p "$last" "$unit" && echo "restored $unit from $last"
+done
+systemctl --user daemon-reload
+systemctl --user restart covey-relay.service covey-push-gateway.service
+systemctl --user is-active covey-relay.service covey-push-gateway.service
+EOF
+  exit 0
+fi
+
+TARGET=${1:?SSH_TARGET}
+NAME=${2:?RELAY_NAME}
+FLEET=${3:-}
+LISTEN=${4:-127.0.0.1:4317}
+if [[ -z "$FLEET" ]]; then
+  FLEET=$(covey relay status | python3 -c 'import json,sys; print(json.load(sys.stdin)["settings"]["fleet"])')
+fi
+[[ "$FLEET" =~ ^[0-9a-f]{64}$ ]] || { echo "fleet must be a 64-hex device ID" >&2; exit 2; }
+[[ "$NAME" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || { echo "relay name: letters, digits, . _ - (max 32)" >&2; exit 2; }
+if [[ -n "$(git status --porcelain -- go.mod go.sum cmd internal protocol)" ]]; then
+  echo "commit the Go changes first: the server builds HEAD" >&2
+  exit 2
+fi
+
+echo "== upload source $(git rev-parse --short HEAD) to $TARGET"
+git archive --format=tar.gz HEAD -- go.mod go.sum cmd internal protocol |
+  ssh -o ConnectTimeout=15 "$TARGET" 'rm -rf ~/.cache/covey-build && mkdir -p ~/.cache/covey-build && tar -xz -C ~/.cache/covey-build'
+
+echo "== build, install and set up"
+remote "$NAME" "$FLEET" "$LISTEN" <<'EOF'
+set -euo pipefail
+NAME=$1 FLEET=$2 LISTEN=$3
+export PATH=$PATH:/snap/bin:/usr/local/go/bin
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+cd ~/.cache/covey-build
+CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o covey-core.built ./cmd/covey-core
+mkdir -p ~/.local/bin
+bin=~/.local/bin/covey-core
+[[ -f $bin ]] && cp -p "$bin" "$bin.pre-server-$ts"
+install -m 755 covey-core.built "$bin.new" && mv "$bin.new" "$bin"
+state=~/.local/share/covey
+mkdir -p "$state" && chmod 700 "$state"
+"$bin" --state "$state" init "$(hostname -s)" >/dev/null
+"$bin" --state "$state" server setup --relay "$NAME" --fleet "$FLEET" --listen "$LISTEN"
+echo
+sleep 3
+systemctl --user is-active covey-relay.service
+journalctl --user -u covey-relay.service --since "-30s" --no-pager | tail -3
+EOF
+
+echo "== check this laptop reconnects to $NAME"
+for _ in $(seq 1 20); do
+  if covey relay status | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["agent"]["relays"].get(sys.argv[1])=="connected" else 1)' "$NAME"; then
+    echo "$NAME connected"
+    exit 0
+  fi
+  sleep 2
+done
+echo "$NAME not connected after 40 s; roll back with: $0 --rollback $TARGET" >&2
+exit 1

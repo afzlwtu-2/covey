@@ -1167,6 +1167,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `check_network_gateway.py` — Keep Covey-owned Go TCP, UDP, TLS and system DNS calls behind the gateway.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
+- `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Covey server that relays (covey-core server setup).
 - `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 - `gen_project_map.py` — Regenerates the file index in docs/PROJECT_MAP.md from the tracked source tree.
 - `go_notices.py` — Collect notices from exact Go module versions linked into packaged binaries.
@@ -1207,4 +1208,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_958 files indexed, 100 without a descriptive header._
+_959 files indexed, 100 without a descriptive header._
