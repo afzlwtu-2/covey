@@ -6,12 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 
 	"covey/internal/hubmigrate"
 	"covey/internal/mcpreg"
 )
 
-const hubUsage = "hub status|scan|migrate|repair|mcp list|plan|apply|import|add-covey"
+const hubUsage = "hub status|scan|migrate|repair|lint|mcp list|plan|apply|import|add-covey"
 
 // hubMCPCommand reads and writes the MCP registry; credentials stay masked in its output.
 func hubMCPCommand(home string, args []string) error {
@@ -37,7 +38,8 @@ func hubMCPCommand(home string, args []string) error {
 		if err != nil {
 			return err
 		}
-		return output(res)
+		// The shared rules are checked whenever agent configs are rewritten.
+		return output(map[string]any{"applied": res, "lint": hubLint(o.Hub, home, mcpToolNames())})
 	case "add-covey":
 		// Covey's own MCP server for every agent on this device, then apply.
 		r, err := mcpreg.Ensure(o)
@@ -90,6 +92,15 @@ func hubCommand(args []string) error {
 		return hubMCPCommand(home, args[1:])
 	case "status":
 		return output(hubmigrate.Status(o))
+	case "lint":
+		issues := hubLint(filepath.Join(home, ".afzl-covey"), home, mcpToolNames())
+		if err := output(map[string]any{"issues": issues, "count": len(issues)}); err != nil {
+			return err
+		}
+		if len(issues) > 0 {
+			return errors.New("hub lint: " + strconv.Itoa(len(issues)) + " issue(s)")
+		}
+		return nil
 	case "scan":
 		s, err := hubmigrate.ScanHome(o)
 		if err != nil {

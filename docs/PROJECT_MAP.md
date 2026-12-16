@@ -392,6 +392,7 @@ first comment does not describe it yet; adding one improves this map.
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
 - `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
+- `hub_lint.go` — `covey hub lint`: checks the Agent Hub's shared rules, guides and memories for rules said twice, broken paths, unknown Covey MCP tool names, guides nothing links to and… · hubIssue, hubDoc, readHubDocs, sentences, overlap, hubLint, lintToken, lintLinks, mcpToolNames
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
 - `lan_candidates.go` — Finds a paired device on this LAN: saved endpoints on this subnet, the same hosts and the default gateway on the well-known port, and mDNS, all tried at once with a shor… · lanPlan, planLAN, containsString, endpointError, raceEndpoints, raceResult, drainLate, isRefused, shortReason, lanFailure +2
 - `lan_port.go` — The agent's LAN port: one well-known port (8731) on every network, so a paired device that moved to a new network can reach it at a guessed address (the gateway, a known… · lanListenPorts, listenLAN
@@ -464,7 +465,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_project_session_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `hub_lint_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_project_session_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `cmd/covey-gpu-pmu/`
 
@@ -1192,4 +1193,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_942 files indexed, 100 without a descriptive header._
+_944 files indexed, 100 without a descriptive header._
