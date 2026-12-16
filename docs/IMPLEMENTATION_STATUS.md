@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-16T16:25Z · 0.2.61–0.2.63 · No warm-up for used-up accounts; they sort last, dimmed; Read aloud and Select text per reply.**
+
+- Go: `windowBlocked` counts a window at ≥ 99.5 % used; `WarmupNow` refuses a used-up account in plain words. Test `TestWarmupSkipsAnAccountWhoseLongerWindowIsUsedUp`.
+- App: `quotaUsedUp` and `usableFirst` (`chat_limits_panel.dart`) order and dim used-up accounts in Agents, the Limits panel and both New chat pickers (other-model windows ignored); the warm-now button hides for them while the warm-up switch stays. `ReadAloudButton` and `SelectTextButton`/`SelectTextPage` (`chat_thread.dart`) sit beside Copy reply. Tests in `chat_limits_panel_test.dart` and `agent_chats_test.dart`.
+- Portrait 360 dp Waydroid (`claude-ui060`, paired to the laptop over the relay with a temporary grant, removed afterwards): Codex·osama (week 0 %) shows last and dimmed without the warm-now button in Agents and in the Projects Limits panel; a finished reply shows Copy, Read aloud and Select text; Select text shows the whole reply wrapped, including code blocks that run off-screen inline. Read aloud was not played on Waydroid (it would sound on the laptop); widget-tested only.
+
 **2026-12-16T14:55Z · 0.2.60 · Search, compact Agents, other-models eye, one row per account, New project, warm-up order.**
 
 - Go (`internal/agentchat`): `project_new.go` (`GET /projects/targets`, `PUT /workspace-roots`, `POST /projects/new`; `~/@Projects` always offered and created, added roots inside home only, never reuses a folder, `git init`); `projectCatalog` scans added roots; `warmupTurn` orders laptops before phones and borrowed seats last; `signedInSeats` makes a signed-out sign-in no seat; `windowBlocked` skips a 5-hour warm-up when a longer window of the same model is used up; `warmupErrorLine` stores the agent's real error instead of its start-up log. Tests: `project_new_test.go`, `TestLaptopsWarmUpBeforePhones`, `TestSignedOutSignInIsNoSeat`, `TestWarmupSkipsAnAccountWhoseLongerWindowIsUsedUp`, `TestWarmupErrorKeepsTheMeaningfulLine`; `go test ./...` passes.
