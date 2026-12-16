@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Agents start a session with one call: Covey MCP `session_start` returns the interaction mode, the project lock (claimed when free), recent chats with their last request and reply, PROGRESS.md, rules, memories, UTC time, metered network and credential state.
+- Agents can read earlier chats (`chat_summary` for Claude, Codex, Qwen and Antigravity), find resumable non-project tasks (`sessions_find`), check credentials before a job (`credential_check`) and check a project's toolchain and offline caches (`env_check`).
+- Agents wake a sleeping phone with Covey's silent push when a command, file or browser call finds it asleep, and `device_wake` can keep a test phone awake over ADB and restore its settings afterwards; `adb_connect` connects ADB over Wi-Fi. Device lists show the current address first and the SSH route that works.
+- The browser tools are one `browser` tool, so agents load about a quarter less tool text; `covey hub lint` checks the shared agent rules for repeats, broken paths and size.
+
 ## 0.2.55
 
 - Fixed the Wake bolt icon appearing on Linux laptops and already-online devices: Home Quick terminals and the Devices tab now show the Wake bolt only for sleeping or unreachable Android phones, and a plain Refresh icon for Linux/desktop peers and live devices.
