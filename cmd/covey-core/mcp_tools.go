@@ -128,6 +128,7 @@ func mcpTools() []mcpTool {
 	}
 	tools = append(tools, legacyBrowserTools()...)
 	tools = append(tools, deviceTools()...)
+	tools = append(tools, envCheckTool())
 	// Tools that reach another device wake it once (silently) when it does not answer.
 	for i := range tools {
 		if autoWakeTools[tools[i].Name] {
