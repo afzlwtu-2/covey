@@ -14,7 +14,8 @@ import 'provider_mark.dart';
 typedef AgentTarget = Map<String, dynamic>;
 
 bool sameTarget(Map a, Map b) =>
-    a['provider'] == b['provider'] && '${a['account'] ?? ''}' == '${b['account'] ?? ''}';
+    a['provider'] == b['provider'] &&
+    '${a['account'] ?? ''}' == '${b['account'] ?? ''}';
 
 /// Whether a sign-in on this device is currently lent out to another device (and therefore
 /// must not be selected for chats, switches, failover or terminals here).
@@ -124,7 +125,8 @@ String targetModelChoiceLabel(
 }) {
   final c = choices[targetChoiceKey(t)] ?? const {};
   final model = c['model'] ?? '';
-  final models = (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
+  final models =
+      (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
   var name = model.isEmpty ? 'default model' : model;
   for (final m in models) {
     if (m is Map && m['id'] == model && '${m['name'] ?? ''}'.isNotEmpty) {
@@ -454,10 +456,10 @@ class _AgentTilesState extends State<AgentTiles> {
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final now = DateTime.now();
-    final groups = normalizeProfileGroups(
-      widget.profileGroups,
-      [...widget.targets, ...widget.quotas],
-    );
+    final groups = normalizeProfileGroups(widget.profileGroups, [
+      ...widget.targets,
+      ...widget.quotas,
+    ]);
     final grouped = groupProfiles<AgentTarget>(
       items: widget.targets,
       groupOf: (t) => resolveProfileGroup(
@@ -483,20 +485,28 @@ class _AgentTilesState extends State<AgentTiles> {
             if (widget.targets.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: ProfileGroupStrip(
-                  groups: groups,
-                  selected: _selectedGroup,
-                  onSelect: (g) => setState(() => _selectedGroup = g),
-                  onAddGroup: widget.onAddGroup == null
-                      ? null
-                      : () async {
-                          final added = await widget.onAddGroup!();
-                          if (added != null && mounted) {
-                            setState(() => _selectedGroup = added);
-                          }
-                        },
-                  horizontalPadding: 0,
-                  keyPrefix: 'new-chat-profile',
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ProfileGroupStrip(
+                        groups: groups,
+                        selected: _selectedGroup,
+                        onSelect: (g) => setState(() => _selectedGroup = g),
+                        onAddGroup: widget.onAddGroup == null
+                            ? null
+                            : () async {
+                                final added = await widget.onAddGroup!();
+                                if (added != null && mounted) {
+                                  setState(() => _selectedGroup = added);
+                                }
+                              },
+                        horizontalPadding: 0,
+                        keyPrefix: 'new-chat-profile',
+                      ),
+                    ),
+                    if (hasOtherModelLimits(widget.quotas))
+                      const OtherModelLimitsToggle(),
+                  ],
                 ),
               ),
             if (grouped.isEmpty && _selectedGroup != null)
@@ -625,8 +635,8 @@ class _AgentTilesState extends State<AgentTiles> {
       signinButtonKey: ValueKey('tile-signin-$id-$acct'),
       tooltipMessage: lentOut
           ? (lentTo.isNotEmpty
-              ? 'Lent to $lentTo · return it from $lentTo to use it here'
-              : 'Lent out to another device')
+                ? 'Lent to $lentTo · return it from $lentTo to use it here'
+                : 'Lent out to another device')
           : profileQuotaTooltip(t, quota, now),
       onTap: lentOut ? null : () => _tap(t),
       onLongPress: lentOut
@@ -644,44 +654,47 @@ class _AgentTilesState extends State<AgentTiles> {
       trailing: lentOut
           ? null
           : Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (selected)
-            Container(
-              key: ValueKey('$key-badge'),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: accent,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                isFallback ? 'fallback' : '${position + 1}',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: dark ? Colors.black : Colors.white,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected)
+                  Container(
+                    key: ValueKey('$key-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      isFallback ? 'fallback' : '${position + 1}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: dark ? Colors.black : Colors.white,
+                      ),
+                    ),
+                  ),
+                SizedBox.square(
+                  dimension: 28,
+                  child: IconButton(
+                    key: ValueKey('$key-menu'),
+                    padding: EdgeInsets.zero,
+                    iconSize: 16,
+                    tooltip: 'First in line, fallback…',
+                    icon: Icon(Icons.more_vert, color: p.muted),
+                    onPressed: () {
+                      final box = context.findRenderObject() as RenderBox?;
+                      final at = box == null
+                          ? Offset.zero
+                          : box.localToGlobal(box.size.topRight(Offset.zero));
+                      unawaited(_menu(context, t, at, groups));
+                    },
+                  ),
                 ),
-              ),
+              ],
             ),
-          SizedBox.square(
-            dimension: 28,
-            child: IconButton(
-              key: ValueKey('$key-menu'),
-              padding: EdgeInsets.zero,
-              iconSize: 16,
-              tooltip: 'First in line, fallback…',
-              icon: Icon(Icons.more_vert, color: p.muted),
-              onPressed: () {
-                final box = context.findRenderObject() as RenderBox?;
-                final at = box == null
-                    ? Offset.zero
-                    : box.localToGlobal(box.size.topRight(Offset.zero));
-                unawaited(_menu(context, t, at, groups));
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

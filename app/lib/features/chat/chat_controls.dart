@@ -22,6 +22,8 @@ import 'chat_client.dart';
 import 'chat_limits_panel.dart'
     show
         LimitDetailBar,
+        OtherModelLimitsToggle,
+        hasOtherModelLimits,
         ProfileGroupSectionHeader,
         ProfileGroupStrip,
         ProfileLimitTile,
@@ -942,16 +944,14 @@ class _SigninsSheetState extends State<SigninsSheet> {
   String get _current =>
       '${widget.info['provider']}/${widget.info['account'] ?? ''}';
 
-  Map<String, dynamic> _targetPayload(
-    Map t, {
-    bool includeContinue = false,
-  }) => targetWithModelPayload(
-    t,
-    knownModels: widget.knownModels,
-    choices: _choices,
-    defaultHigh: false,
-    includeContinue: includeContinue,
-  );
+  Map<String, dynamic> _targetPayload(Map t, {bool includeContinue = false}) =>
+      targetWithModelPayload(
+        t,
+        knownModels: widget.knownModels,
+        choices: _choices,
+        defaultHigh: false,
+        includeContinue: includeContinue,
+      );
 
   Map<String, dynamic> _plan() {
     final byKey = {for (final t in _targets) _targetKey(t): t};
@@ -978,10 +978,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
       if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
         _choices.remove(k);
       } else {
-        _choices[k] = {
-          'model': r['model'] ?? '',
-          'effort': r['effort'] ?? '',
-        };
+        _choices[k] = {'model': r['model'] ?? '', 'effort': r['effort'] ?? ''};
       }
     });
   }
@@ -1070,10 +1067,10 @@ class _SigninsSheetState extends State<SigninsSheet> {
     final p = AgentsPalette.of(context);
     final nowTime = DateTime.now();
     final moved = '${widget.info['next'] ?? ''}'.isNotEmpty;
-    final groups = normalizeProfileGroups(
-      _profileGroups,
-      [..._targets, ..._quotas],
-    );
+    final groups = normalizeProfileGroups(_profileGroups, [
+      ..._targets,
+      ..._quotas,
+    ]);
     final grouped = groupProfiles<Map<String, dynamic>>(
       items: _targets,
       groupOf: (t) => resolveProfileGroup(
@@ -1101,28 +1098,35 @@ class _SigninsSheetState extends State<SigninsSheet> {
       ),
       if (_targets.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: ProfileGroupStrip(
-            groups: groups,
-            selected: _selectedGroup,
-            onSelect: (g) => setState(() => _selectedGroup = g),
-            onAddGroup: widget.onAddGroup == null
-                ? null
-                : () async {
-                    final added = await widget.onAddGroup!();
-                    if (added != null && mounted) {
-                      setState(() {
-                        if (!_profileGroups.any(
-                          (g) => g.toLowerCase() == added.toLowerCase(),
-                        )) {
-                          _profileGroups = [..._profileGroups, added];
-                        }
-                        _selectedGroup = added;
-                      });
-                    }
-                  },
-            horizontalPadding: 16,
-            keyPrefix: 'signins-profile',
+          padding: const EdgeInsets.only(bottom: 4, right: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: ProfileGroupStrip(
+                  groups: groups,
+                  selected: _selectedGroup,
+                  onSelect: (g) => setState(() => _selectedGroup = g),
+                  onAddGroup: widget.onAddGroup == null
+                      ? null
+                      : () async {
+                          final added = await widget.onAddGroup!();
+                          if (added != null && mounted) {
+                            setState(() {
+                              if (!_profileGroups.any(
+                                (g) => g.toLowerCase() == added.toLowerCase(),
+                              )) {
+                                _profileGroups = [..._profileGroups, added];
+                              }
+                              _selectedGroup = added;
+                            });
+                          }
+                        },
+                  horizontalPadding: 16,
+                  keyPrefix: 'signins-profile',
+                ),
+              ),
+              if (hasOtherModelLimits(_quotas)) const OtherModelLimitsToggle(),
+            ],
           ),
         ),
       if (grouped.isEmpty && _selectedGroup != null)
@@ -1188,12 +1192,13 @@ class _SigninsSheetState extends State<SigninsSheet> {
                       ? p.warning
                       : (isCurrent ? p.primary : p.muted),
                   plan: '${quota?['plan'] ?? t['plan'] ?? ''}',
-                  active: !lentOut && (t['active'] == true || quota?['active'] == true),
+                  active:
+                      !lentOut &&
+                      (t['active'] == true || quota?['active'] == true),
                   borrowedFrom:
                       '${t['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}',
                   lentTo: lentTo,
-                  holdState:
-                      '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
+                  holdState: '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
                   quota: quota,
                   now: nowTime,
                   onSignIn: lentOut || widget.onSignIn == null
@@ -1207,8 +1212,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   signinButtonKey: ValueKey('signin-reauth-$id-$acct'),
                   tooltipMessage: lentOut
                       ? (lentTo.isNotEmpty
-                          ? 'Lent to $lentTo · return it from $lentTo to use it here'
-                          : 'Lent out to another device')
+                            ? 'Lent to $lentTo · return it from $lentTo to use it here'
+                            : 'Lent out to another device')
                       : profileQuotaTooltip(t, quota, nowTime),
                   onTap: lentOut ? null : () => _toggle(k),
                   onLongPress: lentOut || widget.onMoveGroup == null
@@ -1229,63 +1234,70 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   trailing: lentOut
                       ? null
                       : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isCurrent && !moved)
-                        TextButton(
-                          key: ValueKey('signin-switch-$k'),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () => Navigator.pop(context, {
-                            'switch': _targetPayload(
-                              t,
-                              includeContinue: _needsContinue,
-                            ),
-                          }),
-                          child: Text(_needsContinue ? 'Continue' : 'Switch'),
-                        ),
-                      SizedBox.square(
-                        dimension: 28,
-                        child: PopupMenuButton<String>(
-                          key: ValueKey('signin-menu-$k'),
-                          padding: EdgeInsets.zero,
-                          iconSize: 16,
-                          tooltip: 'Model, effort & group…',
-                          icon: Icon(Icons.more_vert, color: p.muted),
-                          onSelected: (action) {
-                            if (action == 'model') {
-                              unawaited(_pickModel(t));
-                            } else if (action == 'group') {
-                              unawaited(_moveGroup(context, t, groups));
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(
-                              value: 'model',
-                              child: ListTile(
-                                dense: true,
-                                leading: Icon(Icons.tune),
-                                title: Text('Model & effort…'),
-                              ),
-                            ),
-                            if (widget.onMoveGroup != null)
-                              const PopupMenuItem(
-                                value: 'group',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(Icons.workspaces_outlined),
-                                  title: Text('Move to group…'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!isCurrent && !moved)
+                              TextButton(
+                                key: ValueKey('signin-switch-$k'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => Navigator.pop(context, {
+                                  'switch': _targetPayload(
+                                    t,
+                                    includeContinue: _needsContinue,
+                                  ),
+                                }),
+                                child: Text(
+                                  _needsContinue ? 'Continue' : 'Switch',
                                 ),
                               ),
+                            SizedBox.square(
+                              dimension: 28,
+                              child: PopupMenuButton<String>(
+                                key: ValueKey('signin-menu-$k'),
+                                padding: EdgeInsets.zero,
+                                iconSize: 16,
+                                tooltip: 'Model, effort & group…',
+                                icon: Icon(Icons.more_vert, color: p.muted),
+                                onSelected: (action) {
+                                  if (action == 'model') {
+                                    unawaited(_pickModel(t));
+                                  } else if (action == 'group') {
+                                    unawaited(_moveGroup(context, t, groups));
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                    value: 'model',
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(Icons.tune),
+                                      title: Text('Model & effort…'),
+                                    ),
+                                  ),
+                                  if (widget.onMoveGroup != null)
+                                    const PopupMenuItem(
+                                      value: 'group',
+                                      child: ListTile(
+                                        dense: true,
+                                        leading: Icon(
+                                          Icons.workspaces_outlined,
+                                        ),
+                                        title: Text('Move to group…'),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
                 );
               },
             ),
