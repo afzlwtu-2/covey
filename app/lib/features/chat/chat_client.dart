@@ -279,7 +279,17 @@ class ChatClient {
       }
       final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join().timeout(timeout);
-      final decoded = text.isEmpty ? null : jsonDecode(text);
+      Object? decoded;
+      try {
+        decoded = text.isEmpty ? null : jsonDecode(text);
+      } on FormatException {
+        // A route an older Covey does not have answers Go's plain "404 page not found".
+        if (res.statusCode == HttpStatus.notFound) {
+          throw ChatError('too_old', _friendly('too_old', ''));
+        }
+        if (res.statusCode < 300) rethrow;
+        decoded = null;
+      }
       if (res.statusCode >= 300) {
         final m = decoded is Map ? decoded : const {};
         throw ChatError(
@@ -316,6 +326,7 @@ class ChatClient {
     'chat_unavailable' || 'not_found' =>
       'Covey on that device is too old for agent chats; update it first.',
     'peer_unreachable' => 'Cannot reach that device right now.',
+    'too_old' => 'Covey on that device is too old for this; update it first.',
     _ => message.isEmpty ? code : message,
   };
 
