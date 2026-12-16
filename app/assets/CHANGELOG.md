@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- The Agents tab shows the agents of your other devices too: pick a device in the strip above the accounts to see its accounts and seats, and borrow a seat from there. A device that has not given this one Terminal and commands, or cannot be reached, says what to do.
+- No more "Lend to my devices" switch: any of your paired devices with Terminal and commands can borrow a signed-in seat. Signed-out sign-ins are not lent.
+
 ## 0.2.59
 
 - Android uses less battery on busy Wi-Fi: Covey listens for other devices on the network only for a few seconds while it looks for them, instead of for as long as a command or transfer runs.
