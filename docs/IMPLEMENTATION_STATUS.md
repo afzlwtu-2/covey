@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-16T10:45Z · 0.2.58 · A chat scrolled up holds still while the agent writes.**
+
+- Fix `9abf786`, release `4854f4c`. Not pushed or tagged. The reversed timeline's newest turn grew line by line and pushed the text above it up; `ReadingAnchor` (scroll physics `adjustPositionForNewDimensions`) moves the position by that growth in the same layout when the owner is more than 24 px from the bottom. `keep_reading_place_test.dart` reproduces the shake (failed at 37 px per line with a plain `correctBy`, passes now) and checks following at the bottom; the chat widget tests pass. Not checked live on Waydroid or a phone (needs a streaming chat there).
+- Signed arm64 APK XXH64 `087d018f65d9b69b`; laptop installed 2026-12-16T10:45:14Z (`covey-restart-0258` waits for idle chats and background work); POCO install queued (`phones-idle`).
+
 **2026-12-16 · 0.2.57 · Covey server (ghost install that holds seats and relays), relay inside covey-core on dxb, background work kept and handed back, remote chats load recent messages.**
 
 - Commits `7d4a06d` (relay in Go), `b0369ac` (server command, SSH install options), `c3f104a` (deploy script), `0523d5c` (SSH dialog at 360 dp), `beed87a` (background work / lost work / graceful stop / remote paging / credential_check wait), release `aa47268`. Not pushed or tagged.
