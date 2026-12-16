@@ -2628,10 +2628,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: CopyButton(
-              key: ValueKey('turn-copy-${blocks.last.last['id']}'),
-              text: reply,
-              tooltip: 'Copy reply',
+            // The whole reply: copy it, hear it, or open it as plain text to select any part.
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CopyButton(
+                  key: ValueKey('turn-copy-${blocks.last.last['id']}'),
+                  text: reply,
+                  tooltip: 'Copy reply',
+                ),
+                ReadAloudButton(
+                  key: ValueKey('turn-speak-${blocks.last.last['id']}'),
+                  text: reply,
+                ),
+                SelectTextButton(
+                  key: ValueKey('turn-select-${blocks.last.last['id']}'),
+                  text: reply,
+                ),
+              ],
             ),
           ),
         ),
@@ -5305,6 +5319,143 @@ class _CopyButtonState extends State<CopyButton> {
           color: copied ? p.success : p.muted,
         ),
         onPressed: () => unawaited(_copy()),
+      ),
+    );
+  }
+}
+
+/// Reads one message aloud with the chat voice; tap again to stop. Turns back when done.
+class ReadAloudButton extends StatefulWidget {
+  const ReadAloudButton({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<ReadAloudButton> createState() => _ReadAloudButtonState();
+}
+
+class _ReadAloudButtonState extends State<ReadAloudButton> {
+  /// The one button that is speaking, so starting another resets the first.
+  static final speaking = ValueNotifier<Object?>(null);
+  final _token = Object();
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    speaking.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    speaking.removeListener(_changed);
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (speaking.value != _token) _poll?.cancel();
+    if (mounted) setState(() {});
+  }
+
+  bool get _on => speaking.value == _token;
+
+  Future<void> _toggle() async {
+    if (_on) {
+      speaking.value = null;
+      await ReadAloud.instance.stop();
+      return;
+    }
+    speaking.value = _token;
+    await ReadAloud.instance.speak(spokenText(widget.text), flush: true);
+    _poll?.cancel();
+    // Speech runs on its own; look every second whether it is still talking.
+    _poll = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      if (!_on) return timer.cancel();
+      if (!await ReadAloud.instance.busy() && _on) {
+        timer.cancel();
+        speaking.value = null;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return SizedBox(
+      height: 28,
+      width: 32,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        iconSize: 16,
+        tooltip: _on ? 'Stop reading' : 'Read aloud',
+        icon: Icon(
+          _on ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+          color: _on ? p.primary : p.muted,
+        ),
+        onPressed: () => unawaited(_toggle()),
+      ),
+    );
+  }
+}
+
+/// Opens a message as plain text, where every part (code, tables, lists) can be selected.
+class SelectTextButton extends StatelessWidget {
+  const SelectTextButton({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return SizedBox(
+      height: 28,
+      width: 32,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        iconSize: 16,
+        tooltip: 'Select text',
+        icon: Icon(Icons.text_fields, color: p.muted),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => SelectTextPage(text: text)),
+        ),
+      ),
+    );
+  }
+}
+
+/// A whole message as selectable plain text, with Copy all.
+class SelectTextPage extends StatelessWidget {
+  const SelectTextPage({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Select text'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: CopyButton(
+              key: const ValueKey('select-text-copy'),
+              text: text,
+              tooltip: 'Copy all',
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: SelectableText(
+            text,
+            key: const ValueKey('select-text-body'),
+            style: TextStyle(fontSize: 15, height: 1.45, color: p.foreground),
+          ),
+        ),
       ),
     );
   }

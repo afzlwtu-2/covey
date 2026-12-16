@@ -17,6 +17,7 @@ import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
 import 'package:covey/features/appearance.dart' show AmoledStyleConfig;
 import 'package:covey/features/circuit_theme.dart' show circuitTheme;
 import 'package:covey/features/keyboard_decoration.dart';
+import 'package:covey/features/read_aloud.dart' show ReadAloud;
 import 'package:covey/features/local_terminal.dart'
     show
         TerminalKeyboardConfig,
@@ -2811,6 +2812,41 @@ void main() {
     await tester.pump();
     expect(copied, 'First,\n\nHere is **my** plan.');
     await tester.pump(const Duration(seconds: 2));
+
+    // Read aloud this reply alone, as prose; the same button stops it.
+    final spoken = <String>[];
+    var talking = false;
+    ReadAloud.instance.debugSpeak = (text, flush) {
+      spoken.add(text);
+      talking = true;
+    };
+    ReadAloud.instance.debugBusy = () => talking;
+    addTearDown(() {
+      ReadAloud.instance.debugSpeak = null;
+      ReadAloud.instance.debugBusy = null;
+    });
+    await tester.tap(find.byKey(const ValueKey('turn-speak-t-1')));
+    await tester.pump();
+    expect(spoken.single, isNot(contains('**')));
+    expect(spoken.single, contains('my plan'));
+    expect(find.byTooltip('Stop reading'), findsOneWidget);
+    talking = false;
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byTooltip('Read aloud'), findsOneWidget);
+
+    // Select text opens the whole reply as plain, selectable text with Copy all.
+    await tester.tap(find.byKey(const ValueKey('turn-select-t-1')));
+    await tester.pumpAndSettle();
+    final body = tester.widget<SelectableText>(
+      find.byKey(const ValueKey('select-text-body')),
+    );
+    expect(body.data, 'First,\n\nHere is **my** plan.');
+    await tester.tap(find.byKey(const ValueKey('select-text-copy')));
+    await tester.pump();
+    expect(copied, 'First,\n\nHere is **my** plan.');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
