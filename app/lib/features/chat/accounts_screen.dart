@@ -1251,6 +1251,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       icon: const Icon(Icons.tune, size: 20),
                       onPressed: () => unawaited(
                         _accountOptions(
+                          k: k,
                           seats: seats,
                           warmable: warmable,
                           canWarm: canWarm,
@@ -1528,6 +1529,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   /// An account's warm-up and alert switches, off the card so the card stays one glance.
   Future<void> _accountOptions({
+    required String k,
     required List<Map> seats,
     required List<Map> warmable,
     required bool canWarm,
@@ -1565,7 +1567,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
               ),
               if (canWarm)
                 SwitchListTile(
-                  key: ValueKey('warmup-$provider-${title.toLowerCase()}'),
+                  key: ValueKey('warmup-$k'),
                   value:
                       warmable.any((a) => fresh(a)['warmup'] == true) &&
                       data?['warmups_enabled'] == true,
@@ -1585,7 +1587,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ),
               if (provider != 'qwen')
                 SwitchListTile(
-                  key: ValueKey('alerts-$provider-${title.toLowerCase()}'),
+                  key: ValueKey('alerts-$k'),
                   value: seats.any((a) => fresh(a)['alerts'] == true),
                   onChanged: (v) => unawaited(set(seats, 'alerts', v)),
                   title: const Text('Notify when a window is full again'),

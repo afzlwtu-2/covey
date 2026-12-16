@@ -2172,10 +2172,17 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('#2 → POCO'), findsOneWidget);
-    expect(find.textContaining('not started'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey('warmup-codex/gem')));
+    // Compact card: the switches live in its Warm-up and alerts sheet.
+    expect(find.byKey(const ValueKey('warmup-codex/gem')), findsNothing);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('account-options-codex/gem')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('account-options-codex/gem')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('warmup-codex/gem')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /settings'], {
       'logins': [
