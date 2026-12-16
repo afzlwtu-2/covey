@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Fixed keyboard breathing in agent chats: the chat box and Send button now fade and brighten with the Covey keys, in step and as deeply, instead of staying lit. Text boxes and a terminal window without its own border breathe the same way.
+
 ## 0.2.59
 
 - Android uses less battery on busy Wi-Fi: Covey listens for other devices on the network only for a few seconds while it looks for them, instead of for as long as a command or transfer runs.

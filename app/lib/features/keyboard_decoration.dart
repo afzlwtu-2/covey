@@ -13,6 +13,7 @@ import 'covey_keyboard.dart' show CoveyKeyboardService;
 import 'local_terminal.dart'
     show
         TerminalKeyboardConfig,
+        coveyKeyBorderColor,
         UnexpectedKeyboardLayer,
         UnexpectedTextKeyboard;
 
@@ -611,6 +612,10 @@ class KeyboardLitBorder extends StatelessWidget {
 
   /// False keeps the border plain.
   final bool active;
+
+  /// The border's resting color, used where no [KeyboardDecorHost] gives the keys' own
+  /// (tests, previews outside the app). Breathing fades to a faint outline of it and brightens
+  /// toward the accent; the accent itself would keep the border lit between breaths.
   final Color? borderColor;
   final double borderWidth;
 
@@ -623,41 +628,57 @@ class KeyboardLitBorder extends StatelessWidget {
   final String? appearance;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<KeyboardDecor>(
-    valueListenable: KeyboardDecorService.instance.decor,
-    builder: (context, saved, _) => ValueListenableBuilder<_TextLight?>(
-      valueListenable: _textLight,
-      builder: (context, light, _) {
-        final effective = decor ?? light?.decor ?? saved;
-        final lit = active && effective.active && effective.chat;
-        final accent =
-            light?.accent ?? _decorAccent(Theme.of(context), appearance);
-        return CustomPaint(
-          foregroundPainter: !lit
-              ? null
-              : _KeyBorderPainter(
-                  clock: _textClock,
-                  decor: effective,
-                  accent: accent,
-                  borderColor: borderColor,
-                  borderWidth: borderWidth,
-                  index: 0,
-                  center: center,
-                  radius: radius,
-                ),
-          child: RepaintBoundary(
-            child: builder(
-              context,
-              !(lit &&
-                  (effective.staticBorder ||
-                      effective.breathing ||
-                      effective.rgbBorders)),
+  Widget build(BuildContext context) {
+    // Breathe from the keys' resting border, so the box fades and brightens as the keys do.
+    final resting = _KeyBorderData.of(context) ?? borderColor;
+    return ValueListenableBuilder<KeyboardDecor>(
+      valueListenable: KeyboardDecorService.instance.decor,
+      builder: (context, saved, _) => ValueListenableBuilder<_TextLight?>(
+        valueListenable: _textLight,
+        builder: (context, light, _) {
+          final effective = decor ?? light?.decor ?? saved;
+          final lit = active && effective.active && effective.chat;
+          final accent =
+              light?.accent ?? _decorAccent(Theme.of(context), appearance);
+          return CustomPaint(
+            foregroundPainter: !lit
+                ? null
+                : _KeyBorderPainter(
+                    clock: _textClock,
+                    decor: effective,
+                    accent: accent,
+                    borderColor: resting,
+                    borderWidth: borderWidth,
+                    index: 0,
+                    center: center,
+                    radius: radius,
+                  ),
+            child: RepaintBoundary(
+              child: builder(
+                context,
+                !(lit &&
+                    (effective.staticBorder ||
+                        effective.breathing ||
+                        effective.rgbBorders)),
+              ),
             ),
-          ),
-        );
-      },
-    ),
-  );
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The resting border of Covey's keys, given by [KeyboardDecorHost] to the borders it lights.
+class _KeyBorderData extends InheritedWidget {
+  const _KeyBorderData({required this.color, required super.child});
+  final Color color;
+
+  static Color? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_KeyBorderData>()?.color;
+
+  @override
+  bool updateShouldNotify(_KeyBorderData old) => old.color != color;
 }
 
 /// [OutlineInputBorder] that paints Covey's active keyboard decoration (static color, RGB,
@@ -804,10 +825,14 @@ class KeyboardDecorHost extends StatefulWidget {
     super.key,
     required this.child,
     this.appearance = 'system',
+    this.amoled,
   });
 
   final Widget child;
   final String appearance;
+
+  /// The AMOLED style the keys use (defaults as in [CoveyKeyboard]).
+  final AmoledStyleConfig? amoled;
 
   @override
   State<KeyboardDecorHost> createState() => _KeyboardDecorHostState();
@@ -913,7 +938,11 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     context.visitChildElements(visit);
   }
 
-  ThemeData _decorateTheme(ThemeData theme, KeyboardDecor decor) {
+  ThemeData _decorateTheme(
+    ThemeData theme,
+    KeyboardDecor decor,
+    Color keyBorder,
+  ) {
     if (!decor.active || !decor.chat) return theme;
     final accent = _decorAccent(theme, widget.appearance);
     final base = theme.inputDecorationTheme;
@@ -928,17 +957,19 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
         base.enabledBorder?.borderSide.color ??
         base.border?.borderSide.color ??
         theme.colorScheme.outline;
+    // Every box breathes from the keys' resting border, focused or not, so it fades between
+    // breaths and brightens as deep as the keys (from the accent it would stay lit).
     final enabledBorder = KeyboardDecorInputBorder(
       decor: decor,
       accent: accent,
-      baseColor: fallbackColor,
+      baseColor: keyBorder,
       borderRadius: radius,
       borderSide: BorderSide(color: fallbackColor, width: 1.5),
     );
     final focusedBorder = KeyboardDecorInputBorder(
       decor: decor,
       accent: accent,
-      baseColor: accent,
+      baseColor: keyBorder,
       borderRadius: radius,
       borderSide: BorderSide(color: accent, width: 2.0),
     );
@@ -955,9 +986,18 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
   Widget build(BuildContext context) {
     final d = _service.decor.value;
     final baseTheme = Theme.of(context);
-    final decorated = _decorateTheme(baseTheme, d);
-    if (identical(decorated, baseTheme)) return widget.child;
-    return Theme(data: decorated, child: widget.child);
+    final keyBorder = coveyKeyBorderColor(
+      context,
+      widget.appearance,
+      widget.amoled ??
+          AmoledStyleConfig.defaults(red: widget.appearance == 'amoled-red'),
+    );
+    final decorated = _decorateTheme(baseTheme, d, keyBorder);
+    // Always the same widgets, so turning the effects on or off keeps the app's state.
+    return Theme(
+      data: decorated,
+      child: _KeyBorderData(color: keyBorder, child: widget.child),
+    );
   }
 }
 
@@ -1022,8 +1062,10 @@ void _paintDecorBorder({
   }
   if (decor.breathing) {
     final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
+    // Theme colors breathe from the border's resting (plain, unlit) color, as the keys do. A
+    // border without one starts from a faint accent: from the full accent it would stay lit.
     final base = decor.breathingColor == 0
-        ? borderColor ?? accent
+        ? borderColor ?? accent.withValues(alpha: 0.25)
         : Color(decor.breathingColor);
     final peak = decor.breathingColor == 0
         ? Color.lerp(base.withValues(alpha: 1), accent, 0.65)!

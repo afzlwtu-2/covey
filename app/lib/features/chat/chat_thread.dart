@@ -4124,7 +4124,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 key: const ValueKey('chat-box'),
                 radius: 22,
                 active: true,
-                borderColor: p.primary,
+                // The resting border, as for the keys: breathing fades to it between breaths.
+                borderColor: p.border,
                 center: const Offset(0.45, -0.3),
                 builder: (context, plain) => Container(
                   decoration: BoxDecoration(
@@ -4326,7 +4327,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                     child: KeyboardLitBorder(
                                       radius: 19,
                                       active: true,
-                                      borderColor: p.primary,
+                                      borderColor: p.border,
                                       center: const Offset(0.92, -0.2),
                                       builder: (context, plain) => _roundButton(
                                         p,

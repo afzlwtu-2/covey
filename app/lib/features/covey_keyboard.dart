@@ -596,7 +596,11 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
         ),
       );
     }
-    return KeyboardDecorHost(appearance: widget.appearance, child: body);
+    return KeyboardDecorHost(
+      appearance: widget.appearance,
+      amoled: widget.amoled,
+      child: body,
+    );
   }
 }
 
