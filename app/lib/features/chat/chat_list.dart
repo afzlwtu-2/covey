@@ -2259,7 +2259,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             onSelect: (h) => _selectHost(h.id),
           ),
           _workspaceStrip(p, horizontal: 12),
-          if (_query.isNotEmpty || order.length + chats.length > 3)
+          if (_query.isNotEmpty || order.length > 1 || chats.isNotEmpty)
             _searchBox(horizontal: 12),
           if (error != null)
             Padding(
@@ -2835,7 +2835,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     onSelect: (h) => _selectHost(h.id),
                   ),
                   _workspaceStrip(p, horizontal: 16),
-                  if (_query.isNotEmpty || order.length + chats.length > 3)
+                  if (_query.isNotEmpty || order.length > 1 || chats.isNotEmpty)
                     _searchBox(horizontal: 16),
                   if (_clientError != null || localError != null)
                     Padding(
