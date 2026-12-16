@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-16 · 0.2.57 · Covey server (ghost install that holds seats and relays), relay inside covey-core on dxb, background work kept and handed back, remote chats load recent messages.**
+
+- Commits `7d4a06d` (relay in Go), `b0369ac` (server command, SSH install options), `c3f104a` (deploy script), `0523d5c` (SSH dialog at 360 dp), `beed87a` (background work / lost work / graceful stop / remote paging / credential_check wait), release `aa47268`. Not pushed or tagged.
+- **Go relay**: `go test -race ./internal/transport/relay/` passes against the in-process Go relay, the Go binary (`COVEY_RELAY_BIN`) and the Rust debug binary; `internal/relayserver` unit tests pass.
+- **Server deployment evidence (dxb, live)**: `scripts/deploy_covey_server.sh ubuntu@dubai dxb` built covey-core on dubai (aarch64, cgo), ran `server setup --relay dxb`, `covey-relay.service` now runs `covey-core relay-serve` (5.7 MiB RSS, 0 restarts). Laptop reconnected to dxb within 1 s (`relay status`: dxb connected). A wake to POCO went out through the Go push path (`wake sent`); POCO did not reconnect, the same as through sin (Rust), so phone reachability is unverified on dxb. sin unchanged (Rust).
+- **Background work**: root cause from journals: `covey-restart-0256.service` restarted covey-agent at 07:57:21Z, 12 s after `agent_busy:false`, ending dark-gem chat `458b41f0c6d36e79`'s CLI with a background subagent running; the 20-minute idle reaper ended this chat's CLI with a background build. Go tests (`lost_work_test.go`: background keeps the agent, kill → lost work notice/alert/resume note, restart → alert after start; `stop_linux_test.go`: exited agent's children survive, hung agent's group ends) and the full `internal/agentchat` and `cmd/covey-core` suites pass. Not yet observed live across a real restart.
+- **Remote paging**: `TestRemotePageKeepsOnlyRecentItems`; the client sends `keep=30` for other devices' chats. Not measured on a phone.
+- **UI**: Waydroid 360 dp portrait check of Install over SSH → Ghost → Covey server → relay (clean after fixing the dialog's inset, port width and group overflow). The background-summary banner and list marker are unit-tested only.
+
 **2026-12-15T15:31Z · 0.2.55 · OS-aware Wake vs Refresh icon, Global Covey keyboard settings & `123+` gear icon app-wide, unified gateway per-process traffic visibility, and live stream handshake tracking.**
 
 - Feature/fix commit `d893a45`, release commit `bb9cb69`. Not pushed or tagged.
