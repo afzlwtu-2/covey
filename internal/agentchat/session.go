@@ -68,6 +68,7 @@ type Session struct {
 	lastUse   time.Time
 	lastPoll  time.Time // the last Events call from a client in front, for watched
 	waiters   int       // long polls from clients in front
+	bgGen     int       // changes when background tasks change (lost_work.go)
 	// alertedAway: the last alert about this chat went to the owner's other devices, so they
 	// are told when it is answered or the chat moves on (Manager.resolved).
 	alertedAway     bool
@@ -455,6 +456,15 @@ func (s *Session) EventsFor(ctx context.Context, after int64, wait time.Duration
 // EventsFocus is EventsFor; focus leaves out tool runs, commands and thoughts (focus mode), so
 // a remote chat in focus mode sends only the conversation.
 func (s *Session) EventsFocus(ctx context.Context, after int64, wait time.Duration, watching, focus bool) Events {
+	return s.EventsPage(ctx, after, wait, watching, focus, resetItems)
+}
+
+// EventsPage is EventsFocus with a reset holding only the last keep items (1…resetItems), so a
+// device reading a chat over the network loads the recent part and fetches the rest on request.
+func (s *Session) EventsPage(ctx context.Context, after int64, wait time.Duration, watching, focus bool, keep int) Events {
+	if keep <= 0 || keep > resetItems {
+		keep = resetItems
+	}
 	s.mu.Lock()
 	s.lastUse = time.Now()
 	if watching {
@@ -489,9 +499,9 @@ func (s *Session) EventsFocus(ctx context.Context, after int64, wait time.Durati
 		}
 	}
 	defer s.mu.Unlock()
-	ev := s.eventsLocked(after)
+	ev := s.eventsLocked(after, keep)
 	if focus {
-		ev = s.focusLocked(ev)
+		ev = s.focusLocked(ev, keep)
 	}
 	return ev
 }
@@ -509,15 +519,15 @@ func FocusKind(kind string) bool {
 // focusItem: focus mode shows it (anything waiting for the owner always shows).
 func focusItem(it *Item) bool { return it.Request != nil || FocusKind(it.Kind) }
 
-// focusLocked keeps ev's conversation items. A reset holds the last resetItems of them.
-func (s *Session) focusLocked(ev Events) Events {
+// focusLocked keeps ev's conversation items. A reset holds the last keep of them.
+func (s *Session) focusLocked(ev Events, keep int) Events {
 	if ev.Reset {
 		ev.Items, ev.More = nil, false
 		for i := len(s.items) - 1; i >= 0; i-- {
 			if !focusItem(s.items[i]) {
 				continue
 			}
-			if len(ev.Items) == resetItems {
+			if len(ev.Items) == keep {
 				ev.More = true
 				break
 			}
@@ -543,7 +553,7 @@ func (s *Session) focusLocked(ev Events) Events {
 	return ev
 }
 
-func (s *Session) eventsLocked(after int64) Events {
+func (s *Session) eventsLocked(after int64, keep int) Events {
 	ev := Events{Seq: s.info.Seq}
 	if after > 0 && after >= s.info.Seq {
 		return ev
@@ -563,8 +573,8 @@ func (s *Session) eventsLocked(after int64) Events {
 		info := s.info
 		ev.Reset, ev.Info = true, &info
 		start := 0
-		if len(s.items) > resetItems {
-			start, ev.More = len(s.items)-resetItems, true
+		if len(s.items) > keep {
+			start, ev.More = len(s.items)-keep, true
 		}
 		for _, it := range s.items[start:] {
 			ev.Items = append(ev.Items, *it)
@@ -791,5 +801,14 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 		s.info.Status = StatusSleeping
 	}
 	s.info.Activity, s.info.TurnStarted = "", 0
+	if s.info.Background > 0 && s.info.LostWork == nil {
+		// Saved by a Covey that ended without recording it: that work is gone.
+		names := make([]string, 0, len(s.info.BackgroundTasks))
+		for _, t := range s.info.BackgroundTasks {
+			names = append(names, t.Name)
+		}
+		s.info.LostWork = &LostWork{At: s.info.Updated, Reason: "Covey's agent stopped", Count: s.info.Background, Tasks: names}
+	}
+	s.info.Background, s.info.BackgroundTasks = 0, nil
 	return s, nil
 }

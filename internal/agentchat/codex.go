@@ -469,17 +469,7 @@ func (d *codexDriver) stop() {
 	if d.cmd == nil || d.cmd.Process == nil {
 		return
 	}
-	select {
-	case <-d.closed:
-		return
-	case <-time.After(1500 * time.Millisecond):
-	}
-	_ = killGroup(d.cmd, false)
-	select {
-	case <-d.closed:
-	case <-time.After(3 * time.Second):
-		_ = killGroup(d.cmd, true)
-	}
+	stopProcess(d.cmd, d.closed)
 }
 
 func (d *codexDriver) done() <-chan struct{} { return d.closed }

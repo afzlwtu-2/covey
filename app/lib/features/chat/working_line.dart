@@ -280,3 +280,28 @@ class WorkingLine extends StatelessWidget {
     );
   }
 }
+
+/// The agent's background work in one line: how many tasks run, their names and how long
+/// each has run ("2 background tasks running: sound agent 12m, build 3m").
+String backgroundSummary(Map info, DateTime now) {
+  final n = (info['background'] as num?)?.toInt() ?? 0;
+  final head = '$n background task${n == 1 ? '' : 's'} running';
+  final tasks = [
+    for (final t in (info['background_tasks'] as List?) ?? const [])
+      if (t is Map) t,
+  ];
+  if (tasks.isEmpty) return head;
+  final parts = [
+    for (final t in tasks)
+      [
+        '${t['name'] ?? 'task'}',
+        if (((t['since'] as num?)?.toInt() ?? 0) > 0)
+          agentsElapsed(
+            now.difference(
+              DateTime.fromMillisecondsSinceEpoch((t['since'] as num).toInt()),
+            ),
+          ),
+      ].join(' '),
+  ];
+  return '$head: ${parts.join(', ')}';
+}

@@ -267,8 +267,17 @@ type Info struct {
 	Failover bool `json:"failover,omitempty"`
 	// Plan is the chat's own rotation: metered agents in order and an unmetered fallback.
 	Plan *Plan `json:"plan,omitempty"`
-	// Background counts the agent's background tasks (shells, subagents) still running.
-	Background int `json:"background,omitempty"`
+	// Background counts the agent's background tasks (shells, subagents) still running, and
+	// BackgroundTasks names them with when each started (Claude Code).
+	Background      int              `json:"background,omitempty"`
+	BackgroundTasks []BackgroundTask `json:"background_tasks,omitempty"`
+	// LostWork: the agent's previous process ended while background tasks still ran, so they
+	// stopped. The next message tells the agent, which resumes them (lost_work.go).
+	LostWork *LostWork `json:"lost_work,omitempty"`
+	// TurnRetries counts the agent's own API retries in the last turn and RetryNote says why
+	// (kept after the turn so session_status can report them; reset when a turn starts).
+	TurnRetries int    `json:"turn_retries,omitempty"`
+	RetryNote   string `json:"retry_note,omitempty"`
 	// Commands are the agent's slash commands (typed as "/name args").
 	Commands []Command `json:"commands,omitempty"`
 	// Queued counts messages waiting for the running turn to end.

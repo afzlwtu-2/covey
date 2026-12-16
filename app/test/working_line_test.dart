@@ -131,4 +131,24 @@ void main() {
       endsWith('…'),
     );
   });
+
+  test('background summary names each task and how long it ran', () {
+    final now = DateTime.utc(2026, 12, 16, 10);
+    expect(backgroundSummary({'background': 1}, now), '1 background task running');
+    expect(
+      backgroundSummary({
+        'background': 2,
+        'background_tasks': [
+          {
+            'name': 'sound agent',
+            'since': now
+                .subtract(const Duration(minutes: 12))
+                .millisecondsSinceEpoch,
+          },
+          {'name': 'build'},
+        ],
+      }, now),
+      startsWith('2 background tasks running: sound agent 12'),
+    );
+  });
 }

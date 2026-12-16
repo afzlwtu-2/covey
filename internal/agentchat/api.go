@@ -428,7 +428,10 @@ func (m *Manager) Handler() http.Handler {
 		wait = min(max(wait, 0), 55)
 		watching := r.URL.Query().Get("active") != "0" // older clients send nothing
 		focus := r.URL.Query().Get("focus") == "1"
-		ev := s.EventsFocus(r.Context(), after, time.Duration(wait)*time.Second, watching, focus)
+		// keep=<n>: a reset sends only the last n items (remote devices save data; older ones
+		// load from /items when the owner asks).
+		keep, _ := strconv.Atoi(r.URL.Query().Get("keep"))
+		ev := s.EventsPage(r.Context(), after, time.Duration(wait)*time.Second, watching, focus, keep)
 		if ev.Info != nil {
 			ev.Info.AccountLabel = m.accountLabel(*ev.Info)
 		}

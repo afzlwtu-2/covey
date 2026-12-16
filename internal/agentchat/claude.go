@@ -29,6 +29,7 @@ type claudeDriver struct {
 	stderr *tailBuffer
 
 	mu       sync.Mutex
+	bgTasks  map[string]BackgroundTask // background tasks by task ID, named at task_started
 	next     int
 	waiting  map[string]chan claudeControl // our control requests
 	requests map[string]claudeRequest      // item ID → agent's can_use_tool request
@@ -72,7 +73,7 @@ type claudeControl struct {
 func newClaudeDriver(m *Manager, s *Session, p Provider) *claudeDriver {
 	return &claudeDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
 		waiting: map[string]chan claudeControl{}, requests: map[string]claudeRequest{},
-		tools: map[string]string{}, blocks: map[int]string{}, streamed: map[string]bool{}}
+		tools: map[string]string{}, blocks: map[int]string{}, streamed: map[string]bool{}, bgTasks: map[string]BackgroundTask{}}
 }
 
 // claudeModes are Claude Code's permission modes.
@@ -421,20 +422,22 @@ func (d *claudeDriver) stop() {
 	if d.cmd == nil || d.cmd.Process == nil {
 		return
 	}
-	select {
-	case <-d.closed:
-		return
-	case <-time.After(1500 * time.Millisecond):
-	}
-	_ = killGroup(d.cmd, false)
-	select {
-	case <-d.closed:
-	case <-time.After(3 * time.Second):
-		_ = killGroup(d.cmd, true)
-	}
+	stopProcess(d.cmd, d.closed)
 }
 
 func (d *claudeDriver) done() <-chan struct{} { return d.closed }
+
+// exitReason says how the process ended (after done): its exit status and last error line.
+func (d *claudeDriver) exitReason() string {
+	if d.cmd == nil || d.cmd.ProcessState == nil {
+		return ""
+	}
+	why := d.cmd.ProcessState.String()
+	if tail := strings.TrimSpace(d.stderr.String()); tail != "" {
+		why += ": " + lastLines(tail, 1)
+	}
+	return why
+}
 
 // --- reading the stream ---
 
@@ -866,6 +869,8 @@ func (d *claudeDriver) apiRetry(l claudeLine) {
 	at := time.Now().Add(time.Duration(l.RetryDelay) * time.Millisecond).UnixMilli()
 	d.s.update(func(i *Info) {
 		i.AgentRetry, i.AgentRetryMax, i.AgentRetryAt, i.AgentRetryWhy = l.Attempt, l.MaxRetries, at, why
+		i.TurnRetries++
+		i.RetryNote = fmt.Sprintf("%s at %s (try %d of %d)", why, time.Now().UTC().Format("15:04:05Z"), l.Attempt, l.MaxRetries)
 	})
 	offline := l.ErrorStatus == nil || *l.ErrorStatus == 0
 	if !offline || l.Attempt < agentRetryOffline {
@@ -1118,13 +1123,31 @@ func (d *claudeDriver) replying() {
 func (d *claudeDriver) task(l claudeLine) {
 	switch l.Subtype {
 	case "background_tasks_changed":
-		n := len(l.Tasks)
-		d.s.update(func(i *Info) { i.Background = n })
+		d.mu.Lock()
+		tasks := make([]BackgroundTask, 0, len(l.Tasks))
+		for _, t := range l.Tasks {
+			bt, ok := d.bgTasks[t.ID]
+			if !ok {
+				bt = BackgroundTask{ID: t.ID, Name: "background task", Since: time.Now().UnixMilli()}
+				d.bgTasks[t.ID] = bt
+			}
+			tasks = append(tasks, bt)
+		}
+		d.mu.Unlock()
+		d.s.setBackground(tasks)
 		return
 	}
 	d.mu.Lock()
 	if l.ToolUseID != "" && l.TaskID != "" {
 		d.tools["task:"+l.TaskID] = "t-" + l.ToolUseID
+	}
+	if l.Subtype == "task_started" && l.TaskID != "" {
+		name := firstNonEmpty(l.Desc, l.AgentType, l.TaskType, "background task")
+		since := time.Now().UnixMilli()
+		if old, ok := d.bgTasks[l.TaskID]; ok {
+			since = old.Since
+		}
+		d.bgTasks[l.TaskID] = BackgroundTask{ID: l.TaskID, Name: clipN(name, 80), Since: since}
 	}
 	id := d.tools["task:"+l.TaskID]
 	d.mu.Unlock()

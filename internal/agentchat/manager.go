@@ -206,6 +206,7 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runQuotas(ctx)
 	go m.runQuotaWatch(ctx)
 	go m.runSecrets(ctx)
+	m.alertLostAll()
 	for {
 		select {
 		case <-ctx.Done():
@@ -216,9 +217,20 @@ func (m *Manager) Run(ctx context.Context) {
 				list = append(list, s)
 			}
 			m.mu.Unlock()
+			// In parallel: each agent gets its grace to exit and let its MCP servers clean up.
+			var wg sync.WaitGroup
 			for _, s := range list {
-				s.stopDriver()
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					// Alerted after the next start (alertLostAll): this process is ending.
+					if s.driver() != nil {
+						s.noteLostWork("Covey's agent stopped or restarted")
+					}
+					s.stopDriver()
+				}()
 			}
+			wg.Wait()
 			m.stopKeyrings()
 			m.flush()
 			return
@@ -261,14 +273,15 @@ func (m *Manager) stopIdle() {
 	var idle []*Session
 	for _, s := range m.sessions {
 		s.mu.Lock()
-		if s.drv != nil && s.info.Status == StatusIdle && s.waiters == 0 && time.Since(s.lastUse) > IdleStop {
+		// Background shells and subagents keep the agent: stopping it would end them.
+		if s.drv != nil && s.info.Status == StatusIdle && s.info.Background == 0 && s.waiters == 0 && time.Since(s.lastUse) > IdleStop {
 			idle = append(idle, s)
 		}
 		s.mu.Unlock()
 	}
 	m.mu.Unlock()
 	for _, s := range idle {
-		s.stopDriver()
+		s.stopDriverWhy("stopped after 20 minutes idle", true)
 	}
 }
 
@@ -566,6 +579,11 @@ func (m *Manager) ensureLive(s *Session) error {
 				s.modify(id, func(it *Item) { it.Queued = false })
 			}
 		}
+		why := "the agent process exited"
+		if r, ok := d.(exitReasoner); ok && r.exitReason() != "" {
+			why += " (" + r.exitReason() + ")"
+		}
+		lost := s.noteLostWork(why)
 		// An agent that exits while idle only goes to sleep; one that dies mid-turn is news.
 		upd := s.updateQuiet
 		if st := s.Info().Status; st == StatusWorking || st == StatusWaiting || st == StatusStarting {
@@ -580,6 +598,9 @@ func (m *Manager) ensureLive(s *Session) error {
 			}
 			i.Activity, i.TurnStarted = "", 0
 		})
+		if lost {
+			m.alertLost(s)
+		}
 	}()
 	return nil
 }
@@ -618,7 +639,23 @@ func (s *Session) lastErrorIs(text string) bool {
 	return false
 }
 
-func (s *Session) stopDriver() {
+func (s *Session) stopDriver() { s.stopDriverWhy("the chat's agent was stopped", false) }
+
+// stopDriverWhy ends the agent process. Background tasks it still runs are recorded as lost
+// work (why), and the owner hears about it when alert is set.
+func (s *Session) stopDriverWhy(why string, alert bool) {
+	if s.driver() != nil && s.noteLostWork(why) {
+		if alert && s.m != nil {
+			defer s.m.alertLost(s)
+		} else {
+			// The owner (or Covey on their request) stopped it: nothing to announce.
+			s.update(func(i *Info) {
+				if i.LostWork != nil {
+					i.LostWork.Alerted = true
+				}
+			})
+		}
+	}
 	s.mu.Lock()
 	d := s.drv
 	s.drv = nil
@@ -1157,7 +1194,7 @@ func (m *Manager) HasWorking() bool {
 	m.mu.Lock()
 	for _, s := range m.sessions {
 		info := s.Info()
-		if info.Live && (info.Status == StatusWorking || info.Status == StatusWaiting) {
+		if info.Live && (info.Status == StatusWorking || info.Status == StatusWaiting || info.Background > 0) {
 			m.mu.Unlock()
 			return true
 		}

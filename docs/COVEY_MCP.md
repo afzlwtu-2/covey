@@ -24,6 +24,13 @@ reuses the same code paths and the same permissions.
 - It talks to the running Covey agent over `STATE/chat.sock` (chat API, local-only routes) and
   to paired devices with this device's identity over mTLS, exactly like the CLI.
 
+## When Covey stops or restarts an agent (MCP servers and background work)
+
+- **Stopping.** Covey closes the agent's input and gives it 5 s to exit by itself (`internal/agentchat/stop.go`). The agent then closes its MCP servers' input; Covey does not signal them, so a server can finish its cleanup on end of input (stop test devices, release locks) however long that takes. Only an agent that does not exit gets SIGTERM, then its process group SIGTERM and SIGKILL. When Covey's own agent stops, all chats stop in parallel.
+- **Handing state to the next process.** MCP servers inherit `COVEY_CHAT_ID` from the agent. A server that keeps resources across agent restarts (the Waydroid manager's disposable profiles) should key its saved state by `COVEY_CHAT_ID`, so the server started for the same chat after a restart can adopt or clean them up.
+- **Background work.** An idle agent with background shells or subagents is never stopped by the 20-minute idle reaper, counts as busy for `agent_busy` and `scripts/release_local.sh`'s restart gate (which waits up to 2 h for it, `COVEY_RESTART_BG_MAX`). When the process ends anyway, the chat records `lost_work` (time, reason, task names), shows a notice, alerts the owner (after the restart when Covey itself restarted), and puts a note before the owner's next message so the agent resumes the work. `session_status` reports `chat.background_tasks`, `chat.lost_work` and `chat.api_retries` (Claude's own API retries in the last turn).
+- **Remote chats** open with their last 30 items (`/events?keep=30`); older ones load with Load earlier messages, 30 at a time, to save the other device's data.
+
 ## Same knowledge for an agent that knows nothing about Covey
 
 A newly installed terminal agent has none of the owner's shared rules unless its own rules file

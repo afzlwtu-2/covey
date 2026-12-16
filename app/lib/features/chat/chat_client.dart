@@ -630,6 +630,9 @@ class ChatClient {
   Future<void> delete(String? host, String id) =>
       request('DELETE', host, '/sessions/$id');
 
+  /// How many items a chat on another device loads at once.
+  static const kRemoteChatPage = 30;
+
   Future<Map<String, dynamic>> events(
     String? host,
     String id,
@@ -646,6 +649,9 @@ class ChatClient {
         'wait': '$wait',
         ..._active,
         if (focus) 'focus': '1',
+        // Another device's chat opens with its recent part only (saves its data); the
+        // rest loads with "Load earlier messages".
+        if (host != null) 'keep': '$kRemoteChatPage',
       },
       timeout: Duration(seconds: wait + 20),
     ) as Map,
@@ -661,7 +667,11 @@ class ChatClient {
       'GET',
       host,
       '/sessions/$id/items',
-      query: {'before': before, 'limit': '100', if (focus) 'focus': '1'},
+      query: {
+        'before': before,
+        'limit': host == null ? '100' : '$kRemoteChatPage',
+        if (focus) 'focus': '1',
+      },
     ) as Map,
   );
 

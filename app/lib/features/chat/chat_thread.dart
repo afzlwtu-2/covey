@@ -11,8 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../../core/formatters.dart' show shortPath;
-import '../../core/ui_helpers.dart'
-    show EnterSubmitField, handleEnterSubmitKey;
+import '../../core/ui_helpers.dart' show EnterSubmitField, handleEnterSubmitKey;
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
@@ -1585,7 +1584,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       out.add(
         _banner(
           p,
-          '$background background task${background == 1 ? '' : 's'} running',
+          backgroundSummary(info, DateTime.now()),
           p.working,
           p.working.withValues(alpha: 0.08),
           Icons.hourglass_top,
@@ -1759,12 +1758,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     : 'Unlock credentials for this chat',
               ),
               if (liveVoiceSupported && _live != null)
-                _menuItem(
-                  p,
-                  'live',
-                  Icons.graphic_eq,
-                  'End Live mode',
-                ),
+                _menuItem(p, 'live', Icons.graphic_eq, 'End Live mode'),
               _menuItem(
                 p,
                 'read-aloud',
@@ -3967,15 +3961,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       for (final m in (info['models'] as List?) ?? const [])
         if (m is Map) m,
     ];
-    final models = reportedModels.isNotEmpty || widget.fallbackKnownModels.isEmpty
+    final models =
+        reportedModels.isNotEmpty || widget.fallbackKnownModels.isEmpty
         ? reportedModels
         : [
             for (final m
                 in (knownModelsForTarget(widget.fallbackKnownModels, {
-                      'provider': info['provider'],
-                      'account': info['account'],
-                    })['models']
-                    as List?) ??
+                          'provider': info['provider'],
+                          'account': info['account'],
+                        })['models']
+                        as List?) ??
                     const [])
               if (m is Map) m,
           ];

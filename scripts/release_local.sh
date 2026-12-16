@@ -85,10 +85,15 @@ laptop() {
   local restart="$state/.restart-$version.sh"
   cat > "$restart" <<EOF
 #!/usr/bin/env bash
-# Restarts the agent and tray for Covey $version once no chat is starting, working or waiting.
+# Restarts the agent and tray for Covey $version once no chat is starting, working or waiting
+# and no agent runs background shells or subagents (a restart ends them). Background work that
+# never ends (a dev server) delays the restart by at most \$bg_max seconds.
 set -euo pipefail
-state="$state"; cli="\$state/bin/covey-core"
-idle() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null | jq -e '(.sessions|type=="array") and ([.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting")]|length==0)' >/dev/null; }
+state="$state"; cli="\$state/bin/covey-core"; bg_max=\${COVEY_RESTART_BG_MAX:-7200}
+chats() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null; }
+turns_idle() { chats | jq -e '(.sessions|type=="array") and ([.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting")]|length==0)' >/dev/null; }
+bg_idle() { chats | jq -e '[.sessions[]|select(.live==true and (.background//0)>0)]|length==0' >/dev/null; }
+idle() { turns_idle && { bg_idle || (( SECONDS > bg_max )); }; }
 if [[ "\${1:-}" != now ]]; then
   until idle; do sleep 15; done; sleep 20; until idle; do sleep 15; done
 fi
@@ -129,7 +134,7 @@ phones() {
 
 chats_idle() {
   "$state/bin/covey-core" --state "$state" chat get /v1/chat 2>/dev/null |
-    jq -e '(.sessions | type == "array") and all(.sessions[]; .status != "starting" and .status != "working" and .status != "waiting")' >/dev/null
+    jq -e '(.sessions | type == "array") and all(.sessions[]; .status != "starting" and .status != "working" and .status != "waiting" and ((.live != true) or ((.background // 0) == 0)))' >/dev/null
 }
 
 phones_idle() {

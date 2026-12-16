@@ -105,8 +105,8 @@ func mcpTools() []mcpTool {
 			Schema: schema(map[string]string{"folder": "Absolute path of the project folder (default: this server's working folder).", "memories": "boolean: Include the shared memories too."}), run: toolAgentRules},
 		{Name: "credential_names", Description: "Named credentials on this device (never values): each one's kind, what it grants and who uses it (from guides/credentials.md), whether it is unlocked for this chat, and names missing from the index.",
 			Schema: schema(map[string]string{"query": "Words to match in names, scopes and users (empty lists all)."}), run: toolCredentialNames},
-		{Name: "credential_check", Description: "Before a job, check that named credentials exist and are unlocked for this chat or terminal; says what the owner must unlock first.",
-			Schema: schema(map[string]string{"names": "array: Credential names (or prefixes ending in /)."}, "names"), run: toolCredentialCheck},
+		{Name: "credential_check", Description: "Before a job, check in one call that every credential it needs exists and is unlocked for this chat or terminal. With wait, a locked chat asks the owner for the PIN on their device and waits.",
+			Schema: schema(map[string]string{"names": "array: Credential names (or prefixes ending in /) the job needs.", "wait": "integer: Seconds to wait for the owner to unlock them (0–55; 0: only check)."}, "names"), run: toolCredentialCheck},
 		{Name: "credential_run", Description: "Run a program on this device with a named credential in its environment after the normal Agent Hub unlock. The result contains only the exit code. Program output and credentials never enter the MCP response.",
 			Schema: schema(map[string]string{"name": "Credential name.", "argv": "array: Program and each argument separately.", "variable": "Environment variable for a single token or password. Omit for an Env file.", "wait": "integer: Seconds to wait for the owner to unlock (0–55).", "timeout": "integer: Program timeout in seconds."}, "name", "argv"), run: toolCredentialRun},
 		{Name: "credential_store_file", Description: "Seal a local credential file into the Agent Hub under a name. Pass only the filename and metadata. The result contains no credential value.",
@@ -178,8 +178,24 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	} else if err != nil {
 		out["chat"] = map[string]any{"error": err.Error()}
 	} else {
-		out["chat"] = map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
+		chat := map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
 			"folder": info.Cwd, "model": info.Model, "loop": info.Loop, "account": info.Account}
+		if len(info.BackgroundTasks) > 0 {
+			var bg []map[string]any
+			for _, t := range info.BackgroundTasks {
+				bg = append(bg, map[string]any{"name": t.Name, "since": time.UnixMilli(t.Since).UTC().Format(time.RFC3339)})
+			}
+			chat["background_tasks"] = bg
+		}
+		if lw := info.LostWork; lw != nil {
+			chat["lost_work"] = map[string]any{"at": time.UnixMilli(lw.At).UTC().Format(time.RFC3339), "reason": lw.Reason,
+				"tasks": lw.Tasks, "count": lw.Count, "hint": "Your previous process ended while these background tasks ran; they stopped. Check what they left and resume them."}
+		}
+		if info.TurnRetries > 0 {
+			chat["api_retries"] = map[string]any{"this_turn": info.TurnRetries, "last": info.RetryNote,
+				"hint": "Claude's API failed and the request was retried; the turn paused meanwhile. Mention it if the owner asks why it was slow."}
+		}
+		out["chat"] = chat
 		if info.Mode != "" {
 			permissions := map[string]any{"configured": info.Mode}
 			if info.ActiveMode != "" {

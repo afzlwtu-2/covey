@@ -8,6 +8,12 @@ these notes after an update and when a newer release is offered.
 - A Covey server is a headless (ghost) install that holds agent seats for your devices while your laptop is off. It never runs agents, warm-ups or limit checks. Add device → install over SSH → Ghost mode → Covey server; turn on Also relay for my devices and it relays for them too, with no separate relay program.
 - The relay now runs inside covey-core (`covey-core relay-serve`), with the same protocol, policies and push wakes as before.
 - Fixed the Install over SSH dialog on narrow phones: the port, the group list and the Password / SSH key choice no longer clip or wrap.
+- Agents' background shells and subagents are no longer cut off between turns: Covey keeps the agent running while they work, and updates wait for them before restarting Covey's agent.
+- When background work does stop (the agent exited or Covey restarted), the chat says so with the time, reason and task names, alerts you, and your next message asks the agent to resume it. A chat no longer shows "1 in background" after its agent has gone.
+- The chat shows each background task's name and how long it has run, and alerts you when the last one finishes and the agent does not go on by itself.
+- Stopping an agent gives its tools (MCP servers) time to clean up, so test devices they started are stopped instead of left running.
+- Chats on another device open with their last 30 messages to save that device's data; Load earlier messages fetches more.
+- Agents check every credential a job needs in one call and can ask you to unlock them first (`credential_check` with `wait`); `session_status` reports background tasks, lost work and API retries.
 
 ## 0.2.56
 

@@ -342,6 +342,19 @@ func fakeClaude() {
 				"usage":   map[string]int{"input_tokens": 3, "cache_read_input_tokens": 12000, "cache_creation_input_tokens": 400, "output_tokens": 2},
 				"content": []map[string]any{{"type": "text", "text": "On it"}}}})
 			f.send(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.3, "resetsAt": 1797000000}})
+			if strings.HasPrefix(text, "[Covey: your previous process ended") {
+				f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg9", "content": []map[string]any{{"type": "text", "text": "Resuming lost work"}}}})
+				f.send(map[string]any{"type": "result", "subtype": "success", "result": "Resuming lost work", "usage": map[string]int{}})
+				continue
+			}
+			if strings.Contains(text, "bghang") {
+				// A background shell that never ends; the turn ends.
+				f.send(map[string]any{"type": "system", "subtype": "task_started", "task_id": "bg2", "tool_use_id": "tu8", "description": "sound agent", "is_backgrounded": true, "task_type": "local_agent"})
+				f.send(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []map[string]string{{"task_id": "bg2"}}})
+				f.send(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 6, "retry_delay_ms": 10, "error_status": 424})
+				f.send(map[string]any{"type": "result", "subtype": "success", "result": "waiting", "usage": map[string]int{}})
+				continue
+			}
 			if strings.Contains(text, "bg") {
 				// A background subagent: the turn ends, the task finishes later and Claude
 				// starts a turn by itself.

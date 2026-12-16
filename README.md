@@ -89,6 +89,8 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 - **Covey server**: install over SSH → **Ghost mode** → **Covey server** makes a headless agent that holds your agent seats while your laptop is off. It never runs agents, warm-ups or limit checks. **Also relay for my devices** makes it your relay too, so no separate relay program is needed.
 - The relay runs inside covey-core (`covey-core relay-serve`, same protocol and push wakes); `covey-core server setup|status|off` manages it on a server.
 - The **Install over SSH** dialog fits narrow phones: the port, group list and Password / SSH key choice no longer clip or wrap.
+- Agents' **background work survives between turns**: Covey keeps the agent alive while background shells or subagents run, updates wait for them, and work that stops anyway is reported (time, reason, tasks), alerted and handed back to the agent with your next message.
+- **Remote chats** open with their last 30 messages to save the other device's data; tools (MCP servers) get time to clean up when an agent stops.
 
 ## What's new in 0.2.56
 

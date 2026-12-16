@@ -3144,6 +3144,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             : '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
       if (background > 0) '$background in background',
+      if (info['lost_work'] != null) 'background work stopped',
       if (lastRunMs > 0) 'Run ${formatWorkedDuration(lastRunMs)}',
       if (totalWorkedMs > 0 && totalWorkedMs != lastRunMs)
         'Total ${formatWorkedDuration(totalWorkedMs)}',

@@ -504,6 +504,7 @@ func (m *Manager) deliver(s *Session, text string) {
 		return
 	}
 	s.setStatus(StatusWorking, "Thinking")
+	s.update(func(i *Info) { i.TurnRetries, i.RetryNote = 0, "" })
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if name, args, ok := slashCommand(text); ok {
@@ -517,6 +518,10 @@ func (m *Manager) deliver(s *Session, text string) {
 				return
 			}
 		}
+	}
+	// Work lost with the previous process: the agent hears first, so it can resume it.
+	if note := s.takeLostWork(); note != "" {
+		text = note + "\n\n" + text
 	}
 	if err := d.prompt(ctx, text); err != nil {
 		s.fail(err)

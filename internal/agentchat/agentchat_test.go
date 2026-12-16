@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1006,5 +1007,34 @@ func TestNotedLimitsBelongToTheChatsSignIn(t *testing.T) {
 	}
 	if got := m.cachedLimits("claude", ""); len(got) != 0 {
 		t.Fatalf("the default sign-in got another sign-in's limits: %+v", got)
+	}
+}
+
+func TestRemotePageKeepsOnlyRecentItems(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Mode: CoveyYOLO, Prompt: "edit please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "idle", func(i Info, _ []Item) bool { return i.Status == StatusIdle })
+	s, _ := m.Get(info.ID)
+	for i := 0; i < 50; i++ {
+		s.upsert(Item{ID: "n-page-" + strconv.Itoa(i), Kind: KindNotice, Text: "note"})
+	}
+	page := s.EventsPage(context.Background(), 0, 0, true, false, 30)
+	if !page.Reset || len(page.Items) != 30 || !page.More || page.Items[29].ID != "n-page-49" {
+		t.Fatalf("page: reset %v, %d items, more %v", page.Reset, len(page.Items), page.More)
+	}
+	focus := s.EventsPage(context.Background(), 0, 0, true, true, 10)
+	if len(focus.Items) != 10 || !focus.More {
+		t.Fatalf("focus page: %d items, more %v", len(focus.Items), focus.More)
+	}
+	// keep beyond the limit (or 0) is the usual reset.
+	if all := s.EventsPage(context.Background(), 0, 0, true, false, 0); len(all.Items) <= 30 {
+		t.Fatalf("full reset: %d items", len(all.Items))
+	}
+	older, more := s.BeforeFocus(page.Items[0].ID, 30, false)
+	if len(older) == 0 || !more && len(older) == 30 {
+		t.Fatalf("older: %d more %v", len(older), more)
 	}
 }

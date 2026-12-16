@@ -187,6 +187,13 @@ func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 			missing = append(missing, n)
 		}
 	}
+	// wait: ask the owner once for every credential the job needs, and wait for the PIN.
+	if wait := min(max(argInt(a, "wait", 0), 0), 55); !unlocked && wait > 0 && e.chat != "" && len(found) > 0 {
+		req := map[string]any{"name": strings.Join(found, ", "), "wait": wait}
+		if err := e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/sessions/"+url.PathEscape(e.chat)+"/secret-wait", req, nil); err == nil {
+			unlocked = true
+		}
+	}
 	res := map[string]any{"found": found, "unlocked": unlocked, "ready": len(missing) == 0 && unlocked}
 	if len(missing) > 0 {
 		res["missing"] = missing
@@ -194,7 +201,7 @@ func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 	}
 	if !unlocked {
 		if e.chat != "" {
-			res["unlock"] = "The owner must unlock the Agent Hub for this chat: credential_run asks them on their device and waits up to 55 s. Ask first (ask_user) before starting a long job."
+			res["unlock"] = "The owner must unlock the Agent Hub for this chat: call credential_check again with wait (up to 55 s) to ask them on their device, and repeat while they answer, before starting the job."
 		} else {
 			res["unlock"] = "The owner must unlock credentials for this terminal in `covey agents` (or the Agent Hub in Covey) before credential_run works."
 		}
