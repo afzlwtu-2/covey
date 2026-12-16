@@ -82,12 +82,13 @@ func TestMCPProtocol(t *testing.T) {
 			t.Fatalf("legacy tool %s is listed", name)
 		}
 	}
-	send(`{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"browser_tab_select","arguments":{}}}`)
-	if r := recv()["result"].(map[string]any); r["isError"] != true || !strings.Contains(r["content"].([]any)[0].(map[string]any)["text"].(string), "tab is required") {
+	// (profiles reads this device's browser profiles without starting a browser.)
+	send(`{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"browser_profiles","arguments":{"device":"this"}}}`)
+	if r := recv()["result"].(map[string]any); r["isError"] == true {
 		t.Fatalf("legacy alias call: %v", r)
 	}
-	send(`{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"browser","arguments":{"action":"tab_close"}}}`)
-	if r := recv()["result"].(map[string]any); r["isError"] != true || !strings.Contains(r["content"].([]any)[0].(map[string]any)["text"].(string), "tab is required") {
+	send(`{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"browser","arguments":{"action":"profiles","device":"this"}}}`)
+	if r := recv()["result"].(map[string]any); r["isError"] == true {
 		t.Fatalf("browser action call: %v", r)
 	}
 	send(`{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"browser","arguments":{"action":"fly"}}}`)

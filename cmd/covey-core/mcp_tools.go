@@ -103,8 +103,10 @@ func mcpTools() []mcpTool {
 		// --- hub ---
 		{Name: "agent_rules", Description: "The shared rules (~/.afzl-covey/AGENTS.md), the guide list and a project's own rules files (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md… from the folder up to home), for an agent whose own rules file lacks them.",
 			Schema: schema(map[string]string{"folder": "Absolute path of the project folder (default: this server's working folder).", "memories": "boolean: Include the shared memories too."}), run: toolAgentRules},
-		{Name: "credential_names", Description: "List named credentials on the device hosting this agent. Values stay in the credential store.",
-			Schema: schema(nil), run: toolCredentialNames},
+		{Name: "credential_names", Description: "Named credentials on this device (never values): each one's kind, what it grants and who uses it (from guides/credentials.md), whether it is unlocked for this chat, and names missing from the index.",
+			Schema: schema(map[string]string{"query": "Words to match in names, scopes and users (empty lists all)."}), run: toolCredentialNames},
+		{Name: "credential_check", Description: "Before a job, check that named credentials exist and are unlocked for this chat or terminal; says what the owner must unlock first.",
+			Schema: schema(map[string]string{"names": "array: Credential names (or prefixes ending in /)."}, "names"), run: toolCredentialCheck},
 		{Name: "credential_run", Description: "Run a program on this device with a named credential in its environment after the normal Agent Hub unlock. The result contains only the exit code. Program output and credentials never enter the MCP response.",
 			Schema: schema(map[string]string{"name": "Credential name.", "argv": "array: Program and each argument separately.", "variable": "Environment variable for a single token or password. Omit for an Env file.", "wait": "integer: Seconds to wait for the owner to unlock (0–55).", "timeout": "integer: Program timeout in seconds."}, "name", "argv"), run: toolCredentialRun},
 		{Name: "credential_store_file", Description: "Seal a local credential file into the Agent Hub under a name. Pass only the filename and metadata. The result contains no credential value.",
@@ -734,13 +736,13 @@ func toolBrowserTabNew(ctx context.Context, e *mcpEnv, a map[string]any) (any, e
 }
 
 func toolBrowserTabSelect(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
-	b, err := e.browserFor(ctx, a)
-	if err != nil {
-		return nil, err
-	}
 	tab := argString(a, "tab")
 	if tab == "" {
 		return nil, errors.New("tab is required (browser action=tabs lists them)")
+	}
+	b, err := e.browserFor(ctx, a)
+	if err != nil {
+		return nil, err
 	}
 	if err := b.cdp.Activate(ctx, tab); err != nil {
 		return nil, err
@@ -749,13 +751,13 @@ func toolBrowserTabSelect(ctx context.Context, e *mcpEnv, a map[string]any) (any
 }
 
 func toolBrowserTabClose(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
-	b, err := e.browserFor(ctx, a)
-	if err != nil {
-		return nil, err
-	}
 	tab := argString(a, "tab")
 	if tab == "" {
 		return nil, errors.New("tab is required (browser action=tabs lists them)")
+	}
+	b, err := e.browserFor(ctx, a)
+	if err != nil {
+		return nil, err
 	}
 	if err := b.cdp.CloseTab(ctx, tab); err != nil {
 		return nil, err
