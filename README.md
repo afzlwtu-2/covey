@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.63
+
+- The folded **Usage limits** line in Projects fits a phone and counts used-up accounts first.
+
 ## What's new in 0.2.62
 
 - Under each agent reply: **Read aloud** just that reply (tap again to stop) and **Select text**, which opens the whole reply as plain text so code, tables and lists can be selected and copied.

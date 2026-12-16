@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.63
+
+- The folded Usage limits line in Projects fits a phone: it no longer repeats the device name (the device chip above shows it), and it says how many accounts are used up before the lowest usable one.
+
 ## 0.2.62
 
 - Read one reply aloud: the speaker button under an agent's reply reads just that reply in the chat voice; tap it again to stop.
