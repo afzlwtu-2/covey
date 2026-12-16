@@ -230,6 +230,12 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
+              if (_loaded && top.isEmpty && _error == null)
+                Text(
+                  'This device has no workspace folder yet. Update Covey on it, '
+                  'then try again.',
+                  style: TextStyle(color: p.muted),
+                ),
               if (_loaded && top.isNotEmpty) ...[
                 // Rebuilt from the current choice, so "Add a workspace folder…" never
                 // stays selected.

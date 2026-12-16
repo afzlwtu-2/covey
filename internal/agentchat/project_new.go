@@ -93,6 +93,11 @@ func (m *Manager) ProjectTargets() []ProjectTarget {
 	for _, root := range m.WorkspaceRoots() {
 		base := filepath.Join(m.home(), filepath.FromSlash(root))
 		if st, err := os.Stat(base); err != nil || !st.IsDir() {
+			// ~/@Projects is offered even before it exists (a new phone): the first
+			// project creates it. An added root that went away is left out.
+			if root == defaultWorkspaceRoot {
+				out = append(out, ProjectTarget{Path: root, Root: root})
+			}
 			continue
 		}
 		out = append(out, ProjectTarget{Path: root, Root: root})
@@ -147,6 +152,11 @@ func (m *Manager) CreateProject(target, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 100 || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\\x00") || name == ".." {
 		return "", fmt.Errorf("%w: give the project a folder name without slashes", ErrBadRequest)
+	}
+	if target == defaultWorkspaceRoot {
+		if err := os.MkdirAll(filepath.Join(m.home(), defaultWorkspaceRoot), 0o755); err != nil {
+			return "", errors.Join(ErrBadRequest, err)
+		}
 	}
 	dir := filepath.Join(m.home(), filepath.FromSlash(target), name)
 	if err := os.Mkdir(dir, 0o755); err != nil {

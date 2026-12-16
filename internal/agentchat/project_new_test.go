@@ -112,3 +112,15 @@ func TestCatalogListsAnAddedRootsProjects(t *testing.T) {
 		t.Fatalf("camunda missing from %+v", items)
 	}
 }
+
+func TestNewPhoneOffersAndCreatesProjects(t *testing.T) {
+	home := t.TempDir()
+	m := NewManager(t.TempDir(), &Launcher{Env: func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + home} }})
+	if got := targetPaths(m); !slices.Equal(got, []string{"@Projects<"}) {
+		t.Fatalf("targets without ~/@Projects: %v", got)
+	}
+	dir, err := m.CreateProject("@Projects", "first")
+	if err != nil || dir != filepath.Join(home, "@Projects", "first") {
+		t.Fatalf("%q %v", dir, err)
+	}
+}
