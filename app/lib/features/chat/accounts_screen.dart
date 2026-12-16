@@ -24,6 +24,8 @@ class AccountsScreen extends StatefulWidget {
     this.peers = const [],
     this.openProject,
     this.settingsOnly = false,
+    this.embedded = false,
+    this.header = const [],
   });
 
   final ChatClient client;
@@ -36,6 +38,13 @@ class AccountsScreen extends StatefulWidget {
 
   /// Agent settings: questions, warm-ups, failover, logins, checks, operator grants.
   final bool settingsOnly;
+
+  /// Shown as a tab under the app's own bar: no app bar of its own, and refresh and the
+  /// menu sit beside the filters.
+  final bool embedded;
+
+  /// Shown above the accounts (the Agents tab's Quick chats and Agent Hub).
+  final List<Widget> header;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -221,35 +230,39 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (t is Map) t,
     ];
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(widget.settingsOnly ? 'Agent settings' : 'Agents'),
-            if (widget.host != null)
-              Text(
-                widget.hostName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: p.muted),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(widget.settingsOnly ? 'Agent settings' : 'Agents'),
+                  if (widget.host != null)
+                    Text(
+                      widget.hostName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                ],
               ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Read the limits again',
-            icon: loading
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-            onPressed: loading ? null : () => unawaited(_load(refresh: true)),
-          ),
-          if (!widget.settingsOnly) _overflow(),
-        ],
-      ),
+              actions: [
+                IconButton(
+                  tooltip: 'Read the limits again',
+                  icon: loading
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh),
+                  onPressed: loading
+                      ? null
+                      : () => unawaited(_load(refresh: true)),
+                ),
+                if (!widget.settingsOnly) _overflow(),
+              ],
+            ),
       body: d == null && error == null
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : ListView(
@@ -260,6 +273,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Text(error!, style: TextStyle(color: p.danger)),
                   ),
+                if (!widget.settingsOnly) ...widget.header,
                 if (!widget.settingsOnly) ..._accountsBody(p, now),
                 if (widget.settingsOnly) ...[
                   const AgentsSectionHeader(label: 'Questions from agents'),
@@ -1029,30 +1043,60 @@ class _AccountsScreenState extends State<AccountsScreen> {
   List<Widget> _accountsBody(AgentsPalette p, DateTime now) {
     final groups = _groups;
     return [
-      if (_accounts.isNotEmpty)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Row(
+      // Refresh and ⋮ sit on the section line so the four filters keep the full width.
+      if (widget.embedded)
+        AgentsSectionHeader(
+          label: 'Accounts and seats',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (id, label) in const [
-                ('all', 'All'),
-                ('here', 'Here'),
-                ('lent', 'Lent'),
-                ('borrowed', 'Borrowed'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    key: ValueKey('agents-filter-$id'),
-                    label: Text(label),
-                    selected: _filter == id,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _filter = id),
-                  ),
-                ),
+              IconButton(
+                key: const ValueKey('agents-refresh'),
+                tooltip: 'Read the limits again',
+                icon: loading
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
+                onPressed: loading
+                    ? null
+                    : () => unawaited(_load(refresh: true)),
+              ),
+              _overflow(),
             ],
           ),
+        ),
+      if (_accounts.isNotEmpty)
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.fromLTRB(16, widget.embedded ? 0 : 8, 8, 4),
+                child: Row(
+                  children: [
+                    for (final (id, label) in const [
+                      ('all', 'All'),
+                      ('here', 'Here'),
+                      ('lent', 'Lent'),
+                      ('borrowed', 'Borrowed'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          key: ValueKey('agents-filter-$id'),
+                          label: Text(label),
+                          selected: _filter == id,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _filter = id),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       for (final g in groups) _accountGroup(p, g, now),
       if (_accounts.isNotEmpty && groups.isEmpty)

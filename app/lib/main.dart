@@ -14,6 +14,7 @@ import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
 import 'features/chat/chat_client.dart';
 import 'features/chat/chat_list.dart';
+import 'features/chat/agents_tab.dart';
 import 'features/covey_keyboard.dart';
 import 'features/device_groups.dart';
 import 'features/covey_mark.dart';
@@ -662,7 +663,8 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   bool _androidReading(Map? reading) {
     final caps = reading?['capabilities'];
-    return reading?['os'] == 'android' || (caps is Map && caps['os'] == 'android');
+    return reading?['os'] == 'android' ||
+        (caps is Map && caps['os'] == 'android');
   }
 
   /// Shows a push-wake bolt only for Android peers that are not currently live.
@@ -675,7 +677,8 @@ class _BridgeHomeState extends State<BridgeHome> {
             .trim();
     if (os != 'android') return false;
     final st = '${reading?['status'] ?? ''}';
-    if (st == 'online' || (st.isEmpty && reading?['transport'] != null && !unreachable)) {
+    if (st == 'online' ||
+        (st.isEmpty && reading?['transport'] != null && !unreachable)) {
       return false;
     }
     return true;
@@ -686,11 +689,8 @@ class _BridgeHomeState extends State<BridgeHome> {
     if (id.isEmpty || _wakingDevices.contains(id)) return;
     setState(() => _wakingDevices.add(id));
     try {
-      final reading = await widget.core.run([
-        'peer-status',
-        id,
-        'refresh',
-      ]) as Map;
+      final reading =
+          await widget.core.run(['peer-status', id, 'refresh']) as Map;
       if (!mounted) return;
       setState(() {
         _deviceReadings = {
@@ -828,7 +828,8 @@ class _BridgeHomeState extends State<BridgeHome> {
                   if (android) 'os': 'android',
                   'last_handshake_at': previous['last_handshake_at'],
                   'last_handshake_transport':
-                      previous['last_handshake_transport'] ?? previous['transport'],
+                      previous['last_handshake_transport'] ??
+                      previous['transport'],
                 };
               }
               unreachable.add(id);
@@ -1297,7 +1298,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
 
   void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share', 'Projects'];
+    const names = ['Home', 'Devices', 'Share', 'Projects', 'Agents'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
     setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
@@ -1361,7 +1362,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
-    selectedIndex: tab.clamp(0, 3),
+    selectedIndex: tab.clamp(0, 4),
     onDestinationSelected: _selectTab,
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
@@ -1379,10 +1380,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _networksActionButton(),
-                    _settingsActionButton(),
-                  ],
+                  children: [_networksActionButton(), _settingsActionButton()],
                 ),
               ),
             ),
@@ -1394,6 +1392,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         (Icons.devices_outlined, Icons.devices, 'Devices'),
         (Icons.send_outlined, Icons.send, 'Share'),
         (Icons.workspaces_outlined, Icons.workspaces, 'Projects'),
+        (Icons.psychology_outlined, Icons.psychology, 'Agents'),
       ])
         NavigationRailDestination(
           icon: Icon(icon),
@@ -1735,10 +1734,8 @@ class _BridgeHomeState extends State<BridgeHome> {
                     const SizedBox(width: 12),
                     Flexible(
                       child: Text(
-                        ['Covey', 'Devices', 'Share', 'Projects'][tab.clamp(
-                          0,
-                          3,
-                        )],
+                        ['Covey', 'Devices', 'Share', 'Projects', 'Agents'][tab
+                            .clamp(0, 4)],
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1807,6 +1804,12 @@ class _BridgeHomeState extends State<BridgeHome> {
                                   onOpenTerminal: (peer) => unawaited(
                                     _openQuickTerminal(peer, isPeer: true),
                                   ),
+                                ),
+                                4 => AgentsTab(
+                                  core: widget.core,
+                                  peers: peers,
+                                  selfId: identity?['id'] as String?,
+                                  onGoToTab: _selectTab,
                                 ),
                                 _ => QuickShare(
                                   core: widget.core,
@@ -1942,7 +1945,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: tab.clamp(0, 3),
+              selectedIndex: tab.clamp(0, 4),
               onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
@@ -1976,7 +1979,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   label: 'Share',
                 ),
                 NavigationDestination(
-                  key: const ValueKey('nav-agents'),
+                  key: const ValueKey('nav-projects'),
                   icon: const Icon(Icons.workspaces_outlined),
                   selectedIcon: amoledNavIcon(
                     context,
@@ -1985,6 +1988,17 @@ class _BridgeHomeState extends State<BridgeHome> {
                     config: widget.amoledConfig,
                   ),
                   label: 'Projects',
+                ),
+                NavigationDestination(
+                  key: const ValueKey('nav-agents'),
+                  icon: const Icon(Icons.psychology_outlined),
+                  selectedIcon: amoledNavIcon(
+                    context,
+                    Icons.psychology,
+                    widget.appearance,
+                    config: widget.amoledConfig,
+                  ),
+                  label: 'Agents',
                 ),
               ],
             ),
@@ -2262,10 +2276,12 @@ class _BridgeHomeState extends State<BridgeHome> {
       case 'share':
         setState(() => _terminalOpen = false);
         _selectTab(2);
-      case 'agents':
       case 'projects':
         setState(() => _terminalOpen = false);
         _selectTab(3);
+      case 'agents':
+        setState(() => _terminalOpen = false);
+        _selectTab(4);
       case 'chat':
         // chat:<device>|<chat> from a clicked chat alert or the tray (device empty: here).
         final bar = id.indexOf('|');
@@ -2458,7 +2474,8 @@ class _BridgeHomeState extends State<BridgeHome> {
           connection: item.isPeer
               ? _pairedConnectionLabel(
                   item.reading ??
-                      (_deviceReadings[item.target['id']]?['status'] == 'sleeping'
+                      (_deviceReadings[item.target['id']]?['status'] ==
+                              'sleeping'
                           ? _deviceReadings[item.target['id']]
                           : null),
                   unreachable:
@@ -2641,7 +2658,8 @@ class _BridgeHomeState extends State<BridgeHome> {
             : null);
     return switch (transport) {
       'lan' || 'direct-lan-v1'
-          when iface.startsWith('eth') || iface.startsWith('en') => 'Ethernet',
+          when iface.startsWith('eth') || iface.startsWith('en') =>
+        'Ethernet',
       'lan' ||
       'direct-lan-v1' when kinds.contains('hotspot') => 'Wi-Fi hotspot',
       'lan' ||
@@ -2855,132 +2873,138 @@ class _BridgeHomeState extends State<BridgeHome> {
         await _refreshDeviceReadings(force: true);
       },
       child: ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            FilledButton.icon(
-              key: const ValueKey('devices-add-device-button'),
-              onPressed: busy ? null : _addDevice,
-              icon: const Icon(Icons.add),
-              label: const Text('Add Device'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('devices-access-button'),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AccessScreen(core: widget.core),
-                        ),
-                      );
-                      if (mounted) await _refreshQuietly();
-                    },
-              icon: const Icon(Icons.security_outlined),
-              label: const Text('Access'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        SegmentedButton<int>(
-          key: const ValueKey('devices-section-tabs'),
-          segments: [
-            const ButtonSegment<int>(
-              value: 0,
-              icon: Icon(Icons.devices_outlined),
-              label: Text('Direct'),
-            ),
-            ButtonSegment<int>(
-              value: 1,
-              icon: const Icon(Icons.terminal),
-              label: Text(
-                standaloneSshHosts.isEmpty
-                    ? 'SSH'
-                    : 'SSH (${standaloneSshHosts.length})',
+        padding: const EdgeInsets.all(24),
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('devices-add-device-button'),
+                onPressed: busy ? null : _addDevice,
+                icon: const Icon(Icons.add),
+                label: const Text('Add Device'),
               ),
-            ),
-          ],
-          selected: {_devicesTab},
-          onSelectionChanged: (sel) => setState(() => _devicesTab = sel.first),
-        ),
-        const SizedBox(height: 20),
-        if (_devicesTab == 0) ...[
-          if (activePeers.isNotEmpty)
-            Text(
-              'Covey devices',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ...activePeers.map(_peerCard),
-          if (hiddenPeers.isNotEmpty)
-            ExpansionTile(
-              key: const ValueKey('devices-hidden'),
-              tilePadding: EdgeInsets.zero,
-              leading: const Icon(Icons.visibility_off_outlined),
-              title: Text('Hidden devices (${hiddenPeers.length})'),
-              children: hiddenPeers.map(_peerCard).toList(),
-            ),
-          if (activePeers.isEmpty && hiddenPeers.isEmpty && nearby.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('No devices yet. Tap Add Device to pair one.'),
-            ),
-          if (nearby.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text(
-              'Nearby Covey devices',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            for (final entry in nearby.entries)
-              ListTile(
-                key: ValueKey('nearby-device-${entry.key}'),
-                leading: const Icon(Icons.wifi),
-                title: Text(
-                  entry.value['device_name'] as String? ?? 'Covey device',
+              OutlinedButton.icon(
+                key: const ValueKey('devices-access-button'),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        await Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AccessScreen(core: widget.core),
+                          ),
+                        );
+                        if (mounted) await _refreshQuietly();
+                      },
+                icon: const Icon(Icons.security_outlined),
+                label: const Text('Access'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<int>(
+            key: const ValueKey('devices-section-tabs'),
+            segments: [
+              const ButtonSegment<int>(
+                value: 0,
+                icon: Icon(Icons.devices_outlined),
+                label: Text('Direct'),
+              ),
+              ButtonSegment<int>(
+                value: 1,
+                icon: const Icon(Icons.terminal),
+                label: Text(
+                  standaloneSshHosts.isEmpty
+                      ? 'SSH'
+                      : 'SSH (${standaloneSshHosts.length})',
                 ),
-                subtitle: Text(
-                  '${entry.value['endpoint']} · Unpaired · ${entry.key.length >= 8 ? entry.key.substring(0, 8) : entry.key}',
+              ),
+            ],
+            selected: {_devicesTab},
+            onSelectionChanged: (sel) =>
+                setState(() => _devicesTab = sel.first),
+          ),
+          const SizedBox(height: 20),
+          if (_devicesTab == 0) ...[
+            if (activePeers.isNotEmpty)
+              Text(
+                'Covey devices',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ...activePeers.map(_peerCard),
+            if (hiddenPeers.isNotEmpty)
+              ExpansionTile(
+                key: const ValueKey('devices-hidden'),
+                tilePadding: EdgeInsets.zero,
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: Text('Hidden devices (${hiddenPeers.length})'),
+                children: hiddenPeers.map(_peerCard).toList(),
+              ),
+            if (activePeers.isEmpty && hiddenPeers.isEmpty && nearby.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Text('No devices yet. Tap Add Device to pair one.'),
+              ),
+            if (nearby.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Text(
+                'Nearby Covey devices',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              for (final entry in nearby.entries)
+                ListTile(
+                  key: ValueKey('nearby-device-${entry.key}'),
+                  leading: const Icon(Icons.wifi),
+                  title: Text(
+                    entry.value['device_name'] as String? ?? 'Covey device',
+                  ),
+                  subtitle: Text(
+                    '${entry.value['endpoint']} · Unpaired · ${entry.key.length >= 8 ? entry.key.substring(0, 8) : entry.key}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: busy
+                      ? null
+                      : () => _pairNearby(entry.key, entry.value),
                 ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: busy ? null : () => _pairNearby(entry.key, entry.value),
+            ],
+            if (revokedPeers.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 8),
+              Text(
+                'Revoked devices (${revokedPeers.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              ...revokedPeers.map(_peerCard),
+            ],
+          ] else ...[
+            if (standaloneSshHosts.isNotEmpty) ...[
+              Text(
+                'SSH devices',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final host in standaloneSshHosts) _sshHostCard(host),
+            ] else if (hiddenSshHosts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  'No SSH devices yet. Add one with Add Device → SSH-only device.',
+                ),
+              ),
+            if (hiddenSshHosts.isNotEmpty)
+              ExpansionTile(
+                key: const ValueKey('ssh-hidden'),
+                tilePadding: EdgeInsets.zero,
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: Text('Hidden devices (${hiddenSshHosts.length})'),
+                children: hiddenSshHosts.map(_sshHostCard).toList(),
               ),
           ],
-          if (revokedPeers.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 8),
-            Text(
-              'Revoked devices (${revokedPeers.length})',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            ...revokedPeers.map(_peerCard),
-          ],
-        ] else ...[
-          if (standaloneSshHosts.isNotEmpty) ...[
-            Text('SSH devices', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final host in standaloneSshHosts) _sshHostCard(host),
-          ] else if (hiddenSshHosts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                'No SSH devices yet. Add one with Add Device → SSH-only device.',
-              ),
-            ),
-          if (hiddenSshHosts.isNotEmpty)
-            ExpansionTile(
-              key: const ValueKey('ssh-hidden'),
-              tilePadding: EdgeInsets.zero,
-              leading: const Icon(Icons.visibility_off_outlined),
-              title: Text('Hidden devices (${hiddenSshHosts.length})'),
-              children: hiddenSshHosts.map(_sshHostCard).toList(),
-            ),
         ],
-      ],
       ),
     );
   }
@@ -3090,13 +3114,14 @@ class _BridgeHomeState extends State<BridgeHome> {
             else
               IconButton(
                 key: ValueKey('device-wake-${p['id']}'),
-                tooltip: _needsWakeIcon(
-                          _deviceReadings[p['id']],
-                          peer: p is Map ? p : null,
-                          unreachable:
-                              _lastDeviceNetwork == _deviceNetwork &&
-                              _unreachableDevices.contains(p['id']),
-                        )
+                tooltip:
+                    _needsWakeIcon(
+                      _deviceReadings[p['id']],
+                      peer: p is Map ? p : null,
+                      unreachable:
+                          _lastDeviceNetwork == _deviceNetwork &&
+                          _unreachableDevices.contains(p['id']),
+                    )
                     ? 'Wake and refresh link'
                     : 'Refresh link',
                 constraints: const BoxConstraints.tightFor(
@@ -3116,9 +3141,8 @@ class _BridgeHomeState extends State<BridgeHome> {
                       : Icons.refresh,
                   size: 20,
                 ),
-                onPressed: () => unawaited(
-                  _wakeDevice(Map<String, dynamic>.from(p)),
-                ),
+                onPressed: () =>
+                    unawaited(_wakeDevice(Map<String, dynamic>.from(p))),
               ),
             const Icon(Icons.chevron_right),
           ],

@@ -465,7 +465,7 @@ func (t *trayApp) menu(m trayModel) []*linuxtray.Item {
 	for i, w := range m.waiting {
 		if i == 8 {
 			items = append(items, &linuxtray.Item{Label: fmt.Sprintf("%d more chats need you…", len(m.waiting)-i),
-				Icon: "dialog-information", OnClick: func() { t.openApp("agents") }})
+				Icon: "dialog-information", OnClick: func() { t.openApp("projects") }})
 			break
 		}
 		entry := w

@@ -1,4 +1,4 @@
-// Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the chat, and Back from it returns to Home.
+// Quick agent chats: the latest chats on this and followed devices (Home), or only Quick chats without a project folder (Agents tab), shown at once from the agent's snapshot and refreshed while visible; a tap opens the chat.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +8,7 @@ import '../device_alerts.dart' show readHiddenDevices;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
+import 'folder_chat_tile.dart' show isQuickChatInfo;
 import 'provider_mark.dart';
 
 class QuickAgentChats extends StatefulWidget {
@@ -20,7 +21,15 @@ class QuickAgentChats extends StatefulWidget {
     this.selfId,
     this.client,
     this.count = 3,
+    this.quickOnly = false,
+    this.onNewQuick,
   });
+
+  /// Lists only Quick chats (chats without a project folder), for the Agents tab.
+  final bool quickOnly;
+
+  /// Starts a new Quick chat; when set, the card shows even with no chats yet.
+  final VoidCallback? onNewQuick;
 
   final CoreBridge core;
   final List peers;
@@ -250,7 +259,9 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
           following[host] == 'paused';
       if (!all && !started.contains(host)) continue;
       for (final s in (e.value['sessions'] as List?) ?? const []) {
-        if (s is Map && (all || s['mine'] == true)) {
+        if (s is Map &&
+            (all || s['mine'] == true) &&
+            (!widget.quickOnly || isQuickChatInfo(s))) {
           out.add((host, Map<String, dynamic>.from(s)));
         }
       }
@@ -273,13 +284,16 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   Widget build(BuildContext context) {
     if (_client == null) return const SizedBox.shrink();
     final chats = _chats;
-    if (chats.isEmpty) return const SizedBox.shrink();
+    if (chats.isEmpty && widget.onNewQuick == null) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final p = AgentsPalette.of(context);
     final now = DateTime.now();
     final manyHosts = chats.any((c) => c.$1 != null);
+    final newQuick = widget.onNewQuick;
     return Card(
-      key: const ValueKey('home-quick-chats'),
+      key: ValueKey(widget.quickOnly ? 'quick-chats-card' : 'home-quick-chats'),
       child: Column(
         children: [
           Padding(
@@ -288,18 +302,37 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
               children: [
                 Expanded(
                   child: Text(
-                    'Quick agent chats',
+                    widget.quickOnly ? 'Quick chats' : 'Quick agent chats',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                TextButton(
-                  key: const ValueKey('home-all-chats'),
-                  onPressed: widget.onOpenAgents,
-                  child: const Text('All chats'),
-                ),
+                if (newQuick != null)
+                  TextButton.icon(
+                    key: const ValueKey('quick-chat-new'),
+                    onPressed: newQuick,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('New'),
+                  )
+                else
+                  TextButton(
+                    key: const ValueKey('home-all-chats'),
+                    onPressed: widget.onOpenAgents,
+                    child: const Text('All chats'),
+                  ),
               ],
             ),
           ),
+          if (chats.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Ask any agent without picking a project folder.',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ),
+            ),
           for (final (host, info) in chats)
             _row(p, theme, host, info, now, manyHosts),
         ],

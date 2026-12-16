@@ -1107,7 +1107,7 @@ void main() {
     },
   );
 
-  testWidgets('Four primary areas with folder sync managed in Files', (
+  testWidgets('Five primary areas with folder sync managed in Files', (
     tester,
   ) async {
     final core = FakeCore();
@@ -1115,9 +1115,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tailscale connectivity'), findsNothing);
     expect(find.byTooltip('Networks'), findsOneWidget);
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
     expect(find.text('Sync'), findsNothing);
-    for (final label in ['Home', 'Devices', 'Share', 'Projects']) {
+    for (final label in ['Home', 'Devices', 'Share', 'Projects', 'Agents']) {
       expect(find.text(label), findsWidgets);
     }
     expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);
@@ -1983,63 +1983,79 @@ void main() {
     expect(find.text('owner@laptop.local:2222'), findsNothing);
   });
 
-  testWidgets('Home refreshes relay status on demand and recovers LAN automatically', (
-    tester,
-  ) async {
-    final core = _MobileDataCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    // Opening Home never wakes sleeping paired devices automatically.
-    expect(core.calls.where((a) => a.last == 'check'), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('home-refresh')));
-    await tester.pumpAndSettle();
-    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
-    await tester.scrollUntilVisible(
-      phone,
-      140,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const ValueKey('home-dashboard')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(
-      find.descendant(of: phone, matching: find.text('Covey relay')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: phone, matching: find.text('58%')),
-      findsOneWidget,
-    );
-    final demands = core.calls.where(
-      (args) => args.join(' ') == 'peer-status phone check',
-    ).length;
-    expect(demands, 1);
+  testWidgets(
+    'Home refreshes relay status on demand and recovers LAN automatically',
+    (tester) async {
+      final core = _MobileDataCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      // Opening Home never wakes sleeping paired devices automatically.
+      expect(core.calls.where((a) => a.last == 'check'), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('home-refresh')));
+      await tester.pumpAndSettle();
+      final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+      await tester.scrollUntilVisible(
+        phone,
+        140,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('home-dashboard')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('Covey relay')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('58%')),
+        findsOneWidget,
+      );
+      final demands = core.calls
+          .where((args) => args.join(' ') == 'peer-status phone check')
+          .length;
+      expect(demands, 1);
 
-    core.phoneBackOnLan = true;
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(find.descendant(of: phone, matching: find.text('Ethernet')),
-        findsOneWidget);
-    expect(find.descendant(of: phone, matching: find.text('63%')), findsOneWidget);
-    expect(core.calls.where(
-      (args) => args.join(' ') == 'peer-status phone check',
-    ), hasLength(demands));
-  });
+      core.phoneBackOnLan = true;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: phone, matching: find.text('Ethernet')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('63%')),
+        findsOneWidget,
+      );
+      expect(
+        core.calls.where((args) => args.join(' ') == 'peer-status phone check'),
+        hasLength(demands),
+      );
+    },
+  );
 
   test('formatCompactHandshakeTime formats relative seconds/minutes/hours and compact date', () {
     final now = DateTime(2026, 12, 15, 16, 25, 10);
     expect(
-      formatCompactHandshakeTime(now.subtract(const Duration(seconds: 5)), now: now),
+      formatCompactHandshakeTime(
+        now.subtract(const Duration(seconds: 5)),
+        now: now,
+      ),
       '5s ago',
     );
     expect(
-      formatCompactHandshakeTime(now.subtract(const Duration(minutes: 12)), now: now),
+      formatCompactHandshakeTime(
+        now.subtract(const Duration(minutes: 12)),
+        now: now,
+      ),
       '12m ago',
     );
     expect(
-      formatCompactHandshakeTime(now.subtract(const Duration(hours: 3)), now: now),
+      formatCompactHandshakeTime(
+        now.subtract(const Duration(hours: 3)),
+        now: now,
+      ),
       '3h ago',
     );
     expect(
@@ -2048,130 +2064,163 @@ void main() {
     );
   });
 
-  testWidgets('Home shows sleeping Android handshake history without waking, and switches to live when awake', (tester) async {
-    final core = _SleepingAndroidCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('home-refresh')));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Home shows sleeping Android handshake history without waking, and switches to live when awake',
+    (tester) async {
+      final core = _SleepingAndroidCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-refresh')));
+      await tester.pumpAndSettle();
 
-    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
-    await tester.scrollUntilVisible(
-      phone, 140,
-      scrollable: find.descendant(
-        of: find.byKey(const ValueKey('home-dashboard')),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
-    expect(find.descendant(of: phone, matching: find.text('Sleeping or offline')),
-        findsOneWidget);
-    expect(find.descendant(of: phone, matching: find.textContaining('Last handshake: LAN')),
-        findsOneWidget);
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone local'),
-        isNotEmpty);
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone check'),
-        isNotEmpty);
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
-        isEmpty);
+      final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+      await tester.scrollUntilVisible(
+        phone,
+        140,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('home-dashboard')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('Sleeping or offline')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: phone,
+          matching: find.textContaining('Last handshake: LAN'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        core.calls.where((a) => a.join(' ') == 'peer-status phone local'),
+        isNotEmpty,
+      );
+      expect(
+        core.calls.where((a) => a.join(' ') == 'peer-status phone check'),
+        isNotEmpty,
+      );
+      expect(
+        core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
+        isEmpty,
+      );
 
-    // Sleeping Android peer shows the Wake bolt icon; once woken & live it switches to Refresh.
-    expect(
-      find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
-      findsOneWidget,
-    );
-    core.awake = true;
-    await tester.tap(find.byKey(const ValueKey('home-quick-terminal-wake-phone')));
-    await tester.pumpAndSettle();
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
-        hasLength(1));
-    expect(find.descendant(of: phone, matching: find.text('Sleeping or offline')),
-        findsNothing);
-    expect(find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
-        findsOneWidget);
-    expect(find.descendant(of: phone, matching: find.text('84%')),
-        findsOneWidget);
-    expect(
-      find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: phone, matching: find.byIcon(Icons.refresh)),
-      findsOneWidget,
-    );
-  });
+      // Sleeping Android peer shows the Wake bolt icon; once woken & live it switches to Refresh.
+      expect(
+        find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
+        findsOneWidget,
+      );
+      core.awake = true;
+      await tester.tap(
+        find.byKey(const ValueKey('home-quick-terminal-wake-phone')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
+        hasLength(1),
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('Sleeping or offline')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('84%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.byIcon(Icons.refresh)),
+        findsOneWidget,
+      );
+    },
+  );
 
-  testWidgets('Linux peers show Refresh instead of Wake bolt, and global Settings holds Keyboard section', (
-    tester,
-  ) async {
-    final core = _LinuxPeerCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
-    await tester.scrollUntilVisible(
-      laptop,
-      140,
-      scrollable: find.descendant(
-        of: find.byKey(const ValueKey('home-dashboard')),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
-    expect(
-      find.descendant(of: laptop, matching: find.byIcon(Icons.bolt_outlined)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: laptop, matching: find.byIcon(Icons.refresh)),
-      findsOneWidget,
-    );
+  testWidgets(
+    'Linux peers show Refresh instead of Wake bolt, and global Settings holds Keyboard section',
+    (tester) async {
+      final core = _LinuxPeerCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+      await tester.scrollUntilVisible(
+        laptop,
+        140,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('home-dashboard')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(of: laptop, matching: find.byIcon(Icons.bolt_outlined)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: laptop, matching: find.byIcon(Icons.refresh)),
+        findsOneWidget,
+      );
 
-    await tester.tap(find.byKey(const ValueKey('top-settings-button')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings-keyboard-decoration')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Keyboard'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('settings-keyboard-decoration')),
-      findsOneWidget,
-    );
-  });
+      await tester.tap(find.byKey(const ValueKey('top-settings-button')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings-keyboard-decoration')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Keyboard'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-keyboard-decoration')),
+        findsOneWidget,
+      );
+    },
+  );
 
-  testWidgets('Home names a USB tether route and an unreachable device on refresh', (
-    tester,
-  ) async {
-    final core = _UsbTetherCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
-    await tester.fling(
-      find.byKey(const ValueKey('home-dashboard')),
-      const Offset(0, 300),
-      1000,
-    );
-    await tester.pumpAndSettle();
-    final scrollable = find
-        .descendant(
-          of: find.byKey(const ValueKey('home-dashboard')),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
-    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
-    await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
-    // The relay is saved, but the direct route over this phone's USB tether is
-    // tried first and wins.
-    expect(
-      find.descendant(of: phone, matching: find.text('USB tethering')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: laptop, matching: find.text('Not reachable')),
-      findsOneWidget,
-    );
-    expect(find.text('Route unverified'), findsNothing);
-  });
+  testWidgets(
+    'Home names a USB tether route and an unreachable device on refresh',
+    (tester) async {
+      final core = _UsbTetherCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
+      await tester.fling(
+        find.byKey(const ValueKey('home-dashboard')),
+        const Offset(0, 300),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const ValueKey('home-dashboard')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+      final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+      await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
+      // The relay is saved, but the direct route over this phone's USB tether is
+      // tried first and wins.
+      expect(
+        find.descendant(of: phone, matching: find.text('USB tethering')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: laptop, matching: find.text('Not reachable')),
+        findsOneWidget,
+      );
+      expect(find.text('Route unverified'), findsNothing);
+    },
+  );
 
   testWidgets('A quick terminal opens the terminal, not the device page', (
     tester,
@@ -2267,94 +2316,104 @@ void main() {
     },
   );
 
-  testWidgets('Home ranks two SSH shortcuts and shows their device status on refresh', (
-    tester,
-  ) async {
-    final core = _QuickTerminalCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
-    await tester.fling(
-      find.byKey(const ValueKey('home-dashboard')),
-      const Offset(0, 300),
-      1000,
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Home ranks two SSH shortcuts and shows their device status on refresh',
+    (tester) async {
+      final core = _QuickTerminalCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
+      await tester.fling(
+        find.byKey(const ValueKey('home-dashboard')),
+        const Offset(0, 300),
+        1000,
+      );
+      await tester.pumpAndSettle();
 
-    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
-    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
-    final scrollable = find
-        .descendant(
-          of: find.byKey(const ValueKey('home-dashboard')),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
-    expect(tester.getTopLeft(phone).dy, lessThan(tester.getTopLeft(laptop).dy));
-    expect(
-      find.byKey(const ValueKey('home-quick-terminal-server')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: phone, matching: find.text('61%')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: laptop, matching: find.text('73%')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: phone,
-        matching: find.byKey(const ValueKey('battery-charging')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: laptop,
-        matching: find.byKey(const ValueKey('battery-plugged')),
-      ),
-      findsOneWidget,
-    );
-    Finder batteryTip(String message) => find.byWidgetPredicate(
-      (widget) => widget is Tooltip && widget.message == message,
-    );
-    expect(batteryTip('Battery 73%, plugged in'), findsOneWidget);
-    expect(batteryTip('Battery 61%, charging'), findsOneWidget);
-    expect(
-      find.descendant(of: laptop, matching: find.text('Direct TCP')),
-      findsOneWidget,
-    );
-    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop local'), isTrue);
-    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop check'), isTrue);
+      final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+      final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const ValueKey('home-dashboard')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
+      expect(
+        tester.getTopLeft(phone).dy,
+        lessThan(tester.getTopLeft(laptop).dy),
+      );
+      expect(
+        find.byKey(const ValueKey('home-quick-terminal-server')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('61%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: laptop, matching: find.text('73%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: phone,
+          matching: find.byKey(const ValueKey('battery-charging')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: laptop,
+          matching: find.byKey(const ValueKey('battery-plugged')),
+        ),
+        findsOneWidget,
+      );
+      Finder batteryTip(String message) => find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message == message,
+      );
+      expect(batteryTip('Battery 73%, plugged in'), findsOneWidget);
+      expect(batteryTip('Battery 61%, charging'), findsOneWidget);
+      expect(
+        find.descendant(of: laptop, matching: find.text('Direct TCP')),
+        findsOneWidget,
+      );
+      expect(
+        core.calls.any((a) => a.join(' ') == 'peer-status laptop local'),
+        isTrue,
+      );
+      expect(
+        core.calls.any((a) => a.join(' ') == 'peer-status laptop check'),
+        isTrue,
+      );
 
-    await tester.tap(find.text('All devices'));
-    await tester.pumpAndSettle();
-    expect(find.text('61%'), findsOneWidget);
-    expect(find.text('73%'), findsOneWidget);
-    expect(find.text('Server'), findsOneWidget);
+      await tester.tap(find.text('All devices'));
+      await tester.pumpAndSettle();
+      expect(find.text('61%'), findsOneWidget);
+      expect(find.text('73%'), findsOneWidget);
+      expect(find.text('Server'), findsOneWidget);
 
-    await tester.tap(find.text('Home').last);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(phone, 140, scrollable: scrollable);
-    await tester.ensureVisible(phone);
-    await tester.pumpAndSettle();
-    final beforeOpening = core.calls
-        .where((args) => args.contains('resolve'))
-        .length;
-    await tester.tap(phone);
-    await tester.pumpAndSettle();
-    expect(find.byType(LocalTerminalScreen), findsOneWidget);
-    expect(
-      core.calls.where((args) => args.contains('resolve')),
-      hasLength(beforeOpening),
-    );
-  });
+      await tester.tap(find.text('Home').last);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(phone, 140, scrollable: scrollable);
+      await tester.ensureVisible(phone);
+      await tester.pumpAndSettle();
+      final beforeOpening = core.calls
+          .where((args) => args.contains('resolve'))
+          .length;
+      await tester.tap(phone);
+      await tester.pumpAndSettle();
+      expect(find.byType(LocalTerminalScreen), findsOneWidget);
+      expect(
+        core.calls.where((args) => args.contains('resolve')),
+        hasLength(beforeOpening),
+      );
+    },
+  );
 
   testWidgets(
     'Settings and Networks render their cached state during refresh',
@@ -2639,7 +2698,9 @@ void main() {
     expect(find.byKey(const ValueKey('access-relay')), findsOneWidget);
     expect(find.text('Reaches only the owners through the relays.'), findsOne);
     // The Agent Hub row pushes the relay row below a 600 px test screen.
-    await tester.ensureVisible(find.byKey(const ValueKey('access-relay-level')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('access-relay-level')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('access-relay-level')));
     await tester.pumpAndSettle();
@@ -5708,7 +5769,7 @@ void _syncModeTests() {
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(4));
+      expect(find.byType(NavigationDestination), findsNWidgets(5));
       expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('home-open-terminal')));
@@ -7712,8 +7773,7 @@ class _LinuxPeerCore extends FakeCore {
         'status': 'unverified',
         'os': 'linux',
         'last_handshake_transport': 'relay',
-        'last_handshake_at':
-            DateTime.now().millisecondsSinceEpoch ~/ 1000 - 15,
+        'last_handshake_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 15,
       };
     }
     return super.run(arguments, input: input);

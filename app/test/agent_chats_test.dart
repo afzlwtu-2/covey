@@ -10,6 +10,7 @@ import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:covey/features/chat/agents_tab.dart';
 import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
 import 'package:covey/features/local_terminal.dart' show coveyKeyboardKeyInset;
@@ -96,6 +97,9 @@ class _FakeClient extends ChatClient {
 
   /// Answers c2's events too (the tmux keys test opens it).
   bool keysTest = false;
+
+  /// Adds a quick chat (no project folder) to this device's chats.
+  bool quickChat = false;
 
   /// Answers the POCO's usage limits when completed (null: answer at once).
   Completer<dynamic>? phoneQuota;
@@ -312,6 +316,17 @@ class _FakeClient extends ChatClient {
                     'updated': 1000,
                     'in_terminal': ?c2InTerminal,
                   },
+                  if (quickChat)
+                    {
+                      'id': 'q1',
+                      'provider': 'claude',
+                      'provider_name': 'Claude Code',
+                      'title': 'Quick question',
+                      'cwd': '/home/u/.local/share/covey/tmp/chat-id-q1',
+                      'quick': true,
+                      'status': 'sleeping',
+                      'updated': 1200,
+                    },
                 ]
               : [
                   {
@@ -577,6 +592,20 @@ Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
   ),
 );
 
+Widget _agentsApp(_FakeClient client, {ValueChanged<int>? onGoToTab}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: AgentsTab(
+          core: LocalCore(),
+          peers: const [
+            {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
+          ],
+          client: client,
+          onGoToTab: onGoToTab ?? (_) {},
+        ),
+      ),
+    );
+
 Future<void> _openFolder(
   WidgetTester tester,
   String folder, {
@@ -825,7 +854,9 @@ void main() {
       // A single New chat button, in the sidebar; the tools sit in its footer.
       expect(find.byKey(const ValueKey('agent-new-chat')), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsNothing);
-      expect(find.byKey(const ValueKey('agent-accounts')), findsOneWidget);
+      // Accounts and the Agent Hub live in the Agents tab now.
+      expect(find.byKey(const ValueKey('agent-accounts')), findsNothing);
+      expect(find.byKey(const ValueKey('agent-hub')), findsNothing);
       expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
 
       // Tapping a Folder Tile directly opens its last chat; only tapping ">" opens its chat list.
@@ -2125,7 +2156,7 @@ void main() {
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
     expect(find.byTooltip(RegExp('^Unattended')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
     expect(find.text('Codex · gem'), findsOneWidget);
     expect(
@@ -2207,7 +2238,7 @@ void main() {
     final client = _FakeClient();
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agents-overflow')));
     await tester.pumpAndSettle();
@@ -2258,7 +2289,7 @@ void main() {
     final client = _FakeClient();
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
     Future<void> show(Finder f) async {
       await tester.scrollUntilVisible(
@@ -2337,6 +2368,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('agents tab: quick chats and the Hub here, not in Projects', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()..quickChat = true;
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(find.text('Fruit chat'), findsWidgets);
+    expect(find.text('Quick question'), findsNothing);
+
+    final tabs = <int>[];
+    await tester.pumpWidget(_agentsApp(client, onGoToTab: tabs.add));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
+    expect(find.text('Quick question'), findsOneWidget);
+    expect(find.text('Fruit chat'), findsNothing);
+    expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('quick-chat-new')));
+    await tester.pump();
+    expect(tabs, [3]);
+    expect(chatNewRequests.value?.quick, isTrue);
+    chatNewRequests.value = null;
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('agents: seats of one account, add a seat and move one', (
     tester,
   ) async {
@@ -2346,7 +2407,7 @@ void main() {
     final client = _FakeClient();
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull); // nothing overflows at 360 dp
     // Both seats of gem sit on one card; the lent one says where it is.

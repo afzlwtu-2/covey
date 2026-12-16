@@ -5,7 +5,8 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
-- Agents (the fuel pump) now shows one card per agent account with the limits its seats share. A seat is one sign-in of an account with its own token: + Seat signs in to the same account again, so you can lend one seat to another device and keep using the others here. Warm-ups and refill alerts belong to the account, so one ping starts the window for every seat.
+- A fifth tab, Agents, sits next to Projects. It holds Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials) and your agent accounts. Projects now shows only project folders and their chats.
+- Agents now shows one card per agent account with the limits its seats share. A seat is one sign-in of an account with its own token: + Seat signs in to the same account again, so you can lend one seat to another device and keep using the others here. Warm-ups and refill alerts belong to the account, so one ping starts the window for every seat.
 - Tap a seat for its actions: use it in terminals, lend it, Move to another device (that device becomes its home), Return a borrowed seat, Keep it here, or Hand it to a third device. A moving seat is parked on the giver until the receiver confirms, and Covey retries or cancels safely.
 - A Covey server can be a cloud holder: it only stores and hands over seats, never runs agents, reads limits, warms up or refreshes tokens, so the agents' companies never see a server address on your sign-ins.
 - Filters (All, Here, Lent, Borrowed) replace the Paid/Free/Borrowed profile groups on the Agents screen. Questions from agents, warm-ups, failover, logins and protocol checks moved to ⋮ → Agent settings.

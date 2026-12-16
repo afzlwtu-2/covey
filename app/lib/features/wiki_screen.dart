@@ -1518,7 +1518,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Long poll, no timers', true),
                     ],
                     summary:
-                        'The Agents tab chats with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI and '
+                        'The Projects and Agents tabs chat with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI and '
                         'OpenCode on this device or a paired one, without a terminal. The Covey agent runs each '
                         'CLI in its own structured mode (Claude\'s stream-json control protocol, codex app-server, '
                         'ACP for the others), so nothing extra is installed and your own logins, settings and '
@@ -1604,7 +1604,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'notifies (Android\'s Agent alerts channel, a Linux desktop notification). While you use '
                             'Covey on that device (window in front and touched in the last two minutes) only it is '
                             'told; otherwise every device that follows it gets the alert too (Agents → the devices '
-                            'icon, Chats from devices), and the Agents tab offers "Notify this device" for each paired '
+                            'icon, Chats from devices), and the Projects tab offers "Notify this device" for each paired '
                             'device you do not follow yet. The device '
                             'that started a chat (or sent it a message in the last 30 days) gets that chat\'s alerts '
                             'without following, while it still has Terminal and commands there; pausing that device\'s '
@@ -1681,7 +1681,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Borrow a project',
-                        'Open the fuel pump (Agents) → ⋮ → Projects. Choose another device to borrow a folder '
+                        'Open the Projects tab and tap Borrow. Choose another device to borrow a folder '
                             'under ~/@Projects over a shared LAN. The verified copy includes working files such as '
                             '.env and skips Git history, symlinks and generated output. Selected Agent Hub credentials (the '
                             'lending device\'s store must be unlocked) stay in a private folder used by chats in the checkout. Return checks for owner edits '
@@ -1690,7 +1690,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Accounts, seats and cloud holders',
-                        'Agents (the fuel pump) shows one card per agent account with the limits its seats share. '
+                        'The Agents tab starts with Quick chats (chats without a project folder) and the Agent Hub, then shows one card per agent account with the limits its seats share. '
                             'A seat is one sign-in of that account with its own token: + Seat signs in to the same '
                             'account again, so you can lend one seat to a phone and keep using another here; limits, '
                             'the warm-up and refill alerts belong to the account, so one warm-up starts the window for '
@@ -1709,7 +1709,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Accounts, warm-up and failover',
-                        'Agents (the fuel pump) lists each account and its seats. Sign in to Claude Code, Codex or '
+                        'The Agents tab lists each account and its seats. Sign in to Claude Code, Codex or '
                             'Antigravity from its ⋮ menu (Claude: open the page and paste its code; Codex: enter the '
                             'one-time code shown; Antigravity: paste Google\'s code). Each sign-in keeps only its '
                             'credentials apart (STATE/agentchat/signins/<agent>/<name>; Claude through '
@@ -1824,7 +1824,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'Covey stops the agent CLIs updating themselves and updates them itself: on an unmetered '
                         'network, or by copying a newer install from a paired device on the same network. The '
-                        'Agents tab shows a compact line per device with updates; tap it for each tool, Update now '
+                        'The Projects tab shows a compact line per device with updates; tap it for each tool, Update now '
                         'and the settings.',
                     rows: const [
                       (
@@ -1987,7 +1987,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'The agents\' shared rules (AGENTS.md), memories, guides and sessions live in '
-                        '~/.afzl-covey. Agents tab → Hub → Review moves them there from ~/AGENTS.md, '
+                        '~/.afzl-covey. Agents tab → Agent Hub → Review moves them there from ~/AGENTS.md, '
                         '~/AGENTSMD and ~/@TempAgentSessions (or run `covey hub migrate` in a terminal).',
                     rows: const [
                       (
@@ -2037,7 +2037,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Standard · Shizuku · Root', false),
                     ],
                     summary:
-                        'Agents tab → Hub → Credentials → Encrypt keeps API keys, passwords, SSH logins, env '
+                        'Agents tab → Agent Hub → Credentials → Encrypt keeps API keys, passwords, SSH logins, env '
                         'files and keystores in ~/.afzl-covey/secrets, encrypted with your PIN. Agents read '
                         'them with `covey secret get|env|file|ssh NAME` through Covey, never by path, and '
                         'ask for your PIN in their chat when they need it.',
@@ -2128,7 +2128,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Standard · Shizuku · Root', false),
                     ],
                     summary:
-                        'On a laptop, or a phone with a keyboard attached, the Agents tab takes tmux\'s keys. '
+                        'On a laptop, or a phone with a keyboard attached, the Projects tab takes tmux\'s keys. '
                         'Press Ctrl+B, let go, then a key; a strip shows the choices meanwhile, and the key never '
                         'lands in the message box. Chats keep the order they were started in, like tmux windows, '
                         'so n and p do not jump when a chat gets busy.',
@@ -2178,7 +2178,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Chats from devices',
                         'Agents → the devices icon (Chats from devices) chooses, per paired device, what this one '
-                            'shows in the Agents tab and on Home: Chats and alerts (every chat, and its alerts and '
+                            'shows in the Projects tab and on Home: Chats and alerts (every chat, and its alerts and '
                             'covey notify --title … --body … messages ring here), Chats only (every chat, no alerts), '
                             'Started here (only chats you start there from this device; they still alert you) or '
                             'Hidden (none of its chats, and Covey stops checking it; kept on this device). Showing '
