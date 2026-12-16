@@ -300,8 +300,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
             }),
       title: const Text('Covey server (holds seats only)'),
       subtitle: const Text(
-        'Keeps agent sign-ins your devices can borrow and return while this laptop is off. '
-        'It never runs agents, warm-ups or limit checks, so the agents\' companies never see a server address.',
+        'Lends and takes back agent sign-ins while your other devices are off. '
+        'It never runs agents, warm-ups or limit checks.',
       ),
     ),
     if (_server)
@@ -314,7 +314,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
             : (v) => setState(() => _serverRelay = v ?? false),
         title: const Text('Also relay for my devices'),
         subtitle: const Text(
-          'Your devices reach each other through this server when they are not on the same network (TCP 4317).',
+          'Your devices reach each other through it when they are on different networks (TCP 4317).',
         ),
       ),
     if (_server && _serverRelay)
@@ -651,6 +651,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   Widget _compactSetup(BuildContext context) {
     final root = userCtrl.text.trim() == 'root';
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: const Text('Install over SSH'),
       content: SizedBox(
         width: 440,
@@ -694,7 +695,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(
+                  SizedBox(
+                    width: 76,
                     child: TextField(
                       key: const ValueKey('ssh-agent-port'),
                       controller: portCtrl,
@@ -744,6 +746,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   key: const ValueKey('ssh-device-group'),
+                  isExpanded: true,
                   initialValue: _groups!.byId(_group) != null
                       ? _group
                       : _groups!.groups.first.id,
@@ -752,7 +755,10 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   ),
                   items: [
                     for (final g in _groups!.groups)
-                      DropdownMenuItem(value: g.id, child: Text(g.name)),
+                      DropdownMenuItem(
+                        value: g.id,
+                        child: Text(g.name, overflow: TextOverflow.ellipsis),
+                      ),
                   ],
                   onChanged: busy
                       ? null
@@ -849,6 +855,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     if (compact) return _compactSetup(context);
     final isTailnet = viaTailnet || widget.tailscaleSsh;
     final dialog = AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(
         uninstallSaved
             ? 'Uninstall Covey agent?'
@@ -919,7 +926,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
+                  SizedBox(
+                    width: 76,
                     child: TextField(
                       controller: portCtrl,
                       readOnly: savedTarget,
@@ -1044,6 +1052,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     key: const ValueKey('ssh-device-group'),
+                    isExpanded: true,
                     initialValue: _groups!.byId(_group) != null
                         ? _group
                         : _groups!.groups.first.id,
@@ -1052,7 +1061,10 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                     ),
                     items: [
                       for (final g in _groups!.groups)
-                        DropdownMenuItem(value: g.id, child: Text(g.name)),
+                        DropdownMenuItem(
+                          value: g.id,
+                          child: Text(g.name, overflow: TextOverflow.ellipsis),
+                        ),
                     ],
                     onChanged: (v) => setState(() => _group = v ?? _group),
                   ),
