@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.59
+
+- **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
+
 ## What's new in 0.2.58
 
 - A chat no longer **shakes while you read further up** as the agent writes: the text stays still, and the chat follows new lines only when you are at the bottom (laptop and phones).

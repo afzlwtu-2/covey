@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.59
+
+- Android uses less battery on busy Wi-Fi: Covey listens for other devices on the network only for a few seconds while it looks for them, instead of for as long as a command or transfer runs.
+
 ## 0.2.58
 
 - Fixed a chat shaking while you read further up and the agent is still writing: the text you are reading now stays still, and the chat follows new lines only when you are at the bottom.
