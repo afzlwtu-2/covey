@@ -84,6 +84,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.56
+
+- A fifth tab, **Agents**, sits beside **Projects**: **Quick chats** (no project folder) with **New**, the **Agent Hub** (rules, memories, MCP servers, credentials) and your agent accounts. **Projects** shows only project folders and their chats.
+- **Seats**: one card per agent account with the limits its seats share. **+ Seat** signs in to the same account again, so you can lend one seat and keep using another. Tap a seat to use it in terminals, lend it, **Move** it to another device, **Return**, **Keep** or **Hand** it to a third device; moves are parked until the receiver confirms, and are retried or cancelled safely.
+- A Covey server can be a **cloud holder**: it stores and hands over seats but never runs agents, reads limits, warms up or refreshes tokens.
+- **All / Here / Lent / Borrowed** filters replace the Paid/Free/Borrowed groups; agent questions, warm-ups, failover and logins moved to **⋮ → Agent settings**. Limit bars no longer run past narrow screens.
+- Agents start with one Covey MCP call (`session_start`), read earlier chats (`chat_summary`), wake sleeping phones, check credentials (`credential_check`) and toolchains (`env_check`); the browser tools are one `browser` tool, and `covey hub lint` checks the shared agent rules.
+
 ## What's new in 0.2.55
 
 - Fixed the **Wake** (`⚡`) icon showing on Linux laptops and already-online peers: Home and Devices now show `⚡` only for sleeping/unreachable Android phones and a clean **Refresh** (`↻`) icon for Linux/desktop peers and live devices.

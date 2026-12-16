@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.56
 
 - A fifth tab, Agents, sits next to Projects. It holds Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials) and your agent accounts. Projects now shows only project folders and their chats.
 - Agents now shows one card per agent account with the limits its seats share. A seat is one sign-in of an account with its own token: + Seat signs in to the same account again, so you can lend one seat to another device and keep using the others here. Warm-ups and refill alerts belong to the account, so one ping starts the window for every seat.
