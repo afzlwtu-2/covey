@@ -106,77 +106,128 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 		}
 	}
 
-	base := filepath.Join(m.home(), "@Projects")
-	var walk func(relative string, depth int, activeWS string, wsDepth int, parentProj string)
 	visited := 0
-	walk = func(relative string, depth int, activeWS string, wsDepth int, parentProj string) {
-		if depth > 4 || len(result) >= 400 || visited >= 3500 {
-			return
+	// scan walks one workspace root. ~/@Projects keeps paths relative to it; an extra root the
+	// owner added (~/@Teresol) is itself a workspace, and its items carry home-relative paths
+	// (Relative and HomeRelative) so borrowing finds them.
+	scan := func(base, prefix string) {
+		full := func(relative string) string {
+			if prefix == "" {
+				return relative
+			}
+			return path.Join(prefix, relative)
 		}
-		visited++
-		dir := base
-		if relative != "" {
-			dir = filepath.Join(base, filepath.FromSlash(relative))
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		nextWS := activeWS
-		nextWSDepth := wsDepth
-		nextParent := parentProj
-		emittedSelf := false
-		beforeChildren := len(result)
-		var baseName string
-		if relative != "" {
-			baseName = path.Base(relative)
-			isWs := strings.HasPrefix(baseName, "@")
-			hasGitignore := false
-			hasGit := false
-			hasManifest := false
-			for _, e := range entries {
-				name := e.Name()
-				switch name {
-				case ".gitignore":
-					if !e.IsDir() {
-						hasGitignore = true
+		var walk func(relative string, depth int, activeWS string, wsDepth int, parentProj string)
+		walk = func(relative string, depth int, activeWS string, wsDepth int, parentProj string) {
+			if depth > 4 || len(result) >= 400 || visited >= 3500 {
+				return
+			}
+			visited++
+			dir := base
+			if relative != "" {
+				dir = filepath.Join(base, filepath.FromSlash(relative))
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return
+			}
+			nextWS := activeWS
+			nextWSDepth := wsDepth
+			nextParent := parentProj
+			emittedSelf := false
+			beforeChildren := len(result)
+			var baseName string
+			if relative != "" {
+				baseName = path.Base(relative)
+				isWs := strings.HasPrefix(baseName, "@")
+				hasGitignore := false
+				hasGit := false
+				hasManifest := false
+				for _, e := range entries {
+					name := e.Name()
+					switch name {
+					case ".gitignore":
+						if !e.IsDir() {
+							hasGitignore = true
+						}
+					case ".git":
+						hasGit = true
+					case "go.mod", "package.json", "Cargo.toml", "pubspec.yaml", "pom.xml",
+						"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
+						"pyproject.toml", "PROGRESS.md", "AGENTS.md":
+						hasManifest = true
 					}
-				case ".git":
-					hasGit = true
-				case "go.mod", "package.json", "Cargo.toml", "pubspec.yaml", "pom.xml",
-					"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
-					"pyproject.toml", "PROGRESS.md", "AGENTS.md":
-					hasManifest = true
 				}
-			}
 
-			ws := activeWS
-			if isWs {
-				ws = relative
-				addWS(relative)
-				nextWS = relative
-				nextWSDepth = depth
-				nextParent = ""
-			} else if ws == "" && strings.Contains(relative, "/") {
-				ws = strings.SplitN(relative, "/", 2)[0]
-			}
-
-			isProject := hasGitignore || hasGit || hasManifest
-			directAtChild := wsDepth > 0 && depth == wsDepth+1
-			if isWs || isProject || directAtChild {
-				if ws != "" {
+				ws := activeWS
+				if isWs {
+					ws = full(relative)
 					addWS(ws)
+					nextWS = ws
+					nextWSDepth = depth
+					nextParent = ""
+				} else if ws == "" && strings.Contains(relative, "/") {
+					ws = strings.SplitN(relative, "/", 2)[0]
 				}
+
+				isProject := hasGitignore || hasGit || hasManifest
+				directAtChild := wsDepth >= 0 && depth == wsDepth+1
+				if isWs || isProject || directAtChild {
+					if ws != "" {
+						addWS(ws)
+					}
+					item := projectItem{
+						Name:           baseName,
+						Relative:       full(relative),
+						Path:           dir,
+						Workspace:      ws,
+						IsWorkspace:    isWs,
+						HasGitignore:   hasGitignore,
+						HasGit:         hasGit,
+						IsSubproject:   !isWs && parentProj != "",
+						ParentRelative: parentProj,
+					}
+					if prefix != "" {
+						item.HomeRelative = item.Relative
+					}
+					if loan, ok := lentByPath[filepath.Clean(dir)]; ok {
+						item.Status = "lent"
+						item.ID = loan.ID
+						item.Peer = loan.Peer
+						item.LentTo = firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer), loan.Peer)
+					}
+					result = append(result, item)
+					emittedSelf = true
+				}
+				if !isWs && hasGitignore && parentProj == "" {
+					nextParent = full(relative)
+				}
+			}
+			for _, e := range entries {
+				if e.Type()&os.ModeSymlink != 0 || !e.IsDir() {
+					continue
+				}
+				name := e.Name()
+				if strings.HasPrefix(name, ".") || omitProjectEntry(name, true) {
+					continue
+				}
+				childRel := name
+				if relative != "" {
+					childRel = relative + "/" + name
+				}
+				walk(childRel, depth+1, nextWS, nextWSDepth, nextParent)
+			}
+			// Top-level plain folders inside ~/@Projects with no nested projects/workspaces are
+			// still surfaced as directories so nothing in ~/@Projects disappears silently.
+			if relative != "" && depth == 1 && !emittedSelf && len(result) == beforeChildren {
 				item := projectItem{
-					Name:           baseName,
-					Relative:       relative,
-					Path:           dir,
-					Workspace:      ws,
-					IsWorkspace:    isWs,
-					HasGitignore:   hasGitignore,
-					HasGit:         hasGit,
-					IsSubproject:   !isWs && parentProj != "",
-					ParentRelative: parentProj,
+					Name:     baseName,
+					Relative: full(relative),
+					Path:     dir,
+				}
+				if prefix != "" {
+					item.HomeRelative = item.Relative
+					item.Workspace = prefix
 				}
 				if loan, ok := lentByPath[filepath.Clean(dir)]; ok {
 					item.Status = "lent"
@@ -185,45 +236,20 @@ func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
 					item.LentTo = firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer), loan.Peer)
 				}
 				result = append(result, item)
-				emittedSelf = true
-			}
-			if !isWs && hasGitignore && parentProj == "" {
-				nextParent = relative
 			}
 		}
-		for _, e := range entries {
-			if e.Type()&os.ModeSymlink != 0 || !e.IsDir() {
-				continue
+		if info, err := os.Lstat(base); err == nil && info.IsDir() {
+			if prefix == "" {
+				walk("", 0, "", -1, "")
+			} else {
+				addWS(prefix)
+				walk("", 0, prefix, 0, "")
 			}
-			name := e.Name()
-			if strings.HasPrefix(name, ".") || omitProjectEntry(name, true) {
-				continue
-			}
-			childRel := name
-			if relative != "" {
-				childRel = relative + "/" + name
-			}
-			walk(childRel, depth+1, nextWS, nextWSDepth, nextParent)
-		}
-		// Top-level plain folders inside ~/@Projects with no nested projects/workspaces are
-		// still surfaced as directories so nothing in ~/@Projects disappears silently.
-		if relative != "" && depth == 1 && !emittedSelf && len(result) == beforeChildren {
-			item := projectItem{
-				Name:     baseName,
-				Relative: relative,
-				Path:     dir,
-			}
-			if loan, ok := lentByPath[filepath.Clean(dir)]; ok {
-				item.Status = "lent"
-				item.ID = loan.ID
-				item.Peer = loan.Peer
-				item.LentTo = firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer), loan.Peer)
-			}
-			result = append(result, item)
 		}
 	}
-	if info, err := os.Lstat(base); err == nil && info.IsDir() {
-		walk("", 0, "", -1, "")
+	scan(filepath.Join(m.home(), "@Projects"), "")
+	for _, root := range m.WorkspaceRoots()[1:] {
+		scan(filepath.Join(m.home(), filepath.FromSlash(root)), root)
 	}
 	slices.SortFunc(workspaces, func(a, b string) int {
 		aAt := strings.HasPrefix(path.Base(a), "@")

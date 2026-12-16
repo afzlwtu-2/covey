@@ -38,6 +38,7 @@ const HubAccessHeader = "X-Covey-Hub-Access"
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Prefix, m.apiOverview)
+	m.projectNewRoutes(mux)
 	mux.HandleFunc("PUT "+Prefix+"/workspaces", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Workspaces []string `json:"workspaces"`

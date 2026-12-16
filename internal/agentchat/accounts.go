@@ -84,6 +84,9 @@ type Settings struct {
 	ProfileGroups []string `json:"profile_groups,omitempty"`
 	// PinnedFolders are project folder paths the owner pinned near the top of the Agents list.
 	PinnedFolders []string `json:"pinned_folders,omitempty"`
+	// WorkspaceRoots are folders the owner added beside ~/@Projects (relative to home, such as
+	// @Teresol); each holds projects and @-workspaces like ~/@Projects does.
+	WorkspaceRoots []string `json:"workspace_roots,omitempty"`
 	// Failover is the order work moves through when a chat's account hits a usage limit.
 	// Empty means: the same agent's other accounts, then the other agents.
 	Failover []Target `json:"failover,omitempty"`
