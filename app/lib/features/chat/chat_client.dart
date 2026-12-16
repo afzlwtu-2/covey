@@ -1145,6 +1145,43 @@ class ChatClient {
   Future<void> saveSettings(String? host, Map<String, dynamic> settings) =>
       request('POST', host, '/settings', body: settings);
 
+  /// Where New Project can create a project on [host]: its workspace roots (home-relative,
+  /// `@Projects` first) and every root, workspace and subworkspace (`path`, `root`, `parent`).
+  Future<({List<String> roots, List<Map<String, dynamic>> targets})>
+  projectTargets(String? host) async =>
+      _targets(await request('GET', host, '/projects/targets'));
+
+  /// Saves the workspace roots the owner added on [host] (`~/@Teresol`…); @Projects stays.
+  Future<({List<String> roots, List<Map<String, dynamic>> targets})>
+  saveWorkspaceRoots(String? host, List<String> roots) async => _targets(
+    await request('PUT', host, '/workspace-roots', body: {'roots': roots}),
+  );
+
+  ({List<String> roots, List<Map<String, dynamic>> targets}) _targets(
+    Object? res,
+  ) {
+    final m = res is Map ? res : const {};
+    return (
+      roots: [for (final r in (m['roots'] as List?) ?? const []) '$r'],
+      targets: [
+        for (final t in (m['targets'] as List?) ?? const [])
+          if (t is Map) Map<String, dynamic>.from(t),
+      ],
+    );
+  }
+
+  /// Creates project folder [name] in [target] (a home-relative root or workspace) on [host],
+  /// with a Git repository, and returns its absolute path.
+  Future<String> createProject(String? host, String target, String name) async {
+    final res = await request(
+      'POST',
+      host,
+      '/projects/new',
+      body: {'target': target, 'name': name},
+    );
+    return '${(res as Map)['path']}';
+  }
+
   /// Saves the owner's named chat workspaces on [host].
   Future<List<String>> saveWorkspaces(
     String? host,

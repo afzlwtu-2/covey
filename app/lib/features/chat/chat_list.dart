@@ -22,6 +22,7 @@ import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'folder_chat_tile.dart';
 import 'project_inspect_sheet.dart';
+import 'new_project_sheet.dart';
 import 'projects_screen.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
@@ -187,6 +188,90 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// Active workspace filter (`null` = all workspaces).
   String? _workspace;
+
+  /// The search box's text: folders and chats whose path, name or title contain it.
+  String _query = '';
+
+  bool _textMatches(String text) =>
+      text.toLowerCase().contains(_query.trim().toLowerCase());
+
+  bool _chatMatches(_Chat c) =>
+      _query.trim().isEmpty ||
+      _textMatches('${c.info['title'] ?? ''}') ||
+      _textMatches('${c.info['cwd'] ?? ''}') ||
+      _textMatches(agentDisplayName('${c.info['provider'] ?? ''}'));
+
+  bool _folderMatches(String key, List<_Chat> chats) =>
+      _query.trim().isEmpty ||
+      _textMatches(_parseFolderKey(key).$2) ||
+      chats.any(_chatMatches);
+
+  Widget _searchBox({required double horizontal}) => Padding(
+    padding: EdgeInsets.fromLTRB(horizontal, 2, horizontal, 4),
+    child: AgentsSearchField(
+      key: const ValueKey('projects-search'),
+      hint: 'Search projects and chats',
+      onChanged: (v) => setState(() => _query = v),
+    ),
+  );
+
+  /// New project or Borrow, from one button, so the bar keeps its room.
+  Future<void> _projectMenu(BuildContext anchor, {required bool wide}) async {
+    final box = anchor.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final at = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final v = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        at & box.size,
+        Offset.zero & overlay.size,
+      ),
+      items: const [
+        PopupMenuItem(
+          key: ValueKey('project-menu-new'),
+          value: 'new',
+          child: ListTile(
+            leading: Icon(Icons.create_new_folder_outlined),
+            title: Text('New project'),
+          ),
+        ),
+        PopupMenuItem(
+          key: ValueKey('project-menu-borrow'),
+          value: 'borrow',
+          child: ListTile(
+            leading: Icon(Icons.folder_copy_outlined),
+            title: Text('Borrow from a device'),
+          ),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    if (v == 'borrow') unawaited(_openBorrowProjects());
+    if (v == 'new') unawaited(_newProject(wide: wide));
+  }
+
+  /// Creates a project on a device (in a workspace it holds), then starts a chat there.
+  Future<void> _newProject({required bool wide}) async {
+    final client = _client;
+    if (client == null) return;
+    final made = await showNewProjectSheet(
+      context,
+      client: client,
+      hosts: _hosts,
+      host: _filter,
+    );
+    if (made == null || !mounted) return;
+    unawaited(_refresh(force: true));
+    if (wide) {
+      _compose(host: made.host, cwd: made.path, pickHost: false);
+    } else {
+      unawaited(
+        _newChat(wide: false, host: made.host, localProject: made.path),
+      );
+    }
+  }
 
   static const _defaultWorkspaces = ['Personal', 'Teresol', 'Gymfi', 'Faisal'];
 
@@ -2104,7 +2189,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     // activity, so two working chats do not swap places under the pointer. The current
     // working folder sits cleanly at the top while remaining stable.
     final chats = _chatsByStart.reversed.toList();
-    final waiting = chats.where((c) => c.status == 'waiting').toList();
+    final waiting = chats
+        .where((c) => c.status == 'waiting' && _chatMatches(c))
+        .toList();
     final (:groups, :order) = _groupedChats(chats);
     final openFolder =
         _openFolderKey != null && groups.containsKey(_openFolderKey)
@@ -2134,14 +2221,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   ),
                 ),
-                IconButton(
-                  key: const ValueKey('project-borrow-button'),
-                  tooltip: 'Borrow project from a device',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.folder_copy_outlined, size: 19),
-                  onPressed: _client == null
-                      ? null
-                      : () => unawaited(_openBorrowProjects()),
+                Builder(
+                  builder: (anchor) => IconButton(
+                    key: const ValueKey('project-button'),
+                    tooltip: 'New or borrowed project',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.create_new_folder_outlined,
+                      size: 19,
+                    ),
+                    onPressed: _client == null
+                        ? null
+                        : () => unawaited(_projectMenu(anchor, wide: true)),
+                  ),
                 ),
                 Tooltip(
                   message: 'New chat (Ctrl+N)',
@@ -2167,6 +2259,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             onSelect: (h) => _selectHost(h.id),
           ),
           _workspaceStrip(p, horizontal: 12),
+          _searchBox(horizontal: 12),
           if (error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
@@ -2207,7 +2300,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       for (final c in waiting) ..._rows(p, c, wide: true),
                     ],
                     for (final k in order)
-                      _folderTile(p, k, groups[k]!, wide: true),
+                      if (_folderMatches(k, groups[k]!))
+                        _folderTile(p, k, groups[k]!, wide: true),
+                    if (_query.trim().isNotEmpty &&
+                        !order.any((k) => _folderMatches(k, groups[k]!)))
+                      _noMatch(p),
                   ],
                   if (chats.isEmpty && order.length <= 1 && _client != null)
                     Padding(
@@ -2642,8 +2739,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     // Rows keep their start order (never last-activity order) so chats and folders do
     // not jump up and down while agents work; the current working folder stays at the top.
     final chats = _chatsByStart.reversed.toList();
-    final terminals = _terminalSessions;
-    final waiting = chats.where((c) => c.status == 'waiting').toList();
+    final terminals = _terminalSessions.where(_chatMatches).toList();
+    final waiting = chats
+        .where((c) => c.status == 'waiting' && _chatMatches(c))
+        .toList();
     final (:groups, :order) = _groupedChats(chats);
     final openFolder =
         _openFolderKey != null && groups.containsKey(_openFolderKey)
@@ -2735,6 +2834,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     onSelect: (h) => _selectHost(h.id),
                   ),
                   _workspaceStrip(p, horizontal: 16),
+                  _searchBox(horizontal: 16),
                   if (_clientError != null || localError != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -2787,7 +2887,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       for (final c in terminals) _terminalRow(p, c),
                     ],
                     for (final k in order)
-                      _folderTile(p, k, groups[k]!, wide: wide),
+                      if (_folderMatches(k, groups[k]!))
+                        _folderTile(p, k, groups[k]!, wide: wide),
+                    if (_query.trim().isNotEmpty &&
+                        !order.any((k) => _folderMatches(k, groups[k]!)))
+                      _noMatch(p),
                   ],
                   if (chats.isEmpty &&
                       terminals.isEmpty &&
@@ -2829,20 +2933,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  FloatingActionButton.extended(
-                    key: const ValueKey('project-borrow-button'),
-                    heroTag: 'project-borrow',
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .secondaryContainer,
-                    foregroundColor: Theme.of(context)
-                        .colorScheme
-                        .onSecondaryContainer,
-                    onPressed: _client == null
-                        ? null
-                        : () => unawaited(_openBorrowProjects()),
-                    icon: const Icon(Icons.folder_copy_outlined),
-                    label: const Text('Borrow'),
+                  Builder(
+                    builder: (anchor) => FloatingActionButton.extended(
+                      key: const ValueKey('project-button'),
+                      heroTag: 'project-borrow',
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .secondaryContainer,
+                      foregroundColor: Theme.of(context)
+                          .colorScheme
+                          .onSecondaryContainer,
+                      onPressed: _client == null
+                          ? null
+                          : () => unawaited(_projectMenu(anchor, wide: wide)),
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      label: const Text('Project'),
+                    ),
                   ),
                   const SizedBox(width: 10),
                   FloatingActionButton.extended(
@@ -2862,6 +2968,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ),
     );
   }
+
+  Widget _noMatch(AgentsPalette p) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+    child: Text(
+      'No project or chat matches "${_query.trim()}".',
+      textAlign: TextAlign.center,
+      style: TextStyle(color: p.muted),
+    ),
+  );
 
   /// Tool updates of the device the list shows (this one under All devices), with a count.
   Widget _updatesButton() {

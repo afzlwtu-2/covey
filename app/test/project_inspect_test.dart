@@ -518,7 +518,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Projects'), findsOneWidget);
-      expect(find.byKey(const ValueKey('project-borrow-button')), findsOneWidget);
+      // One Project button opens New project and Borrow.
+      expect(find.byKey(const ValueKey('project-button')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('project-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('New project'), findsOneWidget);
+      expect(find.text('Borrow from a device'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
       // @Firmawares appears in the workspace filter strip.
       expect(
         find.byKey(const ValueKey('workspace-chip-@Firmawares')),
@@ -556,6 +563,37 @@ void main() {
         find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
         findsNothing,
       );
+
+      // Search: back to all workspaces, then only folders whose path or chats match.
+      await tester.tap(find.byKey(const ValueKey('workspace-chip-@Firmawares')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('projects-search')),
+          matching: find.byType(TextField),
+        ),
+        'vivo',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('projects-search')),
+          matching: find.byType(TextField),
+        ),
+        'zzz-nothing',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No project or chat matches'), findsOneWidget);
     },
   );
 }
