@@ -54,7 +54,7 @@ type Browser struct {
 }
 
 // ErrNoSplit says a split layout needs Covey's built-in browser.
-var ErrNoSplit = errors.New("split layouts are a feature of Covey's built-in browser on Android; here open tabs (browser_tab_new) and size the page with browser_resize")
+var ErrNoSplit = errors.New("split layouts are a feature of Covey's built-in browser on Android; here open tabs (browser action=tab_new) and size the page with action=resize")
 
 // OpenBrowser probes the endpoint (Covey's /covey/tabs, else plain Chromium).
 func OpenBrowser(ctx context.Context, addr string, dial Dialer) (*Browser, error) {
@@ -225,7 +225,7 @@ func (b *Browser) connect(ctx context.Context, tab string) (*Client, error) {
 				return ConnectTarget(ctx, b.Addr, b.Dial, t)
 			}
 		}
-		return nil, fmt.Errorf("no tab %s (browser_tabs lists them)", tab)
+		return nil, fmt.Errorf("no tab %s (browser action=tabs lists them)", tab)
 	}
 	if len(all) == 1 && tab == "t1" {
 		// Covey's browser before tabs, or one tab: nothing to match.
@@ -249,7 +249,7 @@ func (b *Browser) connect(ctx context.Context, tab string) (*Client, error) {
 	if lastErr != nil {
 		return nil, lastErr
 	}
-	return nil, fmt.Errorf("no tab %s (browser_tabs lists them)", tab)
+	return nil, fmt.Errorf("no tab %s (browser action=tabs lists them)", tab)
 }
 
 // NewTab opens url in a new tab and returns its id; unless background it becomes active.

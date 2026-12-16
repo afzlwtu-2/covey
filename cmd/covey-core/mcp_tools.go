@@ -27,15 +27,15 @@ import (
 	"covey/protocol"
 )
 
-const tabArg = "string: Tab id from browser_tabs (default: the active tab)."
+const tabArg = "string: Tab id from action=tabs (default: the active tab)."
 
-const deviceArg = "Device: omit (or \"operator\") for the device the owner operates this chat from, \"this\" for the device the agent runs on, or a paired device's name or ID."
+const deviceArg = "Omit for the device operating this chat, \"this\" for this device, or a paired device's name or ID."
 
 func mcpTools() []mcpTool {
 	tools := []mcpTool{
 		// --- session ---
 		sessionStartTool(),
-		{Name: "session_status", Description: "Where this agent runs and who drives it: this Covey device, the device operating the chat (for example a phone driving a laptop chat), the interaction mode (attended: ask the owner and wait; unattended: decide yourself and record the decision) and what the operating device lets this chat use (its browser, ports, Developer Mode). Call it first; it replaces reading ~/.agent-mode.",
+		{Name: "session_status", Description: "The interaction mode (attended: ask and wait; unattended: decide and record it), this device, the device operating this chat and what it lets this chat use (browser, ports, Developer Mode). session_start includes it; call this to recheck.",
 			Schema: schema(nil), run: toolSessionStatus},
 		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). In unattended mode Covey answers at once with the recommended (first) option. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
@@ -50,7 +50,7 @@ func mcpTools() []mcpTool {
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
 		{Name: "notify_user", Description: "Alert the owner with a notification (or make the device ring or vibrate) on the operating device or another paired device. Use it for finished work, a blocker, or something they must look at; use ask_user for questions.",
 			Schema: schema(map[string]string{"message": "What to tell the owner (one or two sentences).", "device": "string: " + deviceArg, "mode": "notify (default), ring, vibrate, speak or stop."}, "message"), run: toolNotify},
-		{Name: "speak", Description: "Say something aloud to the owner on the device they operate this chat from, when they turned Read aloud on there (otherwise it arrives as a quiet notification). Use it for the valuable summary at the end of a task (what changed, what works, what is left: two or three sentences) and, sparingly, for an important finding or a blocker during work. Never read command output, code, logs, paths or long lists. Write it in the language the owner uses with you: English, or Roman Urdu if they write Roman Urdu.",
+		{Name: "speak", Description: "Say a two- or three-sentence summary aloud on the operating device when the owner turned Read aloud on there (else a quiet notification): what changed, what works, what is left at the end of a task, or sparingly a blocker. Never output, code, logs, paths or lists. Use the owner's language (English or Roman Urdu).",
 			Schema: schema(map[string]string{"text": "The words to say, plain sentences (at most about 900 characters).", "device": "string: " + deviceArg}, "text"), run: toolSpeak},
 
 		// --- devices ---
@@ -59,51 +59,8 @@ func mcpTools() []mcpTool {
 		{Name: "device_info", Description: "One device in detail: its Covey version, OS, features and capabilities (terminal, files, desktop, browser, sync, vaults…), its links, and what this chat may use there through an operator grant.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolDeviceInfo},
 
-		// --- browser ---
-		{Name: "browser_open", Description: "Open a URL in a device's browser: Covey's built-in browser on Android (the owner turns on ⋮ → Agent control in a browser pane once), or on a laptop a Chromium/Chrome/Edge/Brave Covey starts (headless unless visible). A localhost URL of this device opened on another device is exposed there first (port_expose), so a dev server here can be tested on the phone. Returns the page snapshot.",
-			Schema: schema(map[string]string{"url": "The URL (http, https, file, about:).", "device": "string: " + deviceArg, "visible": "boolean: On a laptop, show a browser window instead of headless (when a display is available).", "accounts": "boolean: On a laptop, use the owner's signed-in browser profile (its cookies and sessions) instead of Covey's clean one, so pages that need a login work there. On another device this needs its Signed-in browser grant.", "browser": "string: With accounts: chromium, chrome, edge, brave or firefox (default: the most recently used; see browser_profiles).", "profile": "string: With accounts: the profile directory or name from browser_profiles.", "expose": "boolean: Expose a localhost URL's port on that device (default true).", "tab": tabArg, "new_tab": "boolean: Open it in a new tab.", "background": "boolean: With new_tab, keep the current tab shown."}, "url"), run: toolBrowserOpen},
-		{Name: "browser_snapshot", Description: "The current page as text: URL, title, visible text and the numbered interactive elements (ref) to click or type into.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "max_text": "integer: Characters of page text (default 12000).", "max_elements": "integer: Elements listed (default 150)."}), run: toolBrowserSnapshot},
-		{Name: "browser_click", Description: "Click an element by snapshot ref, CSS selector or visible text, then return the new snapshot.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "ref": "integer: The element's ref from browser_snapshot.", "selector": "A CSS selector.", "text": "The element's visible text."}), run: toolBrowserClick},
-		{Name: "browser_type", Description: "Type into a field (by ref, selector or text), optionally clearing it first and pressing Enter.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "ref": "integer: The field's ref.", "selector": "A CSS selector.", "text": "The field's label or visible text.", "value": "What to type.", "clear": "boolean: Replace the field's value (default true).", "submit": "boolean: Press Enter afterwards."}, "value"), run: toolBrowserType},
-		{Name: "browser_key", Description: "Press a key on the page (Enter, Tab, Escape, Backspace, ArrowDown, …).",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "key": "The key name."}, "key"), run: toolBrowserKey},
-		{Name: "browser_eval", Description: "Evaluate JavaScript in the page and return its JSON value (promises are awaited).",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "expression": "The JavaScript expression."}, "expression"), run: toolBrowserEval},
-		{Name: "browser_screenshot", Description: "A PNG of the page (the viewport, or the full page).",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "full": "boolean: The whole page, not just the viewport."}), run: toolBrowserScreenshot},
-		{Name: "browser_console", Description: "The page's recent console messages and uncaught exceptions since Covey attached.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "lines": "integer: How many (default 50).", "clear": "boolean: Clear them after reading."}), run: toolBrowserConsole},
-		{Name: "browser_back", Description: "Go back in the page's history and return the snapshot.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg}), run: toolBrowserBack},
-		{Name: "browser_wait", Description: "Wait until the page shows some text or an element matching a selector.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "text": "Text to wait for.", "selector": "CSS selector to wait for.", "timeout": "integer: Seconds (default 15, max 50)."}), run: toolBrowserWait},
-		{Name: "browser_tabs", Description: "The browser's tabs (id, URL, title, which is active and shown) and, in Covey's built-in browser, its layout (single, side by side, stacked) and pane size.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolBrowserTabs},
-		{Name: "browser_tab_new", Description: "Open a new tab (with a URL, or blank) and make it active unless background. Other browser_* tools act on the active tab or the one named by `tab`.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "url": "The URL (optional).", "background": "boolean: Keep the current tab shown."}), run: toolBrowserTabNew},
-		{Name: "browser_tab_select", Description: "Make a tab the active (shown) one.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": "The tab id from browser_tabs."}, "tab"), run: toolBrowserTabSelect},
-		{Name: "browser_tab_close", Description: "Close a tab.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": "The tab id from browser_tabs."}, "tab"), run: toolBrowserTabClose},
-		{Name: "browser_layout", Description: "Covey's built-in browser (Android): show one tab, or two side by side (columns) or stacked (rows) with a split ratio, and make the browser pane fill the terminal (maximized) or return to normal. Use it to compare pages or watch two tabs at once.",
-			Schema: map[string]any{"type": "object", "properties": map[string]any{
-				"device": map[string]any{"type": "string", "description": deviceArg},
-				"mode":   map[string]any{"type": "string", "enum": []string{"single", "columns", "rows"}, "description": "single, columns (side by side) or rows (stacked)."},
-				"tabs":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The two tabs to split (default: the active one and the most recent other)."},
-				"ratio":  map[string]any{"type": "number", "description": "Share of the first tab, 0.2–0.8 (default 0.5)."},
-				"pane":   map[string]any{"type": "string", "enum": []string{"normal", "maximized"}, "description": "The browser pane's size in the terminal."},
-			}}, run: toolBrowserLayout},
-		{Name: "browser_resize", Description: "Set a tab's viewport in CSS pixels (for example 390x844 with mobile=true to test a phone layout on a laptop, or 1280x800 for desktop on a phone); width 0 restores the browser's own size.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "width": "integer: CSS px (0 resets).", "height": "integer: CSS px.", "scale": "number: Device pixel ratio (default 1).", "mobile": "boolean: Emulate a phone (touch, mobile viewport)."}), run: toolBrowserResize},
-		{Name: "browser_profiles", Description: "The signed-in browser profiles on a laptop (Chromium, Chrome, Edge, Brave, Firefox) that browser_open with accounts can use. Chromium-family profiles are copied (logins made in the copy stay in Covey); Firefox's cookies are loaded into Covey's Chromium and refreshed ones are written back to Firefox when it is closed. Site data other than cookies (localStorage, IndexedDB) does not come from Firefox.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolBrowserProfiles},
-		{Name: "browser_cookies_sync", Description: "Write cookies the Firefox-backed session refreshed (new tokens, new sign-ins) back to that Firefox profile now. Firefox must be closed; otherwise they wait. browser_close and the end of this MCP session do it too.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolBrowserCookiesSync},
-		{Name: "browser_close", Description: "Let go of a device's browser; on this device, stop also quits the browser Covey started.",
-			Schema: schema(map[string]string{"device": "string: " + deviceArg, "stop": "boolean: Quit Covey's browser on this device."}), run: toolBrowserClose},
+		// --- browser (one tool; the browser_* names stay callable for a release) ---
+		browserTool(),
 
 		// --- ports ---
 		{Name: "port_expose", Description: "Serve a port of this device (a dev server, API) on another device's localhost, through the operator grant that device gave this chat, so its browser, Chrome or an installed APK can use http://127.0.0.1:PORT. Lasts until the grant ends or port_close.",
@@ -140,7 +97,7 @@ func mcpTools() []mcpTool {
 			}}, run: toolCoveyCLI},
 
 		// --- hub ---
-		{Name: "agent_rules", Description: "The owner's shared agent rules (~/.afzl-covey/AGENTS.md), the list of guides, and a project's own rules files (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md… from the folder up to home). Read them at the start of work in a project if your own rules file does not include them.",
+		{Name: "agent_rules", Description: "The shared rules (~/.afzl-covey/AGENTS.md), the guide list and a project's own rules files (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md… from the folder up to home), for an agent whose own rules file lacks them.",
 			Schema: schema(map[string]string{"folder": "Absolute path of the project folder (default: this server's working folder).", "memories": "boolean: Include the shared memories too."}), run: toolAgentRules},
 		{Name: "credential_names", Description: "List named credentials on the device hosting this agent. Values stay in the credential store.",
 			Schema: schema(nil), run: toolCredentialNames},
@@ -163,6 +120,7 @@ func mcpTools() []mcpTool {
 		{Name: "cli_tools", Description: "The agent CLIs Covey manages on this device (claude, codex, qwen, agy…): installed and latest versions.",
 			Schema: schema(nil), run: toolCLITools},
 	}
+	tools = append(tools, legacyBrowserTools()...)
 	tools = append(tools, chatSummaryTools()...)
 	return append(tools, projectTools()...)
 }
@@ -752,7 +710,7 @@ func toolBrowserTabSelect(ctx context.Context, e *mcpEnv, a map[string]any) (any
 	}
 	tab := argString(a, "tab")
 	if tab == "" {
-		return nil, errors.New("tab is required (browser_tabs lists them)")
+		return nil, errors.New("tab is required (browser action=tabs lists them)")
 	}
 	if err := b.cdp.Activate(ctx, tab); err != nil {
 		return nil, err
@@ -767,7 +725,7 @@ func toolBrowserTabClose(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 	}
 	tab := argString(a, "tab")
 	if tab == "" {
-		return nil, errors.New("tab is required (browser_tabs lists them)")
+		return nil, errors.New("tab is required (browser action=tabs lists them)")
 	}
 	if err := b.cdp.CloseTab(ctx, tab); err != nil {
 		return nil, err

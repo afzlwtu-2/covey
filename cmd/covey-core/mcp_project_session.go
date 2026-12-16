@@ -24,16 +24,16 @@ func projectSessionTools() []mcpTool {
 	return []mcpTool{
 		{
 			Name:        "project_recent_chats",
-			Description: "The newest chats (default 3) in a project folder: status, last request and the agent's final reply (turn_open when it has none), whether it holds the project lock, its transcript path, plus PROGRESS.md's pending lines. chat_summary shows more turns. session_start includes this.",
+			Description: "The newest chats (default 3) in a project folder: status, last request and final reply (turn_open when it has none), holds_lock, transcript path, plus PROGRESS.md's pending lines. session_start includes it.",
 			Schema: schema(map[string]string{
-				"folder": "string: Absolute path of the project folder (default: this chat's working folder or cwd).",
-				"limit":  "integer: Maximum number of recent chats to return (default 3, max 20).",
+				"folder": "string: Absolute project folder (default: this chat's folder or cwd).",
+				"limit":  "integer: Chats to return (default 3, max 20).",
 			}),
 			run: toolProjectRecentChats,
 		},
 		{
 			Name:        "project_lock",
-			Description: "Inspect, claim, take over, or release the flock-guarded project session lock managed by Covey MCP (with live-owner verification and compatibility with legacy .agent-session-lock files).",
+			Description: "The project's session lock (kept by Covey outside Git; legacy .agent-session-lock files are migrated). session_start already reports it and claims a free one.",
 			Schema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -41,13 +41,13 @@ func projectSessionTools() []mcpTool {
 					"action": map[string]any{
 						"type":        "string",
 						"enum":        []string{"status", "claim", "takeover", "release"},
-						"description": "status: read current lock and live owner state; claim: acquire if free or already ours; takeover: replace only after verifying the previous owner is inactive; release: drop our own lock.",
+						"description": "status; claim (if free or ours); takeover (only an inactive owner's); release (ours).",
 					},
-					"folder":          map[string]any{"type": "string", "description": "Absolute project/worktree root (default: this chat's folder or cwd)."},
-					"task":            map[string]any{"type": "string", "description": "Short summary of the active task stored on the claim."},
-					"agent_name":      map[string]any{"type": "string", "description": "Optional agent name override when running outside a Covey chat."},
-					"chat_session_id": map[string]any{"type": "string", "description": "Optional session ID override when running outside a Covey chat."},
-					"chat_path":       map[string]any{"type": "string", "description": "Optional transcript path override when running outside a Covey chat."},
+					"folder":          map[string]any{"type": "string", "description": "Absolute project root (default: this chat's folder or cwd)."},
+					"task":            map[string]any{"type": "string", "description": "Short task summary stored on the claim."},
+					"agent_name":      map[string]any{"type": "string", "description": "Outside Covey: your agent name."},
+					"chat_session_id": map[string]any{"type": "string", "description": "Outside Covey: your session ID."},
+					"chat_path":       map[string]any{"type": "string", "description": "Outside Covey: your transcript path."},
 				},
 			},
 			run: toolProjectLock,

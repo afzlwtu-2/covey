@@ -402,6 +402,7 @@ first comment does not describe it yet; adding one improves this map.
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
 - `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, routeHit, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP +2
 - `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, shellQuote, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts +1
+- `mcp_browser_tool.go` — The Covey MCP browser tool: one `browser` tool with an action argument in place of the nineteen browser_* tools, which stay callable (unlisted) for one release. · browserTool, toolBrowser, legacyBrowserTools
 - `mcp_chat_summary.go` — Reads the last user requests and agent replies of a chat from Covey journals and Claude, Codex, Qwen and Antigravity transcripts (chat_summary), and finds non-project re… · chatTurn, transcriptEntry, chatSummaryTools, clipText, readTailLines, userRequest, parseTime, textBlocks, parseTranscriptLine, transcriptTurns +8
 - `mcp_context.go` — What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent… · clientAgent, rulesLinked, hubResourceURI, toolAgentRules
 - `mcp_credentials.go` — Uses named Agent Hub credentials from MCP without returning their values. · toolCredentialNames, toolCredentialRun, toolCredentialStoreFile
@@ -1189,4 +1190,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_936 files indexed, 100 without a descriptive header._
+_937 files indexed, 100 without a descriptive header._

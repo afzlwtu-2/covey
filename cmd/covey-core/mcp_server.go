@@ -33,7 +33,7 @@ var mcpProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 const mcpInstructions = `Covey connects this device with the owner's other devices (phones, laptops). Use these tools instead of guessing:
 - session_start first, once per session, with your folder and task: session and interaction mode, the project lock (claimed when free), recent chats with their last request and reply, PROGRESS.md, rules files, memories, UTC time, metered network and credential state. session_status rechecks the mode later.
 - ask_user / notify_user reach the owner on the operating device; ask_result follows up on a question still pending.
-- browser_* drive a device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically. port_expose / port_forward share localhost ports between devices.
+- browser (action=open, snapshot, click…) drives a device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically. port_expose / port_forward share localhost ports between devices.
 - devices_list, device_info, files_*, run_command, dev and covey_cli cover paired devices, files, commands, Developer Mode, vaults and sync.
 - chat_summary reads an earlier chat's last turns; project_lock takes over a stale lock or releases yours; sessions_find lists non-project resume folders when the owner asks to resume one.
 - hub_*, memory_add, tool_installed_add and credential_* use the Agent Hub (shared rules, memories, guides, credentials by name).`
@@ -62,6 +62,7 @@ type mcpTool struct {
 	Description string         `json:"description"`
 	Schema      map[string]any `json:"inputSchema"`
 	run         func(ctx context.Context, e *mcpEnv, args map[string]any) (any, error)
+	hidden      bool // callable but not listed (renamed tools kept for a release)
 }
 
 // mcpImage is a tool result that is a picture.
@@ -80,8 +81,12 @@ type rpcMsg struct {
 func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 	tools := mcpTools()
 	byName := map[string]*mcpTool{}
+	var listed []mcpTool
 	for i := range tools {
 		byName[tools[i].Name] = &tools[i]
+		if !tools[i].hidden {
+			listed = append(listed, tools[i])
+		}
 	}
 	var wmu sync.Mutex
 	write := func(v any) {
@@ -168,7 +173,7 @@ func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 		case "ping":
 			result(m.ID, map[string]any{})
 		case "tools/list":
-			result(m.ID, map[string]any{"tools": tools})
+			result(m.ID, map[string]any{"tools": listed})
 		case "tools/call":
 			var p struct {
 				Name      string         `json:"name"`
