@@ -610,3 +610,16 @@ func TestDialTargetTCPHonorsSelectedTransports(t *testing.T) {
 		t.Fatalf("expected tailnet IP check error, got %v", err)
 	}
 }
+
+func TestServerOptionsAreCheckedBeforeConnecting(t *testing.T) {
+	ctx := context.Background()
+	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", RelayName: "dxb", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "only on a Covey server") {
+		t.Fatalf("relay without server: %v", err)
+	}
+	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", Server: true, RelayName: "dxb", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "owner") {
+		t.Fatalf("relay without an owner identity: %v", err)
+	}
+	if _, err := Bootstrap(ctx, nil, nil, Request{Host: "h", User: "u", Server: true, RelayName: "a b", AutoPair: true}); err == nil || !strings.Contains(err.Error(), "relay name") {
+		t.Fatalf("bad relay name: %v", err)
+	}
+}

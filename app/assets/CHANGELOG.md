@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A Covey server is a headless (ghost) install that holds agent seats for your devices while your laptop is off. It never runs agents, warm-ups or limit checks. Add device → install over SSH → Ghost mode → Covey server; turn on Also relay for my devices and it relays for them too, with no separate relay program.
+- The relay now runs inside covey-core (`covey-core relay-serve`), with the same protocol, policies and push wakes as before.
+
 ## 0.2.56
 
 - A fifth tab, Agents, sits next to Projects. It holds Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials) and your agent accounts. Projects now shows only project folders and their chats.

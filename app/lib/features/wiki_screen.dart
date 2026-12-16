@@ -1708,6 +1708,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'links on Standard, Shizuku and Root; no tier changes them.',
                       ),
                       (
+                        'Covey server and relay',
+                        'A Covey server is a headless install on an always-on machine: Add device → install over '
+                            'SSH → Ghost mode → Covey server. It holds seats (role cloud) and never runs agents, '
+                            'warm-ups or limit checks. Turn on Also relay for my devices and the same install relays '
+                            'for your phones and laptops when they are not on one network (TCP 4317; the relay runs '
+                            'inside covey-core, no second program), and this device adds it to its relays. On the '
+                            'server itself: covey-core server setup --relay NAME --fleet OWNER_ID, server status, '
+                            'server off, server relay off. Phones use it the same way on Standard, Shizuku and Root; '
+                            'a dozing phone is woken by push when the server has the push gateway set up.',
+                      ),
+                      (
                         'Accounts, warm-up and failover',
                         'The Agents tab lists each account and its seats. Sign in to Claude Code, Codex or '
                             'Antigravity from its ⋮ menu (Claude: open the page and paste its code; Codex: enter the '

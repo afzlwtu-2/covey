@@ -1530,6 +1530,8 @@ func run() error {
 		return sshHostsCommand(s, bootstrap.TailnetOptions{StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode}, a)
 	case "acl":
 		return aclCommand(s, a)
+	case "server":
+		return serverCmd(*state, s, a[1:])
 	case "relay":
 		return relayCommand(s, id, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":
@@ -1705,6 +1707,24 @@ func run() error {
 						}
 					}
 				}
+			}
+		}
+		if res.RelayHost != "" {
+			// The new Covey server relays for this device's devices: add it to this device's
+			// relays (the relay may take a moment to start) and push the policy.
+			var addErr error
+			for i := 0; i < 10; i++ {
+				actx, acancel := context.WithTimeout(context.Background(), 10*time.Second)
+				_, _, addErr = addRelayHost(actx, s, id, res.RelayHost, id.ID)
+				acancel()
+				if addErr == nil {
+					res.Steps = append(res.Steps, "Added relay "+req.RelayName+" to this device's relays")
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			if addErr != nil {
+				res.RelayError = "add the new relay: " + addErr.Error()
 			}
 		}
 		return output(res)

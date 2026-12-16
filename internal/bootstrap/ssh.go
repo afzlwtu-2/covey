@@ -92,6 +92,13 @@ type Request struct {
 	// icon (an existing one is removed), and this device gets every access resource, because
 	// nobody is at the target's screen to turn things on.
 	Ghost bool `json:"ghost,omitempty"`
+	// Server makes the ghost install a Covey server: it only holds seats and never runs
+	// agents, warm-ups or limit reads (so the agents' companies never see a server address
+	// on the owner's sign-ins). RelayName also runs a relay there for this device's devices,
+	// on RelayListen (default 0.0.0.0:4317, opened in the firewall when it is public).
+	Server      bool   `json:"server,omitempty"`
+	RelayName   string `json:"relay_name,omitempty"`
+	RelayListen string `json:"relay_listen,omitempty"`
 	// AppBundleDir is this computer's installed Linux app, packed for InstallApp when no
 	// release tarball is among LocalArtifacts.
 	AppBundleDir string   `json:"app_bundle_dir,omitempty"`
@@ -113,12 +120,17 @@ type HostProbe struct {
 }
 
 type Result struct {
-	AppInstalled     bool     `json:"app_installed,omitempty"`
-	TrayEnabled      bool     `json:"tray_enabled,omitempty"`
-	AppError         string   `json:"app_error,omitempty"`
-	AccessError      string   `json:"access_error,omitempty"`
-	GroupError       string   `json:"group_error,omitempty"`
-	RelayJoined      bool     `json:"relay_joined,omitempty"`
+	AppInstalled bool   `json:"app_installed,omitempty"`
+	TrayEnabled  bool   `json:"tray_enabled,omitempty"`
+	AppError     string `json:"app_error,omitempty"`
+	AccessError  string `json:"access_error,omitempty"`
+	GroupError   string `json:"group_error,omitempty"`
+	RelayJoined  bool   `json:"relay_joined,omitempty"`
+	// ServerStatus is the target's `server setup` result; RelayHost is host:port of the relay
+	// it now runs, which the installing device adds to its relays.
+	ServerStatus     string   `json:"server_status,omitempty"`
+	ServerError      string   `json:"server_error,omitempty"`
+	RelayHost        string   `json:"relay_host,omitempty"`
 	RelayError       string   `json:"relay_error,omitempty"`
 	TagsError        string   `json:"tags_error,omitempty"`
 	Host             string   `json:"host"`
@@ -821,6 +833,25 @@ func Bootstrap(ctx context.Context, s *storage.Store, id *auth.Identity, req Req
 	if req.BridgePort <= 0 {
 		req.BridgePort = 8731
 	}
+	if req.Server {
+		req.Ghost = true
+		if req.RelayName != "" {
+			if len(req.RelayName) > 32 || strings.ContainsAny(req.RelayName, " \t/\"'") {
+				return res, errors.New("relay name: at most 32 characters, no spaces or quotes")
+			}
+			if id == nil {
+				return res, errors.New("a relay needs this device as its owner")
+			}
+			if req.RelayListen == "" {
+				req.RelayListen = "0.0.0.0:4317"
+			}
+			if _, _, err := net.SplitHostPort(req.RelayListen); err != nil {
+				return res, fmt.Errorf("relay listen address: %w", err)
+			}
+		}
+	} else if req.RelayName != "" {
+		return res, errors.New("a relay runs only on a Covey server")
+	}
 	if req.Ghost {
 		if req.TermuxCompanion || (!req.AutoPair && !req.Reinstall) {
 			return res, errors.New("ghost mode installs a paired Linux agent; turn on pairing")
@@ -1235,6 +1266,25 @@ fi
 		}
 	}
 
+	if req.Server && !isTermux {
+		cmd := cliCommand + "server setup"
+		if req.RelayName != "" {
+			cmd += " --relay " + shellQuote(req.RelayName) + " --fleet " + shellQuote(id.ID) + " --listen " + shellQuote(req.RelayListen)
+		}
+		if out, details, err := runUser(cmd, ""); err != nil {
+			res.ServerError = strings.TrimSpace(firstNonEmpty(details, err.Error()))
+		} else {
+			res.ServerStatus = strings.TrimSpace(out)
+			res.Steps = append(res.Steps, "Covey server: holds seats only, no agents, warm-ups or limit reads")
+			if req.RelayName != "" {
+				res.Steps = append(res.Steps, "Relay "+req.RelayName+" running on "+req.RelayListen)
+				if host, port, _ := net.SplitHostPort(req.RelayListen); !isLoopbackHost(host) {
+					res.RelayHost = net.JoinHostPort(firstNonEmpty(res.ResolvedHost, req.Host), port)
+				}
+			}
+		}
+	}
+
 	if req.OpenFirewall && !isTermux {
 		// Every address and interface: a phone's address changes, and every connection is
 		// mutually authenticated. Handles ufw, firewalld, iptables and nftables.
@@ -1245,6 +1295,14 @@ fi
 		} else {
 			res.FirewallStatus = strings.TrimSpace(fwOut)
 			res.Steps = append(res.Steps, "Opened TCP "+strconv.Itoa(req.BridgePort)+" in the firewall for all addresses")
+		}
+		if res.RelayHost != "" {
+			_, port, _ := net.SplitHostPort(req.RelayListen)
+			if _, fwErr, fwE := runRemoteRoot(cl, remoteUser, req.SudoPassword, "bash -c "+shellQuote(firewall.Script())+" bash open "+port); fwE != nil {
+				res.FirewallStatus += "; relay port: " + strings.TrimSpace(fwErr)
+			} else {
+				res.Steps = append(res.Steps, "Opened TCP "+port+" in the firewall for the relay")
+			}
 		}
 	} else {
 		res.FirewallStatus = "skipped"
@@ -1590,4 +1648,12 @@ rm -rf "$d.old"`, shellQuote(appDir), shellQuote(staged), shellQuote(path.Dir(st
 	}
 	res.TrayEnabled = true
 	res.Steps = append(res.Steps, "Panel icon starts at login")
+}
+
+func isLoopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

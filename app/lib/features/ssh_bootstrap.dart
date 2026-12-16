@@ -89,6 +89,12 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
 
   /// Ghost mode: agent only, every access for this device, all owner relays.
   bool _ghost = false;
+
+  /// A ghost install as a Covey server: it only holds agent seats (no agents, warm-ups or
+  /// limit reads) and can relay for the owner's devices.
+  bool _server = false;
+  bool _serverRelay = false;
+  final relayNameCtrl = TextEditingController();
   bool _installTray = false;
   String _group = 'owner';
   DeviceGroups? _groups;
@@ -270,6 +276,62 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     }
   }
 
+  /// The relay's name: what the owner typed, or the host's first label (dubai.example.com → dubai).
+  String _relayName() {
+    final typed = relayNameCtrl.text.trim();
+    if (typed.isNotEmpty) return typed;
+    final host = (resolvedHost ?? hostCtrl.text).trim();
+    final label = host.split('.').first;
+    final ok = RegExp(r'^[A-Za-z][A-Za-z0-9-]{0,31}$').hasMatch(label);
+    return ok ? label.toLowerCase() : 'relay';
+  }
+
+  /// Covey server choices under Ghost mode.
+  List<Widget> _serverOptions() => [
+    CheckboxListTile(
+      key: const ValueKey('ssh-covey-server'),
+      contentPadding: EdgeInsets.zero,
+      value: _server,
+      onChanged: busy
+          ? null
+          : (v) => setState(() {
+              _server = v ?? false;
+              if (!_server) _serverRelay = false;
+            }),
+      title: const Text('Covey server (holds seats only)'),
+      subtitle: const Text(
+        'Keeps agent sign-ins your devices can borrow and return while this laptop is off. '
+        'It never runs agents, warm-ups or limit checks, so the agents\' companies never see a server address.',
+      ),
+    ),
+    if (_server)
+      CheckboxListTile(
+        key: const ValueKey('ssh-server-relay'),
+        contentPadding: EdgeInsets.zero,
+        value: _serverRelay,
+        onChanged: busy
+            ? null
+            : (v) => setState(() => _serverRelay = v ?? false),
+        title: const Text('Also relay for my devices'),
+        subtitle: const Text(
+          'Your devices reach each other through this server when they are not on the same network (TCP 4317).',
+        ),
+      ),
+    if (_server && _serverRelay)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          key: const ValueKey('ssh-relay-name'),
+          controller: relayNameCtrl,
+          enabled: !busy,
+          decoration: InputDecoration(
+            labelText: 'Relay name',
+            hintText: _relayName(),
+          ),
+        ),
+      ),
+  ];
+
   @override
   void dispose() {
     hostCtrl.removeListener(_invalidateProbe);
@@ -282,6 +344,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     sudoCtrl.dispose();
     serviceUserCtrl.dispose();
     keyPassphraseCtrl.dispose();
+    relayNameCtrl.dispose();
     super.dispose();
   }
 
@@ -443,6 +506,10 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         if (autoPair && _deviceTag.isNotEmpty) 'tags': [_deviceTag],
         if (autoPair && !uninstall && !reinstall && !upgrade) 'group': _group,
         if (_ghost && !widget.termuxCompanion && !uninstall) 'ghost': true,
+        if (_ghost && _server && !widget.termuxCompanion && !uninstall) ...{
+          'server': true,
+          if (_serverRelay) 'relay_name': _relayName(),
+        },
         if (_installApp &&
             !_ghost &&
             !widget.termuxCompanion &&
@@ -470,6 +537,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
       if (mounted &&
           compact &&
           parsed['setup_error'] == null &&
+          parsed['server_error'] == null &&
+          parsed['relay_error'] == null &&
           parsed['association_error'] == null &&
           parsed['paired_peer_id'] is String) {
         Navigator.pop(context, true);
@@ -481,6 +550,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           if (parsed['setup_error'] case final String message) {
             error =
                 'The agent is available. Pairing or setup could not finish. $message';
+          } else if (parsed['server_error'] case final String message) {
+            error =
+                'Agent installed. Could not make it a Covey server. $message';
           } else if (parsed['association_error'] case final String message) {
             error = 'Agent paired. Could not link the SSH account. $message';
           } else if (parsed['relay_error'] case final String message) {
@@ -709,6 +781,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                     'there and it joins your relays, so nothing needs approving on its screen.',
                   ),
                 ),
+                if (_ghost) ..._serverOptions(),
                 if (!_ghost)
                   CheckboxListTile(
                     key: const ValueKey('ssh-install-app'),
@@ -1006,6 +1079,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                       'there and it joins your relays, so nothing needs approving on its screen.',
                     ),
                   ),
+                  if (_ghost) ..._serverOptions(),
                   if (!_ghost)
                     CheckboxListTile(
                       key: const ValueKey('ssh-install-app'),

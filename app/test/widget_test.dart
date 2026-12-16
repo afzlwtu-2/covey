@@ -7472,6 +7472,33 @@ void registerRelayOptionTests() {
     expect(req['relay_class'], 'limited');
   });
 
+  testWidgets('a ghost install can be a Covey server that relays', (
+    tester,
+  ) async {
+    final core = _RelayOwnerCore();
+    await setUpSheet(tester, core);
+    expect(find.byKey(const ValueKey('ssh-covey-server')), findsNothing);
+    final ghost = find.byKey(const ValueKey('ssh-ghost-mode-full'));
+    await tester.ensureVisible(ghost);
+    await tester.tap(ghost);
+    await tester.pumpAndSettle();
+    final server = find.byKey(const ValueKey('ssh-covey-server'));
+    await tester.ensureVisible(server);
+    await tester.tap(server);
+    await tester.pumpAndSettle();
+    final relay = find.byKey(const ValueKey('ssh-server-relay'));
+    await tester.ensureVisible(relay);
+    await tester.tap(relay);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ssh-relay-name')), 'dxb2');
+    await tester.tap(find.text('Run Setup'));
+    await tester.pumpAndSettle();
+    final req = core.bootstrapRequest!;
+    expect(req['ghost'], true);
+    expect(req['server'], true);
+    expect(req['relay_name'], 'dxb2');
+  });
+
   testWidgets('relay choice is hidden when this device owns no relays', (
     tester,
   ) async {

@@ -38,8 +38,8 @@ This plan gives them one model and one screen. Decisions are logged in `DECISSIO
 | --- | --- | --- |
 | P1 | Accounts with seats: `seats.json`, "+ Seat" (sign in again to the same account), one warm-up per account, cloud role switch (hold only). New **Agents** screen: one card per account, shared limits, seat chips, filters All · Here · Lent · Borrowed; settings move to **Agent settings**. Profile groups leave the UI. | Go tests, Flutter tests, portrait Waydroid screenshots |
 | P2 | Custody moves: seat identity travels with every hand-over; **Move to device** (receiver becomes home), **Keep here** (a borrower becomes holder and home), **Return to…** another device; idempotent transfers with parked copies until confirmed; old lend/hold peers keep working. | Go tests incl. interrupted transfers; laptop + Waydroid pair |
-| P3 | Cloud holder: headless `covey-core agent` on dubai and sin with `role: cloud`, installed over SSH and paired as the owner's devices; seats stored in a vault, lent with the same protocol. | Needs the owner's go-ahead and office Wi-Fi for the upload |
-| P4 | Relay role inside `covey-core` on the cloud holders (WebSocket through Caddy, signed policy, push wake). The Rust relay keeps running until the Go relay has soaked. | Relay e2e scripts against both |
+| P3 | Cloud holder: headless `covey-core agent` on dubai and sin with `role: cloud`, installed over SSH and paired as the owner's devices; seats stored in a vault, lent with the same protocol. | In code (0.2.57): `covey-core server setup`, SSH install option "Covey server"; deployment needs the owner's go-ahead |
+| P4 | Relay role inside `covey-core` on the cloud holders (WebSocket through Caddy, signed policy, push wake). The Rust relay keeps running until the Go relay has soaked. | In code (0.2.57): `covey-core relay-serve` (`internal/relayserver`) passes the relay client suite; the Rust relay stays the fallback |
 | P5 | Projects on the same custody model (home, holder, return to any device) and a tidier Projects tab: projects list with Here · Lent · Borrowed filters, borrow from any device that holds a copy. | Go + Waydroid |
 
 ## Agents screen (P1)

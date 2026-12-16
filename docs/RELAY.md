@@ -2,8 +2,10 @@
 
 `covey-relay` lets paired Covey devices reach each other when no direct LAN, Tailscale or
 WireGuard path works, for example a phone on mobile data and a laptop behind a home router.
-It is a small Rust server, deployed on more than one host (currently Dubai and Singapore), and
-it only joins byte streams. Every Covey feature (SSH terminal, remote desktop, files, transfers)
+It runs inside covey-core as `covey-core relay-serve` (`internal/relayserver`), and the
+original Rust server in `relay/` speaks the same protocol, reads the same state files and stays
+as a fallback until the Go relay has soaked. It is deployed on more than one host (currently
+Dubai and Singapore), and it only joins byte streams. Every Covey feature (SSH terminal, remote desktop, files, transfers)
 already runs over Covey's own mutually authenticated TLS between the two devices, so it works
 over the relay unchanged and the relay can read none of it.
 
@@ -185,6 +187,26 @@ The owner's relays use Firebase project `gymfi-app` with apps for `com.termux` a
 token unregistered. A dial to a device with no connection but a token triggers one push (per
 dialer and target per 30 s, 200 per target per day) and waits up to 20 s for the device to
 connect. The push carries only `{"w":"1","n":nonce}`.
+
+### Covey server (headless install that relays)
+
+A Covey server is a ghost install (agent only, no app) that holds agent seats for the owner's
+devices and never runs agents, warm-ups or limit reads (`role: cloud`). On the server itself:
+
+```
+covey-core --state ~/.local/share/covey server setup --relay dxb --fleet OWNER_DEVICE_ID \
+  [--listen 127.0.0.1:4317]   # loopback behind Caddy; 0.0.0.0:4317 for a plain public port
+covey-core --state ~/.local/share/covey server status | off | relay off
+```
+
+`server setup` writes `covey-relay.service` running `covey-core relay-serve` with the flags
+above, state in `~/.local/state/covey-relay/`, and, when `~/.config/covey-relay/fcm-sa.json`
+and `push-client.json` exist, `covey-push-gateway.service` for wakes. A different earlier unit
+(the Rust relay's) is kept as `covey-relay.service.pre-covey-core-<UTC>` for rollback. From
+the app, Add device → install over SSH → Ghost mode → Covey server → Also relay for my devices
+does the same and adds the relay to the installing device's relays (TCP 4317, opened in the
+firewall). The relay tests in `internal/transport/relay` run against the Go relay in process;
+set `COVEY_RELAY_BIN` to test another relay program (for example `relay/target/debug/covey-relay`).
 
 ## Adding relays and enrolling devices
 
