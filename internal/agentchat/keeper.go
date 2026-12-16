@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -242,21 +243,42 @@ const rollingSlack = 120
 // plus a ping's time.
 var warmupSlot = 150 * time.Second
 
-// warmupTurn is this device's place in the line: its rank among itself and its paired devices,
-// sorted by device ID, so every device computes the same order.
-func (m *Manager) warmupTurn() int {
-	if m.DeviceID == nil || m.PeerIDs == nil {
-		return 0
+// warmupTurn is this device's place in the line of the owner's devices, which every device
+// computes alike from the same paired IDs: laptops and other computers first (by device ID),
+// then phones, after a free slot, so a laptop that is awake starts the window and a phone pings
+// only when every laptop sleeps (owner, 2026-12-16). A peer whose OS is unknown counts as a
+// computer. A borrowed seat waits behind every device: its home device, or any other device
+// with a seat of the account, starts the window when it can.
+func (m *Manager) warmupTurn(borrowed bool) int {
+	var peers []string
+	self := ""
+	if m.DeviceID != nil && m.PeerIDs != nil {
+		self = m.DeviceID()
+		peers = m.PeerIDs()
 	}
-	self := m.DeviceID()
 	if self == "" {
-		return 0
+		peers = nil
 	}
-	turn := 0
-	for _, id := range m.PeerIDs() {
-		if id != self && id < self {
-			turn++
+	phone := func(id string) bool { return m.PeerKnownOS != nil && m.PeerKnownOS(id) == "android" }
+	selfPhone := firstNonEmpty(m.selfOS, runtime.GOOS) == "android"
+	turn, others := 0, 0
+	for _, id := range peers {
+		if id == self {
+			continue
 		}
+		others++
+		switch {
+		case !phone(id) && (selfPhone || id < self):
+			turn++ // a computer before this device
+		case phone(id) && selfPhone && id < self:
+			turn++ // a phone before this phone
+		}
+	}
+	if selfPhone && others > 0 {
+		turn++ // the free slot between the computers and the phones
+	}
+	if borrowed {
+		turn += others + 2
 	}
 	return turn
 }
@@ -278,24 +300,35 @@ type dueWarmup struct {
 	windows []string
 }
 
-// warmupInTurn waits for this device's turn, then starts each account's windows that are still
-// free. Every account is read again just before its ping: an earlier device may have started
-// it, or so may an earlier ping here when two names share one sign-in.
+// warmupInTurn waits for each account's turn, then starts its windows that are still free.
+// Every account is read again just before its ping: an earlier device may have started it,
+// or so may an earlier ping here when two names share one sign-in.
 func (m *Manager) warmupInTurn(ctx context.Context, due []dueWarmup) {
-	if turn := m.warmupTurn(); turn > 0 {
-		t := time.NewTimer(time.Duration(turn) * warmupSlot)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C:
-		}
-	}
+	start := time.Now()
+	turns := make([]int, len(due))
 	for i, d := range due {
+		turns[i] = m.warmupTurn(d.a.BorrowedFrom != "")
+	}
+	order := make([]int, len(due))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(x, y int) bool { return turns[order[x]] < turns[order[y]] })
+	for n, i := range order {
+		d, turn := due[i], turns[i]
+		if wait := time.Until(start.Add(time.Duration(turn) * warmupSlot)); wait > 0 {
+			t := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+		}
 		if m.accountWorking(d.a.Provider, d.a.Account) {
 			continue
 		}
-		if i > 0 || m.warmupTurn() > 0 {
+		if n > 0 || turn > 0 {
 			q := m.accountQuotaAge(ctx, d.a.Provider, d.a.Account, 0)
 			if q.Error != "" {
 				continue

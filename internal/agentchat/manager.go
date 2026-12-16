@@ -113,6 +113,11 @@ type Manager struct {
 	// the owner's devices so only one warms up an account they share.
 	DeviceID func() string
 	PeerIDs  func() []string
+	// PeerKnownOS is a paired device's operating system as last seen (stored, never dialed,
+	// so asking never wakes a phone); "" when unknown. Laptops warm up before phones.
+	PeerKnownOS func(peer string) string
+	// selfOS overrides runtime.GOOS in tests.
+	selfOS string
 
 	mu       sync.Mutex
 	sessions map[string]*Session

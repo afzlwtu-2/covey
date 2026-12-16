@@ -41,16 +41,50 @@ func TestWindowStartedReadsARunningClock(t *testing.T) {
 
 func TestDevicesTakeTurnsToWarmUp(t *testing.T) {
 	m := NewManager(t.TempDir(), nil)
-	if m.warmupTurn() != 0 {
+	m.selfOS = "linux"
+	if m.warmupTurn(false) != 0 {
 		t.Fatal("an unpaired device waits")
 	}
 	peers := []string{"cc", "aa", "dd"}
 	m.PeerIDs = func() []string { return peers }
 	for self, want := range map[string]int{"aa": 0, "bb": 1, "cc": 1, "ee": 3} {
 		m.DeviceID = func() string { return self }
-		if got := m.warmupTurn(); got != want {
+		if got := m.warmupTurn(false); got != want {
 			t.Errorf("%s: turn %d, want %d", self, got, want)
 		}
+	}
+}
+
+// Laptops warm up before phones, whatever their IDs; a phone goes only after a free slot, and
+// a borrowed seat waits behind every device (owner, 2026-12-16).
+func TestLaptopsWarmUpBeforePhones(t *testing.T) {
+	os := map[string]string{"11-poco": "android", "22-vivo": "android", "99-laptop": "linux"}
+	devices := []string{"11-poco", "22-vivo", "99-laptop", "55-unknown"}
+	turn := func(self string, borrowed bool) int {
+		m := NewManager(t.TempDir(), nil)
+		m.selfOS = firstNonEmpty(os[self], "linux")
+		m.DeviceID = func() string { return self }
+		m.PeerIDs = func() []string { return devices }
+		m.PeerKnownOS = func(id string) string { return os[id] }
+		return m.warmupTurn(borrowed)
+	}
+	laptop, unknown := turn("99-laptop", false), turn("55-unknown", false)
+	poco, vivo := turn("11-poco", false), turn("22-vivo", false)
+	if unknown != 0 || laptop != 1 {
+		t.Fatalf("computers: unknown %d, laptop %d", unknown, laptop)
+	}
+	if poco <= laptop || vivo <= poco {
+		t.Fatalf("phones must follow every computer and each other: laptop %d, poco %d, vivo %d", laptop, poco, vivo)
+	}
+	if b := turn("99-laptop", true); b <= vivo {
+		t.Fatalf("a borrowed seat on the laptop (%d) must wait behind the phones (%d)", b, vivo)
+	}
+	// A laptop that never learned a phone's OS still goes before it: the phone knows itself.
+	delete(os, "11-poco")
+	l := turn("99-laptop", false)
+	os["11-poco"] = "android"
+	if p := turn("11-poco", false); p <= l {
+		t.Fatalf("phone %d vs laptop with unknown phone %d", p, l)
 	}
 }
 

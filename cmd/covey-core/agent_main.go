@@ -658,6 +658,7 @@ func runAgent() error {
 		chatMgr.LocalRing = func(ctx context.Context, mode, message string) error {
 			return receiveRing(*state)(ctx, ring.Event{Mode: mode, Message: message, From: "An agent chat", FromID: id.ID})
 		}
+		chatMgr.PeerKnownOS = func(peer string) string { return s.LastPeerContact(peer).OS }
 		chatMgr.PeerIDs = func() []string {
 			list, err := s.Peers()
 			if err != nil {
