@@ -12,6 +12,7 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
+import 'features/chat/chat_limits_panel.dart' show bindOtherModelLimits;
 import 'features/chat/chat_client.dart';
 import 'features/chat/chat_list.dart';
 import 'features/chat/agents_tab.dart';
@@ -127,6 +128,7 @@ class _CoveyAppState extends State<CoveyApp> {
     final core = widget.core;
     try {
       if (core is LocalCore) await core.prepare();
+      unawaited(bindOtherModelLimits(core));
       if (core is LocalCore && Platform.isLinux) {
         LinuxShell.loadWindowOpacity(core);
         _translucent = await LinuxShell.windowTranslucent();

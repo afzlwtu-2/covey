@@ -102,7 +102,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   bool _limitsOpen = true; // the wide sidebar's limits list
   bool _quotaLoading = false;
   DateTime? _quotaAt;
-  String? _profileGroup;
   final _profileGroupsByHost = <String?, List<String>>{};
 
   /// The shown device's latest readout number, for waiting on its next one (null: the
@@ -725,63 +724,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       base,
       _quotaHost == host ? _quotas : const [],
     );
-  }
-
-  Future<String?> _addProfileGroup() async {
-    final client = _client;
-    if (client == null) return null;
-    final host = _quotaTarget;
-    final res = await ChatProfileActions.addGroup(
-      context,
-      client: client,
-      host: host,
-      currentGroups: _profileGroups,
-    );
-    if (res == null || !mounted) return null;
-    setState(() {
-      _profileGroupsByHost[host] = res.groups;
-      final ov = _overviews[host];
-      if (ov != null) ov['profile_groups'] = res.groups;
-    });
-    return res.name;
-  }
-
-  Future<void> _moveProfileGroup(Map<String, dynamic> q, String group) async {
-    final client = _client;
-    if (client == null) return;
-    final host = _quotaHost ?? _quotaTarget;
-    try {
-      final res = await ChatProfileActions.moveGroup(
-        client: client,
-        host: host,
-        target: q,
-        group: group,
-      );
-      if (!mounted) return;
-      setState(() {
-        if (res.profileGroups.isNotEmpty) {
-          _profileGroupsByHost[host] = res.profileGroups;
-          final ov = _overviews[host];
-          if (ov != null) ov['profile_groups'] = res.profileGroups;
-        }
-        _quotas = ChatProfileActions.withUpdatedGroup(_quotas, q, res.group);
-        final accts = _overviews[host]?['accounts'];
-        if (accts is List) {
-          for (final a in accts) {
-            if (a is Map &&
-                '${a['provider'] ?? ''}' == '${q['provider'] ?? ''}' &&
-                '${a['account'] ?? ''}' == '${q['account'] ?? ''}') {
-              a['group'] = res.group;
-            }
-          }
-        }
-      });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
-      }
-    }
   }
 
   /// Waits on this device for its next readout of its limits and shows it, until another
@@ -2316,11 +2258,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         c.status == 'waiting'))
                   '${c.info['provider'] ?? ''}/${c.info['account'] ?? ''}',
             },
-            profileGroups: _profileGroups,
-            selectedGroup: _profileGroup,
-            onSelectGroup: (g) => setState(() => _profileGroup = g),
-            onAddGroup: _client == null ? null : _addProfileGroup,
-            onMoveGroup: _client == null ? null : _moveProfileGroup,
+            showGroupStrip: false,
             maxHeight:
                 (_limitsHeight ?? MediaQuery.sizeOf(context).height * 0.38)
                     .clamp(
@@ -2986,11 +2924,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           onSignIn: (q) => unawaited(_signIn(q)),
           topBorder: false,
           itemKeyPrefix: 'quota',
-          profileGroups: _profileGroups,
-          selectedGroup: _profileGroup,
-          onSelectGroup: (g) => setState(() => _profileGroup = g),
-          onAddGroup: _client == null ? null : _addProfileGroup,
-          onMoveGroup: _client == null ? null : _moveProfileGroup,
+          showGroupStrip: false,
           maxHeight: 340,
         ),
       ),

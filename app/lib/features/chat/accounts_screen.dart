@@ -10,7 +10,8 @@ import '../../core/ui_helpers.dart' show showCoveyConfirm;
 import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
 import 'chat_client.dart';
-import 'chat_limits_panel.dart' show LimitDetailBar;
+import 'chat_limits_panel.dart'
+    show OtherModelLimitsToggle, ProfileLimitsWrap, hasOtherModelLimits;
 import 'provider_mark.dart';
 import 'projects_screen.dart';
 
@@ -56,6 +57,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   bool loading = false;
   final warming = <String>{};
   String _filter = 'all';
+  String _query = '';
   Timer? _poll;
 
   @override
@@ -1028,9 +1030,24 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ((x['seat'] as num?) ?? 1).compareTo((y['seat'] as num?) ?? 1),
       );
     }
+    final q = _query.trim().toLowerCase();
+    bool matches(List<Map> g) =>
+        q.isEmpty ||
+        g.any(
+          (a) => [
+            agentDisplayName('${a['provider']}'),
+            '${a['provider']}',
+            _label(a),
+            '${a['account'] ?? ''}',
+            '${a['lent_to'] ?? ''}',
+            '${a['borrowed_from'] ?? ''}',
+            '${(a['quota'] as Map?)?['plan'] ?? ''}',
+          ].any((t) => t.toLowerCase().contains(q)),
+        );
     return [
       for (final g in out)
-        if (switch (_filter) {
+        if (matches(g) &&
+            switch (_filter) {
           'here' => g.any(_here),
           'lent' => g.any((a) => '${a['lent_to'] ?? ''}'.isNotEmpty),
           'borrowed' => g.any((a) => '${a['borrowed_from'] ?? ''}'.isNotEmpty),
@@ -1065,6 +1082,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
               ),
               _overflow(),
             ],
+          ),
+        ),
+      if (_accounts.length > 1)
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, widget.embedded ? 0 : 8, 16, 6),
+          child: AgentsSearchField(
+            key: const ValueKey('agents-search'),
+            hint: 'Search agents and seats',
+            onChanged: (v) => setState(() => _query = v),
           ),
         ),
       if (_accounts.isNotEmpty)
@@ -1103,6 +1129,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(switch (_filter) {
+            _ when _query.trim().isNotEmpty => 'No agent matches "${_query.trim()}".',
             'lent' => 'No seat is lent to another device.',
             'borrowed' => 'No seat is borrowed from another device.',
             _ => 'No seat is on this device.',
@@ -1154,10 +1181,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
       for (final a in seats)
         if (a['can_warmup'] == true) a,
     ];
+    // Only an account with a 5-hour window and a signed-in seat can be warmed up.
     final canWarm =
-        warmable.isNotEmpty &&
-        (limits.isEmpty ||
-            limits.any((l) => '${l['window']}'.startsWith('5h')));
+        warmable.any((a) => (a['quota'] as Map?)?['signin'] != true) &&
+        limits.any((l) => '${l['window']}'.startsWith('5h'));
     int most(String key) => seats.fold(
       0,
       (m, a) =>
@@ -1174,7 +1201,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       key: ValueKey('account-$provider-${label.toLowerCase()}'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: AgentsCard(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
         child: Material(
           type: MaterialType.transparency,
           child: Column(
@@ -1197,6 +1224,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   ),
                   if ('${q['plan'] ?? ''}'.isNotEmpty)
                     AgentsPill(label: '${q['plan']}', color: p.muted),
+                  if (hasOtherModelLimits([q])) const OtherModelLimitsToggle(),
                   if (canWarm)
                     IconButton(
                       key: ValueKey('warm-now-$k'),
@@ -1215,10 +1243,31 @@ class _AccountsScreenState extends State<AccountsScreen> {
                           ? null
                           : () => unawaited(_warmup(best)),
                     ),
+                  if (canWarm || provider != 'qwen')
+                    IconButton(
+                      key: ValueKey('account-options-$k'),
+                      tooltip: 'Warm-up and alerts',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.tune, size: 20),
+                      onPressed: () => unawaited(
+                        _accountOptions(
+                          seats: seats,
+                          warmable: warmable,
+                          canWarm: canWarm,
+                          provider: provider,
+                          title: title,
+                          lastWarm: lastWarm,
+                          warmUntil: warmUntil,
+                          warmError: warmError,
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              const SizedBox(height: 8),
-              for (final l in limits) _limit(p, l, now),
+              if (limits.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
+              ],
               if (q['signin'] == true)
                 SigninNeeded(
                   key: ValueKey('account-signin-$k'),
@@ -1233,41 +1282,16 @@ class _AccountsScreenState extends State<AccountsScreen> {
               else if ('${q['error'] ?? ''}'.isNotEmpty && _here(best))
                 Text(
                   '${q['error']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.warning),
                 ),
-              if (canWarm)
-                SwitchListTile(
-                  key: ValueKey('warmup-$k'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value:
-                      warmable.any((a) => a['warmup'] == true) &&
-                      data?['warmups_enabled'] == true,
-                  onChanged: data?['warmups_enabled'] == true
-                      ? (v) => unawaited(_setPrefs(warmable, 'warmup', v))
-                      : null,
-                  title: const Text('Start the 5-hour window when it is free'),
-                  subtitle: Text(
-                    [
-                      'One tiny prompt for the whole account, from one of your own devices',
-                      if (lastWarm > 0) 'last ping ${_hm(lastWarm)}',
-                      if (warmUntil * 1000 > now.millisecondsSinceEpoch)
-                        'window until ${_hm(warmUntil)}',
-                      if (warmError.isNotEmpty) 'failed: $warmError',
-                    ].join(' · '),
-                  ),
-                ),
-              if (provider != 'qwen')
-                SwitchListTile(
-                  key: ValueKey('alerts-$k'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: seats.any((a) => a['alerts'] == true),
-                  onChanged: (v) => unawaited(_setPrefs(seats, 'alerts', v)),
-                  title: const Text('Notify when a window is full again'),
-                  subtitle: const Text(
-                    'Including early or free resets of the 5-hour and weekly limits.',
-                  ),
+              if (warmError.isNotEmpty)
+                Text(
+                  'Warm-up failed: $warmError',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: p.warning),
                 ),
               const SizedBox(height: 4),
               Wrap(
@@ -1329,8 +1353,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
         size: 16,
         color: broken ? p.warning : (_here(a) ? p.primary : p.muted),
       ),
+      // A signed-out sign-in is no seat: no number until it signs in again.
       label: Text(
-        '#${a['seat'] ?? 1} ${_seatPlace(a)}',
+        broken || a['seat'] == 0
+            ? 'Signed out'
+            : '#${a['seat'] ?? 1} ${_seatPlace(a)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -1499,25 +1526,79 @@ class _AccountsScreenState extends State<AccountsScreen> {
     await _save(s);
   }
 
-  Widget _limit(AgentsPalette p, Map l, DateTime now) {
-    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
-    final reset = (l['resets_at'] as num?)?.toInt() ?? 0;
-    final trailing = reset > 0
-        ? agentsResetLabel(
-            DateTime.fromMillisecondsSinceEpoch(reset * 1000),
-            now,
-          )
-        : used < 1
-        ? 'not started'
-        : '';
-    return LimitDetailBar(
-      title: '${l['window']}',
-      usedPercent: used.toDouble(),
-      trailingDetail: trailing,
-      padding: const EdgeInsets.only(bottom: 8, right: 8),
-      titleStyle: TextStyle(fontSize: 12, color: p.foreground),
-    );
-  }
+  /// An account's warm-up and alert switches, off the card so the card stays one glance.
+  Future<void> _accountOptions({
+    required List<Map> seats,
+    required List<Map> warmable,
+    required bool canWarm,
+    required String provider,
+    required String title,
+    required int lastWarm,
+    required int warmUntil,
+    required String warmError,
+  }) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) {
+        final now = DateTime.now();
+        final current = {
+          for (final a in _accounts) '${a['provider']}/${a['account']}': a,
+        };
+        Map fresh(Map a) => current['${a['provider']}/${a['account']}'] ?? a;
+        Future<void> set(List<Map> list, String key, bool v) async {
+          await _setPrefs(list, key, v);
+          setSheet(() {});
+        }
+
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                leading: ProviderMark(providerId: provider, size: 22),
+                title: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (canWarm)
+                SwitchListTile(
+                  key: ValueKey('warmup-$provider-${title.toLowerCase()}'),
+                  value:
+                      warmable.any((a) => fresh(a)['warmup'] == true) &&
+                      data?['warmups_enabled'] == true,
+                  onChanged: data?['warmups_enabled'] == true
+                      ? (v) => unawaited(set(warmable, 'warmup', v))
+                      : null,
+                  title: const Text('Start the 5-hour window when it is free'),
+                  subtitle: Text(
+                    [
+                      'One tiny prompt for the whole account, from one of your own devices',
+                      if (lastWarm > 0) 'last ping ${_hm(lastWarm)}',
+                      if (warmUntil * 1000 > now.millisecondsSinceEpoch)
+                        'window until ${_hm(warmUntil)}',
+                      if (warmError.isNotEmpty) 'failed: $warmError',
+                    ].join(' · '),
+                  ),
+                ),
+              if (provider != 'qwen')
+                SwitchListTile(
+                  key: ValueKey('alerts-$provider-${title.toLowerCase()}'),
+                  value: seats.any((a) => fresh(a)['alerts'] == true),
+                  onChanged: (v) => unawaited(set(seats, 'alerts', v)),
+                  title: const Text('Notify when a window is full again'),
+                  subtitle: const Text(
+                    'Including early or free resets of the 5-hour and weekly limits.',
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 String _hm(int unixSeconds) {

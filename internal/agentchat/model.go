@@ -430,6 +430,10 @@ type Quota struct {
 	BorrowedFrom string `json:"borrowed_from,omitempty"`
 	LentTo       string `json:"lent_to,omitempty"`
 	HoldState    string `json:"hold_state,omitempty"`
+	// SeatAccount and Seat: the account this sign-in is a seat of and its number, so a limits
+	// list can show one row per account (AccountQuotas only).
+	SeatAccount string `json:"seat_account,omitempty"`
+	Seat        int    `json:"seat,omitempty"`
 }
 
 // MCPServer is one MCP server an agent has configured.

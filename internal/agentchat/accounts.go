@@ -446,7 +446,33 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 		}()
 	}
 	wg.Wait()
+	signedInSeats(out)
 	return out
+}
+
+// signedInSeats renumbers seats once limits are read: a seat is a signed-in sign-in (owner,
+// 2026-12-16), so a signed-out one gets no number (Seat 0) and is not counted in Seats.
+func signedInSeats(out []Account) {
+	groups := map[string][]int{}
+	for i := range out {
+		k := loginFamily(out[i].Provider) + "/" + strings.ToLower(out[i].SeatAccount)
+		groups[k] = append(groups[k], i)
+	}
+	for _, idx := range groups {
+		slices.SortStableFunc(idx, func(a, b int) int { return out[a].Seat - out[b].Seat })
+		n := 0
+		for _, i := range idx {
+			if q := out[i].Quota; q != nil && signInError(q.Error) {
+				out[i].Seat = 0
+				continue
+			}
+			n++
+			out[i].Seat = n
+		}
+		for _, i := range idx {
+			out[i].Seats = n
+		}
+	}
 }
 
 // canSignInAgain reports whether Covey can sign a in anew: a sign-in Covey holds, or the

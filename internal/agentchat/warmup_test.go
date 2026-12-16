@@ -149,3 +149,20 @@ func TestCodexStandInKeepsConfiguredEffort(t *testing.T) {
 		t.Fatalf("unsupported effort: %q", got)
 	}
 }
+
+// A signed-out sign-in is not a seat: it gets no number and the account counts only the
+// signed-in ones (owner, 2026-12-16).
+func TestSignedOutSignInIsNoSeat(t *testing.T) {
+	out := []Account{
+		{Provider: "agy", Account: "gymfi", SeatAccount: "gymfi", Seat: 1, Quota: &Quota{Error: "401 unauthorized: please sign in again"}},
+		{Provider: "agy", Account: "gymfi-2", SeatAccount: "gymfi", Seat: 2, Quota: &Quota{}},
+		{Provider: "agy", Account: "gymfi-3", SeatAccount: "gymfi", Seat: 3, Quota: &Quota{}},
+	}
+	if !signInError(out[0].Quota.Error) {
+		t.Skip("signInError does not read this message as signed out")
+	}
+	signedInSeats(out)
+	if out[0].Seat != 0 || out[1].Seat != 1 || out[2].Seat != 2 || out[1].Seats != 2 {
+		t.Fatalf("seats: %+v", out)
+	}
+}

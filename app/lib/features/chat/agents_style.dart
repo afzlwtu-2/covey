@@ -391,3 +391,72 @@ class _PaneResizeHandleState extends State<PaneResizeHandle> {
     );
   }
 }
+
+/// The search box of the Projects and Agents tabs: a dense field with a clear button. Typing
+/// filters at once; the owner's keyboard choice (Covey's or the system's) applies as in every
+/// text box.
+class AgentsSearchField extends StatefulWidget {
+  const AgentsSearchField({
+    super.key,
+    required this.onChanged,
+    this.hint = 'Search',
+  });
+
+  final ValueChanged<String> onChanged;
+  final String hint;
+
+  @override
+  State<AgentsSearchField> createState() => _AgentsSearchFieldState();
+}
+
+class _AgentsSearchFieldState extends State<AgentsSearchField> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _text,
+        onChanged: (v) {
+          setState(() {});
+          widget.onChanged(v);
+        },
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: widget.hint,
+          prefixIcon: Icon(Icons.search, size: 18, color: p.muted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          suffixIcon: _text.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  iconSize: 18,
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _text.clear();
+                    setState(() {});
+                    widget.onChanged('');
+                  },
+                ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          filled: true,
+          fillColor: p.subtle.withValues(alpha: 0.5),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+}

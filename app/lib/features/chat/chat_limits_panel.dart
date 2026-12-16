@@ -1,8 +1,11 @@
 /// Shared profile-limits and profile-workspace widgets used across the laptop sidebar, phone Agents tab, New chat, Switch/manage sign-ins, and Accounts: every profile's limit windows (5-hour, weekly, monthly, per model) with remaining % and reset countdown, grouped into profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, and custom groups).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/bridge.dart' show CoreBridge;
 import '../../core/ui_helpers.dart' show showCoveyPrompt;
 import 'accounts_screen.dart' show SigninNeeded, showSigninDialog;
 import 'agents_style.dart';
@@ -39,6 +42,69 @@ String limitShortName(String window) {
   return '$name $model';
 }
 
+/// Whether limit windows that count only for Antigravity's "other models" (Claude, GPT…
+/// through Antigravity) show in limits lists. Off by default; the eye button on any limits
+/// view (Agents, Limits, New chat) turns them on everywhere, and this device remembers it.
+final otherModelLimitsShown = ValueNotifier<bool>(false);
+CoreBridge? _otherModelLimitsStore;
+
+/// Reads the saved choice once at start and keeps [core] to save the next one.
+Future<void> bindOtherModelLimits(CoreBridge core) async {
+  _otherModelLimitsStore = core;
+  try {
+    final v = (await core.appSettings())['show_other_model_limits'];
+    if (v is bool) otherModelLimitsShown.value = v;
+  } catch (_) {}
+}
+
+void toggleOtherModelLimits() {
+  final next = !otherModelLimitsShown.value;
+  otherModelLimitsShown.value = next;
+  final core = _otherModelLimitsStore;
+  if (core != null) {
+    unawaited(
+      core
+          .appSettings(update: {'show_other_model_limits': next})
+          .then((_) {}, onError: (_) {}),
+    );
+  }
+}
+
+/// A window that counts only for Antigravity's other models ("5h · other models").
+bool isOtherModelsWindow(Object? window) =>
+    '$window'.toLowerCase().contains('other models');
+
+/// Whether any readout has an "other models" window (the eye button shows only then).
+bool hasOtherModelLimits(Iterable<Map?> quotas) => quotas.any(
+  (q) => ((q?['limits'] as List?) ?? const []).any(
+    (l) => l is Map && isOtherModelsWindow(l['window']),
+  ),
+);
+
+/// The eye button that shows or hides "other models" windows in every limits list.
+class OtherModelLimitsToggle extends StatelessWidget {
+  const OtherModelLimitsToggle({super.key, this.size = 18});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: otherModelLimitsShown,
+    builder: (context, shown, _) => IconButton(
+      key: const ValueKey('other-model-limits'),
+      visualDensity: VisualDensity.compact,
+      iconSize: size,
+      tooltip: shown
+          ? 'Hide limits of other models'
+          : 'Show limits of other models (Claude, GPT… in Antigravity)',
+      icon: Icon(
+        shown ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+      ),
+      onPressed: toggleOtherModelLimits,
+    ),
+  );
+}
+
 /// Sort order: the 5-hour window first, then daily, weekly and monthly, each by model.
 int _windowRank(String window) {
   final base = window.split('·').first.trim().toLowerCase();
@@ -59,11 +125,13 @@ String limitResetShort(Map l, DateTime now) {
   ).replaceFirst('resets in ', '↻ ').replaceFirst('resets now', '↻ now');
 }
 
-/// Extracts and sorts all limit windows of a quota readout in 5h → Day → Week → Month order.
-List<Map> sortedProfileLimits(Map? quota) {
+/// Extracts and sorts a quota readout's limit windows in 5h → Day → Week → Month order,
+/// leaving out "other models" windows unless the owner shows them.
+List<Map> sortedProfileLimits(Map? quota, {bool? showOther}) {
+  final other = showOther ?? otherModelLimitsShown.value;
   final limits = [
     for (final l in (quota?['limits'] as List?) ?? const [])
-      if (l is Map) l,
+      if (l is Map && (other || !isOtherModelsWindow(l['window']))) l,
   ];
   limits.sort((a, b) {
     final r = _windowRank('${a['window']}')
@@ -828,7 +896,12 @@ class ProfileLimitsWrap extends StatelessWidget {
   final double windowWidth;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: otherModelLimitsShown,
+    builder: (context, _, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final q = quota;
     if (q != null && q['signin'] == true && onSignIn != null) {
@@ -1188,6 +1261,45 @@ class ProfileLimitTile extends StatelessWidget {
   }
 }
 
+/// One readout per account: seats of an account (same agent family and `seat_account`) share
+/// its limits, so they show once, read from the seat that is here and has limits, with
+/// `seat_count` set. Readouts without a seat account stay as they are.
+List<Map<String, dynamic>> mergeSeatQuotas(List<Map<String, dynamic>> quotas) {
+  String family(String p) => p == 'claude-acp' ? 'claude' : p;
+  final groups = <String, List<Map<String, dynamic>>>{};
+  final order = <String>[];
+  for (final (i, q) in quotas.indexed) {
+    final label = '${q['seat_account'] ?? ''}'.trim().toLowerCase();
+    final key = label.isEmpty
+        ? '#$i'
+        : '${family('${q['provider'] ?? ''}')}/$label';
+    if (!groups.containsKey(key)) order.add(key);
+    (groups[key] ??= []).add(q);
+  }
+  int score(Map q) {
+    final hold = '${q['hold_state'] ?? ''}';
+    final here = hold.isEmpty || hold == 'borrowed';
+    final limits = ((q['limits'] as List?) ?? const []).isNotEmpty;
+    return (here ? 4 : 0) + (limits ? 2 : 0) + (q['signin'] == true ? 0 : 1);
+  }
+
+  return [
+    for (final k in order)
+      if (groups[k]!.length == 1)
+        groups[k]!.first
+      else
+        {
+          ...(groups[k]!.toList()
+                ..sort((a, b) => score(b).compareTo(score(a))))
+              .first,
+          'seat_count': groups[k]!
+              .where((q) => q['signin'] != true && q['seat'] != 0)
+              .length,
+          if (groups[k]!.any((q) => q['active'] == true)) 'active': true,
+        },
+  ];
+}
+
 /// Every sign-in's limits on one device, grouped into profile workspaces, used in the wide
 /// sidebar, phone Agents tab, and chat usage sheet.
 class AccountLimitsPanel extends StatefulWidget {
@@ -1323,6 +1435,11 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
                 '${q['error'] ?? ''}'.trim().isEmpty))
           q,
     ];
+    // Seats of one account share its limits: one row per account, read from a seat here.
+    final merged = mergeSeatQuotas(available);
+    available
+      ..clear()
+      ..addAll(merged);
     bool hasUsedQuota(Map q) {
       for (final l in (q['limits'] as List?) ?? const []) {
         if (l is Map && ((l['used_percent'] as num?)?.toDouble() ?? 0) > 0) {
@@ -1418,6 +1535,8 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
                       ),
                     ),
                   ),
+                  if (widget.open && hasOtherModelLimits(shown))
+                    const OtherModelLimitsToggle(size: 16),
                   if (widget.checkedAt != null)
                     Text(
                       agentsRelativeTime(widget.checkedAt, now),
@@ -1505,7 +1624,15 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
     final provider = '${q['provider']}';
     final account = '${q['account'] ?? ''}';
     final marked = widget.highlight == '$provider/$account';
-    final name = account.isEmpty ? '${q['name'] ?? provider}' : account;
+    final seats = (q['seat_count'] as num?)?.toInt() ?? 1;
+    final label = '${q['seat_account'] ?? ''}'.trim();
+    final name =
+        (label.isNotEmpty
+            ? label
+            : account.isEmpty
+            ? '${q['name'] ?? provider}'
+            : account) +
+        (seats > 1 ? ' ×$seats' : '');
     return ProfileLimitTile(
       containerKey: ValueKey('${widget.itemKeyPrefix}-$provider-$account'),
       provider: provider,

@@ -96,6 +96,8 @@ class DeviceSettings(
             "terminal_browser_cdp" to prefs.getBoolean("terminal_browser_cdp", false),
             "terminal_browser_autohide" to prefs.getBoolean("terminal_browser_autohide", false),
             "show_hidden" to prefs.getBoolean("show_hidden", false),
+            // Antigravity's "other models" limit windows in every limits list (eye button).
+            "show_other_model_limits" to prefs.getBoolean("show_other_model_limits", false),
             "verbose_logging" to prefs.getBoolean("verbose_logging", verboseDefault(context)),
             "permissions_wizard_done" to prefs.getBoolean("permissions_wizard_done", false),
             "execution_mode" to executionMode,
@@ -165,6 +167,7 @@ class DeviceSettings(
                 "tsnet_socks5_port" -> value is Number && value.toInt() in 1024..65535
                 "keep_awake",
                 "show_hidden",
+                "show_other_model_limits",
                 "verbose_logging",
                 "debug_mode",
                 "matte_night",
