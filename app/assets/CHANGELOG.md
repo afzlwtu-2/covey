@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.64
+
+- Workspaces follow your folders exactly: only the @ folders directly in ~/@Projects are workspaces, and only the @ folders directly in a workspace are its subworkspaces (in @Firm/@Abc, Firm is the workspace and Abc its subworkspace). An @ folder anywhere else, such as gymfi/@BE, is a plain folder.
+- Workspace names show without their @ in Projects filters, badges, workspace cards and New project (Firm, Firm/Abc), and a workspace card no longer repeats its own name as a badge.
+
 ## 0.2.63
 
 - The folded Usage limits line in Projects fits a phone: it no longer repeats the device name (the device chip above shows it), and it says how many accounts are used up before the lowest usable one.
