@@ -82,6 +82,31 @@ bool hasOtherModelLimits(Iterable<Map?> quotas) => quotas.any(
   ),
 );
 
+/// Whether an account has no quota left right now: one of its own windows (5h, week, month;
+/// not Antigravity's other-model windows) is used up and has not reset yet. Such accounts
+/// sort last and show dimmed, and Covey does not warm them up.
+bool quotaUsedUp(Map? quota, {DateTime? now}) {
+  final at = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+  for (final l in (quota?['limits'] as List?) ?? const []) {
+    if (l is! Map || isOtherModelsWindow(l['window'])) continue;
+    if (((l['used_percent'] as num?)?.toDouble() ?? 0) < 99.5) continue;
+    final reset = (l['resets_at'] as num?)?.toInt() ?? 0;
+    if (reset <= 0 || reset > at) return true;
+  }
+  return false;
+}
+
+/// [items] with the accounts that have no quota left ([quotaUsedUp]) moved last, the rest
+/// in their order.
+List<T> usableFirst<T>(Iterable<T> items, Map? Function(T) quotaOf) {
+  final now = DateTime.now();
+  final out = <T>[], spent = <T>[];
+  for (final t in items) {
+    (quotaUsedUp(quotaOf(t), now: now) ? spent : out).add(t);
+  }
+  return out..addAll(spent);
+}
+
 /// The eye button that shows or hides "other models" windows in every limits list.
 class OtherModelLimitsToggle extends StatelessWidget {
   const OtherModelLimitsToggle({super.key, this.size = 18});
@@ -1277,6 +1302,7 @@ class ProfileLimitTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
       child: body,
     );
+    if (disabled) body = Opacity(opacity: 0.58, child: body);
     if (onTap != null || onLongPress != null || onSecondaryTapUp != null) {
       body = GestureDetector(
         onSecondaryTapUp: onSecondaryTapUp,
@@ -1491,15 +1517,17 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
     }
 
     int rank(Map q) {
-      if (q['signin'] == true) return 3;
+      if (q['signin'] == true) return 4;
       final key = '${q['provider']}/${q['account'] ?? ''}';
       if (widget.highlight == key || widget.inUse.contains(key)) return 0;
+      // No quota left: below every usable account, above the signed-out ones.
+      if (quotaUsedUp(q)) return 3;
       if (q['active'] == true || hasUsedQuota(q)) return 1;
       return 2;
     }
 
     final shown = [
-      for (final priority in [0, 1, 2, 3])
+      for (final priority in [0, 1, 2, 3, 4])
         ...available.where((q) => rank(q) == priority),
     ];
     if (shown.isEmpty && !widget.loading) return const SizedBox.shrink();
@@ -1687,6 +1715,7 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
       quota: q,
       now: now,
       highlighted: marked,
+      disabled: quotaUsedUp(q, now: now),
       wideInline: true,
       onSignIn: widget.onSignIn,
       signinButtonKey: ValueKey('sidebar-signin-$provider-$account'),

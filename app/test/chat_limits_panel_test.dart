@@ -12,10 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeNewChatClient extends ChatClient {
-  _FakeNewChatClient({
-    required this.overviewBody,
-    required this.quotaFuture,
-  }) : super('/nonexistent.sock');
+  _FakeNewChatClient({required this.overviewBody, required this.quotaFuture})
+    : super('/nonexistent.sock');
 
   final Map<String, dynamic> overviewBody;
   final Future<Map<String, dynamic>> quotaFuture;
@@ -40,7 +38,10 @@ class _FakeNewChatClient extends ChatClient {
       creates.add(body);
       return {'id': 'c-new', 'title': 'New chat'};
     }
-    if (path == '/hub/store') return {'status': {'exists': false}};
+    if (path == '/hub/store')
+      return {
+        'status': {'exists': false},
+      };
     return const {};
   }
 }
@@ -347,7 +348,11 @@ void main() {
               'group': 'Paid Profiles',
             },
           ],
-          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+          'profile_groups': [
+            'Paid Profiles',
+            'Free Profiles',
+            'Borrowed Profiles',
+          ],
         },
         quotaFuture: quotaCompleter.future,
       );
@@ -381,7 +386,11 @@ void main() {
 
       // Once quotaRead resolves, real limits replace the loading text.
       quotaCompleter.complete({
-        'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        'profile_groups': [
+          'Paid Profiles',
+          'Free Profiles',
+          'Borrowed Profiles',
+        ],
         'quotas': [
           {
             'provider': 'claude',
@@ -439,7 +448,11 @@ void main() {
               ],
             },
           ],
-          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+          'profile_groups': [
+            'Paid Profiles',
+            'Free Profiles',
+            'Borrowed Profiles',
+          ],
         },
         quotaFuture: Future.value(const {'quotas': []}),
       );
@@ -470,7 +483,9 @@ void main() {
       expect(startBtn.onPressed, isNull);
 
       // Select Claude · hsaan, then test Shift+Enter (newline) and Enter (submit).
-      await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude-hsaan')));
+      await tester.tap(
+        find.byKey(const ValueKey('new-chat-agent-claude-hsaan')),
+      );
       await tester.pumpAndSettle();
 
       await _chooseCustomModel(tester, 'claude-hsaan', 'sonnet');
@@ -579,7 +594,11 @@ void main() {
             },
           ],
           'known_models': const {},
-          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+          'profile_groups': [
+            'Paid Profiles',
+            'Free Profiles',
+            'Borrowed Profiles',
+          ],
         },
         quotaFuture: Future.value(const {'quotas': []}),
       );
@@ -708,7 +727,11 @@ void main() {
               ],
             },
           ],
-          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+          'profile_groups': [
+            'Paid Profiles',
+            'Free Profiles',
+            'Borrowed Profiles',
+          ],
         },
         quotaFuture: Future.value(const {'quotas': []}),
       );
@@ -741,7 +764,9 @@ void main() {
       expect(startBtn.onPressed, isNull);
 
       // Available sibling profile still selects normally.
-      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-osama')));
+      await tester.tap(
+        find.byKey(const ValueKey('new-chat-agent-codex-osama')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('new-chat-agent-codex-osama-badge')),
@@ -829,7 +854,9 @@ void main() {
               body: SizedBox(
                 width: width,
                 child: FolderChatTile(
-                  tileKey: const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+                  tileKey: const ValueKey(
+                    'project-null|/home/afzl/@Projects/mine/covey',
+                  ),
                   folderName: 'covey',
                   fullPath: '/home/afzl/@Projects/mine/covey',
                   summary: summary,
@@ -845,7 +872,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('covey'), findsOneWidget);
-        expect(find.text('UI Profile Management and Workspaces'), findsOneWidget);
+        expect(
+          find.text('UI Profile Management and Workspaces'),
+          findsOneWidget,
+        );
         expect(find.text('Run 4m 12s'), findsOneWidget);
         expect(find.text('Last chat 18m'), findsOneWidget);
         expect(find.text('All 2h 18m'), findsOneWidget);
@@ -882,7 +912,9 @@ void main() {
                     onNewChat: () {},
                   ),
                   FolderChatTile(
-                    tileKey: const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+                    tileKey: const ValueKey(
+                      'project-null|/home/afzl/@Projects/mine/covey',
+                    ),
                     folderName: 'covey',
                     fullPath: '/home/afzl/@Projects/mine/covey',
                     summary: FolderChatSummary.fromChats(const [
@@ -910,7 +942,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Quick Chat'), findsOneWidget);
-      expect(find.text('Temporary isolated chats (/tmp/chat-id-…)'), findsOneWidget);
+      expect(
+        find.text('Temporary isolated chats (/tmp/chat-id-…)'),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Manage covey'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pin folder'));
@@ -932,7 +967,12 @@ void main() {
             {'id': 'agy', 'name': 'Antigravity', 'available': true},
           ],
           'accounts': [
-            {'provider': 'agy', 'account': '', 'name': 'Antigravity', 'group': 'Free Profiles'},
+            {
+              'provider': 'agy',
+              'account': '',
+              'name': 'Antigravity',
+              'group': 'Free Profiles',
+            },
           ],
           'quotas': const [],
           'known_models': const {},
@@ -966,60 +1006,173 @@ void main() {
     },
   );
 
-  test(
-    'working folder stays promoted above idle folders even when not currently open, and active chats stay on top inside a folder',
-    () {
-      const quick = 'null|__quick__';
-      const pinned = 'null|/home/afzl/@Projects/pinned';
-      const newerIdle = 'null|/home/afzl/@Projects/newer-idle';
-      const lastOpenedIdle = 'null|/home/afzl/@Projects/last-opened';
-      const workingCovey = 'null|/home/afzl/@Projects/mine/covey';
-      const olderIdle = 'null|/home/afzl/@Projects/older-idle';
+  test('working folder stays promoted above idle folders even when not currently open, and active chats stay on top inside a folder', () {
+    const quick = 'null|__quick__';
+    const pinned = 'null|/home/afzl/@Projects/pinned';
+    const newerIdle = 'null|/home/afzl/@Projects/newer-idle';
+    const lastOpenedIdle = 'null|/home/afzl/@Projects/last-opened';
+    const workingCovey = 'null|/home/afzl/@Projects/mine/covey';
+    const olderIdle = 'null|/home/afzl/@Projects/older-idle';
 
-      // Even when covey sits near the bottom in start order and another folder was last opened,
-      // covey stays promoted right after Quick Chat and pinned folders while working.
-      final order = orderFolderKeys(
-        allKeys: const [
-          quick,
-          newerIdle,
-          lastOpenedIdle,
-          pinned,
-          workingCovey,
-          olderIdle,
-        ],
-        primaryQuickKey: quick,
-        pinnedKeys: const [pinned],
-        isWorking: (k) => k == workingCovey,
-        currentFolderKey: lastOpenedIdle,
-      );
-      expect(order, const [
+    // Even when covey sits near the bottom in start order and another folder was last opened,
+    // covey stays promoted right after Quick Chat and pinned folders while working.
+    final order = orderFolderKeys(
+      allKeys: const [
         quick,
+        newerIdle,
+        lastOpenedIdle,
         pinned,
         workingCovey,
-        lastOpenedIdle,
-        newerIdle,
         olderIdle,
-      ]);
+      ],
+      primaryQuickKey: quick,
+      pinnedKeys: const [pinned],
+      isWorking: (k) => k == workingCovey,
+      currentFolderKey: lastOpenedIdle,
+    );
+    expect(order, const [
+      quick,
+      pinned,
+      workingCovey,
+      lastOpenedIdle,
+      newerIdle,
+      olderIdle,
+    ]);
 
-      // Inside a folder, an older working/starting/waiting chat stays above newer idle chats
-      // while preserving stable relative order within each group.
-      final folderChats = [
-        {'id': 'newest-idle', 'status': 'sleeping'},
-        {'id': 'newer-working', 'status': 'working'},
-        {'id': 'mid-idle', 'status': 'idle'},
-        {'id': 'older-starting', 'status': 'starting'},
-        {'id': 'oldest-live-turn', 'status': 'idle', 'turn_started': 12345},
-      ];
-      final ordered = orderFolderChats(folderChats, (c) => c);
+    // Inside a folder, an older working/starting/waiting chat stays above newer idle chats
+    // while preserving stable relative order within each group.
+    final folderChats = [
+      {'id': 'newest-idle', 'status': 'sleeping'},
+      {'id': 'newer-working', 'status': 'working'},
+      {'id': 'mid-idle', 'status': 'idle'},
+      {'id': 'older-starting', 'status': 'starting'},
+      {'id': 'oldest-live-turn', 'status': 'idle', 'turn_started': 12345},
+    ];
+    final ordered = orderFolderChats(folderChats, (c) => c);
+    expect(
+      [for (final c in ordered) c['id']],
+      const [
+        'newer-working',
+        'older-starting',
+        'oldest-live-turn',
+        'newest-idle',
+        'mid-idle',
+      ],
+    );
+  });
+
+  test(
+    'an account with a used-up window has no quota left until it resets',
+    () {
+      final now = DateTime.utc(2026, 12, 16, 12);
+      final later = now.millisecondsSinceEpoch ~/ 1000 + 3600;
+      final earlier = now.millisecondsSinceEpoch ~/ 1000 - 60;
+      Map q(List<Map> limits) => {'limits': limits};
       expect(
-        [for (final c in ordered) c['id']],
-        const [
-          'newer-working',
-          'older-starting',
-          'oldest-live-turn',
-          'newest-idle',
-          'mid-idle',
-        ],
+        quotaUsedUp(
+          q([
+            {'window': 'week', 'used_percent': 100, 'resets_at': later},
+          ]),
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        quotaUsedUp(
+          q([
+            {'window': 'week', 'used_percent': 100, 'resets_at': earlier},
+          ]),
+          now: now,
+        ),
+        isFalse,
+        reason: 'a window that has reset has quota again',
+      );
+      expect(
+        quotaUsedUp(
+          q([
+            {'window': '5h', 'used_percent': 40},
+          ]),
+          now: now,
+        ),
+        isFalse,
+      );
+      expect(
+        quotaUsedUp(
+          q([
+            {'window': 'Week · Claude (other models)', 'used_percent': 100},
+          ]),
+          now: now,
+        ),
+        isFalse,
+        reason: "Antigravity's other-model windows do not empty the account",
+      );
+      expect(
+        usableFirst([
+          {
+            'n': 'spent',
+            'quota': q([
+              {'window': 'month', 'used_percent': 100},
+            ]),
+          },
+          {
+            'n': 'ok',
+            'quota': q([
+              {'window': '5h', 'used_percent': 10},
+            ]),
+          },
+        ], (t) => t['quota'] as Map).map((t) => t['n']),
+        ['ok', 'spent'],
+      );
+    },
+  );
+
+  testWidgets(
+    'the Limits panel puts accounts with no quota left last, dimmed',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: AccountLimitsPanel(
+                open: true,
+                onToggle: () {},
+                quotas: const [
+                  {
+                    'provider': 'codex',
+                    'account': 'spent',
+                    'limits': [
+                      {'window': '5h', 'used_percent': 0},
+                      {'window': 'week', 'used_percent': 100},
+                    ],
+                  },
+                  {
+                    'provider': 'codex',
+                    'account': 'fresh',
+                    'limits': [
+                      {'window': '5h', 'used_percent': 0},
+                      {'window': 'week', 'used_percent': 20},
+                    ],
+                  },
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final spent = find.byKey(const ValueKey('sidebar-limit-codex-spent'));
+      final fresh = find.byKey(const ValueKey('sidebar-limit-codex-fresh'));
+      expect(
+        tester.getTopLeft(fresh).dy,
+        lessThan(tester.getTopLeft(spent).dy),
+      );
+      expect(
+        find.ancestor(of: spent, matching: find.byType(Opacity)),
+        findsWidgets,
+      );
+      expect(
+        find.ancestor(of: fresh, matching: find.byType(Opacity)),
+        findsNothing,
       );
     },
   );

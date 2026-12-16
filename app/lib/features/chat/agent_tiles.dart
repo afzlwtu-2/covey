@@ -461,7 +461,10 @@ class _AgentTilesState extends State<AgentTiles> {
       ...widget.quotas,
     ]);
     final grouped = groupProfiles<AgentTarget>(
-      items: widget.targets,
+      items: usableFirst(
+        widget.targets,
+        (t) => findProfileQuota(widget.quotas, t),
+      ),
       groupOf: (t) => resolveProfileGroup(
         t,
         quota: findProfileQuota(widget.quotas, t),
@@ -614,7 +617,7 @@ class _AgentTilesState extends State<AgentTiles> {
     return ProfileLimitTile(
       card: true,
       selected: !lentOut && selected,
-      disabled: lentOut,
+      disabled: lentOut || quotaUsedUp(quota, now: now),
       inkWellKey: ValueKey(key),
       provider: id,
       account: acct,

@@ -11,7 +11,11 @@ import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
-    show OtherModelLimitsToggle, ProfileLimitsWrap, hasOtherModelLimits;
+    show
+        OtherModelLimitsToggle,
+        ProfileLimitsWrap,
+        hasOtherModelLimits,
+        quotaUsedUp;
 import 'provider_mark.dart';
 import 'projects_screen.dart';
 
@@ -1063,6 +1067,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
         '${seats > 1 ? ' #${a['seat']}' : ''}';
   }
 
+  /// A card of an account with no quota left shows dimmed, like other unusable rows.
+  static Widget _dimIf(bool dim, Widget child) =>
+      dim ? Opacity(opacity: 0.58, child: child) : child;
+
+  /// No quota left on the account's shared limits (read from any of its seats).
+  static bool _usedUp(List<Map> seats) =>
+      seats.any((a) => quotaUsedUp(a['quota'] as Map?));
+
   static bool _here(Map a) =>
       const ['', 'borrowed'].contains('${a['hold_state'] ?? ''}');
 
@@ -1079,6 +1091,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ((x['seat'] as num?) ?? 1).compareTo((y['seat'] as num?) ?? 1),
       );
     }
+    // Accounts with no quota left go last (stable, so the rest keep their order).
+    final usable = [
+      for (final g in out)
+        if (!_usedUp(g)) g,
+    ];
+    out
+      ..removeWhere((g) => usable.contains(g))
+      ..insertAll(0, usable);
     final q = _query.trim().toLowerCase();
     bool matches(List<Map> g) =>
         q.isEmpty ||
@@ -1244,6 +1264,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (a['can_warmup'] == true) a,
     ];
     // Only an account with a 5-hour window and a signed-in seat can be warmed up.
+    final usedUp = _usedUp(seats);
     final canWarm =
         warmable.any((a) => (a['quota'] as Map?)?['signin'] != true) &&
         limits.any((l) => '${l['window']}'.startsWith('5h'));
@@ -1262,122 +1283,129 @@ class _AccountsScreenState extends State<AccountsScreen> {
     return Padding(
       key: ValueKey('account-$provider-${label.toLowerCase()}'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: AgentsCard(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  ProviderMark(providerId: provider, size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: p.foreground,
-                      ),
-                    ),
-                  ),
-                  if ('${q['plan'] ?? ''}'.isNotEmpty)
-                    AgentsPill(label: '${q['plan']}', color: p.muted),
-                  if (canWarm)
-                    IconButton(
-                      key: ValueKey('warm-now-$k'),
-                      tooltip: 'Start the 5-hour window now',
-                      visualDensity: VisualDensity.compact,
-                      icon: warming.contains(k)
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(
-                              Icons.local_fire_department_outlined,
-                              size: 20,
-                            ),
-                      onPressed: warming.contains(k)
-                          ? null
-                          : () => unawaited(_warmup(best)),
-                    ),
-                  if (canWarm || provider != 'qwen')
-                    IconButton(
-                      key: ValueKey('account-options-$k'),
-                      tooltip: 'Warm-up and alerts',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.tune, size: 20),
-                      onPressed: () => unawaited(
-                        _accountOptions(
-                          k: k,
-                          seats: seats,
-                          warmable: warmable,
-                          canWarm: canWarm,
-                          provider: provider,
-                          title: title,
-                          lastWarm: lastWarm,
-                          warmUntil: warmUntil,
-                          warmError: warmError,
+      child: _dimIf(
+        usedUp,
+        AgentsCard(
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ProviderMark(providerId: provider, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: p.foreground,
                         ),
                       ),
                     ),
-                ],
-              ),
-              if (limits.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
-              ],
-              if (q['signin'] == true)
-                SigninNeeded(
-                  key: ValueKey('account-signin-$k'),
-                  detail: '${q['error']}',
-                  onSignIn: () => unawaited(
-                    _agyLogin(
-                      provider: provider,
-                      again: '${best['account'] ?? ''}',
-                    ),
-                  ),
-                )
-              else if ('${q['error'] ?? ''}'.isNotEmpty && _here(best))
-                Text(
-                  '${q['error']}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: p.warning),
-                ),
-              if (warmError.isNotEmpty)
-                Text(
-                  'Warm-up failed: $warmError',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: p.warning),
-                ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final a in seats) _seatChip(p, a),
-                  if (kSigninAgentIds.contains(provider) &&
-                      seats.any(
-                        (a) => a['covey'] == true || '${a['account']}'.isEmpty,
-                      ))
-                    ActionChip(
-                      key: ValueKey(
-                        'add-seat-$provider-${label.toLowerCase()}',
+                    if ('${q['plan'] ?? ''}'.isNotEmpty)
+                      AgentsPill(label: '${q['plan']}', color: p.muted),
+                    // No quota left: a ping would only fail until the limit resets.
+                    if (canWarm && !usedUp)
+                      IconButton(
+                        key: ValueKey('warm-now-$k'),
+                        tooltip: 'Start the 5-hour window now',
+                        visualDensity: VisualDensity.compact,
+                        icon: warming.contains(k)
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.local_fire_department_outlined,
+                                size: 20,
+                              ),
+                        onPressed: warming.contains(k)
+                            ? null
+                            : () => unawaited(_warmup(best)),
                       ),
-                      avatar: const Icon(Icons.add, size: 16),
-                      label: const Text('Seat'),
-                      tooltip: 'Sign in to this account again: another seat with the same limits',
-                      onPressed: () => unawaited(_addSeat(best)),
-                    ),
+                    if (canWarm || provider != 'qwen')
+                      IconButton(
+                        key: ValueKey('account-options-$k'),
+                        tooltip: 'Warm-up and alerts',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.tune, size: 20),
+                        onPressed: () => unawaited(
+                          _accountOptions(
+                            k: k,
+                            seats: seats,
+                            warmable: warmable,
+                            canWarm: canWarm,
+                            provider: provider,
+                            title: title,
+                            lastWarm: lastWarm,
+                            warmUntil: warmUntil,
+                            warmError: warmError,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (limits.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
                 ],
-              ),
-            ],
+                if (q['signin'] == true)
+                  SigninNeeded(
+                    key: ValueKey('account-signin-$k'),
+                    detail: '${q['error']}',
+                    onSignIn: () => unawaited(
+                      _agyLogin(
+                        provider: provider,
+                        again: '${best['account'] ?? ''}',
+                      ),
+                    ),
+                  )
+                else if ('${q['error'] ?? ''}'.isNotEmpty && _here(best))
+                  Text(
+                    '${q['error']}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.warning),
+                  ),
+                if (warmError.isNotEmpty)
+                  Text(
+                    'Warm-up failed: $warmError',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: p.warning),
+                  ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final a in seats) _seatChip(p, a),
+                    if (kSigninAgentIds.contains(provider) &&
+                        seats.any(
+                          (a) =>
+                              a['covey'] == true || '${a['account']}'.isEmpty,
+                        ))
+                      ActionChip(
+                        key: ValueKey(
+                          'add-seat-$provider-${label.toLowerCase()}',
+                        ),
+                        avatar: const Icon(Icons.add, size: 16),
+                        label: const Text('Seat'),
+                        tooltip: 'Sign in to this account again: another seat with the same limits',
+                        onPressed: () => unawaited(_addSeat(best)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

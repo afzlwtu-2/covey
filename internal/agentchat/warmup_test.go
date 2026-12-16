@@ -173,6 +173,9 @@ func TestWarmupSkipsAnAccountWhoseLongerWindowIsUsedUp(t *testing.T) {
 	if !windowBlocked(five, []Limit{five, {Window: "Week", UsedPercent: 100, ResetsAt: now + 86400}}, now) {
 		t.Fatal("a used-up week must block the 5-hour warm-up")
 	}
+	if !windowBlocked(five, []Limit{five, {Window: "Month", UsedPercent: 99.7, ResetsAt: now + 86400}}, now) {
+		t.Fatal("a month read as 99.7% used has no quota left and must block")
+	}
 	if windowBlocked(five, []Limit{five, {Window: "Week", UsedPercent: 87, ResetsAt: now + 86400}}, now) {
 		t.Fatal("a week with room left must not block")
 	}

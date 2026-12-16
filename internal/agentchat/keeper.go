@@ -239,7 +239,7 @@ func windowStarted(l Limit, now int64) bool {
 func windowBlocked(l Limit, limits []Limit, now int64) bool {
 	model := windowModel(l.Window)
 	for _, o := range limits {
-		if o.Window == l.Window || strings.HasPrefix(o.Window, "5h") || o.UsedPercent < 100 {
+		if o.Window == l.Window || strings.HasPrefix(o.Window, "5h") || o.UsedPercent < usedUp {
 			continue
 		}
 		if o.ResetsAt > 0 && o.ResetsAt <= now {
@@ -251,6 +251,9 @@ func windowBlocked(l Limit, limits []Limit, now int64) bool {
 	}
 	return false
 }
+
+// usedUp is the used share at which a window counts as having no quota left (readers round).
+const usedUp = 99.5
 
 // windowModel is the model part of a window name such as "Week · Gemini", or "".
 func windowModel(window string) string {
@@ -604,12 +607,21 @@ func (m *Manager) WarmupNow(provider, account string) error {
 		if q.Error != "" {
 			return errors.New(q.Error)
 		}
-		started := 0
+		started, blocked := 0, 0
+		now := time.Now().Unix()
 		for _, l := range q.Limits {
-			if strings.HasPrefix(l.Window, "5h") && !windowStarted(l, time.Now().Unix()) {
-				m.warmup(ctx, a, l.Window)
-				started++
+			if !strings.HasPrefix(l.Window, "5h") || windowStarted(l, now) {
+				continue
 			}
+			if windowBlocked(l, q.Limits, now) {
+				blocked++
+				continue
+			}
+			m.warmup(ctx, a, l.Window)
+			started++
+		}
+		if started == 0 && blocked > 0 {
+			return fmt.Errorf("%w: %s has no quota left this week or month; a warm-up would only fail", ErrBadRequest, a.Name)
 		}
 		if started == 0 {
 			return fmt.Errorf("%w: no free 5-hour window to start (it is already running)", ErrBadRequest)

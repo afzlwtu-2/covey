@@ -29,6 +29,8 @@ import 'chat_limits_panel.dart'
         ProfileLimitTile,
         findProfileQuota,
         groupProfiles,
+        quotaUsedUp,
+        usableFirst,
         kDefaultProfileGroups,
         normalizeProfileGroups,
         profileQuotaTooltip,
@@ -1072,7 +1074,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
       ..._quotas,
     ]);
     final grouped = groupProfiles<Map<String, dynamic>>(
-      items: _targets,
+      items: usableFirst(_targets, (t) => findProfileQuota(_quotas, t)),
       groupOf: (t) => resolveProfileGroup(
         t,
         quota: findProfileQuota(_quotas, t),
@@ -1182,7 +1184,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 return ProfileLimitTile(
                   card: true,
                   selected: !lentOut && (i >= 0 || isCurrent),
-                  disabled: lentOut,
+                  disabled: lentOut || quotaUsedUp(quota, now: nowTime),
                   inkWellKey: ValueKey('signin-$k'),
                   provider: id,
                   account: acct,
