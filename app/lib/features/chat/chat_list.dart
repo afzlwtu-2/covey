@@ -2364,7 +2364,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                     IconButton(
                       key: const ValueKey('agent-accounts'),
-                      tooltip: 'Accounts & limits',
+                      tooltip: 'Agents: accounts, seats and limits',
                       icon: const Icon(
                         Icons.local_gas_station_outlined,
                         size: 20,
@@ -2788,7 +2788,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         _modeChip(p),
                         IconButton(
                           key: const ValueKey('agent-accounts'),
-                          tooltip: 'Accounts & limits',
+                          tooltip: 'Agents: accounts, seats and limits',
                           icon: const Icon(Icons.local_gas_station_outlined),
                           onPressed: _client == null ? null : _accounts,
                         ),

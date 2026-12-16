@@ -1591,7 +1591,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'device it does not follow are listed too (only those). On a wide window the sidebar groups '
                             'chats by project folder (+ starts a chat in that folder); with no chat open the main pane '
                             'shows New chat with every agent and its sign-ins, ready to start (Ctrl+N opens it too), '
-                            'and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
+                            'and History, Agents (accounts and seats), tool updates, alerts and the answer mode sit in the '
                             'sidebar\'s footer. Drag the line between the sidebar and the chat to resize it; Covey '
                             'keeps the width. The agent keeps the last list, usage limits and updates it read from '
                             'each device (STATE/cache/chat-snapshot.json), so the tab shows them the moment the app '
@@ -1681,7 +1681,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Borrow a project',
-                        'Open Agents → Accounts & limits → Projects. Choose another device to borrow a folder '
+                        'Open the fuel pump (Agents) → ⋮ → Projects. Choose another device to borrow a folder '
                             'under ~/@Projects over a shared LAN. The verified copy includes working files such as '
                             '.env and skips Git history, symlinks and generated output. Selected Agent Hub credentials (the '
                             'lending device\'s store must be unlocked) stay in a private folder used by chats in the checkout. Return checks for owner edits '
@@ -1689,9 +1689,28 @@ class _WikiScreenState extends State<WikiScreen> {
                             'runs in Termux Home on Standard, Shizuku and Root without an elevated permission.',
                       ),
                       (
+                        'Accounts, seats and cloud holders',
+                        'Agents (the fuel pump) shows one card per agent account with the limits its seats share. '
+                            'A seat is one sign-in of that account with its own token: + Seat signs in to the same '
+                            'account again, so you can lend one seat to a phone and keep using another here; limits, '
+                            'the warm-up and refill alerts belong to the account, so one warm-up starts the window for '
+                            'every seat. Tap a seat for what applies to it: use it in new terminals, lend it, Move to '
+                            'another device (that device becomes its holder and home), Return a borrowed seat, Keep '
+                            'it here, or Hand it to a third device. Each seat has one holder at a time, because '
+                            'tokens rotate and two copies would sign each other out: while a seat moves it is parked '
+                            '(not used) on the giver until the receiver confirms, Covey retries a move whose receiver '
+                            'did not answer, and Cancel move asks the receiver first. A device that is off cannot lend '
+                            'or take back its seats, so you can park seats on an always-on Covey server set as a cloud '
+                            'holder (role cloud): it only stores and hands over seats and never runs agents, reads '
+                            'limits, warms up or refreshes tokens, so the agents\' companies never see a server '
+                            'address on your sign-ins. Warm-ups and limit reads run only on your own laptop and '
+                            'phones. Filters: All, Here, Lent, Borrowed. These moves use the same paired, encrypted '
+                            'links on Standard, Shizuku and Root; no tier changes them.',
+                      ),
+                      (
                         'Accounts, warm-up and failover',
-                        'Accounts & limits (the fuel pump) lists each sign-in. Sign in to Claude Code, Codex or '
-                            'Antigravity from that screen (Claude: open the page and paste its code; Codex: enter the '
+                        'Agents (the fuel pump) lists each account and its seats. Sign in to Claude Code, Codex or '
+                            'Antigravity from its ⋮ menu (Claude: open the page and paste its code; Codex: enter the '
                             'one-time code shown; Antigravity: paste Google\'s code). Each sign-in keeps only its '
                             'credentials apart (STATE/agentchat/signins/<agent>/<name>; Claude through '
                             'CLAUDE_SECURESTORAGE_CONFIG_DIR, Codex through CODEX_HOME with every other file linked '
@@ -1706,7 +1725,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'oauth_creds.json, under QWEN_HOME on the borrower) and Antigravity (its private keyring '
                             'file). Borrow from another device takes it immediately. The lender '
                             'cannot use the sign-in until the borrower returns it. Return writes back a refreshed token '
-                            'and removes the borrower’s copy. Accounts lists the token expiry times the provider exposes. '
+                            'and removes the borrower’s copy. A seat\'s sheet lists the token expiry times the provider exposes. '
                             'The borrower can warm a free 5-hour window and carries its warm-up record back. '
                             'Advanced sign-ins use a wrapper command (for example Claude through ch run --) or '
                             'a configuration folder (CLAUDE_CONFIG_DIR, CODEX_HOME). The keeper starts a free 5-hour window with one tiny prompt '
@@ -1772,7 +1791,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'handle, and when a CLI\'s version changes it runs a two-turn chat on the cheapest model '
                             '(trying the agent\'s other logins if one is signed out) and notifies you if it fails, '
                             'and again when it passes. A check no login can run (out of quota, signed out, service down) '
-                            'is marked Not checked, without an alert, and runs again six hours later. Accounts & limits shows each result and a Check now button; '
+                            'is marked Not checked, without an alert, and runs again six hours later. Agents → ⋮ → Agent settings shows each result and a Check now button; '
                             'on by default on Linux, opt-in on Android. Claude Code (ACP adapter) is a second way to '
                             'run Claude through Zed\'s adapter (npm @agentclientprotocol/claude-agent-acp), kept up to '
                             'date by Anthropic\'s Agent SDK, for when the stream-json protocol changes.',

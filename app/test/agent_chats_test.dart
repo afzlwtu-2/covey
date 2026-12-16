@@ -241,6 +241,22 @@ class _FakeClient extends ChatClient {
               'name': 'Antigravity · work',
               'covey': true,
               'alerts': true,
+              'seat_account': 'work',
+              'seat': 1,
+              'seats': 1,
+            },
+            {
+              'provider': 'codex',
+              'account': 'gem-2',
+              'name': 'Codex · gem-2',
+              'covey': true,
+              'lendable': true,
+              'lent': true,
+              'lent_to': 'POCO',
+              'hold_state': 'lent',
+              'seat_account': 'gem',
+              'seat': 2,
+              'seats': 2,
             },
             {
               'provider': 'codex',
@@ -253,6 +269,9 @@ class _FakeClient extends ChatClient {
               'warmup': true,
               'can_warmup': true,
               'alerts': true,
+              'seat_account': 'gem',
+              'seat': 1,
+              'seats': 2,
               'quota': {
                 'limits': [
                   {'window': '5h', 'used_percent': 0},
@@ -763,35 +782,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('wide: sidebar keeps active folder promoted above idle folders stably', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final client = _FakeClient();
-    // Fruit chat started first (created: 100) but is active now (waiting), so its folder
-    // stays promoted above idle /home/u/other (created: 1000) instead of falling back.
-    client.extra = {'created': 100};
-    await tester.pumpWidget(_app(client));
-    await tester.pumpAndSettle();
-    final proj = tester.getTopLeft(
-      find.byKey(const ValueKey('project-null|/home/u/proj')),
-    );
-    final other = tester.getTopLeft(
-      find.byKey(const ValueKey('project-null|/home/u/other')),
-    );
-    expect(proj.dy, lessThan(other.dy));
-    // A chat that needs you stays reachable at top and says so.
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('chat-row-c1')),
-        matching: find.textContaining('Needs you'),
-      ),
-      findsWidgets,
-    );
-    await tester.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'wide: sidebar keeps active folder promoted above idle folders stably',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      // Fruit chat started first (created: 100) but is active now (waiting), so its folder
+      // stays promoted above idle /home/u/other (created: 1000) instead of falling back.
+      client.extra = {'created': 100};
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      final proj = tester.getTopLeft(
+        find.byKey(const ValueKey('project-null|/home/u/proj')),
+      );
+      final other = tester.getTopLeft(
+        find.byKey(const ValueKey('project-null|/home/u/other')),
+      );
+      expect(proj.dy, lessThan(other.dy));
+      // A chat that needs you stays reachable at top and says so.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-row-c1')),
+          matching: find.textContaining('Needs you'),
+        ),
+        findsWidgets,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'wide: one New chat, projects in the sidebar, New chat in the pane',
@@ -1047,7 +1067,10 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await settle();
         expect(c1, findsNothing);
-        expect(find.byKey(const ValueKey('project-null|/home/u/other')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('project-null|/home/u/other')),
+          findsOneWidget,
+        );
 
         // c: New chat (the pane on wide screens, the sheet on phones).
         await prefix(LogicalKeyboardKey.keyC);
@@ -2105,7 +2128,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-accounts')));
     await tester.pumpAndSettle();
     expect(find.text('Codex · gem'), findsOneWidget);
-    expect(find.text('terminal'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('account-codex-gem')),
+        matching: find.text('#1 here'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('#2 → POCO'), findsOneWidget);
     expect(find.textContaining('not started'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('warmup-codex/gem')));
     await tester.pumpAndSettle();
@@ -2124,9 +2154,14 @@ void main() {
         'codex/gem': {'warmup': false},
       },
     });
+    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Agent settings'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('warmups-all')),
-      -200,
+      200,
       scrollable: find.byType(Scrollable).last,
     );
     await tester.ensureVisible(find.byKey(const ValueKey('warmups-all')));
@@ -2174,12 +2209,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-accounts')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('agy-login')),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.ensureVisible(find.byKey(const ValueKey('agy-login')));
+    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agy-login')));
     await tester.pumpAndSettle();
@@ -2206,17 +2236,12 @@ void main() {
     expect(client.bodies['POST /accounts/agy-login/L1'], {'code': '4/abc'});
     expect(find.text('Antigravity · second signed in'), findsOneWidget);
 
-    final menu = find.byKey(const ValueKey('account-menu-agy-work'));
-    await tester.scrollUntilVisible(
-      menu,
-      -200,
-      scrollable: find.byType(Scrollable).last,
-    );
+    final menu = find.byKey(const ValueKey('seat-agy-work'));
     await tester.ensureVisible(menu);
     await tester.pumpAndSettle();
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign out'));
+    await tester.tap(find.byKey(const ValueKey('seat-action-signout')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
     await tester.pumpAndSettle();
@@ -2246,7 +2271,8 @@ void main() {
     }
 
     // Codex: the page and a one-time code; nothing to paste back.
-    await show(find.byKey(const ValueKey('signin-codex')));
+    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('signin-codex')));
     await tester.pumpAndSettle();
     expect(
@@ -2271,12 +2297,7 @@ void main() {
     expect(find.text('Codex · w2 signed in'), findsOneWidget);
 
     // Lend the Codex sign-in to the owner's devices.
-    final menu = find.byKey(const ValueKey('account-menu-codex-gem'));
-    await tester.scrollUntilVisible(
-      menu,
-      -200,
-      scrollable: find.byType(Scrollable).last,
-    );
+    final menu = find.byKey(const ValueKey('seat-codex-gem'));
     await tester.ensureVisible(menu);
     await tester.pumpAndSettle();
     await tester.tap(menu);
@@ -2290,7 +2311,8 @@ void main() {
     expect((client.bodies['POST /settings'] as Map)['lend'], ['codex/gem']);
 
     // Borrow the POCO's Claude sign-in.
-    await show(find.byKey(const ValueKey('borrow-signin')));
+    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('borrow-signin')));
     await tester.pumpAndSettle();
     expect(client.calls, contains('GET phone/signins/lendable'));
@@ -2302,12 +2324,79 @@ void main() {
       'peer': 'phone',
     });
 
-    // The command and folder logins sit under Advanced.
+    // The command and folder logins sit under Advanced, in Agent settings.
+    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-settings')));
+    await tester.pumpAndSettle();
     await show(find.byKey(const ValueKey('advanced-logins')));
     expect(find.byKey(const ValueKey('add-login')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('advanced-logins')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('add-login')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('agents: seats of one account, add a seat and move one', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull); // nothing overflows at 360 dp
+    // Both seats of gem sit on one card; the lent one says where it is.
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
+    expect(find.text('Codex · gem-2'), findsNothing);
+    expect(find.text('#2 → POCO'), findsOneWidget);
+
+    // Lent filter keeps only accounts with a seat away.
+    await tester.tap(find.byKey(const ValueKey('agents-filter-lent')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('account-agy-work')), findsNothing);
+    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agents-filter-all')));
+    await tester.pumpAndSettle();
+
+    // + Seat signs in the same account again without asking for a name.
+    final add = find.byKey(const ValueKey('add-seat-codex-gem'));
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('New seat: Codex · gem'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agy-login-name')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login'], {
+      'provider': 'codex',
+      'account': '',
+      'seat_of': 'gem',
+    });
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Move seat 1 to the phone.
+    final chip = find.byKey(const ValueKey('seat-codex-gem'));
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('seat-action-cancel-move')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('seat-action-move')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('seat-device-phone')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /seats/move'], {
+      'provider': 'codex',
+      'name': 'gem',
+      'to': 'phone',
+    });
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -2493,7 +2582,10 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'This device'));
       await tester.pumpAndSettle();
       expect(find.text('Phone chat'), findsOneWidget);
-      expect(find.byKey(const ValueKey('project-phone|/data/home/app')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('project-phone|/data/home/app')),
+        findsOneWidget,
+      );
       await _openFolder(tester, 'phone|/data/home/app');
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('chat-device-p1'))).data,
@@ -2785,14 +2877,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-Gymfi')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('project-null|/home/u/proj')),
+        findsNothing,
+      );
       await tester.ensureVisible(
         find.byKey(const ValueKey('workspace-chip-all')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-all')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('project-null|/home/u/proj')),
+        findsOneWidget,
+      );
 
       // Drill into the folder tile and open the chat: collapsed thought shows its preview line, and composer limits align right.
       await _openChatRow(tester, 'c1');
@@ -3087,9 +3185,7 @@ void _signinsSheetMain() {
       await tester.tap(find.byKey(const ValueKey('signin-codex/osama')));
       await tester.pumpAndSettle();
 
-      final codexChip = find.byKey(
-        const ValueKey('signin-model-codex-osama'),
-      );
+      final codexChip = find.byKey(const ValueKey('signin-model-codex-osama'));
       await tester.ensureVisible(codexChip);
       await tester.pumpAndSettle();
       await tester.tap(codexChip);
@@ -3102,10 +3198,7 @@ void _signinsSheetMain() {
       await tester.pumpAndSettle();
 
       expect(
-        find.descendant(
-          of: codexChip,
-          matching: find.text('2 · GPT-6 · high'),
-        ),
+        find.descendant(of: codexChip, matching: find.text('2 · GPT-6 · high')),
         findsOneWidget,
       );
       final saveBtn = find.byKey(const ValueKey('signins-save'));
@@ -3192,7 +3285,10 @@ void _signinsSheetMain() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('Lent to POCO'), findsOneWidget);
-      expect(find.byKey(const ValueKey('signin-switch-codex/hrm')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('signin-switch-codex/hrm')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('signin-menu-codex/hrm')), findsNothing);
       final cb = tester.widget<Checkbox>(
         find.descendant(
@@ -3216,9 +3312,15 @@ void _signinsSheetMain() {
       // Even before opening any chat, working /home/u/proj (created 100) stays above
       // idle /home/u/other (created 1000) instead of falling back to its original position.
       expect(
-        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+        tester
+            .getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj')))
+            .dy,
         lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('project-null|/home/u/other')),
+              )
+              .dy,
         ),
       );
 
@@ -3231,9 +3333,17 @@ void _signinsSheetMain() {
       await tester.pumpWidget(_app(idleClient));
       await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('project-null|/home/u/other')),
+            )
+            .dy,
         lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('project-null|/home/u/proj')),
+              )
+              .dy,
         ),
       );
       await tester.tap(
@@ -3243,9 +3353,15 @@ void _signinsSheetMain() {
       await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj'))).dy,
+        tester
+            .getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj')))
+            .dy,
         lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('project-null|/home/u/other'))).dy,
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('project-null|/home/u/other')),
+              )
+              .dy,
         ),
       );
       await tester.pumpWidget(const SizedBox());

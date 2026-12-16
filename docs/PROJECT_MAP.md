@@ -313,7 +313,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/lib/features/chat/`
 
-- `accounts_screen.dart` — Accounts & limits: each agent sign-in (Covey's own, borrowed from another device, or an advanced command/folder login such as `ch run`) with its 5-hour and weekly window… · AccountsScreen, SigninNeeded, SigninDialog
+- `accounts_screen.dart` — Agents: one card per agent account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with ea… · AccountsScreen, SigninNeeded, SigninDialog
 - `agent_hub.dart` — The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail… · HubSection, AgentHubScreen
 - `agent_tiles.dart` — New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows a… · AgentTarget, TargetModelChips, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle

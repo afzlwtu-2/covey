@@ -18,7 +18,8 @@ const kDefaultProfileGroups = [
 ];
 
 /// Canonical key for a profile/sign-in map (`provider/account`).
-String profileTargetKey(Map p) => '${p['provider'] ?? ''}/${p['account'] ?? ''}';
+String profileTargetKey(Map p) =>
+    '${p['provider'] ?? ''}/${p['account'] ?? ''}';
 
 /// A short window name for a compact cell: 5h, Week, Month, 5h Gemini, Week other.
 String limitShortName(String window) {
@@ -65,7 +66,8 @@ List<Map> sortedProfileLimits(Map? quota) {
       if (l is Map) l,
   ];
   limits.sort((a, b) {
-    final r = _windowRank('${a['window']}').compareTo(_windowRank('${b['window']}'));
+    final r = _windowRank('${a['window']}')
+        .compareTo(_windowRank('${b['window']}'));
     return r != 0 ? r : '${a['window']}'.compareTo('${b['window']}');
   });
   return limits;
@@ -132,8 +134,8 @@ String resolveProfileGroup(
 
   final borrowedFrom =
       '${profile['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}'.trim();
-  final holdState =
-      '${profile['hold_state'] ?? quota?['hold_state'] ?? ''}'.trim();
+  final holdState = '${profile['hold_state'] ?? quota?['hold_state'] ?? ''}'
+      .trim();
   if (borrowedFrom.isNotEmpty ||
       const {'borrowed', 'pending', 'returning'}.contains(holdState)) {
     return canonical('Borrowed Profiles');
@@ -201,7 +203,8 @@ List<({String group, List<T> items})> groupProfiles<T>({
 String profileQuotaTooltip(Map profile, Map? quota, DateTime now) {
   final limits = sortedProfileLimits(quota);
   final plan = '${quota?['plan'] ?? profile['plan'] ?? ''}'.trim();
-  final name = '${profile['name'] ?? quota?['name'] ?? profile['provider'] ?? ''}';
+  final name =
+      '${profile['name'] ?? quota?['name'] ?? profile['provider'] ?? ''}';
   final text = '${quota?['text'] ?? ''}'.trim();
   final error = '${quota?['error'] ?? ''}'.trim();
   final active = profile['active'] == true || quota?['active'] == true;
@@ -474,19 +477,27 @@ class LimitDetailBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The window name stays whole; a long "left · resets" detail wraps on narrow
+          // screens instead of running past the edge.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                title,
+                style:
+                    titleStyle ?? const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title,
-                  style: titleStyle ?? const TextStyle(fontWeight: FontWeight.w600),
+                  rightText,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: trailingDetail.isEmpty
+                      ? TextStyle(color: color, fontWeight: FontWeight.w600)
+                      : TextStyle(fontSize: 11, color: p.muted),
                 ),
-              ),
-              Text(
-                rightText,
-                style: trailingDetail.isEmpty
-                    ? TextStyle(color: color, fontWeight: FontWeight.w600)
-                    : TextStyle(fontSize: 11, color: p.muted),
               ),
             ],
           ),
@@ -945,8 +956,9 @@ class ProfileLimitTile extends StatelessWidget {
     final clock = now ?? DateTime.now();
     final dark = Theme.of(context).brightness == Brightness.dark;
     final accent = providerColor(provider, dark: dark);
-    final effectivePlan =
-        plan.isNotEmpty ? plan : '${quota?['plan'] ?? ''}'.trim();
+    final effectivePlan = plan.isNotEmpty
+        ? plan
+        : '${quota?['plan'] ?? ''}'.trim();
     final effectiveBorrowed = borrowedFrom.isNotEmpty
         ? borrowedFrom
         : '${quota?['borrowed_from'] ?? ''}'.trim();
@@ -961,7 +973,10 @@ class ProfileLimitTile extends StatelessWidget {
     final signedOut = quota?['signin'] == true && onSignIn != null;
     final textNote = '${quota?['text'] ?? ''}'.trim();
     final errNote = '${quota?['error'] ?? ''}'.trim();
-    final hasInlineStatus = !card && limits.isEmpty && (signedOut || textNote.isNotEmpty || errNote.isNotEmpty);
+    final hasInlineStatus =
+        !card &&
+        limits.isEmpty &&
+        (signedOut || textNote.isNotEmpty || errNote.isNotEmpty);
 
     final titleWidget = Row(
       mainAxisSize: MainAxisSize.min,
@@ -1007,8 +1022,7 @@ class ProfileLimitTile extends StatelessWidget {
                           fontSize: 10,
                         ),
                       ),
-                    if (isLentOut &&
-                        !subtitle.toLowerCase().contains('lent'))
+                    if (isLentOut && !subtitle.toLowerCase().contains('lent'))
                       TextSpan(
                         text: effectiveLentTo.isNotEmpty
                             ? ' lent to $effectiveLentTo'
@@ -1363,7 +1377,9 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
     return Container(
       key: const ValueKey('sidebar-limits'),
       decoration: widget.topBorder
-          ? BoxDecoration(border: Border(top: BorderSide(color: p.border)))
+          ? BoxDecoration(
+              border: Border(top: BorderSide(color: p.border)),
+            )
           : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1470,8 +1486,7 @@ class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
                         group: bucket.group,
                         count: bucket.items.length,
                       ),
-                    for (final q in bucket.items)
-                      _row(context, q, groups, now),
+                    for (final q in bucket.items) _row(context, q, groups, now),
                   ],
                 ],
               ),

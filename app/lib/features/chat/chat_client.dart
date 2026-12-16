@@ -398,7 +398,8 @@ class ChatClient {
       body: {'path': path, 'pinned': pinned},
     );
     return [
-      for (final p in (res is Map ? res['pinned_folders'] as List? : null) ?? const [])
+      for (final p
+          in (res is Map ? res['pinned_folders'] as List? : null) ?? const [])
         if ('$p'.trim().isNotEmpty) '$p',
     ];
   }
@@ -687,11 +688,7 @@ class ChatClient {
   /// device answers once it has a readout newer than [since] or [wait] passes, so a shown
   /// device's limits update as soon as it reads them again.
   Future<
-    ({
-      List<Map<String, dynamic>> quotas,
-      int? seq,
-      List<String> profileGroups,
-    })
+    ({List<Map<String, dynamic>> quotas, int? seq, List<String> profileGroups})
   >
   quotaRead(
     String? host, {
@@ -1221,6 +1218,7 @@ class ChatClient {
     String account, {
     String provider = 'agy',
     bool again = false,
+    String? seatOf,
   }) async => Map<String, dynamic>.from(
     await request(
       'POST',
@@ -1230,6 +1228,7 @@ class ChatClient {
         'provider': provider,
         'account': account,
         if (again) 'again': true,
+        'seat_of': ?seatOf,
       },
       timeout: const Duration(seconds: 50),
     ) as Map,
@@ -1343,11 +1342,8 @@ class ChatClient {
     timeout: const Duration(minutes: 15),
   );
 
-  Future<void> unlockProject(String id, {String? host}) => request(
-    'POST',
-    host,
-    '/projects/unlock/${Uri.encodeComponent(id)}',
-  );
+  Future<void> unlockProject(String id, {String? host}) =>
+      request('POST', host, '/projects/unlock/${Uri.encodeComponent(id)}');
 
   /// Takes a sign-in for this device until it is explicitly returned.
   /// When [force] is true, the lender stops active chats and terminal agents using it first.
@@ -1372,6 +1368,33 @@ class ChatClient {
     'DELETE',
     null,
     '/borrow/signin/$provider/${Uri.encodeComponent(name)}',
+  );
+
+  /// Moves a seat (one sign-in of an account) on this device: to another device that becomes
+  /// its home, or for a borrowed seat, back to [to] ([borrowed]) or kept here ([keep]);
+  /// [cancel] ends a move that is still waiting for its receiver.
+  Future<Map<String, dynamic>> moveSeat(
+    String provider,
+    String name, {
+    String? to,
+    bool borrowed = false,
+    bool keep = false,
+    bool cancel = false,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      null,
+      '/seats/move',
+      body: {
+        'provider': provider,
+        'name': name,
+        'to': ?to,
+        if (borrowed) 'borrowed': true,
+        if (keep) 'keep': true,
+        if (cancel) 'cancel': true,
+      },
+      timeout: const Duration(seconds: 70),
+    ) as Map,
   );
 
   /// Ends another device's lease on one of this device's sign-ins.
