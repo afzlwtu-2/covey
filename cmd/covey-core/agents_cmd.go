@@ -38,6 +38,9 @@ type peerAPIError struct {
 	Message string
 }
 
+// HTTPStatus lets internal/agentchat tell a device's refusal from a lost connection.
+func (e *peerAPIError) HTTPStatus() int { return e.Status }
+
 func (e *peerAPIError) Error() string {
 	switch e.Code {
 	case "ssh_approval_required":

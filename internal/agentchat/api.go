@@ -223,12 +223,25 @@ func (m *Manager) Handler() http.Handler {
 			Provider string `json:"provider"`
 			Account  string `json:"account"`
 			Again    bool   `json:"again"`
+			// SeatOf signs in another seat of that sign-in's account (seats.go).
+			SeatOf *string `json:"seat_of"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
+		if req.SeatOf != nil {
+			l, err := m.StartSeat(func(name string) (AgyLogin, error) {
+				return m.StartSignin(ctx, req.Provider, name, false)
+			}, firstNonEmpty(req.Provider, "agy"), strings.TrimSpace(*req.SeatOf))
+			reply(w, l, err)
+			return
+		}
+		if m.cloud() {
+			fail(w, errCloudRole)
+			return
+		}
 		l, err := m.StartSignin(ctx, req.Provider, strings.TrimSpace(req.Account), req.Again)
 		reply(w, l, err)
 	})
@@ -247,7 +260,11 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]string{"status": "cancelled"})
 	})
 	mux.HandleFunc("DELETE "+Prefix+"/accounts/{provider}/{account}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]string{"status": "removed"}, m.RemoveSignin(r.PathValue("provider"), r.PathValue("account")))
+		err := m.RemoveSignin(r.PathValue("provider"), r.PathValue("account"))
+		if err == nil {
+			_ = m.setSeat(r.PathValue("provider"), r.PathValue("account"), seatMeta{})
+		}
+		reply(w, map[string]string{"status": "removed"}, err)
 	})
 	// The sign-in new terminals on this device use ("" is the agent's default).
 	mux.HandleFunc("POST "+Prefix+"/signins/use", func(w http.ResponseWriter, r *http.Request) {

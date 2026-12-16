@@ -44,6 +44,12 @@ type Account struct {
 	Peer          string `json:"peer,omitempty"`          // lender, for retrying a checkout
 	SourceAccount string `json:"source_account,omitempty"`
 	Group         string `json:"group,omitempty"` // profile workspace (Paid Profiles, Free Profiles, Borrowed Profiles…)
+	// SeatAccount is the account this sign-in is a seat of (seats share its limits); Seat is
+	// its number among Seats seats on this device; SeatID names it across devices (seats.go).
+	SeatAccount string `json:"seat_account,omitempty"`
+	Seat        int    `json:"seat,omitempty"`
+	Seats       int    `json:"seats,omitempty"`
+	SeatID      string `json:"seat_id,omitempty"`
 	tokenExpiry
 }
 
@@ -107,6 +113,8 @@ type Settings struct {
 	Borrow []Borrow `json:"borrow,omitempty"`
 	// Loop holds the loop settings new chats start with.
 	Loop LoopDefaults `json:"loop,omitempty"`
+	// Role is "" for the owner's own devices or RoleCloud for a server that only holds seats.
+	Role string `json:"role,omitempty"`
 }
 
 // LoopDefaults are the loop and retry settings new chats start with.
@@ -125,10 +133,15 @@ func warmable(provider string) bool {
 	return provider == "codex" || provider == "claude" || provider == "agy"
 }
 
-func (s Settings) WarmupsEnabled() bool { return boolOr(s.Warmups, runtime.GOOS != "android") }
+// A cloud holder never warms up: the agents' companies must not see a server's address.
+func (s Settings) WarmupsEnabled() bool {
+	return s.Role != RoleCloud && boolOr(s.Warmups, runtime.GOOS != "android")
+}
 
 // SmokeEnabled reports whether protocol checks run after CLI updates.
-func (s Settings) SmokeEnabled() bool { return boolOr(s.SmokeChecks, runtime.GOOS != "android") }
+func (s Settings) SmokeEnabled() bool {
+	return s.Role != RoleCloud && boolOr(s.SmokeChecks, runtime.GOOS != "android")
+}
 
 func accountKey(provider, account string) string { return provider + "/" + account }
 
@@ -348,6 +361,9 @@ func (m *Manager) SaveSettings(s Settings) error {
 	if err := checkOperatorScopes(s.OperatorScopes, s.OperatorHours); err != nil {
 		return err
 	}
+	if s.Role != "" && s.Role != RoleCloud {
+		return fmt.Errorf("%w: role is empty or %q", ErrBadRequest, RoleCloud)
+	}
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)
 	}
@@ -448,6 +464,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 	groups := m.ProfileGroups()
 	st := m.keeperState()
 	term := m.terminalChoice()
+	moves := m.pendingMoves()
 	var out []Account
 	for _, ps := range m.Providers() {
 		p := ps.Provider
@@ -536,6 +553,10 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			} else if n != "" {
 				a.Name += " · " + n
 			}
+			if mv, ok := moves[leaseKey(p.ID, n)]; ok && n != "" {
+				a.HoldState, a.LentTo = "moving", firstNonEmpty(mv.ToName, mv.To)
+				a.CanWarmup, a.CanTerminal, a.Lendable = false, false, false
+			}
 			pref := set.Accounts[accountKey(p.ID, n)]
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, runtime.GOOS != "android")
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
@@ -554,6 +575,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			out = append(out, a)
 		}
 	}
+	m.numberSeats(out)
 	return out
 }
 
@@ -571,6 +593,9 @@ func (m *Manager) accountQuota(ctx context.Context, provider, account string, re
 }
 
 func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string, maxAge time.Duration) Quota {
+	if m.cloud() {
+		return Quota{Provider: provider, Account: account, Error: "a cloud holder does not read limits", Updated: time.Now().Unix()}
+	}
 	return m.cachedQuota(accountKey(provider, account), maxAge, func() Quota {
 		p, err := m.provider(provider)
 		if err != nil {

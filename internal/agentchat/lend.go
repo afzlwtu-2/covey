@@ -46,6 +46,7 @@ type Lease struct {
 	Persistent bool   `json:"persistent,omitempty"`
 	Returning  bool   `json:"returning,omitempty"`
 	Key        string `json:"key,omitempty"`
+	Given      bool   `json:"given,omitempty"` // the borrower kept it (seat_move.go)
 }
 
 func (l Lease) active() bool {
@@ -54,7 +55,7 @@ func (l Lease) active() bool {
 
 // LendRequest is what a borrower sends to the lender.
 type LendRequest struct {
-	Action      string           `json:"action"` // take, renew, return, hold, release-hold
+	Action      string           `json:"action"` // take, renew, return, hold, release-hold, give
 	Lease       string           `json:"lease,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
@@ -69,6 +70,9 @@ type LendReply struct {
 	Credentials []byte           `json:"credentials,omitempty"` // take only
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
 	Known       *KnownModels     `json:"known,omitempty"`
+	// Account and SeatID name the seat (hold and give), so the borrower groups it.
+	Account string `json:"account,omitempty"`
+	SeatID  string `json:"seat_id,omitempty"`
 }
 
 // Lendable is one sign-in a device offers to lend.
@@ -97,6 +101,23 @@ func (m *Manager) leases() map[string]Lease {
 	return l
 }
 
+// lendKeys are the sign-ins this device offers to its other devices: the ones the owner
+// chose, or on a cloud holder every seat it keeps (holding them for others is its job).
+func (m *Manager) lendKeys(set Settings) []string {
+	if set.Role != RoleCloud {
+		return set.Lend
+	}
+	keys := slices.Clone(set.Lend)
+	for _, p := range movableProviders {
+		for _, n := range m.coveySignins(p) {
+			if k := leaseKey(p, n); !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	return keys
+}
+
 // lentTo names the device holding a sign-in now ("" when it is here).
 func (m *Manager) lentTo(provider, name string) string {
 	m.lendMu.Lock()
@@ -111,6 +132,7 @@ func (m *Manager) lentTo(provider, name string) string {
 // Lendables lists the sign-ins this device lends and who holds each.
 func (m *Manager) Lendables() []Lendable {
 	set := m.Settings()
+	set.Lend = m.lendKeys(set)
 	out := []Lendable{}
 	for _, k := range set.Lend {
 		provider, name, _ := strings.Cut(k, "/")
@@ -132,7 +154,7 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if peer == "" {
 		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
 	}
-	if req.Action == "hold" || req.Action == "release-hold" {
+	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" {
 		return m.holdLend(provider, name, peer, peerName, req)
 	}
 	if !slices.Contains(signinAgents, provider) {
@@ -225,6 +247,10 @@ func (m *Manager) localUse(provider, name string) string {
 
 // checkNotLent refuses to run a sign-in that another device holds.
 func (m *Manager) checkNotLent(provider, name string) error {
+	if p, ok := m.pendingMoves()[leaseKey(provider, name)]; ok {
+		return fmt.Errorf("%w: %s · %s is moving to %s and is not used here meanwhile", ErrBusy,
+			loginFamily(provider), firstNonEmpty(name, "Default"), firstNonEmpty(p.ToName, p.To))
+	}
 	if to := m.lentTo(provider, name); to != "" {
 		return fmt.Errorf("%w: %s · %s is lent to %s; it comes back when that device is done, or take it back in Accounts",
 			ErrBadRequest, loginFamily(provider), firstNonEmpty(name, "Default"), to)
@@ -423,6 +449,7 @@ func (m *Manager) runBorrows(ctx context.Context) {
 		case <-t.C:
 			if m.PeerJSON != nil {
 				m.tendBorrows(ctx)
+				m.retryMoves(ctx)
 			}
 		}
 	}

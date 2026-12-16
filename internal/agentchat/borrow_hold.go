@@ -207,6 +207,7 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) 
 		return err
 	}
 	m.mergeWarmup(b.Provider, b.Local, rep.Warmup)
+	_ = m.setSeat(b.Provider, b.Local, seatMeta{Account: firstNonEmpty(rep.Account, borrowLabel(b.Name)), ID: rep.SeatID, Home: b.Peer})
 	if rep.Known != nil {
 		m.seedKnownModels(b.Provider, b.Local, *rep.Known)
 	}
@@ -286,6 +287,7 @@ func (m *Manager) returnSignin(ctx context.Context, provider, name string) error
 	if err := os.Remove(parked); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	_ = m.setSeat(provider, name, seatMeta{})
 	return os.Remove(filepath.Join(dir, "borrow.json"))
 }
 
@@ -312,7 +314,11 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 	var returned Lease
 	readJSON(receipt, &returned)
 	if returned.Holder == peer && returned.ID == req.Lease && returned.Key == key {
-		if req.Action == "release-hold" {
+		if req.Action == "give" && returned.Given {
+			meta := m.seatMetas()[key]
+			return LendReply{Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, nil
+		}
+		if req.Action == "release-hold" && !returned.Given {
 			if cur.ID == returned.ID {
 				delete(leases, key)
 				return LendReply{}, storeBorrowRecord(m.leasesFile(), leases)
@@ -332,7 +338,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, fmt.Errorf("%w: this sign-in is lent to %s", ErrBusy, firstNonEmpty(cur.HolderName, cur.Holder))
 		}
 		if !same {
-			if !slices.Contains(m.Settings().Lend, key) || !m.canOfferLoan(provider, name) || file == "" {
+			if !slices.Contains(m.lendKeys(m.Settings()), key) || !m.canOfferLoan(provider, name) || file == "" {
 				return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
 			}
 			// This check runs inside lendMu, including starting (not yet live) Covey agents.
@@ -384,7 +390,18 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, err
 		}
 		data, err := readLoanCredential(parked)
-		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name), Known: m.knownForAccount(provider, name)}, err
+		meta := m.seatMetas()[key]
+		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name),
+			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, err
+	}
+	if req.Action == "give" {
+		if !same {
+			return LendReply{}, fmt.Errorf("%w: the loan of %s has ended", ErrConflict, key)
+		}
+		if cur.Returning {
+			return LendReply{}, fmt.Errorf("%w: this sign-in is being returned", ErrBusy)
+		}
+		return m.giveLend(provider, name, key, peer, cur, receipt, leases)
 	}
 	if !same {
 		if len(req.Credentials) != 0 {
@@ -673,6 +690,45 @@ func (m *Manager) holdBorrowRoutes(mux *http.ServeMux) {
 		if decode(w, r, &req) {
 			b, err := m.acquireSignin(r.Context(), req)
 			reply(w, b, err)
+		}
+	})
+	// Seats (seat_move.go): move one of this device's sign-ins to another device, keep a
+	// borrowed one, hand a borrowed one to a third device, cancel a move, receive one.
+	mux.HandleFunc("POST "+Prefix+"/seats/move", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		var req struct {
+			Provider string `json:"provider"`
+			Name     string `json:"name"`
+			To       string `json:"to"`
+			Cancel   bool   `json:"cancel,omitempty"`
+			Borrowed bool   `json:"borrowed,omitempty"` // a borrowed seat: return it to To
+			Keep     bool   `json:"keep,omitempty"`     // a borrowed seat: keep it here
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		switch {
+		case req.Cancel:
+			reply(w, map[string]string{"status": "cancelled"}, m.CancelMove(r.Context(), req.Provider, req.Name))
+		case req.Keep:
+			name, err := m.KeepSeat(r.Context(), req.Provider, req.Name)
+			reply(w, SeatReceipt{Name: name}, err)
+		case req.Borrowed:
+			rc, err := m.ReturnSeatTo(r.Context(), req.Provider, req.Name, req.To)
+			reply(w, rc, err)
+		default:
+			rc, err := m.MoveSeat(r.Context(), req.Provider, req.Name, req.To)
+			reply(w, rc, err)
+		}
+	})
+	mux.HandleFunc("POST "+Prefix+"/seats/receive", func(w http.ResponseWriter, r *http.Request) {
+		var req SeatTransfer
+		if decode(w, r, &req) {
+			rc, err := m.ReceiveSeat(r.Header.Get(PeerHeader), req)
+			reply(w, rc, err)
 		}
 	})
 	mux.HandleFunc("DELETE "+Prefix+"/borrow/signin/{provider}/{account}", func(w http.ResponseWriter, r *http.Request) {

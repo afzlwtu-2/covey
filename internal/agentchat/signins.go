@@ -87,6 +87,9 @@ func (m *Manager) signinEnv(provider, name string) (map[string]string, error) {
 	if !m.isCoveySignin(provider, name) {
 		return nil, fmt.Errorf("%w: %s sign-in %q is not signed in", ErrBadRequest, loginFamily(provider), name)
 	}
+	if err := m.checkNotLent(provider, name); err != nil {
+		return nil, err
+	}
 	dir := m.signinDir(provider, name)
 	switch loginFamily(provider) {
 	case "claude":

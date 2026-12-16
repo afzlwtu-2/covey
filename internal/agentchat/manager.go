@@ -134,6 +134,7 @@ type Manager struct {
 	setMu           sync.Mutex // settings.json
 	lendMu          sync.Mutex // leases.json, legacy borrows and sign-in processes
 	borrowActionMu  sync.Mutex // local durable take and return
+	seatMu          sync.Mutex // seats.json
 	signinRuns      map[string]int
 	borrows         map[string]*borrowRun
 	projectBorrowMu sync.Mutex
@@ -335,6 +336,9 @@ func newID() string {
 
 // Create starts a chat (or resumes an agent's saved session) and sends its first prompt.
 func (m *Manager) Create(req CreateRequest) (Info, error) {
+	if m.cloud() {
+		return Info{}, errCloudRole
+	}
 	if req.Plan != nil {
 		if err := m.checkPlan(&req); err != nil {
 			return Info{}, err

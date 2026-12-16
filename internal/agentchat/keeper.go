@@ -163,7 +163,8 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 				}
 				due = append(due, l.Window)
 			}
-			if len(due) > 0 {
+			// Seats of one account share its windows: one ping starts them for every seat.
+			if len(due) > 0 && !warmingAccount(warm, a) {
 				warm = append(warm, dueWarmup{a, due})
 			}
 		}
@@ -258,6 +259,17 @@ func (m *Manager) warmupTurn() int {
 		}
 	}
 	return turn
+}
+
+// warmingAccount reports whether another seat of a's account is already due a warm-up.
+func warmingAccount(due []dueWarmup, a Account) bool {
+	for _, d := range due {
+		if loginFamily(d.a.Provider) == loginFamily(a.Provider) && a.SeatAccount != "" &&
+			strings.EqualFold(d.a.SeatAccount, a.SeatAccount) {
+			return true
+		}
+	}
+	return false
 }
 
 // dueWarmup is an account with 5-hour windows nobody has started.
