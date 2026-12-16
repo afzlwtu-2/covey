@@ -3,8 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.60
 
+- Search in Projects and in Agents: type part of a folder, chat, agent or account name to narrow the list.
+- Agents cards are compact: each account shows its limit windows on one short line each, and its warm-up and alert switches moved behind the tune button.
+- Antigravity's "other models" limits (Claude, GPT and others through Antigravity) are hidden everywhere: Agents, the Limits panel and New chat. One eye button shows or hides them all, and the device remembers your choice.
+- The Projects Limits panel shows one row per account (with ×2 when it has two signed-in seats) instead of one row per seat.
+- New project in the Projects tab: pick the device, a workspace (`~/@Projects`, an `@` folder in it, or a workspace folder you add, such as `~/@Teresol`), an optional subworkspace and a name. Covey creates the folder with Git and opens a new chat there. It never reuses an existing folder.
+- 5-hour warm-ups: one ping per account, however many seats it has; laptops ping before phones, and a borrowed seat pings only when no device that owns the account did. A signed-out sign-in is not a seat and is never warmed up, and an account without a 5-hour window, or whose weekly limit is used up, is not pinged.
+- A failed warm-up says why in one line (for example "You've hit your usage limit") instead of the agent's start-up log.
 - The Agents tab shows the agents of your other devices too: pick a device in the strip above the accounts to see its accounts and seats, and borrow a seat from there. A device that has not given this one Terminal and commands, or cannot be reached, says what to do.
 - No more "Lend to my devices" switch: any of your paired devices with Terminal and commands can borrow a signed-in seat. Signed-out sign-ins are not lent.
 - Fixed keyboard breathing in agent chats: the chat box and Send button now fade and brighten with the Covey keys, in step and as deeply, instead of staying lit. Text boxes and a terminal window without its own border breathe the same way.

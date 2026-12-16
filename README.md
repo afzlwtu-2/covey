@@ -88,8 +88,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
-## What's new (unreleased)
+## What's new in 0.2.60
 
+- **Search** in Projects and Agents; **compact Agents cards** with warm-up and alert switches behind the tune button.
+- Antigravity's **other models** limits are hidden everywhere behind one **eye** button; the Projects Limits panel shows **one row per account**.
+- **New project** (Projects tab): device, workspace (`~/@Projects`, its `@` folders, or a folder you add such as `~/@Teresol`), optional subworkspace and name; Covey creates it with Git and opens a chat.
+- **Agents of your other devices** in the Agents tab, and any device with Terminal and commands can borrow a signed-in seat (the lend switch is gone).
+- **Warm-ups**: one ping per account, laptops first, borrowed seats last; never for signed-out sign-ins, accounts without a 5-hour window or a used-up week.
+- The chat box and Send button **breathe with the Covey keys** again.
 - A Covey server is now a **Server Agent**: a full Covey agent with no screen, listed in **Devices** as Server Agent. Terminal, files, Projects and Agents (accounts, seats, chats running there) work on it like on any device; its 5-hour warm-ups stay off until you turn them on for an account. Install over SSH → **Ghost mode** → **Server Agent**; **Also relay for my devices** makes it your relay too.
 
 ## What's new in 0.2.58
