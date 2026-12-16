@@ -29,6 +29,15 @@ const double _keyboardKeyGap = 2;
 /// Distance from the keyboard edge to the Q and P key borders.
 const double coveyKeyboardKeyInset = _keyboardSidePadding + _keyboardKeyGap;
 
+/// The resting border of Covey's keys in [appearance]. Lit borders outside the keyboard (the
+/// agent chat box, its Send button, text boxes) breathe from it, so they fade and brighten as
+/// deep as the keys.
+Color coveyKeyBorderColor(
+  BuildContext context,
+  String appearance,
+  AmoledStyleConfig amoled,
+) => _TerminalVisualPalette.resolve(context, appearance, amoled).borderColor;
+
 class _TerminalVisualPalette {
   const _TerminalVisualPalette({
     required this.terminalTheme,
@@ -3264,7 +3273,10 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                       padding: palette.terminalCardMargin,
                       child: TerminalWindowDecoration(
                         radius: palette.terminalCardRadius.topLeft.x,
-                        borderColor: palette.terminalCardBorder?.top.color,
+                        // Breathes from the keys' resting border when the window has none.
+                        borderColor:
+                            palette.terminalCardBorder?.top.color ??
+                            palette.borderColor,
                         borderWidth: palette.borderWidth,
                         builder: (context, plainBorder) => Container(
                           // Less at the bottom: tmux's status line sits just above the border.

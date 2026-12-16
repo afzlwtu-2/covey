@@ -1,6 +1,7 @@
 // Tests the agent chats UI against a fake chat API: sections, the split view, answering a question and a permission, switching to YOLO, sending a message and starting a chat.
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
@@ -13,8 +14,17 @@ import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/agents_tab.dart';
 import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
-import 'package:covey/features/local_terminal.dart' show coveyKeyboardKeyInset;
+import 'package:covey/features/appearance.dart' show AmoledStyleConfig;
+import 'package:covey/features/circuit_theme.dart' show circuitTheme;
+import 'package:covey/features/keyboard_decoration.dart';
+import 'package:covey/features/local_terminal.dart'
+    show
+        TerminalKeyboardConfig,
+        UnexpectedKeyboardLayer,
+        UnexpectedTextKeyboard,
+        coveyKeyboardKeyInset;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:covey/features/chat/chat_new.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -653,6 +663,7 @@ Future<void> _openChatRow(
 void main() {
   _signinsSheetMain();
   _agentsDevicesMain();
+  _composerBreathingMain();
   testWidgets(
     'composer shows the runtime model while the picker keeps aliases',
     (tester) async {
@@ -3620,4 +3631,165 @@ void _agentsDevicesMain() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+}
+
+void _composerBreathingMain() {
+  testWidgets(
+    'the chat box and Send button breathe with the Covey keys, on their clock and depth',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final decor = KeyboardDecorService.instance;
+      addTearDown(() => decor.decor.value = const KeyboardDecor());
+      final client = _FakeClient()..status = 'idle';
+      client.items.removeWhere((item) => item['kind'] == 'request');
+      final shot = GlobalKey();
+      // As on the phone: the app-wide host drives the shared clock and the Covey text-box
+      // keyboard sits under the chat.
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: shot,
+          child: MaterialApp(
+            theme: circuitTheme(),
+            builder: (context, child) => KeyboardDecorHost(
+              appearance: 'circuit',
+              child: Column(
+                children: [
+                  Expanded(child: child!),
+                  UnexpectedTextKeyboard(
+                    config: const TerminalKeyboardConfig(
+                      rowHeight: 40,
+                      showKeyPopup: false,
+                    ),
+                    appearance: 'circuit',
+                    amoled: AmoledStyleConfig.defaults(),
+                    layer: UnexpectedKeyboardLayer.qwerty,
+                    shift: false,
+                    capsLock: false,
+                    ctrl: false,
+                    fn: false,
+                    onKey: (_, {isRepeat = false}) {},
+                    onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                  ),
+                ],
+              ),
+            ),
+            home: Scaffold(
+              body: AgentChatsTab(
+                core: LocalCore(),
+                peers: const [
+                  {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
+                ],
+                client: client,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'hi');
+      await tester.pumpAndSettle();
+
+      // The owner's setting on the POCO X6 Pro: breathing only, theme colors.
+      decor.decor.value = const KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        breathing: true,
+        shine: false,
+      );
+      await tester.pump();
+
+      final box = tester.getRect(find.byKey(const ValueKey('chat-box')));
+      final send = tester.getRect(find.byKey(const ValueKey('chat-send')));
+      final key = tester.getRect(
+        find.byKey(const ValueKey('unexpected-key-q')),
+      );
+      // Each border's left edge and a pixel just inside it, at mid height.
+      final points = <(int, int)>[
+        (box.left.round(), box.center.dy.round()),
+        (box.left.round() + 4, box.center.dy.round()),
+        (send.left.round(), send.center.dy.round()),
+        (send.left.round() + 5, send.center.dy.round()),
+        (key.left.round(), key.center.dy.round()),
+        (key.left.round() + 3, key.center.dy.round()),
+      ];
+      Future<List<int>> sample() async {
+        final boundary =
+            shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          // How far each border's color stands out from what is just inside it.
+          int distance((int, int) a, (int, int) b) {
+            final i = (a.$2 * image.width + a.$1) * 4;
+            final j = (b.$2 * image.width + b.$1) * 4;
+            var sum = 0;
+            for (var c = 0; c < 3; c++) {
+              sum += (data.getUint8(i + c) - data.getUint8(j + c)).abs();
+            }
+            return sum;
+          }
+
+          return [
+            for (var i = 0; i < points.length; i += 2)
+              distance(points[i], points[i + 1]),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }
+
+      // One 4 s breath, sampled every 200 ms. The clock takes at most 100 ms a frame, so
+      // pump in 100 ms frames, as on a phone that draws often.
+      final frames = <List<int>>[];
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        frames.add((await tester.runAsync(sample))!);
+      }
+      int peak(int series) {
+        var best = 0;
+        for (var i = 1; i < frames.length; i++) {
+          if (frames[i][series] > frames[best][series]) best = i;
+        }
+        return best;
+      }
+
+      int low(int series) =>
+          frames.map((f) => f[series]).reduce((a, b) => a < b ? a : b);
+      int high(int series) =>
+          frames.map((f) => f[series]).reduce((a, b) => a > b ? a : b);
+
+      // In step: the chat box, Send and the keys peak on the same frame.
+      expect(
+        (peak(0) - peak(2)).abs(),
+        lessThanOrEqualTo(1),
+        reason: '$frames',
+      );
+      expect(
+        (peak(1) - peak(2)).abs(),
+        lessThanOrEqualTo(1),
+        reason: '$frames',
+      );
+      // The chat box lights as brightly as the keys at the top of a breath.
+      expect(high(0), greaterThan(high(2) * 0.8), reason: '$frames');
+      // Same depth: like the keys, each border fades to a faint outline between breaths
+      // instead of staying lit.
+      for (var series = 0; series < 3; series++) {
+        expect(high(series), greaterThan(0), reason: 'series $series lit');
+        expect(
+          low(series) / high(series),
+          lessThan(0.35),
+          reason: 'series $series fades between breaths: $frames',
+        );
+      }
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
 }

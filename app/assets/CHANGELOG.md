@@ -7,6 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - The Agents tab shows the agents of your other devices too: pick a device in the strip above the accounts to see its accounts and seats, and borrow a seat from there. A device that has not given this one Terminal and commands, or cannot be reached, says what to do.
 - No more "Lend to my devices" switch: any of your paired devices with Terminal and commands can borrow a signed-in seat. Signed-out sign-ins are not lent.
+- Fixed keyboard breathing in agent chats: the chat box and Send button now fade and brighten with the Covey keys, in step and as deeply, instead of staying lit. Text boxes and a terminal window without its own border breathe the same way.
 
 ## 0.2.59
 
