@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"covey/internal/relayserver"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -17,8 +18,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -48,17 +47,56 @@ func signer(t *testing.T) *Signer {
 	return s
 }
 
-// relayBinary finds the Rust relay built by `cargo build` in relay/.
+// relayBinary is the relay program to test against: COVEY_RELAY_BIN (for example the Rust
+// covey-relay, or a script that runs `covey-core relay-serve`), or "" for the Go relay
+// in this process.
 func relayBinary(t *testing.T) string {
-	if p := os.Getenv("COVEY_RELAY_BIN"); p != "" {
-		return p
+	return os.Getenv("COVEY_RELAY_BIN")
+}
+
+// startRelayProgram runs a relay with the relay command line and env (NAME=VALUE), either
+// as COVEY_RELAY_BIN or in process; the returned function stops it.
+func startRelayProgram(t *testing.T, args []string, env ...string) func() {
+	t.Helper()
+	if bin := relayBinary(t); bin != "" {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(os.Environ(), env...)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		stopped := false
+		stop := func() {
+			if !stopped {
+				stopped = true
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		}
+		t.Cleanup(stop)
+		return stop
 	}
-	_, file, _, _ := runtime.Caller(0)
-	p := filepath.Join(filepath.Dir(file), "..", "..", "..", "relay", "target", "debug", "covey-relay")
-	if _, err := os.Stat(p); err != nil {
-		t.Skip("covey-relay not built; run `cargo build` in relay/ or set COVEY_RELAY_BIN")
+	pingMS := ""
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "COVEY_RELAY_PING_MS="); ok {
+			pingMS = v
+		}
 	}
-	return p
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- relayserver.Main(ctx, args, pingMS, "test", t.Logf, nil) }()
+	stopped := false
+	stop := func() {
+		if !stopped {
+			stopped = true
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 func freeAddr(t *testing.T) string {
@@ -72,23 +110,10 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-// runRelay starts the relay binary; the returned function stops it.
+// runRelay starts a relay; the returned function stops it.
 func runRelay(t *testing.T, name, fleet, addr, state string, env ...string) func() {
 	t.Helper()
-	cmd := exec.Command(relayBinary(t), "--name", name, "--fleet", fleet, "--listen", addr, "--state", state)
-	cmd.Env = append(os.Environ(), env...)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	stopped := false
-	stop := func() {
-		if !stopped {
-			stopped = true
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
-	}
-	t.Cleanup(stop)
+	stop := startRelayProgram(t, []string{"--name", name, "--fleet", fleet, "--listen", addr, "--state", state}, env...)
 	for i := 0; i < 200; i++ {
 		if c, err := net.Dial("tcp4", addr); err == nil {
 			_ = c.Close()

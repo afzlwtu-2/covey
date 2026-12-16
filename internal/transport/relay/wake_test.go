@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -63,12 +62,8 @@ func TestDialWakesADozingDeviceThroughThePushGateway(t *testing.T) {
 	_ = os.WriteFile(clientFile, []byte(`{"project_id":"p","sender_id":"1","app_id":"1:1:android:x","api_key":"k"}`), 0o600)
 	addr := freeAddr(t)
 	state := t.TempDir()
-	cmd := exec.Command(relayBinary(t), "--name", "dxb", "--fleet", owner.ID, "--listen", addr, "--state", state,
-		"--push-gateway", strings.TrimPrefix(gateway.URL, "http://"), "--push-client", clientFile)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	startRelayProgram(t, []string{"--name", "dxb", "--fleet", owner.ID, "--listen", addr, "--state", state,
+		"--push-gateway", strings.TrimPrefix(gateway.URL, "http://"), "--push-client", clientFile})
 	relays = []Endpoint{{Name: "dxb", URL: "ws://" + addr + Path}}
 	for i := 0; i < 200; i++ {
 		if c, err := (&Client{Signer: owner, Fleet: owner.ID, Relays: relays}).Probe(ctx, relays[0]); err == nil {

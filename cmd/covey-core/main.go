@@ -2800,6 +2800,10 @@ func main() {
 		pushGatewayMain(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "relay-serve" {
+		relayServeMain(os.Args[2:])
+		return
+	}
 	// Installs from before the rename start the agent as bridge-agent.
 	if base := filepath.Base(os.Args[0]); strings.HasPrefix(base, "bridge-agent") || strings.HasPrefix(base, "libbridge_agent") {
 		agentMain(os.Args[1:])

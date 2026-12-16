@@ -438,6 +438,7 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +9
 - `relay_dns.go` — Keeps each relay host's last resolved addresses in the state database, so a short-lived command (every `ssh NAME`) on a network whose DNS fails still reaches a relay by… · relayDNSEntry, storeDNSCache, readRelayDNS
 - `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
+- `relay_serve.go` — `covey-core relay-serve`: runs a Covey relay inside covey-core with the Rust covey-relay's flags, state files and wire protocol, so a Covey server can relay without a se… · relayServeMain
 - `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
 - `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · stopDesktopRingByNotif, desktopRing, speakDesktop
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
@@ -881,6 +882,14 @@ Package push sends Firebase Cloud Messaging (HTTP v1) wake messages with a servi
 - `gateway.go` — The push gateway is a loopback-only HTTP service next to covey-relay: the relay asks it to wake a device, and only this process holds the Firebase service-account key. · Sender, Handler, ValidToken, Listen
 - tests: `push_test.go`
 
+### `internal/relayserver/`
+
+- `main.go` — Command-line entry for a relay (`covey-core relay-serve`), shared with tests: the Rust covey-relay's flags and its COVEY_RELAY_PING_MS setting. · Main
+- `proto.go` — Relay wire format, device identity, hello and join-pass checks and the signed fleet policy, matching the Rust covey-relay (docs/RELAY.md). · DeviceID, IsDeviceID, Hello, DevicePolicy, Policy
+- `push.go` — Push wakes for the relay: Firebase client options announced in "ready", push-token checks, per-pair and daily wake limits, and the loopback push-gateway call. · LoadPushClient
+- `server.go` — The relay server inside covey-core: WebSocket accept, hello authentication, presence, parked connections, stream splicing, policy storage and push wakes, wire-compatible… · Config, Server, New
+- tests: `proto_test.go`
+
 ### `internal/remotedesk/`
 
 Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
@@ -1197,4 +1206,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_950 files indexed, 100 without a descriptive header._
+_956 files indexed, 100 without a descriptive header._
