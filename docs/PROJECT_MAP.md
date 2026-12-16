@@ -168,6 +168,7 @@ first comment does not describe it yet; adding one improves this map.
 - `LocalTerminal.kt` — Multi-session local PTY shell manager (fish / bash / sh) targeting the app-private terminal prefix. · LocalTerminal
 - `MainActivity.kt` — (no header) · MainActivity
 - `MediaPlayerActivity.kt` — Built-in video and audio player. · MediaPlayerActivity
+- `MulticastWindow.kt` — Holds Android's Wi-Fi multicast lock only while a core command is looking for peers. · MulticastWindow
 - `NetworkState.kt` — Publishes whether Android's default network is metered (STATE/metered.json) for the Covey agent, which updates coding-agent CLIs only on unmetered networks. · NetworkState
 - `OpusPlayer.kt` — Plays a remote desktop's Opus stream (48 kHz stereo, 20 ms packets) with the platform decoder and a low-latency AudioTrack. · OpusPlayer
 - `ParakeetSpeech.kt` — On-device speech-to-text with NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0 weights) in Google's int8 LiteRT conversion. · ParakeetModel, ParakeetFeatures, ParakeetTokenizer, ParakeetEngine, ParakeetDictation
@@ -201,7 +202,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `MulticastWindowTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
 
 ### `app/android/app/src/test/kotlin/com/termux/app/`
 
@@ -1211,4 +1212,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_965 files indexed, 100 without a descriptive header._
+_967 files indexed, 100 without a descriptive header._

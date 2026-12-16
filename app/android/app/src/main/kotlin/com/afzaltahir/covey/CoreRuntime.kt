@@ -127,6 +127,8 @@ object CoreRuntime {
         }
         val wifi = context.getSystemService(WifiManager::class.java)
         val multicast = wifi.createMulticastLock("Covey discovery").apply { setReferenceCounted(false) }
+        // Only while the core looks for peers, not for the whole (possibly hour-long) command.
+        val discovery = MulticastWindow({ multicast.acquire() }, { if (multicast.isHeld) multicast.release() })
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val cidrIndex = arguments.lastIndexOf("--lan-cidr")
         val cidr = if (cidrIndex >= 0 && cidrIndex + 1 < arguments.size) arguments[cidrIndex + 1] else null
@@ -180,12 +182,13 @@ object CoreRuntime {
         var child: Process? = null
         val running = java.util.concurrent.atomic.AtomicReference<Process>()
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { refreshSnapshot() }
+            // A new or changed Wi-Fi link makes the core search again, so reopen the window.
+            override fun onAvailable(network: Network) { discovery.open(); refreshSnapshot() }
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { refreshSnapshot() }
             // A lost or changed link does not stop the command: the core resumes
             // transfers on another route, and other commands fail on their own.
             override fun onLost(network: Network) { refreshSnapshot() }
-            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) { refreshSnapshot() }
+            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) { discovery.open(); refreshSnapshot() }
         }
         val defaultCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { refreshSnapshot() }
@@ -197,7 +200,7 @@ object CoreRuntime {
         var watchingDefault = false
         try {
             if (snapshot != null || boundHandle != null) {
-                multicast.acquire()
+                discovery.open()
                 cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), callback)
                 watching = true
             }
@@ -325,7 +328,7 @@ object CoreRuntime {
                 snapshotClosed = true
                 snapshot.delete()
             }
-            if (multicast.isHeld) multicast.release()
+            discovery.close()
         }
     }
 }
