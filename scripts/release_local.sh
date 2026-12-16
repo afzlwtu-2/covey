@@ -6,7 +6,8 @@
 # Usage: scripts/release_local.sh [build|laptop|phones|phones-idle|all]   (default: all)
 #   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
 #   laptop  install the built bundle in ~/.local/share/covey (rollback kept), grant the GPU
-#           helper CAP_PERFMON, restart when idle
+#           helper CAP_PERFMON; when chats are idle restart the agent and tray and reopen
+#           an open Covey window on the new build
 #   phones  adb install -r on every ADB device (root not needed), then check the version
 #   phones-idle  wait until active Covey chats are idle, then run phones
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
@@ -85,7 +86,7 @@ laptop() {
   local restart="$state/.restart-$version.sh"
   cat > "$restart" <<EOF
 #!/usr/bin/env bash
-# Restarts the agent and tray for Covey $version once no chat is starting, working or waiting
+# Restarts the agent and tray (and reopens an old open window) for Covey $version once no chat is starting, working or waiting
 # and no agent runs background shells or subagents (a restart ends them). Background work that
 # never ends (a dev server) delays the restart by at most \$bg_max seconds.
 set -euo pipefail
@@ -99,7 +100,21 @@ if [[ "\${1:-}" != now ]]; then
 fi
 systemctl --user restart covey-agent.service
 systemctl --user is-active --quiet 'app-covey\x2dtray@autostart.service' && systemctl --user restart 'app-covey\x2dtray@autostart.service' || true
-printf '%s restarted Covey $version\n' "\$(date -u +%FT%TZ)" >> "\$state/.restart-after-idle.log"
+# An open window still runs the build it started with (its binary now sits in a rollback
+# folder): close it and open the installed one, so the owner sees the release. No window
+# open means none is opened. The new window gets its own unit so it outlives this job.
+old=()
+for p in \$(pgrep -x covey); do
+  exe=\$(readlink "/proc/\$p/exe" 2>/dev/null) || continue
+  [[ "\$exe" == "\$state"/* && "\$exe" != "\$state/app/covey" ]] && old+=("\$p")
+done
+if (( \${#old[@]} )); then
+  kill -TERM "\${old[@]}" 2>/dev/null || true
+  for _ in \$(seq 20); do kill -0 "\${old[@]}" 2>/dev/null || break; sleep 0.5; done
+  kill -KILL "\${old[@]}" 2>/dev/null || true
+  systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$state/app/covey" || true
+fi
+printf '%s restarted Covey $version%s\n' "\$(date -u +%FT%TZ)" "\${old:+ and reopened its window}" >> "\$state/.restart-after-idle.log"
 EOF
   chmod 700 "$restart"
   if [[ "${RESTART_NOW:-0}" == 1 ]]; then
