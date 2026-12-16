@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.57
+
+- **Covey server**: install over SSH → **Ghost mode** → **Covey server** makes a headless agent that holds your agent seats while your laptop is off. It never runs agents, warm-ups or limit checks. **Also relay for my devices** makes it your relay too, so no separate relay program is needed.
+- The relay runs inside covey-core (`covey-core relay-serve`, same protocol and push wakes); `covey-core server setup|status|off` manages it on a server.
+- The **Install over SSH** dialog fits narrow phones: the port, group list and Password / SSH key choice no longer clip or wrap.
+
 ## What's new in 0.2.56
 
 - A fifth tab, **Agents**, sits beside **Projects**: **Quick chats** (no project folder) with **New**, the **Agent Hub** (rules, memories, MCP servers, credentials) and your agent accounts. **Projects** shows only project folders and their chats.

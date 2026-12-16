@@ -3,10 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.57
 
 - A Covey server is a headless (ghost) install that holds agent seats for your devices while your laptop is off. It never runs agents, warm-ups or limit checks. Add device → install over SSH → Ghost mode → Covey server; turn on Also relay for my devices and it relays for them too, with no separate relay program.
 - The relay now runs inside covey-core (`covey-core relay-serve`), with the same protocol, policies and push wakes as before.
+- Fixed the Install over SSH dialog on narrow phones: the port, the group list and the Password / SSH key choice no longer clip or wrap.
 
 ## 0.2.56
 
