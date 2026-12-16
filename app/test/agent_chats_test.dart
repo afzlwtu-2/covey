@@ -682,7 +682,12 @@ void main() {
       expect(box.left, coveyKeyboardKeyInset);
       expect(360 - box.right, coveyKeyboardKeyInset);
       final turn = tester.widget<Padding>(
-        find.byKey(const ValueKey('chat-turn-text-1')),
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('chat-turn-text-1')),
+              matching: find.byType(Padding),
+            )
+            .first,
       );
       expect(turn.padding.horizontal, coveyKeyboardKeyInset * 2);
       expect(find.textContaining('chat_thread.dart'), findsOneWidget);

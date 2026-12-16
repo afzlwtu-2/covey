@@ -43,6 +43,7 @@ import 'markdown.dart';
 import 'port_forward.dart';
 import 'provider_mark.dart';
 import 'working_line.dart';
+import 'keep_reading_place.dart';
 
 /// Display name of a Covey host (null is this device).
 typedef HostName = String Function(String? host);
@@ -126,7 +127,9 @@ Future<void> _saveChatFocus(CoreBridge? core, bool on) async {
 class _ChatThreadViewState extends State<ChatThreadView> {
   final _input = TextEditingController();
   final _focus = FocusNode();
-  final _scroll = ScrollController();
+  // The timeline's scroll: it holds still while the newest turn grows and the owner reads above.
+  final _reading = ReadingAnchor();
+  ScrollController get _scroll => _reading.controller;
   final _expanded = <String>{};
   final _selected = <String, Set<String>>{};
   final _other = <String, TextEditingController>{};
@@ -646,7 +649,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
     _input.dispose();
     _focus.dispose();
-    _scroll.dispose();
+    _reading.dispose();
     for (final c in _other.values) {
       c.dispose();
     }
@@ -2545,6 +2548,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return SelectionArea(
       child: ListView.builder(
         controller: _scroll,
+        physics: _reading.physics,
         reverse: true,
         padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
         itemCount: turns.length + extra,
@@ -2558,15 +2562,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             );
           }
           final turn = turns[turns.length - 1 - i];
-          return Padding(
+          // The newest turn grows as the agent writes; while the owner reads further up,
+          // the list holds still instead of shifting with every line.
+          return KeepReadingPlace(
             key: ValueKey('chat-turn-${turn.first.first['id']}'),
-            padding: EdgeInsets.symmetric(
-              horizontal: _chatInset(14),
-              vertical: 5,
+            anchor: _reading,
+            enabled: i == 0,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: _chatInset(14),
+                vertical: 5,
+              ),
+              child: turn.first.first['kind'] == 'user'
+                  ? _item(p, turn.first.first)
+                  : _turn(p, turn, last: i == 0),
             ),
-            child: turn.first.first['kind'] == 'user'
-                ? _item(p, turn.first.first)
-                : _turn(p, turn, last: i == 0),
           );
         },
       ),
