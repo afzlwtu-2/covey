@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.58
+
+- A chat no longer **shakes while you read further up** as the agent writes: the text stays still, and the chat follows new lines only when you are at the bottom (laptop and phones).
+
 ## What's new in 0.2.57
 
 - **Covey server**: install over SSH → **Ghost mode** → **Covey server** makes a headless agent that holds your agent seats while your laptop is off. It never runs agents, warm-ups or limit checks. **Also relay for my devices** makes it your relay too, so no separate relay program is needed.

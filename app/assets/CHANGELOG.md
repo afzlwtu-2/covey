@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.58
+
+- Fixed a chat shaking while you read further up and the agent is still writing: the text you are reading now stays still, and the chat follows new lines only when you are at the bottom.
+
 ## 0.2.57
 
 - A Covey server is a headless (ghost) install that holds agent seats for your devices while your laptop is off. It never runs agents, warm-ups or limit checks. Add device → install over SSH → Ghost mode → Covey server; turn on Also relay for my devices and it relays for them too, with no separate relay program.
