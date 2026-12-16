@@ -1,0 +1,307 @@
+// session_start: one MCP call that begins an agent's session — session status, the project lock (claimed when free), recent chats, PROGRESS.md, rules files, shared memories, UTC time, metered network and credential state.
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/cespare/xxhash/v2"
+
+	"covey/internal/agentchat"
+)
+
+// Size budgets the shared rules set for files every session reads.
+const (
+	progressBudget   = 3 << 10
+	indexBudget      = 10 << 10
+	progressHeadMax  = 60
+	progressHeadByte = 6 << 10
+)
+
+// projectMarkers make a folder a coding project (AGENTS.md › Scope).
+var projectMarkers = []string{".git", "PROGRESS.md", "agents/INDEX.md", "package.json", "pubspec.yaml", "pyproject.toml", "Cargo.toml", "go.mod", "build.gradle", "build.gradle.kts"}
+
+func sessionStartTool() mcpTool {
+	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
+		Schema: schema(map[string]string{
+			"folder":        "Absolute project folder (default: this chat's folder or cwd).",
+			"task":          "Short summary of the task, stored on the lock claim.",
+			"memories_hash": "The memories.xxh64 from an earlier session_start: memories are omitted when unchanged.",
+			"claim":         "boolean: Claim the lock when it is free (default true).",
+		}), run: toolSessionStart}
+}
+
+// projectRoot finds the coding project around folder: the nearest directory up to (not
+// including) home with a project marker. ok is false outside a project.
+func projectRoot(folder string) (string, bool) {
+	home, _ := os.UserHomeDir()
+	for d := filepath.Clean(folder); ; d = filepath.Dir(d) {
+		if d == home || d == filepath.Dir(d) {
+			return folder, false
+		}
+		for _, m := range projectMarkers {
+			if _, err := os.Stat(filepath.Join(d, m)); err == nil {
+				return d, true
+			}
+		}
+	}
+}
+
+// fileHead returns the first lines of path within the line and byte caps.
+func fileHead(path string, lines, maxBytes int) (head string, size int64, total int, ok bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", 0, 0, false
+	}
+	all := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	n := min(len(all), lines)
+	head = strings.Join(all[:n], "\n")
+	if len(head) > maxBytes {
+		head = clipText(head, maxBytes)
+	}
+	return head, int64(len(b)), len(all), true
+}
+
+// ruleFiles lists the rules files agents read for folder, outermost first (sizes only).
+func ruleFiles(folder string) []map[string]any {
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	for d := filepath.Clean(folder); ; d = filepath.Dir(d) {
+		dirs = append(dirs, d)
+		if d == home || d == filepath.Dir(d) {
+			break
+		}
+	}
+	var out []map[string]any
+	for i := len(dirs) - 1; i >= 0; i-- {
+		for _, n := range projectRuleNames {
+			if dirs[i] == home && (n == "AGENTS.md" || n == "CLAUDE.md") {
+				continue
+			}
+			p := filepath.Join(dirs[i], n)
+			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+				out = append(out, map[string]any{"path": p, "bytes": st.Size()})
+			}
+		}
+	}
+	return out
+}
+
+// netState mirrors ~/.local/bin/net-unmetered: only office Wi-Fi is free data.
+func netState(ctx context.Context) map[string]any {
+	home, _ := os.UserHomeDir()
+	script := filepath.Join(home, ".local", "bin", "net-unmetered")
+	if _, err := os.Stat(script); err != nil {
+		return map[string]any{"metered": true, "detail": "unknown network (no net-unmetered on this device): treat it as metered"}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, script).Output()
+	detail := strings.TrimSpace(string(out))
+	res := map[string]any{"metered": err != nil, "detail": detail}
+	if i := strings.Index(detail, `"`); i >= 0 {
+		if j := strings.Index(detail[i+1:], `"`); j >= 0 {
+			res["wifi"] = detail[i+1 : i+1+j]
+		}
+	}
+	if err != nil {
+		res["rule"] = "Defer non-blocking transfers over about 10 MB to office Wi-Fi."
+	}
+	return res
+}
+
+// credentialState says whether credential_run will work without the owner unlocking first.
+func (e *mcpEnv) credentialState(ctx context.Context) map[string]any {
+	chat := e.secretChat(ctx)
+	var st struct {
+		Status struct {
+			Exists   bool `json:"exists"`
+			Unlocked bool `json:"unlocked"`
+			Count    int  `json:"count"`
+		} `json:"status"`
+		ChatUnlocked bool `json:"chat_unlocked"`
+	}
+	path := agentchat.Prefix + "/hub/store"
+	if chat != "" {
+		path += "?chat=" + url.QueryEscape(chat)
+	}
+	if err := e.chatAPI(ctx, http.MethodGet, path, nil, &st); err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	unlocked := st.Status.Unlocked || st.ChatUnlocked
+	out := map[string]any{"store": st.Status.Exists, "count": st.Status.Count, "unlocked": unlocked}
+	if st.Status.Exists && !unlocked {
+		if e.chat != "" {
+			out["hint"] = "credential_run asks the owner to unlock on their device and waits; ask before starting a long job that needs one (credential_check)."
+		} else {
+			out["hint"] = "Locked for this terminal: the owner unlocks it in `covey agents` (or the Agent Hub in Covey) before credential_run works."
+		}
+	}
+	return out
+}
+
+// asClaim reads the lock project_lock returned (a pointer for status, a value for claim).
+func asClaim(v any) *projectLockClaim {
+	switch c := v.(type) {
+	case *projectLockClaim:
+		return c
+	case projectLockClaim:
+		return &c
+	}
+	return nil
+}
+
+func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	out := map[string]any{"now_utc": time.Now().UTC().Format(time.RFC3339)}
+	if st, err := toolSessionStatus(ctx, e, nil); err == nil {
+		out["session"] = st
+	}
+	folder, err := resolveProjectFolder(ctx, e, argString(a, "folder"))
+	if err != nil {
+		return nil, err
+	}
+	root, isProject := projectRoot(folder)
+	proj := map[string]any{"folder": root, "coding_project": isProject}
+	out["project"] = proj
+	var warnings []string
+
+	// The lock: claim it when free; report a live or stale owner instead of taking over.
+	var lock *projectLockClaim
+	if isProject {
+		args := map[string]any{"action": "status", "folder": root}
+		for _, k := range []string{"task", "agent_name", "chat_session_id", "chat_path"} {
+			if v := argString(a, k); v != "" {
+				args[k] = v
+			}
+		}
+		res, err := toolProjectLock(ctx, e, args)
+		if err != nil {
+			out["lock"] = map[string]any{"error": err.Error()}
+		} else {
+			st := res.(map[string]any)
+			lock = asClaim(st["lock"])
+			locked, _ := st["locked"].(bool)
+			mine, _ := st["owned_by_me"].(bool)
+			active, _ := st["owner_active"].(bool)
+			claim := a["claim"] == nil || argBool(a, "claim")
+			switch {
+			case (!locked || mine) && claim:
+				args["action"] = "claim"
+				if res, err := toolProjectLock(ctx, e, args); err != nil {
+					out["lock"] = map[string]any{"error": err.Error()}
+				} else {
+					c := res.(map[string]any)
+					c["state"] = "claimed"
+					out["lock"] = c
+					lock = asClaim(c["lock"])
+				}
+			case !locked || mine:
+				st["state"] = "free"
+				out["lock"] = st
+			case active || st["owner_status"] == "unknown":
+				st["state"] = "busy"
+				st["message"] = "Another session works here (or Covey cannot verify that it stopped). Do not take over or edit; ask the owner or work elsewhere."
+				out["lock"] = st
+			default:
+				st["state"] = "stale"
+				st["message"] = "The previous owner is inactive. Recover its unfinished, already-authorized task (owner_last_turns below, chat_summary for more), then project_lock action=takeover."
+				if lock != nil && lock.ChatPath != "" && transcriptAllowed(e.state, lock.ChatPath) {
+					if turns, err := transcriptTurns(lock.ChatPath); err == nil {
+						if len(turns) > 4 {
+							turns = turns[len(turns)-4:]
+						}
+						for i := range turns {
+							turns[i].Text = clipText(turns[i].Text, 600)
+						}
+						st["owner_last_turns"] = turns
+					}
+				}
+				out["lock"] = st
+			}
+		}
+	} else {
+		out["lock"] = map[string]any{"state": "none", "message": "Not a coding project: create no lock, PROGRESS.md, index or .git here (AGENTS.md › Scope)."}
+	}
+
+	// Recent chats, without this one.
+	self := e.chat
+	if cli, ok := e.cliSession(ctx); ok {
+		self = cli.ID
+	}
+	var others []recentProjectChat
+	for _, c := range e.recentChats(ctx, root, 4, lock) {
+		if c.ID != self && len(others) < 3 {
+			others = append(others, c)
+		}
+	}
+	out["recent_chats"] = others
+
+	// PROGRESS.md and the index.
+	if head, size, total, ok := fileHead(filepath.Join(root, "PROGRESS.md"), progressHeadMax, progressHeadByte); ok {
+		p := map[string]any{"path": filepath.Join(root, "PROGRESS.md"), "bytes": size, "lines": total, "head": head}
+		if total > progressHeadMax {
+			p["note"] = fmt.Sprintf("first %d of %d lines", progressHeadMax, total)
+		}
+		if pending := progressPending(root); len(pending) > 0 {
+			p["pending"] = pending
+		}
+		proj["progress"] = p
+		if size > progressBudget {
+			warnings = append(warnings, fmt.Sprintf("PROGRESS.md is %d bytes (budget about %d): keep only current state, pending work, what is in code but not deployed and the next step; history belongs in Git.", size, progressBudget))
+		}
+	}
+	for _, idx := range []string{"agents/INDEX.md", "docs/PROJECT_MAP.md"} {
+		if st, err := os.Stat(filepath.Join(root, idx)); err == nil {
+			proj["index"] = map[string]any{"path": filepath.Join(root, idx), "bytes": st.Size()}
+			if idx == "agents/INDEX.md" && st.Size() > indexBudget {
+				warnings = append(warnings, fmt.Sprintf("agents/INDEX.md is %d bytes (budget about %d): one or two lines per location, no change logs.", st.Size(), indexBudget))
+			}
+			break
+		}
+	}
+
+	// Rules and memories.
+	hub, _ := e.hubOverview(ctx)
+	rules := map[string]any{"project": ruleFiles(folder)}
+	if len(hub.Rules) > 0 {
+		agent := clientAgent(e.client)
+		if agent == "" {
+			agent = ancestorAgent(os.Getpid())
+		}
+		rules["shared"] = hub.Rules[0].Path
+		rules["shared_in_your_instructions"] = rulesLinked(hub, agent)
+	}
+	out["rules"] = rules
+	if len(hub.Memories) > 0 {
+		var paths []string
+		var text strings.Builder
+		for _, m := range hub.Memories {
+			paths = append(paths, m.Path)
+			if t, err := e.hubText(ctx, m.Path); err == nil {
+				fmt.Fprintf(&text, "<!-- %s -->\n%s\n", m.Path, strings.TrimSpace(t))
+			}
+		}
+		sum := fmt.Sprintf("%016x", xxhash.Sum64String(text.String()))
+		mem := map[string]any{"paths": paths, "xxh64": sum}
+		if argString(a, "memories_hash") == sum {
+			mem["unchanged"] = true
+		} else {
+			mem["text"] = text.String()
+		}
+		out["memories"] = mem
+	}
+
+	out["network"] = netState(ctx)
+	out["credentials"] = e.credentialState(ctx)
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	return out, nil
+}

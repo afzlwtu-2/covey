@@ -21,12 +21,185 @@ import (
 
 var credentialEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func toolCredentialNames(ctx context.Context, e *mcpEnv, _ map[string]any) (any, error) {
+// credentialRow is one row of guides/credentials.md's index: a Hub name or prefix and what it is for.
+type credentialRow struct {
+	Key    string
+	Grants string
+	UsedBy string
+}
+
+var backticked = regexp.MustCompile("`([^`]+)`")
+
+// credentialIndex reads the rows of credentials.md's index table (under a heading that names
+// the index) whose first cell names Hub entries or prefixes in backticks; paths under ~ are not
+// Hub names.
+func credentialIndex(text string) []credentialRow {
+	var rows []credentialRow
+	hasIndex := strings.Contains(strings.ToLower(text), "index\n")
+	inIndex := !hasIndex
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			inIndex = !hasIndex || strings.Contains(strings.ToLower(line), "index")
+			continue
+		}
+		if !inIndex || !strings.HasPrefix(line, "|") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if len(cells) < 2 {
+			continue
+		}
+		grants, usedBy := strings.TrimSpace(cells[1]), ""
+		if len(cells) > 2 {
+			usedBy = strings.TrimSpace(cells[2])
+		}
+		for _, m := range backticked.FindAllStringSubmatch(cells[0], -1) {
+			k := m[1]
+			if strings.HasPrefix(k, "~") || strings.HasPrefix(k, "/") || strings.HasPrefix(k, ".") || strings.ContainsAny(k, " :") {
+				continue
+			}
+			rows = append(rows, credentialRow{Key: k, Grants: grants, UsedBy: usedBy})
+		}
+	}
+	return rows
+}
+
+// rowFor finds the index row for a Hub name: an exact name, else the longest prefix ending in /.
+func rowFor(rows []credentialRow, name string) *credentialRow {
+	var best *credentialRow
+	for i := range rows {
+		k := rows[i].Key
+		if k == name {
+			return &rows[i]
+		}
+		if strings.HasSuffix(k, "/") && strings.HasPrefix(name, k) && (best == nil || len(k) > len(best.Key)) {
+			best = &rows[i]
+		}
+	}
+	return best
+}
+
+type credentialInfo struct {
+	Name     string `json:"name"`
+	Kind     string `json:"kind,omitempty"`
+	Scope    string `json:"scope,omitempty"` // the credentials.md row (see scopes)
+	Rotating bool   `json:"rotating,omitempty"`
+}
+
+// credentialsGuide reads guides/credentials.md through the hub.
+func (e *mcpEnv) credentialsGuide(ctx context.Context) []credentialRow {
+	hub, _ := e.hubOverview(ctx)
+	for _, g := range hub.Guides {
+		if g.Name == "credentials.md" {
+			if text, err := e.hubText(ctx, g.Path); err == nil {
+				return credentialIndex(text)
+			}
+		}
+	}
+	return nil
+}
+
+// credentialDrift lists Hub names no index row covers and index rows that match no Hub entry.
+func credentialDrift(rows []credentialRow, entries []hubstore.Entry) (unindexed, stale []string) {
+	used := map[string]bool{}
+	for _, en := range entries {
+		if strings.HasPrefix(en.Name, "legacy-backups/") {
+			continue
+		}
+		if r := rowFor(rows, en.Name); r != nil {
+			used[r.Key] = true
+		} else {
+			unindexed = append(unindexed, en.Name)
+		}
+	}
+	for _, r := range rows {
+		if !used[r.Key] && !strings.HasPrefix(r.Key, "legacy-backups/") {
+			stale = append(stale, r.Key)
+		}
+	}
+	return unindexed, stale
+}
+
+func toolCredentialNames(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	var out struct {
+		Entries []hubstore.Entry `json:"entries"`
+		Leases  []hubstore.Lease `json:"leases"`
+	}
+	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/hub/secrets", nil, &out); err != nil {
+		return nil, err
+	}
+	rows := e.credentialsGuide(ctx)
+	q := strings.ToLower(argString(a, "query"))
+	var list []credentialInfo
+	scopes := map[string]map[string]string{}
+	for _, en := range out.Entries {
+		info := credentialInfo{Name: en.Name, Kind: en.Kind, Rotating: en.Rotating}
+		r := rowFor(rows, en.Name)
+		hay := en.Name
+		if r != nil {
+			hay += " " + r.Grants + " " + r.UsedBy
+		}
+		if q != "" && !strings.Contains(strings.ToLower(hay), q) {
+			continue
+		}
+		if r != nil {
+			info.Scope = r.Key
+			scopes[r.Key] = map[string]string{"grants": clipText(r.Grants, 240), "used_by": clipText(r.UsedBy, 240)}
+		}
+		list = append(list, info)
+	}
+	res := map[string]any{"credentials": list, "scopes": scopes, "count": len(list), "state": e.credentialState(ctx)}
+	if len(out.Leases) > 0 {
+		res["leases"] = out.Leases
+	}
+	if unindexed, stale := credentialDrift(rows, out.Entries); len(unindexed) > 0 || len(stale) > 0 {
+		res["index_drift"] = map[string]any{"not_in_credentials_md": unindexed, "not_in_hub": stale}
+	}
+	return res, nil
+}
+
+func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	names := argStrings(a, "names")
+	if len(names) == 0 {
+		return nil, errors.New("names is required")
+	}
 	var out struct {
 		Entries []hubstore.Entry `json:"entries"`
 	}
-	err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/hub/secrets", nil, &out)
-	return out, err
+	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/hub/secrets", nil, &out); err != nil {
+		return nil, err
+	}
+	state := e.credentialState(ctx)
+	unlocked, _ := state["unlocked"].(bool)
+	var missing, found []string
+	for _, n := range names {
+		hit := false
+		for _, en := range out.Entries {
+			if en.Name == n || strings.HasSuffix(n, "/") && strings.HasPrefix(en.Name, n) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			found = append(found, n)
+		} else {
+			missing = append(missing, n)
+		}
+	}
+	res := map[string]any{"found": found, "unlocked": unlocked, "ready": len(missing) == 0 && unlocked}
+	if len(missing) > 0 {
+		res["missing"] = missing
+		res["missing_hint"] = "Not in the Agent Hub: ask the owner for it, then seal it with credential_store_file."
+	}
+	if !unlocked {
+		if e.chat != "" {
+			res["unlock"] = "The owner must unlock the Agent Hub for this chat: credential_run asks them on their device and waits up to 55 s. Ask first (ask_user) before starting a long job."
+		} else {
+			res["unlock"] = "The owner must unlock credentials for this terminal in `covey agents` (or the Agent Hub in Covey) before credential_run works."
+		}
+	}
+	return res, nil
 }
 
 func toolCredentialRun(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {

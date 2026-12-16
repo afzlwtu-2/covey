@@ -1906,8 +1906,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'With Agent control (CDP) on in the browser menu, agents in this phone\'s Termux can '
                             'drive the same page through 127.0.0.1:9222 while you watch it in the chat. Through the '
                             'Covey MCP they also open more tabs, switch and close them, show two side by side or '
-                            'stacked, make the pane fill the terminal, and set a tab\'s viewport (browser_tabs, '
-                            'browser_layout, browser_resize). An agent in a chat on your laptop that this phone '
+                            'stacked, make the pane fill the terminal, and set a tab\'s viewport (the browser tool\'s '
+                            'tabs, layout and resize actions). An agent in a chat on your laptop that this phone '
                             'operates reaches it the same way through the operator grant.',
                       ),
                       (
@@ -1939,11 +1939,23 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Who runs it, who drives it',
-                        'session_status names the device the chat runs on, the device you operate it from (your '
-                            'phone driving a laptop chat) and the mode. ask_user puts a question with buttons on the '
+                        'session_start begins an agent\'s session in one call: the mode, the project lock, recent '
+                            'chats with their last request and reply, PROGRESS.md, memories, metered network and '
+                            'credential state. session_status names the device the chat runs on, the device you '
+                            'operate it from (your phone driving a laptop chat) and the mode. ask_user puts a question with buttons on the '
                             'operating device and in the chat; unattended, Covey answers it at once with the '
                             'recommended option. notify_user alerts, rings or vibrates any paired device that allows '
                             'it.',
+                      ),
+                      (
+                        'Waking a device for an agent',
+                        'When an agent\'s command, file or browser call finds a phone asleep, Covey wakes it once '
+                            'with the same silent push the relay uses (no sound or vibration), waits for a direct LAN '
+                            'or Tailscale link and retries. device_wake does it on request and can hold a phone awake '
+                            'for a test over ADB (screen on, Doze off), restoring the recorded settings when the '
+                            'time ends; adb_connect connects ADB over Wi-Fi. This works the same on Root, Shizuku and '
+                            'Standard phones: the push wake needs no privilege, and the keep-awake settings go '
+                            'through ADB from the laptop.',
                       ),
                       (
                         'Operator grant',
@@ -1956,7 +1968,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Signed-in browser',
-                        'When the work needs an account this device is not signed in to, browser_open with '
+                        'When the work needs an account this device is not signed in to, browser open with '
                             'accounts runs a laptop\'s browser with your logins (Signed-in browser in Chats I '
                             'operate on other devices, off by default). Chrome, Edge, Brave and Chromium profiles '
                             'are copied for the session; Firefox\'s cookies go into Covey\'s Chromium, and '
@@ -1965,7 +1977,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Dev servers on the phone',
-                        'browser_open with a localhost address of the laptop serves that port on the phone\'s '
+                        'browser open with a localhost address of the laptop serves that port on the phone\'s '
                             'localhost first (port_expose), so the built-in browser, Chrome or an installed APK '
                             'reaches http://127.0.0.1:PORT. port_forward does the reverse. Both run over Covey\'s '
                             'current link (LAN, Tailscale, WireGuard or your relay).',

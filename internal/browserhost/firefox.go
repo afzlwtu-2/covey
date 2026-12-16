@@ -473,7 +473,7 @@ func syncFirefox(ctx context.Context, state, addr, profile string) (SyncResult, 
 	if FirefoxRunning(profile) {
 		s.Pending = len(changed)
 		res.Pending = len(changed)
-		res.Note = "Firefox is open: the refreshed cookies stay in Covey's browser and are written back once Firefox is closed (browser_cookies_sync, or the next start)"
+		res.Note = "Firefox is open: the refreshed cookies stay in Covey's browser and are written back once Firefox is closed (browser action=cookies_sync, or the next start)"
 		return res, saveSync(state, s)
 	}
 	if err := writeFirefoxCookies(state, profile, changed); err != nil {

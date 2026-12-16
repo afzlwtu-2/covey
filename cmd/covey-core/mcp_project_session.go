@@ -24,16 +24,16 @@ func projectSessionTools() []mcpTool {
 	return []mcpTool{
 		{
 			Name:        "project_recent_chats",
-			Description: "Return the most recent chats (default 3) that worked on a project folder, including each chat's Covey journal path and native CLI transcript path (Claude, Codex, Qwen, Antigravity). Use this instead of scanning session files manually.",
+			Description: "The newest chats (default 3) in a project folder: status, last request and final reply (turn_open when it has none), holds_lock, transcript path, plus PROGRESS.md's pending lines. session_start includes it.",
 			Schema: schema(map[string]string{
-				"folder": "string: Absolute path of the project folder (default: this chat's working folder or cwd).",
-				"limit":  "integer: Maximum number of recent chats to return (default 3, max 20).",
+				"folder": "string: Absolute project folder (default: this chat's folder or cwd).",
+				"limit":  "integer: Chats to return (default 3, max 20).",
 			}),
 			run: toolProjectRecentChats,
 		},
 		{
 			Name:        "project_lock",
-			Description: "Inspect, claim, take over, or release the flock-guarded project session lock managed by Covey MCP (with live-owner verification and compatibility with legacy .agent-session-lock files).",
+			Description: "The project's session lock (kept by Covey outside Git; legacy .agent-session-lock files are migrated). session_start already reports it and claims a free one.",
 			Schema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -41,13 +41,13 @@ func projectSessionTools() []mcpTool {
 					"action": map[string]any{
 						"type":        "string",
 						"enum":        []string{"status", "claim", "takeover", "release"},
-						"description": "status: read current lock and live owner state; claim: acquire if free or already ours; takeover: replace only after verifying the previous owner is inactive; release: drop our own lock.",
+						"description": "status; claim (if free or ours); takeover (only an inactive owner's); release (ours).",
 					},
-					"folder":          map[string]any{"type": "string", "description": "Absolute project/worktree root (default: this chat's folder or cwd)."},
-					"task":            map[string]any{"type": "string", "description": "Short summary of the active task stored on the claim."},
-					"agent_name":      map[string]any{"type": "string", "description": "Optional agent name override when running outside a Covey chat."},
-					"chat_session_id": map[string]any{"type": "string", "description": "Optional session ID override when running outside a Covey chat."},
-					"chat_path":       map[string]any{"type": "string", "description": "Optional transcript path override when running outside a Covey chat."},
+					"folder":          map[string]any{"type": "string", "description": "Absolute project root (default: this chat's folder or cwd)."},
+					"task":            map[string]any{"type": "string", "description": "Short task summary stored on the claim."},
+					"agent_name":      map[string]any{"type": "string", "description": "Outside Covey: your agent name."},
+					"chat_session_id": map[string]any{"type": "string", "description": "Outside Covey: your session ID."},
+					"chat_path":       map[string]any{"type": "string", "description": "Outside Covey: your transcript path."},
 				},
 			},
 			run: toolProjectLock,
@@ -67,7 +67,12 @@ type recentProjectChat struct {
 	ChatPath       string `json:"chat_path"`
 	NativeChatPath string `json:"native_chat_path,omitempty"`
 	NativeID       string `json:"native_id,omitempty"`
+	HoldsLock      bool   `json:"holds_lock,omitempty"`
+	LastRequest    string `json:"last_request,omitempty"`
+	LastReply      string `json:"last_reply,omitempty"`
+	TurnOpen       bool   `json:"turn_open,omitempty"` // the last request has no reply: cut off or still running
 	updatedMs      int64
+	summaryPath    string
 }
 
 func resolveProjectFolder(ctx context.Context, e *mcpEnv, arg string) (string, error) {
@@ -129,6 +134,11 @@ func nativeTranscriptPath(provider, nativeID string) string {
 		if len(matches) > 0 {
 			return matches[len(matches)-1]
 		}
+	case provider == "qwen":
+		matches, _ := filepath.Glob(filepath.Join(home, ".qwen", "projects", "*", "chats", nativeID+".jsonl"))
+		if len(matches) > 0 {
+			return matches[0]
+		}
 	case provider == "agy":
 		p := filepath.Join(home, ".gemini", "antigravity-cli", "brain", nativeID, ".system_generated", "logs", "transcript.jsonl")
 		if _, err := os.Stat(p); err == nil {
@@ -150,7 +160,20 @@ func toolProjectRecentChats(ctx context.Context, e *mcpEnv, a map[string]any) (a
 	if limit > 20 {
 		limit = 20
 	}
+	_, lockPath, _ := projectLockPaths(e.state, folder)
+	lock, _ := readProjectLock(lockPath, folder)
+	out := map[string]any{"project": folder}
+	chats := e.recentChats(ctx, folder, limit, lock)
+	out["count"], out["chats"] = len(chats), chats
+	if pending := progressPending(folder); len(pending) > 0 {
+		out["progress_pending"] = pending
+	}
+	return out, nil
+}
 
+// recentChats lists the newest chats in folder with their last request and reply and whether
+// each holds lock.
+func (e *mcpEnv) recentChats(ctx context.Context, folder string, limit int, lock *projectLockClaim) []recentProjectChat {
 	var chats []recentProjectChat
 	seenNative := map[string]bool{}
 
@@ -171,6 +194,10 @@ func toolProjectRecentChats(ctx context.Context, e *mcpEnv, a map[string]any) (a
 			if s.NativeID != "" {
 				seenNative[s.Provider+"/"+s.NativeID] = true
 			}
+			summary := journal
+			if st, err := os.Stat(journal); err != nil || st.Size() == 0 {
+				summary = native
+			}
 			chats = append(chats, recentProjectChat{
 				ID:             s.ID,
 				Provider:       s.Provider,
@@ -184,6 +211,7 @@ func toolProjectRecentChats(ctx context.Context, e *mcpEnv, a map[string]any) (a
 				NativeChatPath: native,
 				NativeID:       s.NativeID,
 				updatedMs:      s.Updated,
+				summaryPath:    summary,
 			})
 		}
 	}
@@ -214,6 +242,7 @@ func toolProjectRecentChats(ctx context.Context, e *mcpEnv, a map[string]any) (a
 					NativeChatPath: native,
 					NativeID:       h.NativeID,
 					updatedMs:      h.Updated,
+					summaryPath:    native,
 				})
 			}
 		}
@@ -223,11 +252,53 @@ func toolProjectRecentChats(ctx context.Context, e *mcpEnv, a map[string]any) (a
 	if len(chats) > limit {
 		chats = chats[:limit]
 	}
-	return map[string]any{
-		"project": folder,
-		"count":   len(chats),
-		"chats":   chats,
-	}, nil
+	for i := range chats {
+		c := &chats[i]
+		if c.NativeChatPath == c.ChatPath {
+			c.NativeChatPath = ""
+		}
+		if lock != nil && (lock.CoveyChatID != "" && lock.CoveyChatID == c.ID ||
+			lock.ChatSessionID != "" && (lock.ChatSessionID == c.NativeID || lock.ChatSessionID == c.ID)) {
+			c.HoldsLock = true
+		}
+		if c.summaryPath == "" {
+			continue
+		}
+		if turns, err := transcriptTurns(c.summaryPath); err == nil {
+			c.LastRequest, c.LastReply, c.TurnOpen = lastExchange(turns, 300)
+		}
+	}
+	return chats
+}
+
+// progressPending returns PROGRESS.md's pending lines: those marked "Pending:" and the items
+// under a heading that names pending or next work.
+func progressPending(folder string) []string {
+	b, err := os.ReadFile(filepath.Join(folder, "PROGRESS.md"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	inPending := false
+	for _, line := range strings.Split(string(b), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "#") {
+			h := strings.ToLower(t)
+			inPending = strings.Contains(h, "pending") || strings.Contains(h, "not deployed") || strings.Contains(h, "blocked")
+			continue
+		}
+		if t == "" {
+			continue
+		}
+		if inPending && (strings.HasPrefix(t, "-") || strings.HasPrefix(t, "*") || len(t) > 0 && t[0] >= '0' && t[0] <= '9') ||
+			strings.Contains(t, "Pending:") || strings.Contains(t, "**Pending") {
+			out = append(out, clipText(t, 240))
+			if len(out) >= 12 {
+				break
+			}
+		}
+	}
+	return out
 }
 
 // --- project_lock ---
@@ -497,6 +568,10 @@ func toolProjectLock(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 	case "takeover":
 		if existing != nil && !sameLockOwner(existing, caller) && active {
 			return nil, fmt.Errorf("cannot take over project lock: current owner (%s) is still active (%s)", existing.AgentName, ownerStatus)
+		}
+		if existing != nil && !sameLockOwner(existing, caller) && ownerStatus == "unknown" {
+			// An owner Covey cannot check is ambiguous, and an ambiguous owner blocks takeover.
+			return nil, fmt.Errorf("cannot take over project lock: Covey cannot tell whether its owner (%s) is still working (the Covey agent is not reachable); ask the owner", existing.AgentName)
 		}
 		if existing != nil && !sameLockOwner(existing, caller) {
 			prev := *existing

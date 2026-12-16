@@ -31,12 +31,12 @@ import (
 var mcpProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
 const mcpInstructions = `Covey connects this device with the owner's other devices (phones, laptops). Use these tools instead of guessing:
-- session_status first: which device you run on, which device the owner operates this chat from, and the interaction mode (attended: ask and wait; unattended: decide yourself and record it).
-- ask_user / notify_user reach the owner on the operating device. browser_* drive the operating device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically.
-- port_expose makes this device's dev server reachable on another device's localhost (for an APK or Chrome there); port_forward does the reverse.
-- devices_list, files_*, run_command, dev, covey_cli cover paired devices, files, commands, Developer Mode, vaults, sync and more.
-- hub_* read and write the shared agent rules, memories and installed-tools log (Agent Hub); agent_rules returns the shared rules with a project's AGENTS.md/CLAUDE.md files.
-- project_recent_chats returns the last 3 chat paths (Covey journals + native CLI transcripts) that worked on a project folder; project_lock manages flock-guarded project session locks (status, claim, takeover, release) with live-owner verification.`
+- session_start first, once per session, with your folder and task: session and interaction mode, the project lock (claimed when free), recent chats with their last request and reply, PROGRESS.md, rules files, memories, UTC time, metered network and credential state. session_status rechecks the mode later.
+- ask_user / notify_user reach the owner on the operating device; ask_result follows up on a question still pending.
+- browser (action=open, snapshot, click…) drives a device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically. port_expose / port_forward share localhost ports between devices.
+- devices_list, device_info, files_*, run_command, dev and covey_cli cover paired devices, files, commands, Developer Mode, vaults and sync.
+- chat_summary reads an earlier chat's last turns; project_lock takes over a stale lock or releases yours; sessions_find lists non-project resume folders when the owner asks to resume one.
+- hub_*, memory_add, tool_installed_add and credential_* use the Agent Hub (shared rules, memories, guides, credentials by name).`
 
 type mcpEnv struct {
 	state string
@@ -44,7 +44,9 @@ type mcpEnv struct {
 	id    *auth.Identity
 	exe   string
 	chat  string // COVEY_CHAT_ID, empty outside a Covey chat
-	route func() (string, string)
+	// client is the MCP client's name from initialize ("claude-code", "codex-mcp-client"…).
+	client string
+	route  func() (string, string)
 
 	browsers *mcpBrowsers
 	ports    *mcpPorts
@@ -60,6 +62,7 @@ type mcpTool struct {
 	Description string         `json:"description"`
 	Schema      map[string]any `json:"inputSchema"`
 	run         func(ctx context.Context, e *mcpEnv, args map[string]any) (any, error)
+	hidden      bool // callable but not listed (renamed tools kept for a release)
 }
 
 // mcpImage is a tool result that is a picture.
@@ -78,8 +81,12 @@ type rpcMsg struct {
 func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 	tools := mcpTools()
 	byName := map[string]*mcpTool{}
+	var listed []mcpTool
 	for i := range tools {
 		byName[tools[i].Name] = &tools[i]
+		if !tools[i].hidden {
+			listed = append(listed, tools[i])
+		}
 	}
 	var wmu sync.Mutex
 	write := func(v any) {
@@ -121,6 +128,7 @@ func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 				} `json:"clientInfo"`
 			}
 			_ = json.Unmarshal(m.Params, &p)
+			e.client = p.ClientInfo.Name
 			version := mcpProtocols[0]
 			for _, v := range mcpProtocols {
 				if v == p.ProtocolVersion {
@@ -165,7 +173,7 @@ func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 		case "ping":
 			result(m.ID, map[string]any{})
 		case "tools/list":
-			result(m.ID, map[string]any{"tools": tools})
+			result(m.ID, map[string]any{"tools": listed})
 		case "tools/call":
 			var p struct {
 				Name      string         `json:"name"`

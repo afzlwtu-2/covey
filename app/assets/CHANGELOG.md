@@ -11,6 +11,10 @@ these notes after an update and when a newer release is offered.
 - A Covey server can be a cloud holder: it only stores and hands over seats, never runs agents, reads limits, warms up or refreshes tokens, so the agents' companies never see a server address on your sign-ins.
 - Filters (All, Here, Lent, Borrowed) replace the Paid/Free/Borrowed profile groups on the Agents screen. Questions from agents, warm-ups, failover, logins and protocol checks moved to ⋮ → Agent settings.
 - Fixed limit bars running past the screen edge on narrow phones when the reset time is long.
+- Agents start a session with one call: Covey MCP `session_start` returns the interaction mode, the project lock (claimed when free), recent chats with their last request and reply, PROGRESS.md, rules, memories, UTC time, metered network and credential state.
+- Agents can read earlier chats (`chat_summary` for Claude, Codex, Qwen and Antigravity), find resumable non-project tasks (`sessions_find`), check credentials before a job (`credential_check`) and check a project's toolchain and offline caches (`env_check`).
+- Agents wake a sleeping phone with Covey's silent push when a command, file or browser call finds it asleep, and `device_wake` can keep a test phone awake over ADB and restore its settings afterwards; `adb_connect` connects ADB over Wi-Fi. Device lists show the current address first and the SSH route that works.
+- The browser tools are one `browser` tool, so agents load about a quarter less tool text; `covey hub lint` checks the shared agent rules for repeats, broken paths and size.
 
 ## 0.2.55
 

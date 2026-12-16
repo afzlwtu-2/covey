@@ -71,10 +71,29 @@ func TestMCPProtocol(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	for _, want := range []string{"session_status", "ask_user", "notify_user", "browser_open", "port_expose", "hub_write", "memory_add"} {
+	for _, want := range []string{"session_start", "session_status", "ask_user", "notify_user", "browser", "port_expose", "hub_write", "memory_add", "chat_summary"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %s", want)
 		}
+	}
+	// The browser_* tools are merged into browser; their names stay callable but unlisted.
+	for name := range seen {
+		if strings.HasPrefix(name, "browser_") {
+			t.Fatalf("legacy tool %s is listed", name)
+		}
+	}
+	// (profiles reads this device's browser profiles without starting a browser.)
+	send(`{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"browser_profiles","arguments":{"device":"this"}}}`)
+	if r := recv()["result"].(map[string]any); r["isError"] == true {
+		t.Fatalf("legacy alias call: %v", r)
+	}
+	send(`{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"browser","arguments":{"action":"profiles","device":"this"}}}`)
+	if r := recv()["result"].(map[string]any); r["isError"] == true {
+		t.Fatalf("browser action call: %v", r)
+	}
+	send(`{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"browser","arguments":{"action":"fly"}}}`)
+	if r := recv()["result"].(map[string]any); r["isError"] != true {
+		t.Fatalf("unknown action accepted: %v", r)
 	}
 	send(`{"jsonrpc":"2.0","id":20,"method":"resources/list"}`)
 	res := recv()["result"].(map[string]any)["resources"].([]any)

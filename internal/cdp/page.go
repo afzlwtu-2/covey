@@ -168,7 +168,7 @@ func (l Locator) js() (string, error) {
               all.find(e => (e.innerText || e.value || '').trim().toLowerCase().includes(want));
   return hit || null; })()`, nil
 	}
-	return "", errors.New("name the element: ref (from browser_snapshot), selector or text")
+	return "", errors.New("name the element: ref (from browser action=snapshot), selector or text")
 }
 
 // center scrolls the element into view and returns its centre in CSS pixels.
@@ -188,7 +188,7 @@ func (c *Client) center(ctx context.Context, l Locator) (float64, float64, strin
 		What string
 	}
 	if json.Unmarshal(raw, &p) != nil || p == nil {
-		return 0, 0, "", errors.New("no such element on the page (take a new browser_snapshot: refs change when the page does)")
+		return 0, 0, "", errors.New("no such element on the page (take a new snapshot with browser action=snapshot: refs change when the page does)")
 	}
 	return p.X, p.Y, p.What, nil
 }
@@ -228,7 +228,7 @@ func (c *Client) Type(ctx context.Context, l Locator, text string, clear, submit
 		return err
 	}
 	if string(raw) != "true" {
-		return errors.New("no such element on the page (take a new browser_snapshot)")
+		return errors.New("no such element on the page (take a new snapshot with browser action=snapshot)")
 	}
 	if text != "" {
 		if _, err := c.Call(ctx, "Input.insertText", map[string]any{"text": text}); err != nil {
