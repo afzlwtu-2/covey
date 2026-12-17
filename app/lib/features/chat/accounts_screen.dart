@@ -1708,12 +1708,22 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     style: TextStyle(fontSize: 11, color: p.warning),
                   ),
                 const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
                   children: [
-                    for (final a in seats) _seatChip(p, a),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final a in seats)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: _seatChip(p, a),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                     if (kSigninAgentIds.contains(provider) &&
                         seats.any(
                           (a) =>
@@ -1722,6 +1732,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                               '${a['account']}'.isEmpty,
                         ))
                       ActionChip(
+                        visualDensity: VisualDensity.compact,
                         key: ValueKey(
                           'add-seat-$provider-${label.toLowerCase()}',
                         ),
@@ -1767,6 +1778,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         : 'with ${a['lent_to']}';
     return ActionChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
+      visualDensity: VisualDensity.compact,
       avatar: borrowing
           ? const SizedBox.square(
               dimension: 14,
@@ -1809,6 +1821,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       // An API key or token plan: no limits to read and nothing that can move.
       return ActionChip(
         key: ValueKey('seat-${a['provider']}-${a['account']}'),
+        visualDensity: VisualDensity.compact,
         avatar: Icon(Icons.vpn_key_outlined, size: 16, color: p.muted),
         label: const Text('API key · no seat'),
         tooltip:
@@ -1819,6 +1832,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
     return ActionChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
+      visualDensity: VisualDensity.compact,
       avatar: Icon(
         broken
             ? Icons.error_outline
