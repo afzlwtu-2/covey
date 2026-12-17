@@ -1,0 +1,23 @@
+{
+  "covey_keyboard_skin": 1,
+  "id": "aurora-ripple",
+  "name": "Aurora ripple",
+  "description": "Soft colors drift across the keys and every key press sends a ring.",
+  "colors": {
+    "key": "#0b0d14",
+    "border": "#1c2233"
+  },
+  "light": {
+    "hue": "t/8 - x*0.6 + y*0.2",
+    "saturation": 0.75,
+    "level": "max(0.35 + 0.25*wave(t/3 - x), ripple(0.8, 0.1, 1.4), clamp(1 - press/0.6, 0, 1))",
+    "border": {
+      "gradient": "none"
+    },
+    "fill": {
+      "strength": 0.18,
+      "from": "center",
+      "reach": 0.8
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:covey/core/bridge.dart';
@@ -5,6 +7,7 @@ import 'package:covey/features/appearance.dart';
 import 'package:covey/features/covey_keyboard.dart';
 import 'package:covey/features/covey_keyboard_settings.dart';
 import 'package:covey/features/keyboard_decoration.dart';
+import 'package:covey/features/keyboard_skin_store.dart';
 import 'package:covey/features/local_terminal.dart'
     show
         TerminalKeyboardConfig,
@@ -51,9 +54,35 @@ Future<void> _reveal(
   await _settle(tester);
 }
 
+/// No bundled skins: the screen tests see only the skins they import.
+class _NoAssets extends AssetBundle {
+  @override
+  Future<ByteData> load(String key) async =>
+      throw StateError('Unable to load asset: $key');
+
+  @override
+  Future<T> loadStructuredData<T>(
+    String key,
+    Future<T> Function(String value) parser,
+  ) async => parser(await loadString(key));
+}
+
 void main() {
   final service = KeyboardDecorService.instance;
-  tearDown(() => service.decor.value = const KeyboardDecor());
+  final skins = KeyboardSkinStore.instance;
+  late Directory skinDir;
+  // Screens read the skin folder: give them an empty one, never the real one.
+  setUp(() {
+    skinDir = Directory.systemTemp.createTempSync('covey-decor-skins-');
+    skins.bundleOverride = _NoAssets();
+    skins.folderOverride = skinDir;
+  });
+  tearDown(() {
+    service.decor.value = const KeyboardDecor();
+    skins.folderOverride = null;
+    skins.bundleOverride = null;
+    skinDir.deleteSync(recursive: true);
+  });
 
   test('decoration settings round-trip, clamp and default to off', () {
     expect(KeyboardDecor.decode(null).enabled, isFalse);
@@ -886,6 +915,92 @@ void main() {
     }
   });
 
+  testWidgets('a skin restyles the keys and paints its light and texture', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final sample = GlobalKey();
+    await tester.runAsync(
+      () => skins.import(r"""
+{"covey_keyboard_skin": 1, "id": "red-keys", "name": "Red keys",
+ "colors": {"key": "#ff0000", "action_key": "#ff0000", "space_key": "#ff0000", "deck": "#000000"},
+ "key_radius": 0,
+ "light": {"color": "#00ff00", "level": "1", "fill": {"strength": 0.4, "from": "bottom", "reach": 0.6}},
+ "texture": {"scope": "key", "layers": [{"paths": ["M 0 0.5 L 1 0.5"], "stroke": "#0000ff", "alpha": 1, "width": 3}]}}
+"""),
+    );
+    Future<List<int>> shot(KeyboardDecor decor) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: RepaintBoundary(
+                key: sample,
+                child: UnexpectedTextKeyboard(
+                  key: ValueKey(decor),
+                  config: const TerminalKeyboardConfig(
+                    rowHeight: 40,
+                    showKeyPopup: false,
+                  ),
+                  appearance: 'dark',
+                  amoled: AmoledStyleConfig.defaults(),
+                  layer: UnexpectedKeyboardLayer.qwerty,
+                  shift: false,
+                  capsLock: false,
+                  ctrl: false,
+                  fn: false,
+                  previewDecor: decor,
+                  onKey: (_, {isRepeat = false}) {},
+                  onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      return (await tester.runAsync(() async {
+        final box =
+            sample.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          return data.buffer.asUint8List().toList();
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    int count(List<int> px, bool Function(int r, int g, int b) test) {
+      var n = 0;
+      for (var i = 0; i + 2 < px.length; i += 4) {
+        if (test(px[i], px[i + 1], px[i + 2])) n++;
+      }
+      return n;
+    }
+
+    const plain = KeyboardDecor(enabled: true, rgbBorders: false);
+    final skinned = plain.copyWith(skin: 'red-keys');
+    final before = await shot(plain);
+    final after = await shot(skinned);
+    bool red(int r, int g, int b) => r > 200 && g < 90 && b < 60;
+    bool green(int r, int g, int b) => g > 150 && g > r + 60 && b < 120;
+    bool blue(int r, int g, int b) => b > 180 && b > r + 80 && g < 100;
+    expect(count(before, red), lessThan(50));
+    // The keys take the skin's color, its light lights the borders, its texture is drawn.
+    expect(count(after, red), greaterThan(5000));
+    expect(count(after, green), greaterThan(800));
+    expect(count(after, blue), greaterThan(800));
+  });
+
   test('wing flap mirrors around the middle and flaps up then down as in the reference video', () {
     final wing = const KeyboardDecor(enabled: true)
         .withEffect(KeyboardLightEffect.wingFlap);
@@ -1178,5 +1293,150 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('second'), findsNothing);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  test('a skin is saved by id and counts as an effect', () {
+    const d = KeyboardDecor(
+      enabled: true,
+      rgbBorders: false,
+      skin: 'spill-wings',
+    );
+    expect(d.hasSkin, isTrue);
+    expect(d.active, isTrue);
+    final back = KeyboardDecor.decode(d.encode());
+    expect(back.skin, 'spill-wings');
+    expect(back, isNot(back.copyWith(skin: 'other')));
+    expect(const KeyboardDecor().toJson(), isNot(contains('skin')));
+    expect(d.copyWith(skin: '').hasSkin, isFalse);
+    // An id that could not name a file is dropped.
+    expect(
+      KeyboardDecor.fromJson({'enabled': true, 'skin': '../x'}).skin,
+      isEmpty,
+    );
+  });
+
+  testWidgets('the decoration screen imports and chooses a skin at 360 dp', (
+    tester,
+  ) async {
+    final core = _Core();
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // A broken file in the folder is listed with its reason.
+    File('${skinDir.path}/broken.json').writeAsStringSync('{ "id": ');
+    await tester.runAsync(skins.refresh);
+    await tester.pumpWidget(
+      MaterialApp(home: KeyboardDecorationScreen(core: core)),
+    );
+    await tester.pump();
+
+    /// Lets file reads and writes finish (each step needs real time) until [done].
+    Future<void> io(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    final row = find.byKey(const ValueKey('decor-skin'));
+    expect(row, findsOneWidget);
+    expect(find.text('Skin: none'), findsOneWidget);
+    expect(
+      find.text('Import a keyboard look from a file or text'),
+      findsOneWidget,
+    );
+
+    await tester.tap(row);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('decor-skin-list')), findsOneWidget);
+    expect(find.byKey(const ValueKey('decor-skin-none')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('decor-skin-problem-broken.json')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('broken.json: This is not valid JSON'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('decor-skin-import')));
+    await _settle(tester);
+
+    // Invalid JSON: the reason shows in the dialog, which stays open.
+    final field = find.byKey(const ValueKey('decor-skin-import-text'));
+    await tester.enterText(field, '{ "covey_keyboard_skin": 1, ');
+    final error = find.byKey(const ValueKey('decor-skin-import-error'));
+    await tester.tap(find.byKey(const ValueKey('decor-skin-import-apply')));
+    await io(() => error.evaluate().isNotEmpty);
+    expect(error, findsOneWidget);
+    expect(tester.widget<Text>(error).data, contains('not valid JSON'));
+    expect(find.byType(SnackBar), findsNothing);
+
+    // The example from the guide imports, is chosen and turns decorations on.
+    final guide = File('assets/keyboard_skins/GUIDE.md').readAsStringSync();
+    final start = guide.indexOf('```json\n') + '```json\n'.length;
+    final example = guide.substring(start, guide.indexOf('```', start));
+    expect(jsonDecode(example), isA<Map<String, dynamic>>());
+    await tester.enterText(field, example);
+    await tester.pump();
+    expect(error, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('decor-skin-import-apply')));
+    await io(() => field.evaluate().isEmpty);
+    expect(field, findsNothing);
+    expect(File('${skinDir.path}/spill-wings.json').existsSync(), isTrue);
+    expect(service.decor.value.skin, 'spill-wings');
+    expect(service.decor.value.enabled, isTrue);
+    expect(find.text('Skin: Spill wings'), findsOneWidget);
+    expect(keyboardDecorSummary(service.decor.value), 'Spill wings skin');
+
+    // The skin's light and texture replace the chosen ones, so those rows say so.
+    final effect = find.byKey(const ValueKey('decor-effect'));
+    expect(tester.widget<ListTile>(effect).enabled, isFalse);
+    expect(
+      find.descendant(of: effect, matching: find.text('Set by the skin')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('decor-direction')), findsNothing);
+    final texture = find.byKey(const ValueKey('decor-texture'));
+    final list = find.byKey(const ValueKey('decor-list'));
+    await _reveal(tester, texture, list, 200);
+    expect(tester.widget<ListTile>(texture).enabled, isFalse);
+    expect(
+      find.descendant(of: texture, matching: find.text('Set by the skin')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      KeyboardDecor.decode(core.settings['keyboard_decoration'] as String?)
+          .skin,
+      'spill-wings',
+    );
+
+    // The sheet lists the imported skin with a delete button; None turns the skin off.
+    await _reveal(tester, row, list, -200);
+    await tester.tap(row);
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    // Deleting says which file goes; Cancel keeps it.
+    await tester.tap(
+      find.byKey(const ValueKey('decor-skin-delete-spill-wings')),
+    );
+    await _settle(tester);
+    expect(
+      find.textContaining('${skinDir.path}/spill-wings.json'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await _settle(tester);
+    expect(File('${skinDir.path}/spill-wings.json').existsSync(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('decor-skin-none')));
+    await _settle(tester);
+    expect(service.decor.value.skin, isEmpty);
+    expect(find.text('Skin: none'), findsOneWidget);
+    expect(tester.widget<ListTile>(effect).enabled, isTrue);
   });
 }

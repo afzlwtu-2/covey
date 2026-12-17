@@ -60,6 +60,7 @@ class _TerminalVisualPalette {
     required this.lockedLabelColor,
     required this.subLabelColor,
     required this.spaceLabelColor,
+    this.keyRadius = 5,
   });
 
   final TerminalTheme terminalTheme;
@@ -83,7 +84,56 @@ class _TerminalVisualPalette {
   final Color subLabelColor;
   final Color spaceLabelColor;
 
+  /// Corner radius of the keys in dp.
+  final double keyRadius;
+
+  /// This palette with a keyboard skin's colors, border width and corner radius.
+  _TerminalVisualPalette restyled(KeyboardSkinStyle? skin) {
+    if (skin == null) return this;
+    final c = skin.colors;
+    return _TerminalVisualPalette(
+      terminalTheme: terminalTheme,
+      backgroundOpacity: backgroundOpacity,
+      terminalCardColor: terminalCardColor,
+      terminalCardBorder: terminalCardBorder,
+      terminalCardMargin: terminalCardMargin,
+      terminalCardRadius: terminalCardRadius,
+      deckColor: c['deck'] ?? deckColor,
+      keyColor: c['key'] ?? keyColor,
+      actionKeyColor: c['action_key'] ?? actionKeyColor,
+      spaceBarColor: c['space_key'] ?? spaceBarColor,
+      activeKeyColor: c['active_key'] ?? activeKeyColor,
+      pressedKeyColor: c['pressed_key'] ?? pressedKeyColor,
+      borderColor: c['border'] ?? borderColor,
+      activeBorderColor: c['active_border'] ?? activeBorderColor,
+      borderWidth: skin.borderWidth ?? borderWidth,
+      labelColor: c['label'] ?? labelColor,
+      activeLabelColor: c['active_label'] ?? activeLabelColor,
+      lockedLabelColor: c['locked_label'] ?? lockedLabelColor,
+      subLabelColor: c['sub_label'] ?? subLabelColor,
+      spaceLabelColor: c['space_label'] ?? spaceLabelColor,
+      keyRadius: skin.keyRadius ?? keyRadius,
+    );
+  }
+
+  /// The palette for [appearance], restyled by the keyboard skin that applies to the
+  /// terminal keyboard ([terminal]) or the text-box keyboard, if any.
   static _TerminalVisualPalette resolve(
+    BuildContext context,
+    String appearance,
+    AmoledStyleConfig amoled, {
+    bool terminal = false,
+    KeyboardDecor? preview,
+  }) => _resolveBase(context, appearance, amoled).restyled(
+    keyboardSkinStyle(
+      context,
+      appearance: appearance,
+      preview: preview,
+      terminal: terminal,
+    ),
+  );
+
+  static _TerminalVisualPalette _resolveBase(
     BuildContext context,
     String appearance,
     AmoledStyleConfig amoled,
@@ -3178,8 +3228,12 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   @override
   Widget build(BuildContext context) =>
-      // Has its own key and touch feedback settings.
-      CircuitHapticsOptOut(child: _buildScreen(context));
+      // Has its own key and touch feedback settings; restyles when the keyboard skin changes.
+      ListenableBuilder(
+        listenable: keyboardSkinChanges,
+        builder: (context, _) =>
+            CircuitHapticsOptOut(child: _buildScreen(context)),
+      );
 
   Widget _buildScreen(BuildContext context) {
     if (_workspace.sessions.isEmpty) {
@@ -3190,6 +3244,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       widget.appearance,
       widget.amoledConfig ??
           AmoledStyleConfig.defaults(red: widget.appearance == 'amoled-red'),
+      terminal: true,
     );
     final current = _currentSession;
     final browser = _workspace.browser;
@@ -3584,11 +3639,17 @@ class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: keyboardSkinChanges,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final palette = _TerminalVisualPalette.resolve(
       context,
       widget.appearance,
       widget.amoled,
+      preview: widget.previewDecor,
     );
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
     // Chats have no strip above their content, so the band shows only below the keys.
@@ -4131,6 +4192,7 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
                               center: centers[keyIndex],
                               path: paths[keyIndex],
                               span: spans[keyIndex],
+                              count: centers.length,
                               index: keyIndex++,
                               shift: shift || capsLock,
                               capsLock: capsLock,
@@ -4184,6 +4246,7 @@ class _UnexpectedKeyCap extends StatefulWidget {
     required this.center,
     this.path,
     this.span,
+    this.count = 0,
     required this.index,
     required this.shift,
     required this.capsLock,
@@ -4201,6 +4264,9 @@ class _UnexpectedKeyCap extends StatefulWidget {
   final Offset center;
   final double? path;
   final Size? span;
+
+  /// How many keys the keyboard has (keyboard skins use it).
+  final int count;
   final int index;
   final bool shift;
   final bool capsLock;
@@ -4778,6 +4844,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                       trailPoints: List<Offset>.of(_trailPoints),
                       accentColor: p.activeKeyColor,
                       pressedColor: p.pressedKeyColor,
+                      radius: p.keyRadius,
                     )
                   : null,
               child: KeyBorderDecoration(
@@ -4785,13 +4852,14 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                 center: widget.center,
                 path: widget.path,
                 span: widget.span,
-                radius: 5,
+                count: widget.count,
+                radius: p.keyRadius,
                 borderColor: borderColor,
                 borderWidth: keyBorderWidth,
                 child: Container(
                   decoration: BoxDecoration(
                     color: bgColor,
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(p.keyRadius),
                     border: Border.all(
                       color: suppressBaseBorder
                           ? Colors.transparent
@@ -4857,6 +4925,7 @@ class _TouchFxPainter extends CustomPainter {
     required this.trailPoints,
     required this.accentColor,
     required this.pressedColor,
+    this.radius = 5,
   });
 
   final double strength;
@@ -4867,13 +4936,14 @@ class _TouchFxPainter extends CustomPainter {
   final List<Offset> trailPoints;
   final Color accentColor;
   final Color pressedColor;
+  final double radius;
 
   bool get _isRotating => angularTravel.abs() > 1.05 && firstAngle != null;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(5));
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
     canvas.save();
     canvas.clipRRect(rrect);
 
@@ -4969,7 +5039,8 @@ class _TouchFxPainter extends CustomPainter {
       oldDelegate.swiped != swiped ||
       oldDelegate.panDelta != panDelta ||
       oldDelegate.angularTravel != angularTravel ||
-      oldDelegate.trailPoints.length != trailPoints.length;
+      oldDelegate.trailPoints.length != trailPoints.length ||
+      oldDelegate.radius != radius;
 }
 
 // 1:1 port of termux-launcher's KeyPopupOverlayView.java + KeyPopupGeometry.java

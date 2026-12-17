@@ -68,6 +68,7 @@ flutter:
     - assets/CHANGELOG.md
     - assets/bin/
     - assets/fonts/
+    - assets/keyboard_skins/
   fonts:
     # Terminal font, the laptop's Alacritty font (SIL Open Font License; JetBrainsMono-OFL.txt).
     - family: JetBrainsMono Nerd Font

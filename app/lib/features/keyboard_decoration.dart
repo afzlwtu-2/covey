@@ -1,15 +1,21 @@
 // Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web, broken-glass and spill key textures), the terminal window border, the agent chat composer, and text boxes across every screen on one shared clock.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 import 'dart:ui' show ClipOp, lerpDouble;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 import 'appearance.dart';
 import 'covey_keyboard.dart' show CoveyKeyboardService;
+import 'keyboard_skin.dart';
+import 'keyboard_skin_store.dart';
 import 'local_terminal.dart'
     show
         TerminalKeyboardConfig,
@@ -198,6 +204,7 @@ class KeyboardDecor {
     this.terminal = true,
     this.window = true,
     this.chat = true,
+    this.skin = '',
   });
 
   /// Master decorations switch. Off by default.
@@ -251,6 +258,11 @@ class KeyboardDecor {
   /// Also light the agent chat's composer, Send button and text boxes on every screen.
   final bool chat;
 
+  /// The id of the keyboard skin in use (Keyboard decoration → Skin), or empty for none.
+  final String skin;
+
+  bool get hasSkin => skin.isNotEmpty;
+
   static const minSpeed = 0.25, maxSpeed = 3.0;
   static const minBrightness = 0.1, maxBrightness = 1.0;
   static const minGlow = 1.0, maxGlow = 6.0;
@@ -261,9 +273,21 @@ class KeyboardDecor {
       breathing ||
       shine ||
       pattern != KeyboardLightPattern.none ||
-      texture != KeyboardKeyTexture.none;
+      texture != KeyboardKeyTexture.none ||
+      hasSkin;
   bool get needsAnimation =>
-      rgbBorders || breathing || shine || pattern != KeyboardLightPattern.none;
+      rgbBorders ||
+      breathing ||
+      shine ||
+      pattern != KeyboardLightPattern.none ||
+      skinLight != null;
+
+  /// The chosen imported skin, once the skin folder has been read; null when none or missing.
+  KeyboardSkin? get skinData =>
+      hasSkin ? KeyboardSkinStore.instance.skins.value[skin] : null;
+
+  /// The chosen skin's light, which replaces the effect.
+  SkinLight? get skinLight => skinData?.light;
   bool get active => enabled && anyEffect;
 
   /// The effect shown: a pattern first, then breathing, rainbow, shine and steady, as the
@@ -314,8 +338,9 @@ class KeyboardDecor {
       copyWith(rgbDirection: d, shineDirection: d, patternDirection: d);
 
   /// The light replaces the plain border (static color, RGB, breathing or a filling pattern).
-  bool get replacesBase =>
-      staticBorder || breathing || rgbBorders || pattern.fills;
+  bool get replacesBase => skinLight != null
+      ? skinLight!.border
+      : staticBorder || breathing || rgbBorders || pattern.fills;
 
   /// What text boxes and the composer keep while Covey's keyboard is not on screen: only the
   /// steady static color, never an animation.
@@ -324,6 +349,7 @@ class KeyboardDecor {
     breathing: false,
     shine: false,
     pattern: KeyboardLightPattern.none,
+    skin: '',
   );
 
   /// Whether the effects show on one keyboard.
@@ -350,6 +376,7 @@ class KeyboardDecor {
     bool? terminal,
     bool? window,
     bool? chat,
+    String? skin,
   }) => KeyboardDecor(
     enabled: enabled ?? this.enabled,
     staticBorder: staticBorder ?? this.staticBorder,
@@ -370,6 +397,7 @@ class KeyboardDecor {
     terminal: terminal ?? this.terminal,
     window: window ?? this.window,
     chat: chat ?? this.chat,
+    skin: skin ?? this.skin,
   );
 
   Map<String, dynamic> toJson() => {
@@ -393,6 +421,7 @@ class KeyboardDecor {
     'terminal': terminal,
     'window': window,
     'chat': chat,
+    if (skin.isNotEmpty) 'skin': skin,
   };
 
   factory KeyboardDecor.fromJson(Map<String, dynamic> map) {
@@ -458,6 +487,11 @@ class KeyboardDecor {
       terminal: flag('terminal', base.terminal),
       window: flag('window', base.window),
       chat: flag('chat', base.chat),
+      skin:
+          map['skin'] is String &&
+              KeyboardSkin.idPattern.hasMatch(map['skin'] as String)
+          ? map['skin'] as String
+          : base.skin,
     );
     // One effect at a time: saved settings name it; older ones keep the effect that showed
     // most, and a breathing color of their own becomes the light color.
@@ -510,6 +544,10 @@ class KeyboardDecorService {
   final decor = ValueNotifier<KeyboardDecor>(const KeyboardDecor());
 
   Future<void> load(CoreBridge core) async {
+    // Skins first, so a keyboard that follows the saved decoration finds its skin.
+    try {
+      await KeyboardSkinStore.instance.refresh();
+    } catch (_) {}
     try {
       final settings = await core.appSettings();
       decor.value = KeyboardDecor.decode(
@@ -578,6 +616,63 @@ Color _decorAccent(ThemeData theme, String? appearance) {
   return appearance != null && isAmoledTheme(appearance)
       ? scheme.tertiary
       : scheme.primary;
+}
+
+/// The light color the owner picked, or the theme accent.
+Color _userColor(KeyboardDecor decor, Color accent) =>
+    decor.staticColor == 0 ? accent : Color(decor.staticColor);
+
+/// A keyboard skin's palette changes, resolved to colors.
+class KeyboardSkinStyle {
+  const KeyboardSkinStyle({
+    required this.colors,
+    this.borderWidth,
+    this.keyRadius,
+  });
+
+  /// Palette key (`key`, `border`, `label`, … as in the skin format) → color.
+  final Map<String, Color> colors;
+  final double? borderWidth;
+  final double? keyRadius;
+}
+
+/// Changes when the decoration or the skins change, so keyboards restyle.
+final Listenable keyboardSkinChanges = Listenable.merge([
+  KeyboardDecorService.instance.decor,
+  KeyboardSkinStore.instance.skins,
+]);
+
+/// The palette changes of the skin that applies to the terminal keyboard ([terminal]) or the
+/// text-box keyboard, from [preview] (the settings preview) or the saved decoration; null
+/// when decorations are off there or no skin is chosen.
+KeyboardSkinStyle? keyboardSkinStyle(
+  BuildContext context, {
+  required String appearance,
+  KeyboardDecor? preview,
+  required bool terminal,
+}) {
+  final decor = preview ?? KeyboardDecorService.instance.decor.value;
+  if (!decor.enabled ||
+      (preview == null && !decor.on(terminalKeyboard: terminal))) {
+    return null;
+  }
+  final skin = decor.skinData;
+  if (skin == null) return null;
+  if (skin.colors.isEmpty &&
+      skin.borderWidth == null &&
+      skin.keyRadius == null) {
+    return null;
+  }
+  final accent = _decorAccent(Theme.of(context), appearance);
+  final user = _userColor(decor, accent);
+  return KeyboardSkinStyle(
+    colors: {
+      for (final e in skin.colors.entries)
+        e.key: e.value.resolve(accent: accent, user: user),
+    },
+    borderWidth: skin.borderWidth,
+    keyRadius: skin.keyRadius,
+  );
 }
 
 class _DecorData extends InheritedWidget {
@@ -779,9 +874,13 @@ class KeyBorderDecoration extends StatelessWidget {
     this.borderWidth = 1.0,
     this.path,
     this.span,
+    this.count = 0,
   });
 
   final int index;
+
+  /// How many keys the keyboard has.
+  final int count;
   final Offset center;
   final double radius;
   final Widget child;
@@ -813,6 +912,7 @@ class KeyBorderDecoration extends StatelessWidget {
               radius: radius,
               path: path,
               span: span,
+              count: count,
             ),
       child: child,
     );
@@ -1316,8 +1416,11 @@ void _paintDecorBorder({
   required Offset center,
   required BorderRadius borderRadius,
   Rect? gapClipRect,
+  ({Color color, double level})? skinLit,
 }) {
   if (rect.isEmpty) return;
+  final skinLight = decor.skinLight;
+  if (skinLight != null && !skinLight.border) return;
   final width = math.min(borderWidth, rect.shortestSide / 2);
   final half = width / 2;
   final border = RRect.fromRectAndCorners(
@@ -1346,6 +1449,37 @@ void _paintDecorBorder({
   final paint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = width;
+  if (skinLight != null) {
+    final lit =
+        skinLit ??
+        _evaluateSkinLight(
+          skinLight,
+          decor: decor,
+          accent: accent,
+          t: t,
+          center: center,
+          index: index,
+          presses: presses,
+        );
+    final alpha = (lit.level * decor.brightness).clamp(0.0, 1.0);
+    if (alpha > 0.004) {
+      paint.color = lit.color.withValues(alpha: alpha);
+      if (skinLight.gradient != 'none') {
+        final bottom = skinLight.gradient == 'bottom';
+        paint.shader = LinearGradient(
+          begin: bottom ? Alignment.topCenter : Alignment.bottomCenter,
+          end: bottom ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: [
+            lit.color.withValues(alpha: alpha * 0.45),
+            lit.color.withValues(alpha: alpha),
+          ],
+        ).createShader(rect);
+      }
+      canvas.drawRRect(border, paint);
+    }
+    if (gapClipRect != null) canvas.restore();
+    return;
+  }
   if (decor.staticBorder) {
     final base = decor.staticColor == 0 ? accent : Color(decor.staticColor);
     paint
@@ -1658,6 +1792,7 @@ class _KeyBorderPainter extends CustomPainter {
     required this.radius,
     this.path,
     this.span,
+    this.count = 0,
   }) : super(repaint: clock);
 
   final _DecorClock clock;
@@ -1671,28 +1806,90 @@ class _KeyBorderPainter extends CustomPainter {
   final double? path;
   final Size? span;
 
+  /// How many keys the keyboard has (skin expressions' `n`).
+  final int count;
+
   @override
   void paint(Canvas canvas, Size size) {
     final span = this.span;
     final isKey = span != null;
-    final backlit = isKey && decor.pattern == KeyboardLightPattern.wingFlap;
-    final textured = isKey && decor.texture != KeyboardKeyTexture.none;
+    final skin = decor.skinData;
+    final skinLight = skin?.light;
+    final skinTexture = isKey ? skin?.texture : null;
+    // A skin's light and texture replace the chosen effect and texture; what it leaves out
+    // keeps the owner's own.
+    final backlit =
+        isKey &&
+        (skinLight != null
+            ? skinLight.fill != null
+            : decor.pattern == KeyboardLightPattern.wingFlap);
+    final textured =
+        isKey &&
+        skinTexture == null &&
+        decor.texture != KeyboardKeyTexture.none;
     final spill = textured && decor.texture == KeyboardKeyTexture.spill;
-    if (backlit || spill) {
-      final light = _keyLight(
+    ({Color color, double level})? lit;
+    if (skinLight != null) {
+      lit = _evaluateSkinLight(
+        skinLight,
         decor: decor,
         accent: accent,
         t: clock.seconds,
         center: center,
         index: index,
-        path: path,
+        count: count,
+        span: span,
         presses: clock.presses,
       );
+    }
+    if (backlit || spill || skinTexture != null) {
+      final light =
+          lit ??
+          (skinTexture != null &&
+                  decor.pattern == KeyboardLightPattern.none &&
+                  !decor.rgbBorders &&
+                  !decor.breathing &&
+                  !decor.staticBorder &&
+                  !decor.shine
+              ? (color: _userColor(decor, accent), level: 0.0)
+              : _keyLight(
+                  decor: decor,
+                  accent: accent,
+                  t: clock.seconds,
+                  center: center,
+                  index: index,
+                  path: path,
+                  presses: clock.presses,
+                ));
       if (backlit) {
-        _paintBacklight(canvas, size, light, decor.brightness, radius);
+        final fill = skinLight?.fill;
+        _paintBacklight(
+          canvas,
+          size,
+          light,
+          decor.brightness,
+          radius,
+          strength: fill?.strength ?? 0.3,
+          from: fill?.from ?? 'bottom',
+          reach: fill?.reach ?? 0.65,
+        );
       }
       if (spill) {
         _paintSpill(canvas, size, light, decor.brightness, center, radius);
+      }
+      if (skinTexture != null) {
+        skinTexture.paint(
+          canvas,
+          size,
+          center: center,
+          span: span!,
+          radius: radius,
+          random: _keyRandom(center),
+          light: light,
+          brightness: decor.brightness,
+          accent: accent,
+          user: _userColor(decor, accent),
+        );
       }
     }
     if (textured && !spill) {
@@ -1719,6 +1916,7 @@ class _KeyBorderPainter extends CustomPainter {
       index: index,
       center: center,
       borderRadius: BorderRadius.circular(radius),
+      skinLit: lit,
     );
   }
 
@@ -1733,6 +1931,8 @@ class _KeyBorderPainter extends CustomPainter {
       old.radius != radius ||
       old.path != path ||
       old.span != span ||
+      old.count != count ||
+      !identical(old.decor.skinData, decor.skinData) ||
       old.clock != clock;
 }
 
@@ -1780,29 +1980,82 @@ void _paintBacklight(
   Size size,
   ({Color color, double level}) light,
   double brightness,
-  double radius,
-) {
+  double radius, {
+  double strength = 0.3,
+  String from = 'bottom',
+  double reach = 0.65,
+}) {
   if (size.isEmpty || light.level <= 0.004) return;
-  final a = (light.level * brightness).clamp(0.0, 1.0);
+  final a = (light.level * brightness).clamp(0.0, 1.0) * strength;
   final c = light.color;
   final rect = Offset.zero & size;
+  final colors = [
+    c.withValues(alpha: a),
+    c.withValues(alpha: a * 0.27),
+    c.withValues(alpha: 0),
+  ];
+  final stops = [0.0, reach * 0.46, reach];
   canvas.save();
   canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
   canvas.drawRect(
     rect,
     Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.topCenter,
-        colors: [
-          c.withValues(alpha: 0.30 * a),
-          c.withValues(alpha: 0.08 * a),
-          c.withValues(alpha: 0),
-        ],
-        stops: const [0, 0.3, 0.65],
-      ).createShader(rect),
+      ..shader = from == 'center'
+          ? RadialGradient(
+              radius: 0.75,
+              colors: colors,
+              stops: stops,
+            ).createShader(rect)
+          : LinearGradient(
+              begin: from == 'top'
+                  ? Alignment.topCenter
+                  : Alignment.bottomCenter,
+              end: from == 'top' ? Alignment.bottomCenter : Alignment.topCenter,
+              colors: colors,
+              stops: stops,
+            ).createShader(rect),
   );
   canvas.restore();
+}
+
+/// Inputs reused for every skin expression evaluation (painting is single-threaded).
+final _skinContext = SkinKeyContext();
+
+/// A repeatable 0–1 number for the key at [center].
+double _keyRandom(Offset center) =>
+    _hash(center.dx * 97.1 + center.dy * 13.7 + 0.5);
+
+/// The light of a skin on the key or border at [center] now.
+({Color color, double level}) _evaluateSkinLight(
+  SkinLight light, {
+  required KeyboardDecor decor,
+  required Color accent,
+  required double t,
+  required Offset center,
+  required int index,
+  int count = 0,
+  Size? span,
+  required List<({Offset center, double at})> presses,
+}) {
+  var press = 1000.0;
+  for (final p in presses) {
+    if ((p.center - center).distanceSquared > 1e-6) continue;
+    final age = t - p.at;
+    if (age >= 0 && age < press) press = age;
+  }
+  final c = _skinContext
+    ..t = t
+    ..x = center.dx
+    ..y = center.dy
+    ..w = span?.width ?? 0
+    ..h = span?.height ?? 0
+    ..i = index.toDouble()
+    ..n = count.toDouble()
+    ..r = _keyRandom(center)
+    ..key = span != null ? 1 : 0
+    ..press = press
+    ..presses = presses;
+  return light.evaluate(c, accent: accent, user: _userColor(decor, accent));
 }
 
 /// The Spill texture on one key: the edge of a liquid layer waving across the cap, with drips
@@ -2028,9 +2281,16 @@ Path _brokenGlass(Size board) {
 /// Short summary for the Settings row.
 String keyboardDecorSummary(KeyboardDecor d) {
   if (!d.enabled) return 'Off';
+  final skin = d.hasSkin
+      ? KeyboardSkinStore.instance.skins.value[d.skin]
+      : null;
+  // A skin's own light and texture replace the chosen ones, so those are not named.
   final parts = [
-    if (d.effect != KeyboardLightEffect.none) d.effect.label.toLowerCase(),
-    if (d.texture != KeyboardKeyTexture.none) d.texture.label.toLowerCase(),
+    if (d.hasSkin) '${skin?.name ?? d.skin} skin',
+    if (skin?.light == null && d.effect != KeyboardLightEffect.none)
+      d.effect.label.toLowerCase(),
+    if (skin?.texture == null && d.texture != KeyboardKeyTexture.none)
+      d.texture.label.toLowerCase(),
   ];
   if (parts.isEmpty) return 'On, no effect chosen';
   final s = parts.join(', ');
@@ -2111,9 +2371,23 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
   final _service = KeyboardDecorService.instance;
   late KeyboardDecor d = _service.decor.value;
   Timer? _saveTimer;
+  final _skinStore = KeyboardSkinStore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    // Cached skins show at once; files added to the skin folder appear when the read ends.
+    _skinStore.skins.addListener(_skinsChanged);
+    unawaited(_skinStore.refresh());
+  }
+
+  void _skinsChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _skinStore.skins.removeListener(_skinsChanged);
     // Leaving the screen saves a change that was still waiting for its slider to settle.
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();
@@ -2527,10 +2801,220 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     if (picked != null && mounted) _set(d.copyWith(texture: picked));
   }
 
+  /// Uses [skin] (null: none) and turns decorations on; a newly chosen skin brings its own
+  /// default speed and brightness.
+  void _useSkin(KeyboardSkin? skin) {
+    if (skin == null) {
+      _set(d.copyWith(skin: ''));
+      return;
+    }
+    final fresh = d.skin != skin.id;
+    _set(
+      d.copyWith(
+        skin: skin.id,
+        enabled: true,
+        speed: fresh && skin.speed != null
+            ? skin.speed!.clamp(KeyboardDecor.minSpeed, KeyboardDecor.maxSpeed)
+            : null,
+        brightness: fresh && skin.brightness != null
+            ? skin.brightness!.clamp(
+                KeyboardDecor.minBrightness,
+                KeyboardDecor.maxBrightness,
+              )
+            : null,
+      ),
+    );
+  }
+
+  /// None, every skin, problems with files in the skin folder, Import and the agent guide.
+  Future<void> _pickSkin() async {
+    unawaited(_skinStore.refresh());
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
+          ),
+          child: ValueListenableBuilder<Map<String, KeyboardSkin>>(
+            valueListenable: _skinStore.skins,
+            builder: (ctx, skins, _) {
+              final scheme = Theme.of(ctx).colorScheme;
+              final sorted = skins.values.toList()
+                ..sort(
+                  (a, b) =>
+                      a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                );
+              final problems = _skinStore.problems.entries.toList();
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: RadioGroup<String>(
+                      groupValue: skins.containsKey(d.skin) ? d.skin : '',
+                      onChanged: (value) => Navigator.pop(ctx, 'use:$value'),
+                      child: ListView(
+                        key: const ValueKey('decor-skin-list'),
+                        shrinkWrap: true,
+                        children: [
+                          const RadioListTile<String>(
+                            key: ValueKey('decor-skin-none'),
+                            value: '',
+                            title: Text('None'),
+                            subtitle: Text(
+                              'The effect and texture chosen below',
+                            ),
+                          ),
+                          for (final skin in sorted)
+                            RadioListTile<String>(
+                              key: ValueKey('decor-skin-${skin.id}'),
+                              value: skin.id,
+                              title: Text(
+                                skin.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: skin.description.isEmpty
+                                  ? null
+                                  : Text(skin.description),
+                              secondary: _skinStore.isBundled(skin.id)
+                                  ? null
+                                  : IconButton(
+                                      key: ValueKey(
+                                        'decor-skin-delete-${skin.id}',
+                                      ),
+                                      tooltip: 'Delete',
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: () => _deleteSkin(ctx, skin),
+                                    ),
+                            ),
+                          for (final problem in problems)
+                            Padding(
+                              key: ValueKey(
+                                'decor-skin-problem-${problem.key}',
+                              ),
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                              child: Text(
+                                '${problem.key}: ${problem.value}',
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(color: scheme.error),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const ValueKey('decor-skin-import'),
+                    leading: const Icon(Icons.file_open_outlined),
+                    title: const Text('Import…'),
+                    subtitle: const Text('Paste a skin or choose its file'),
+                    onTap: () => Navigator.pop(ctx, 'import'),
+                  ),
+                  ListTile(
+                    key: const ValueKey('decor-skin-guide'),
+                    leading: const Icon(Icons.copy_outlined),
+                    title: const Text('Copy guide for an AI agent'),
+                    subtitle: const Text(
+                      'The skin format, to have one written',
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'guide'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action.startsWith('use:')) {
+      final id = action.substring(4);
+      _useSkin(id.isEmpty ? null : _skinStore.skins.value[id]);
+    } else if (action == 'import') {
+      await _importSkin();
+    } else if (action == 'guide') {
+      await _copyGuide();
+    }
+  }
+
+  /// Deletes a skin file from the folder after saying which file goes.
+  Future<void> _deleteSkin(BuildContext sheet, KeyboardSkin skin) async {
+    final path = _skinStore.fileOf(skin.id);
+    if (path == null) return;
+    final ok = await showDialog<bool>(
+      context: sheet,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${skin.name}?'),
+        content: Text(
+          'This deletes the file $path. '
+          '${_skinStore.hasBundled(skin.id) ? 'The bundled ${skin.name} comes back.' : 'Import it again to get it back.'}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('decor-skin-delete-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _skinStore.delete(skin.id);
+      if (mounted &&
+          d.skin == skin.id &&
+          !_skinStore.skins.value.containsKey(skin.id)) {
+        _useSkin(null);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text('Could not delete ${skin.name}: $e'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _copyGuide() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    String message;
+    try {
+      await Clipboard.setData(ClipboardData(text: await _skinStore.guide()));
+      message = 'Guide copied';
+    } catch (_) {
+      message = 'Could not copy the guide';
+    }
+    messenger?.showSnackBar(
+      SnackBar(duration: const Duration(seconds: 3), content: Text(message)),
+    );
+  }
+
+  Future<void> _importSkin() async {
+    final skin = await showDialog<KeyboardSkin>(
+      context: context,
+      builder: (ctx) => _SkinImportDialog(core: widget.core),
+    );
+    if (skin != null && mounted) _useSkin(skin);
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = d.enabled;
     final previewDecor = d.copyWith(covey: true);
+    final skin = d.hasSkin ? _skinStore.skins.value[d.skin] : null;
+    final skinLight = skin?.light != null;
+    final skinTexture = skin?.texture != null;
     final scheme = Theme.of(context).colorScheme;
     final effect = d.effect;
     return Scaffold(
@@ -2637,19 +3121,41 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
           ),
           _header('Effect'),
           ListTile(
+            key: const ValueKey('decor-skin'),
+            leading: const Icon(Icons.palette_outlined),
+            title: Text(
+              !d.hasSkin ? 'Skin: none' : 'Skin: ${skin?.name ?? d.skin}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              !d.hasSkin
+                  ? 'Import a keyboard look from a file or text'
+                  : skin == null
+                  ? 'Not found in the skin folder. Choose another or import it again'
+                  : skin.description.isEmpty
+                  ? 'Keyboard skin'
+                  : skin.description,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _pickSkin,
+          ),
+          ListTile(
             key: const ValueKey('decor-effect'),
             leading: const Icon(Icons.blur_on),
             title: Text(effect.label),
             subtitle: Text(
-              effect.reactsToKeys && on
+              skinLight
+                  ? 'Set by the skin'
+                  : effect.reactsToKeys && on
                   ? '${effect.description}. Tap the preview to try it'
                   : effect.description,
             ),
             trailing: const Icon(Icons.chevron_right),
-            enabled: on,
+            enabled: on && !skinLight,
             onTap: _pickEffect,
           ),
-          if (effect.usesDirection)
+          if (effect.usesDirection && !skinLight)
             _direction(
               'direction',
               'Direction',
@@ -2665,15 +3171,17 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
                   : 'Key texture: ${d.texture.label}',
             ),
             subtitle: Text(
-              d.texture == KeyboardKeyTexture.none
+              skinTexture
+                  ? 'Set by the skin'
+                  : d.texture == KeyboardKeyTexture.none
                   ? 'Spider web, broken glass or spill drips on the keycaps'
                   : d.texture.description,
             ),
             trailing: const Icon(Icons.chevron_right),
-            enabled: on,
+            enabled: on && !skinTexture,
             onTap: _pickTexture,
           ),
-          if (effect.usesColor) ...[
+          if (skinLight ? _skinUsesUserColor(skin!) : effect.usesColor) ...[
             _header('Light color'),
             _staticColorPicker(context, on),
           ],
@@ -2686,7 +3194,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             min: KeyboardDecor.minSpeed,
             max: KeyboardDecor.maxSpeed,
             divisions: 11,
-            enabled: on && effect.animated,
+            enabled: on && (effect.animated || skinLight),
             onChanged: (v) => _set(d.copyWith(speed: v)),
           ),
           _slider(
@@ -2754,4 +3262,158 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
       ),
     );
   }
+}
+
+/// Whether a skin's light takes the light color picked here, so the color row still applies.
+bool _skinUsesUserColor(KeyboardSkin skin) {
+  final light = skin.light;
+  if (light == null || light.hue != null) return false;
+  final colors = light.colors;
+  if (colors != null && light.mix != null) {
+    return colors.any((c) => c.kind == SkinColor.user.kind);
+  }
+  return light.color.kind == SkinColor.user.kind;
+}
+
+/// Keyboard decoration → Skin → Import: paste a skin or load its file; problems show inline.
+class _SkinImportDialog extends StatefulWidget {
+  const _SkinImportDialog({required this.core});
+  final CoreBridge core;
+
+  @override
+  State<_SkinImportDialog> createState() => _SkinImportDialogState();
+}
+
+class _SkinImportDialogState extends State<_SkinImportDialog> {
+  final _text = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String _plain(Object e) => switch (e) {
+    FormatException(:final message) => message,
+    FileSystemException(:final message, :final osError) =>
+      'Could not save the skin: ${osError?.message ?? message}.',
+    PlatformException(:final message) =>
+      message ?? 'Could not open the chosen file.',
+    _ => '$e',
+  };
+
+  Future<void> _fromFile() async {
+    setState(() => _busy = true);
+    try {
+      final file = await widget.core.pickShareFile();
+      if (file == null || !mounted) return;
+      final text = await KeyboardSkinStore.instance.readPicked(file);
+      if (!mounted) return;
+      setState(() {
+        _text.text = text;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _import() async {
+    if (_busy) return;
+    final raw = _text.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = 'Paste a skin or choose its file.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final skin = await KeyboardSkinStore.instance.import(raw);
+      if (mounted) Navigator.pop(context, skin);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Import skin'),
+    content: SizedBox(
+      width: 460,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                key: const ValueKey('decor-skin-import-file'),
+                onPressed: _busy ? null : _fromFile,
+                icon: const Icon(Icons.file_open_outlined),
+                label: const Text('From file'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            EnterSubmitField(
+              controller: _text,
+              onSubmit: _import,
+              builder: (context, focusNode) => TextField(
+                key: const ValueKey('decor-skin-import-text'),
+                controller: _text,
+                focusNode: focusNode,
+                readOnly: _busy,
+                minLines: 6,
+                maxLines: 10,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  labelText: 'Skin JSON',
+                  hintText:
+                      '{ "covey_keyboard_skin": 1, "id": "…", "name": "…" }',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const ValueKey('decor-skin-import-error'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('decor-skin-import-apply'),
+        onPressed: _busy ? null : _import,
+        child: const Text('Import'),
+      ),
+    ],
+  );
 }

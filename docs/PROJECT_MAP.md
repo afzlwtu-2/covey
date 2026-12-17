@@ -58,7 +58,7 @@ configures the policy, the app-UID Root firewall and the loopback proxy.
 | Relay and Covey server | `relay_screen.dart`, `ssh_bootstrap.dart` (Ghost mode → Covey server, Also relay) | `cmd/covey-core/relay_cmd.go`, `agent_relay.go`, `relay_serve.go`, `server_cmd.go` (`covey-core server setup\|status\|off`), `internal/relayserver` (Go relay), `internal/transport/relay` (client), `internal/bootstrap/ssh.go` (`server`, `relay_name`), `relay/src` (Rust fallback) | — |
 | Terminal (Termux, tmux, SSH) | `local_terminal.dart`, `ssh_hosts.dart`, `ssh_names.dart`, `ssh_bootstrap.dart` | `internal/bootstrap` (terminal, SSH, Termux install), `internal/sshserver`, `internal/pty`, `cmd/covey-core/agent_ssh.go` | `LocalTerminal.kt`, `TermuxBootstrap.kt`, `TerminalService.kt`, `DetachedTerminal.kt` |
 | Browser pane (terminal local tabs and agent chats) | `terminal_browser.dart`, `chat/chat_thread.dart` (feedback, `browserFeedback`) | — | `TerminalBrowser.kt` (one WebView page moved between panes, console lines, screenshots, element picker, Covey-keyboard input, CDP bridge that starts the page headless) |
-| Covey keyboard | `covey_keyboard.dart`, `local_terminal.dart` (UnexpectedKeyboardLayer), `keyboard_decoration.dart` (also the terminal window border), `terminal_font.dart` (JetBrainsMono Nerd Font), `terminal_voice.dart` | — | `SpeechTyping.kt`, `ParakeetSpeech.kt`, `RomanUrdu.kt` |
+| Covey keyboard | `covey_keyboard.dart`, `local_terminal.dart` (UnexpectedKeyboardLayer), `keyboard_decoration.dart` (also the terminal window border), `keyboard_skin.dart` + `keyboard_skin_store.dart` (importable JSON skins; format and AI guide in `assets/keyboard_skins/GUIDE.md`), `terminal_font.dart` (JetBrainsMono Nerd Font), `terminal_voice.dart` | — | `SpeechTyping.kt`, `ParakeetSpeech.kt`, `RomanUrdu.kt` |
 | Remote desktop | `remote_desktop.dart` | `internal/remotedesk`, `cmd/covey-core/desktop*.go` | `Desktop*.kt`, `InputServer.kt`, `OpusPlayer.kt` |
 | Project borrowing | `chat/projects_screen.dart` (from Accounts & limits, opens New chat) | `internal/agentchat/{project_borrow,project_snapshot}.go`, `internal/projectsync/working_import.go`, `internal/transfer` (verified tar, checkout and return over paired LAN) | Uses private Termux Home across Standard, Shizuku and Root |
 | Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
@@ -212,6 +212,10 @@ first comment does not describe it yet; adding one improves this map.
 
 - `CHANGELOG.md` — Covey changelog
 
+### `app/assets/keyboard_skins/`
+
+- `GUIDE.md` — Covey keyboard skins (format 1)
+
 ### `app/integration_test/`
 
 - tests: `sync_modes_test.dart`
@@ -265,7 +269,9 @@ first comment does not describe it yet; adding one improves this map.
 - `home_actions.dart` — Home's one app-bar action: a "More" menu with Files (Linux), Find a device, Vaults and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and th… · HomeMoreMenu
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
-- `keyboard_decoration.dart` — Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web, broken-glass and spill key textures), the terminal windo… · KeyboardLightDirection, KeyboardLightPattern, KeyboardLightEffect, KeyboardKeyTexture, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder +4
+- `keyboard_decoration.dart` — Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web, broken-glass and spill key textures), the terminal windo… · KeyboardLightDirection, KeyboardLightPattern, KeyboardLightEffect, KeyboardKeyTexture, KeyboardDecor, KeyboardDecorService, KeyboardSkinStyle, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration +5
+- `keyboard_skin.dart` — Covey keyboard skins (format 1, assets/keyboard_skins/GUIDE.md): JSON parsing and validation, the per-key expression compiler, the SVG path parser and the keycap texture… · SkinKeyContext, SkinExpr, SkinColor, SkinFill, SkinLight, SkinTextureLayer, SkinTexture, KeyboardSkin
+- `keyboard_skin_store.dart` — Keyboard skins on this device: the bundled examples plus the JSON files in the skin folder, read once, cached by size and time, and written atomically. · KeyboardSkinStore
 - `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
 - `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `markdown_viewer.dart` — A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy an… · MarkdownText, MarkdownViewerScreen
@@ -354,7 +360,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_client_reconnect_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keep_reading_place_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `mobile_chat_history_test.dart`, `new_project_sheet_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `project_inspect_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `server_agent_test.dart`, `shared_primitives_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_client_reconnect_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keep_reading_place_test.dart`, `keyboard_decoration_test.dart`, `keyboard_skin_examples_test.dart`, `keyboard_skin_store_test.dart`, `keyboard_skin_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `mobile_chat_history_test.dart`, `new_project_sheet_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `project_inspect_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `server_agent_test.dart`, `shared_primitives_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `app/tool/`
 
@@ -491,6 +497,7 @@ first comment does not describe it yet; adding one improves this map.
 - `COVEY_MCP.md` — Covey MCP: tools for coding agents
 - `GUEST_ACCESS.md` — Remote actions and guest access
 - `IMPLEMENTATION_STATUS.md` — Implementation status
+- `KEYBOARD_SKINS.md` — Covey keyboard skins
 - `NETWORKS_REFACTOR_PLAN.md` — Networks and device connections refactor
 - `PROJECT_SYNC.md` — Folder sync and project handoff
 - `PROTOCOL.md` — Wire protocol v1
@@ -1188,6 +1195,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
 - `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
+- `gen_keyboard_skin_examples.py` — Writes the bundled example keyboard skins (app/assets/keyboard_skins/*.json and examples.json); run: python3 scripts/gen_keyboard_skin_examples.py app/assets/keyboard_sk…
 - `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 - `gen_project_map.py` — Regenerates the file index in docs/PROJECT_MAP.md from the tracked source tree.
 - `go_notices.py` — Collect notices from exact Go module versions linked into packaged binaries.
@@ -1228,4 +1236,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_997 files indexed, 101 without a descriptive header._
+_1005 files indexed, 101 without a descriptive header._
