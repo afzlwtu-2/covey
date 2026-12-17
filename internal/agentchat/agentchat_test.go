@@ -16,7 +16,7 @@ import (
 )
 
 // newTestManager returns a manager whose claude, codex and "fake-acp" providers are fake agents.
-func newTestManager(t *testing.T) (*Manager, string) {
+func newTestManager(t *testing.T, pathPrefix ...string) (*Manager, string) {
 	t.Helper()
 	state := t.TempDir()
 	exe, _ := os.Executable()
@@ -33,7 +33,8 @@ func newTestManager(t *testing.T) (*Manager, string) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	l := &Launcher{Env: func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + home} }}
+	path := strings.Join(append(pathPrefix, "/usr/bin", "/bin"), ":")
+	l := &Launcher{Env: func() []string { return []string{"PATH=" + path, "HOME=" + home} }}
 	m := NewManager(state, l)
 	m.NoKeeper = true
 	m.loopQuietDelay = 50 * time.Millisecond

@@ -243,6 +243,7 @@ func (m *Manager) Run(ctx context.Context) {
 				}()
 			}
 			wg.Wait()
+			m.parkAssignedSeats()
 			m.stopKeyrings()
 			m.flush()
 			return
@@ -546,6 +547,10 @@ func (m *Manager) ensureLive(s *Session) error {
 	s.setStatus(StatusStarting, "Starting "+p.Name)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	if err := m.reacquireChatSeat(ctx, p.ID, info.Account); err != nil {
+		s.fail(err)
+		return err
+	}
 	ap, release, err := m.prepareAccount(ctx, p, info.Account)
 	if err != nil {
 		s.fail(err)

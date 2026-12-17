@@ -32,6 +32,7 @@ type heldBorrow struct {
 	Original   [32]byte `json:"original"`
 	Credential string   `json:"credential,omitempty"`
 	Ready      bool     `json:"ready,omitempty"`
+	Assigned   bool     `json:"assigned,omitempty"`
 }
 
 func storeBorrowRecord(path string, value any) error {
@@ -151,6 +152,12 @@ func (m *Manager) acquireSignin(ctx context.Context, req Borrow) (Borrow, error)
 	}
 	b := heldBorrow{Borrow: Borrow{Provider: req.Provider, Name: req.Name, Peer: req.Peer, PeerName: m.deviceName(req.Peer)}, ID: newID()}
 	b.Local = "borrower-" + b.ID
+	if req.Assign {
+		// The local name outlives any one lease so saved chats and model choices
+		// can use the same sign-in again when the seat comes back.
+		id := sha256.Sum256([]byte(req.Peer + "\x00" + req.Provider + "\x00" + req.Name))
+		b.Local = fmt.Sprintf("borrower-%x", id[:8])
+	}
 	for _, old := range m.heldBorrows(req.Provider) {
 		if old.Peer == b.Peer && old.Name == b.Name {
 			b = old
@@ -158,6 +165,7 @@ func (m *Manager) acquireSignin(ctx context.Context, req Borrow) (Borrow, error)
 		}
 	}
 	b.Force = false
+	b.Assign = req.Assign
 	return b.Borrow, m.completeBorrow(ctx, b, req.Force)
 }
 
@@ -190,7 +198,7 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) 
 	ctx, cancel := context.WithTimeout(ctx, lendTakeWait)
 	defer cancel()
 	var rep LendReply
-	if err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{Action: "hold", Lease: b.ID, Force: force}, &rep); err != nil {
+	if err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{Action: "hold", Lease: b.ID, Force: force, Assign: b.Assign}, &rep); err != nil {
 		return err
 	}
 	b.Credential = loanFilename(b.Provider, rep.Credential)
@@ -203,11 +211,17 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) 
 		}
 	}
 	b.Original = sha256.Sum256(rep.Credentials)
+	b.Assigned = rep.Assigned
+	if b.Assigned {
+		if err := storeBorrowRecord(filepath.Join(dir, "assignment.json"), b.Borrow); err != nil {
+			return err
+		}
+	}
 	if err := storeBorrowRecord(filepath.Join(dir, "borrow.json"), b); err != nil {
 		return err
 	}
 	m.mergeWarmup(b.Provider, b.Local, rep.Warmup)
-	_ = m.setSeat(b.Provider, b.Local, seatMeta{Account: firstNonEmpty(rep.Account, borrowLabel(b.Name)), ID: rep.SeatID, Home: b.Peer})
+	_ = m.setSeat(b.Provider, b.Local, seatMeta{Account: firstNonEmpty(rep.Account, borrowLabel(b.Name)), ID: rep.SeatID, Home: firstNonEmpty(rep.Home, b.Peer)})
 	if rep.Known != nil {
 		m.seedKnownModels(b.Provider, b.Local, *rep.Known)
 	}
@@ -223,9 +237,16 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) 
 }
 
 func (m *Manager) returnSignin(ctx context.Context, provider, name string) error {
+	return m.releaseSignin(ctx, provider, name, "")
+}
+
+func (m *Manager) releaseSignin(ctx context.Context, provider, name, expected string) error {
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
 	b := m.heldBorrow(provider, name)
+	if expected != "" && (b == nil || b.ID != expected) {
+		return ErrConflict
+	}
 	if b == nil || m.PeerJSON == nil {
 		return fmt.Errorf("%w: no such borrowed sign-in", ErrBadRequest)
 	}
@@ -379,7 +400,17 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			if !validLoanCredential(provider, file, data) {
 				return LendReply{}, errors.New("this profile does not hold a supported OAuth sign-in")
 			}
-			cur = Lease{ID: req.Lease, Key: key, Holder: peer, HolderName: peerName, Since: time.Now().Unix(), Persistent: true, Credential: file, OwnerDir: dir}
+			cur = Lease{ID: req.Lease, Key: key, Holder: peer, HolderName: peerName, Since: time.Now().Unix(), Persistent: true, Credential: file, OwnerDir: dir,
+				Assigned: req.Assign && m.assignsSeats(provider)}
+			if cur.Assigned {
+				meta := m.seatMetas()[key]
+				if meta.Home == "" {
+					meta.Home = peer
+					if err := m.setSeat(provider, name, meta); err != nil {
+						return LendReply{}, err
+					}
+				}
+			}
 			leases[key] = cur
 			if err := storeBorrowRecord(m.leasesFile(), leases); err != nil {
 				return LendReply{}, err
@@ -395,15 +426,26 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		} else if err != nil {
 			return LendReply{}, err
 		}
-		data, err := readLoanCredential(parked)
+		data, sealed, err := m.readRecovery(parked)
 		if err == nil {
+			if cur.Assigned && !sealed {
+				if err := m.writeRecovery(parked, data); err != nil {
+					return LendReply{}, err
+				}
+			}
 			if cleaned, ok := cleanLoanCredential(provider, file, data); ok {
 				data = cleaned
 			}
 		}
 		meta := m.seatMetas()[key]
 		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name),
-			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, err
+			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID, Home: meta.Home, Assigned: cur.Assigned}, err
+	}
+	if req.Action == "warmup-claim" {
+		if !same || cur.Returning || !cur.Assigned {
+			return LendReply{}, ErrConflict
+		}
+		return m.claimHubWarmup(provider, name, req.Window)
 	}
 	if req.Action == "sync-hold" || req.Action == "report-quota" {
 		if !same || cur.Returning {
@@ -414,10 +456,15 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 				return LendReply{}, err
 			}
 		}
+		if cur.Assigned && len(req.Warmup) != 0 {
+			if err := m.recordHubWarmup(provider, name, req.Warmup); err != nil {
+				return LendReply{}, err
+			}
+		}
 		if req.Action == "report-quota" {
 			return LendReply{}, nil
 		}
-		return LendReply{}, m.syncHold(provider, name, parked, file, req)
+		return LendReply{}, m.syncHold(provider, name, parked, file, cur.Assigned, req)
 	}
 	if req.Action == "give" {
 		if !same {
@@ -444,7 +491,11 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 	}
 	if !cur.Returning {
 		if _, err := os.Lstat(parked); err == nil && len(req.Credentials) != 0 {
-			if err := storeBorrowFile(parked, req.Credentials); err != nil {
+			write := storeBorrowFile
+			if cur.Assigned {
+				write = m.writeRecovery
+			}
+			if err := write(parked, req.Credentials); err != nil {
 				return LendReply{}, err
 			}
 		}
@@ -455,7 +506,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		}
 	}
 	if _, err := os.Lstat(parked); err == nil {
-		if err := moveBorrowFile(parked, cred); err != nil {
+		if err := m.restoreRecovery(parked, cred); err != nil {
 			return LendReply{}, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

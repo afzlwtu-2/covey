@@ -316,7 +316,11 @@ func (m *Manager) ReceiveSeat(peer string, t SeatTransfer) (SeatReceipt, error) 
 	if err := storeBorrowFile(path, t.Credentials); err != nil {
 		return SeatReceipt{}, err
 	}
-	if err := m.setSeat(t.Provider, name, seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID}); err != nil {
+	meta := seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID}
+	if m.assignsSeats(t.Provider) {
+		meta.Home = peer
+	}
+	if err := m.setSeat(t.Provider, name, meta); err != nil {
 		return SeatReceipt{}, err
 	}
 	m.mergeWarmup(t.Provider, name, t.Warmup)

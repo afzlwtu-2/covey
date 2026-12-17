@@ -272,8 +272,15 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 	if r.Account != "" && m.onHubPolicy() {
 		// Hand the new seat to the Hub right away so the Hub owns it and this device borrows it.
 		hctx, cancel := context.WithTimeout(ctx, lendTakeWait)
-		rc, moveErr := m.MoveSeat(hctx, r.Provider, r.Account, m.hubID())
+		rc, held, moveErr := m.handoverToHub(hctx, r.Provider, r.Account, m.hubID())
 		cancel()
+		if held.Local != "" && moveErr == nil {
+			for _, a := range m.accountList(ctx) {
+				if a.Provider == r.Provider && a.Account == held.Local {
+					return a, nil
+				}
+			}
+		}
 		if moveErr == nil {
 			name := firstNonEmpty(rc.Name, r.Account)
 			return Account{

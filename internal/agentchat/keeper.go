@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -157,7 +158,7 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 			m.refillAlerts(a, prev, q.Limits, now)
 		}
 		m.editKeeper(key, func(ks *keepState) { ks.Limits = q.Limits })
-		if a.Warmup && a.CanWarmup && warmups && !m.accountWorking(a.Provider, a.Account) {
+		if a.Warmup && a.CanWarmup && warmups && !m.profileWorking(a) {
 			var due []string
 			for _, l := range q.Limits {
 				if !strings.HasPrefix(l.Window, "5h") || windowStarted(l, now) || windowBlocked(l, q.Limits, now) {
@@ -223,6 +224,23 @@ func (m *Manager) accountWorking(provider, account string) bool {
 	for _, info := range m.List() {
 		if info.Provider == provider && info.Account == account &&
 			(info.Status == StatusWorking || info.Status == StatusWaiting || info.Status == StatusStarting) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) profileWorking(a Account) bool {
+	metas := m.seatMetas()
+	for _, info := range m.List() {
+		if loginFamily(info.Provider) != loginFamily(a.Provider) || !info.busy() {
+			continue
+		}
+		if info.Account == a.Account {
+			return true
+		}
+		label := seatLabel(Account{Account: info.Account}, metas[leaseKey(info.Provider, info.Account)])
+		if a.SeatAccount != "" && strings.EqualFold(label, a.SeatAccount) {
 			return true
 		}
 	}
@@ -322,6 +340,9 @@ func (m *Manager) warmupTurn(borrowed bool) int {
 		if id == self {
 			continue
 		}
+		if m.PeerKind != nil && m.PeerKind(id) == "server" {
+			continue // custody-only devices never take a warm-up turn
+		}
 		others++
 		switch {
 		case !phone(id) && (selfPhone || id < self):
@@ -363,7 +384,7 @@ func (m *Manager) warmupInTurn(ctx context.Context, due []dueWarmup) {
 	start := time.Now()
 	turns := make([]int, len(due))
 	for i, d := range due {
-		turns[i] = m.warmupTurn(d.a.BorrowedFrom != "")
+		turns[i] = m.warmupTurn(d.a.BorrowedFrom != "" && !d.a.Assigned)
 	}
 	order := make([]int, len(due))
 	for i := range order {
@@ -381,10 +402,10 @@ func (m *Manager) warmupInTurn(ctx context.Context, due []dueWarmup) {
 			case <-t.C:
 			}
 		}
-		if m.accountWorking(d.a.Provider, d.a.Account) {
+		if m.profileWorking(d.a) {
 			continue
 		}
-		if n > 0 || turn > 0 {
+		if n > 0 || turn > 0 || d.a.Assigned {
 			q := m.accountQuotaAge(ctx, d.a.Provider, d.a.Account, 0)
 			if q.Error != "" {
 				continue
@@ -392,16 +413,14 @@ func (m *Manager) warmupInTurn(ctx context.Context, due []dueWarmup) {
 			now := time.Now().Unix()
 			var left []string
 			for _, w := range d.windows {
-				started := false
+				var eligible bool
 				for _, l := range q.Limits {
-					if l.Window == w && windowStarted(l, now) {
-						started = true
+					if l.Window == w {
+						eligible = !windowStarted(l, now) && !windowBlocked(l, q.Limits, now)
 					}
 				}
-				if !started {
+				if eligible {
 					left = append(left, w)
-				} else if b, e := json.Marshal(map[string]any{"chat_warmup": accountKey(d.a.Provider, d.a.Account), "window": w, "skipped": "already running"}); e == nil {
-					fmt.Fprintln(os.Stderr, string(b))
 				}
 			}
 			d.windows = left
@@ -417,10 +436,29 @@ const warmupPrompt = "Reply with just: OK"
 
 // warmup starts an account's free 5-hour window with one tiny prompt at the lowest effort and
 // records a receipt so the window is never pinged twice.
-func (m *Manager) warmup(ctx context.Context, a Account, window string) {
+func (m *Manager) warmup(ctx context.Context, a Account, window string) error {
 	p, err := m.provider(a.Provider)
 	if err != nil {
-		return
+		return err
+	}
+	b := m.heldBorrow(a.Provider, a.Account)
+	var path string
+	if b != nil && b.Assigned {
+		if m.PeerJSON == nil {
+			return fmt.Errorf("%w: the seat Hub is unavailable", ErrBusy)
+		}
+		path = Prefix + "/signins/" + b.Provider + "/" + b.Name + "/lend"
+		var claim LendReply
+		err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{
+			Action: "warmup-claim", Lease: b.ID, Window: window,
+		}, &claim)
+		if err != nil {
+			return err
+		}
+		if !claim.WarmupGranted {
+			m.mergeWarmup(a.Provider, a.Account, claim.Warmup)
+			return fmt.Errorf("%w: this profile's warm-up is already covered by another seat", ErrBusy)
+		}
 	}
 	set := m.Settings()
 	err = m.ping(ctx, p, a.Account, window, set)
@@ -459,7 +497,14 @@ func (m *Manager) warmup(ctx context.Context, a Account, window string) {
 		m.quotas[key] = q2
 	}
 	m.quotaMu.Unlock()
+	if path != "" {
+		_ = m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{
+			Action: "report-quota", Lease: b.ID, Quota: m.localQuota(a.Provider, a.Account),
+			Warmup: m.warmupReceipts(a.Provider, a.Account),
+		}, &LendReply{})
+	}
 	// Silent by design (owner, 2026-12-13): Accounts shows the last ping and the window's end.
+	return err
 }
 
 // ping sends the warm-up prompt in a throwaway folder, read-only, with the cheapest model.
@@ -612,6 +657,9 @@ func (m *Manager) WarmupNow(provider, account string) error {
 		if !a.CanWarmup {
 			return fmt.Errorf("%w: %s has no 5-hour window Covey can start", ErrBadRequest, a.Name)
 		}
+		if m.profileWorking(a) {
+			return fmt.Errorf("%w: a chat is already using this profile", ErrBusy)
+		}
 		q := m.accountQuota(ctx, provider, account, true)
 		if q.Error != "" {
 			return errors.New(q.Error)
@@ -626,7 +674,9 @@ func (m *Manager) WarmupNow(provider, account string) error {
 				blocked++
 				continue
 			}
-			m.warmup(ctx, a, l.Window)
+			if err := m.warmup(ctx, a, l.Window); err != nil {
+				return err
+			}
 			started++
 		}
 		if started == 0 && blocked > 0 {

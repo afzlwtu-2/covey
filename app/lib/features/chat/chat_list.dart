@@ -43,16 +43,6 @@ class ChatOpenRequest {
 /// Set when a chat's notification is tapped; the Agents tab opens that chat.
 final chatOpenRequests = ValueNotifier<ChatOpenRequest?>(null);
 
-/// A request from another tab to start a chat here (the Agents tab's New quick chat).
-class ChatNewRequest {
-  const ChatNewRequest({this.quick = false, this.host});
-  final bool quick;
-  final String? host;
-}
-
-/// Set by the Agents tab; the Projects tab opens New chat for it.
-final chatNewRequests = ValueNotifier<ChatNewRequest?>(null);
-
 class AgentChatsTab extends StatefulWidget {
   const AgentChatsTab({
     super.key,
@@ -427,10 +417,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     unawaited(_loadLayout());
     _keys.attach();
     chatOpenRequests.addListener(_takeOpenRequest);
-    chatNewRequests.addListener(_takeNewRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _takeOpenRequest();
-      _takeNewRequest();
     });
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -513,7 +501,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   void dispose() {
     _quotaWatch++;
     chatOpenRequests.removeListener(_takeOpenRequest);
-    chatNewRequests.removeListener(_takeNewRequest);
     _poll?.cancel();
     _clock?.cancel();
     _thread?.dispose();
@@ -973,13 +960,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   bool _wide(BoxConstraints c) => c.maxWidth >= 900;
 
   /// Opens the chat a tapped notification is about.
-  void _takeNewRequest() {
-    final r = chatNewRequests.value;
-    if (r == null || !mounted || _client == null) return;
-    chatNewRequests.value = null;
-    unawaited(_newChat(wide: _lastWide, quick: r.quick, host: r.host));
-  }
-
   void _takeOpenRequest() {
     final r = chatOpenRequests.value;
     if (r == null || !mounted || _client == null) return;

@@ -9,7 +9,6 @@ import '../../core/bridge.dart';
 import 'accounts_screen.dart';
 import 'agent_hub.dart' show openAgentHub;
 import 'chat_client.dart';
-import 'chat_list.dart' show ChatNewRequest, chatNewRequests;
 import 'hub_card.dart';
 import 'hub_seats.dart';
 import 'quick_chats.dart';
@@ -19,7 +18,6 @@ class AgentsTab extends StatefulWidget {
     super.key,
     required this.core,
     required this.peers,
-    required this.onGoToTab,
     this.selfId,
     this.client,
   });
@@ -27,10 +25,6 @@ class AgentsTab extends StatefulWidget {
   final CoreBridge core;
   final List peers;
   final String? selfId;
-
-  /// Shows another tab: chats open full screen from the Projects tab (3), and Back returns
-  /// here (4).
-  final ValueChanged<int> onGoToTab;
 
   /// Overrides the socket client (tests).
   final ChatClient? client;
@@ -46,9 +40,6 @@ class _AgentsTabState extends State<AgentsTab> {
   /// The Hub as this device last read it; the accounts shown are the serving device's.
   SeatHub? _seatHub;
   Timer? _hubPoll;
-
-  static const _projectsTab = 3;
-  static const _agentsTab = 4;
 
   @override
   void initState() {
@@ -133,15 +124,9 @@ class _AgentsTabState extends State<AgentsTab> {
             core: widget.core,
             peers: widget.peers,
             selfId: widget.selfId,
-            client: widget.client,
+            client: client,
             quickOnly: true,
             count: 5,
-            onOpenAgents: () => widget.onGoToTab(_projectsTab),
-            onBackHome: () => widget.onGoToTab(_agentsTab),
-            onNewQuick: () {
-              chatNewRequests.value = const ChatNewRequest(quick: true);
-              widget.onGoToTab(_projectsTab);
-            },
           ),
         ),
         ListTile(

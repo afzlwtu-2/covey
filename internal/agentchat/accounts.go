@@ -42,7 +42,9 @@ type Account struct {
 	HoldState     string `json:"hold_state,omitempty"`    // pending, borrowed, returning or lent
 	Peer          string `json:"peer,omitempty"`          // lender, for retrying a checkout
 	SourceAccount string `json:"source_account,omitempty"`
-	Group         string `json:"group,omitempty"` // profile workspace (Paid Profiles, Free Profiles, Borrowed Profiles…)
+	Assigned      bool   `json:"assigned,omitempty"`   // locally held until another device needs it
+	Assignable    bool   `json:"assignable,omitempty"` // the Hub can move an idle seat on request
+	Group         string `json:"group,omitempty"`      // profile workspace (Paid Profiles, Free Profiles, Borrowed Profiles…)
 	// SeatAccount is the account this sign-in is a seat of (seats share its limits); Seat is
 	// its number among Seats seats on this device; SeatID names it across devices (seats.go).
 	SeatAccount string `json:"seat_account,omitempty"`
@@ -590,6 +592,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
 			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {
 				a.Lendable = m.mayLend() && !m.signedOut(p.ID, n) // every signed-in seat of the Hub (no lend switch)
+				a.Assignable = a.Lendable && m.assignsSeats(p.ID)
 				a.LentTo = m.lentTo(p.ID, n)
 				if m.leases()[leaseKey(p.ID, n)].Persistent {
 					a.HoldState = "lent"
@@ -602,8 +605,12 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				}
 			}
 			if b, ok := heldByName[n]; ok {
-				a.Name += " · Borrower · " + borrowLabel(b.Name)
+				a.Name += " · " + borrowLabel(b.Name)
+				if !b.Assigned {
+					a.Name = p.Name + " · Borrower · " + borrowLabel(b.Name)
+				}
 				a.Peer, a.SourceAccount = b.Peer, b.Name
+				a.Assigned = b.Assigned
 				dir := m.heldBorrowDir(b)
 				switch {
 				case fileExists(filepath.Join(dir, returningSignin)):
@@ -634,7 +641,11 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			if g := strings.TrimSpace(pref.Group); g != "" {
 				a.Group = g
 			} else {
-				a.Group = InferProfileGroup(p.ID, m.cachedQuotaPlan(p.ID, n), a.BorrowedFrom, a.HoldState, groups)
+				from, hold := a.BorrowedFrom, a.HoldState
+				if a.Assigned && hold == "borrowed" {
+					from, hold = "", ""
+				}
+				a.Group = InferProfileGroup(p.ID, m.cachedQuotaPlan(p.ID, n), from, hold, groups)
 			}
 			if ks := st[accountKey(p.ID, n)]; ks != nil {
 				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, warmupErrorLine(ks.WarmupError), ks.NextCheck

@@ -55,7 +55,9 @@ type HubState struct {
 	// CustodyOnly: this device is a Server Agent: it keeps and lends seats and never runs an
 	// agent program, so its limits are the last readings borrowers reported (Quota.Stale,
 	// Quota.ReportedBy) and POST /v1/chat/seat-hub/quota on a device asks for a fresh one.
-	CustodyOnly bool `json:"custody_only,omitempty"`
+	CustodyOnly    bool `json:"custody_only,omitempty"`
+	Assignments    bool `json:"assignments,omitempty"`     // supports explicit idle-seat handoff
+	RecoveryMirror bool `json:"recovery_mirror,omitempty"` // can store a copy without promoting it
 	// Offer is a paired Server Agent that could be made the Hub (no Hub is set yet).
 	Offer   *SeatHubDevice  `json:"offer,omitempty"`
 	Devices []SeatHubDevice `json:"devices"`
@@ -160,6 +162,8 @@ func (m *Manager) HubState() HubState {
 	st.IsHub = st.Serving != nil && st.Serving.Self
 	st.Declared = set.Hub != "" && set.Hub == m.selfID()
 	st.CustodyOnly = set.ServerAgent()
+	st.Assignments = m.assignmentHub()
+	st.RecoveryMirror = true
 	if self := m.hubDevice(m.selfID()); self != nil && self.ID != "" {
 		st.Devices = append(st.Devices, *self)
 	}
@@ -331,11 +335,42 @@ func (m *Manager) handoverSeats(ctx context.Context) {
 				continue
 			}
 			c, cancel := context.WithTimeout(ctx, lendTakeWait)
-			if _, err := m.MoveSeat(c, provider, name, hub); err != nil && !errors.Is(err, ErrBusy) {
+			if _, _, err := m.handoverToHub(c, provider, name, hub); err != nil && !errors.Is(err, ErrBusy) {
 				line, _ := json.Marshal(map[string]any{"seat_handover_error": err.Error(), "provider": provider, "account": name})
 				fmt.Fprintln(os.Stderr, string(line))
 			}
 			cancel()
+		}
+	}
+}
+
+// Register the recovery copy through the existing parked transfer. On a Hub
+// that supports assignments the signing device then takes the active copy.
+func (m *Manager) handoverToHub(ctx context.Context, provider, name, hub string) (SeatReceipt, Borrow, error) {
+	var st HubState
+	if provider != "agy" && hub == m.hubSetting() && m.PeerJSON != nil {
+		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_ = m.PeerJSON(probe, hub, http.MethodGet, Prefix+"/seat-hub", nil, &st)
+		cancel()
+	}
+	rc, err := m.MoveSeat(ctx, provider, name, hub)
+	if err != nil || !st.Declared || !st.Assignments {
+		return rc, Borrow{}, err
+	}
+	b, err := m.acquireSignin(ctx, Borrow{Provider: provider, Name: rc.Name, Peer: hub, Assign: true})
+	return rc, b, err
+}
+
+// An orderly agent shutdown can prove that its seat is idle and give the Hub
+// the newest copy. A crash or partition leaves the assignment in force.
+func (m *Manager) parkAssignedSeats() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, provider := range loanProviders {
+		for _, b := range m.heldBorrows(provider) {
+			if b.Assigned && ctx.Err() == nil {
+				_ = m.releaseSignin(ctx, b.Provider, b.Local, b.ID)
+			}
 		}
 	}
 }
@@ -354,7 +389,13 @@ func (m *Manager) tendHeldBorrows(ctx context.Context) {
 
 func (m *Manager) tendHeld(ctx context.Context, b heldBorrow) {
 	dir := m.heldBorrowDir(b)
-	if !b.Ready || fileExists(filepath.Join(dir, returningSignin)) {
+	if fileExists(filepath.Join(dir, returningSignin)) {
+		if b.Assigned {
+			_ = m.releaseSignin(ctx, b.Provider, b.Local, b.ID)
+		}
+		return
+	}
+	if !b.Ready {
 		return
 	}
 	data, err := readLoanCredential(filepath.Join(dir, b.credential()))
@@ -389,7 +430,7 @@ func (m *Manager) tendHeld(ctx context.Context, b heldBorrow) {
 	// The lender cannot read this seat's limits itself (a Server Agent runs no agent program):
 	// tell it what this device read.
 	_ = m.reportHeldQuota(ctx, b, false)
-	if !m.onHubPolicy() || b.Peer != m.hubID() {
+	if b.Assigned || !m.onHubPolicy() || b.Peer != m.hubID() {
 		return
 	}
 	now := time.Now()
@@ -429,18 +470,22 @@ func seatHealthy(e tokenExpiry, now time.Time) bool {
 
 // syncHold is the lender's side of a borrower's refreshed tokens: the parked copy it keeps is
 // replaced, so a return (or a Hub backup) starts from the newest tokens.
-func (m *Manager) syncHold(provider, name, parked, file string, req LendRequest) error {
+func (m *Manager) syncHold(provider, name, parked, file string, assigned bool, req LendRequest) error {
 	if !validLoanCredential(provider, file, req.Credentials) {
 		return fmt.Errorf("%w: invalid sign-in file", ErrBadRequest)
 	}
-	cur, err := readLoanCredential(parked)
+	cur, sealed, err := m.readRecovery(parked)
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(cur, req.Credentials) {
+	if bytes.Equal(cur, req.Credentials) && (!assigned || sealed) {
 		return nil
 	}
-	if err := storeBorrowFile(parked, req.Credentials); err != nil {
+	write := storeBorrowFile
+	if assigned {
+		write = m.writeRecovery
+	}
+	if err := write(parked, req.Credentials); err != nil {
 		return err
 	}
 	m.wakeKeeper()
@@ -449,7 +494,8 @@ func (m *Manager) syncHold(provider, name, parked, file string, req LendRequest)
 
 // SeatMirror is the Hub's copy of its seats for its backup device.
 type SeatMirror struct {
-	Seats []SeatTransfer `json:"seats"`
+	Seats        []SeatTransfer `json:"seats"`
+	RecoveryOnly bool           `json:"recovery_only,omitempty"`
 }
 
 func (m *Manager) mirrorFile() string {
@@ -463,14 +509,31 @@ func (m *Manager) mirrorSeats(ctx context.Context) {
 	if set.Hub == "" || set.Hub != m.selfID() || set.HubBackup == "" || m.PeerJSON == nil {
 		return
 	}
-	var out SeatMirror
+	out := SeatMirror{RecoveryOnly: m.assignmentHub()}
+	if out.RecoveryOnly {
+		// An older backup would promote the copies based on a network timeout.
+		var backup HubState
+		c, cancel := context.WithTimeout(ctx, lendTakeWait)
+		err := m.PeerJSON(c, set.HubBackup, http.MethodGet, Prefix+"/seat-hub", nil, &backup)
+		cancel()
+		if err != nil {
+			return
+		}
+		if !backup.RecoveryMirror {
+			// Clear any earlier snapshots this backup could otherwise promote.
+			c, cancel := context.WithTimeout(ctx, lendTakeWait)
+			_ = m.PeerJSON(c, set.HubBackup, http.MethodPost, Prefix+"/seat-hub/mirror", SeatMirror{}, &struct{}{})
+			cancel()
+			return
+		}
+	}
 	h := sha256.New()
 	for _, provider := range movableProviders {
 		for _, name := range m.coveySignins(provider) {
 			cred, parked, file := m.seatPaths(provider, name)
 			data, err := readLoanCredential(cred)
 			if err != nil {
-				if data, err = readLoanCredential(parked); err != nil {
+				if data, _, err = m.readRecovery(parked); err != nil {
 					continue
 				}
 			}
@@ -521,6 +584,13 @@ func (m *Manager) ReceiveMirror(peer string, in SeatMirror) error {
 	}
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
+	if in.RecoveryOnly {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		return m.writeRecovery(m.mirrorFile(), data)
+	}
 	return storeBorrowRecord(m.mirrorFile(), in)
 }
 
@@ -529,7 +599,13 @@ func (m *Manager) ReceiveMirror(peer string, in SeatMirror) error {
 // it installed.
 func (m *Manager) promoteMirror() int {
 	var in SeatMirror
-	readJSON(m.mirrorFile(), &in)
+	data, _, err := m.readRecovery(m.mirrorFile())
+	if err != nil || json.Unmarshal(data, &in) != nil {
+		return 0
+	}
+	if in.RecoveryOnly {
+		return 0
+	}
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
 	n := 0

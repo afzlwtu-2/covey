@@ -54,15 +54,16 @@ List<Map<String, dynamic>> hubOnlySeats({
   required Iterable<Map> local,
   required HubRef hub,
 }) {
-  final held = {
-    for (final a in local)
-      if ('${a['peer'] ?? ''}' == hub.id &&
-          const [
-            'pending',
-            'borrowed',
-            'returning',
-          ].contains('${a['hold_state'] ?? ''}'))
-        '${a['provider']}/${a['source_account'] ?? ''}',
+  final held = local.where(
+    (a) => const {'pending', 'borrowed', 'returning'}.contains(a['hold_state']),
+  );
+  final heldNames = {
+    for (final a in held)
+      if (a['peer'] == hub.id) '${a['provider']}/${a['source_account'] ?? ''}',
+  };
+  final heldIDs = {
+    for (final a in held)
+      if (a['seat_id'] != null) a['seat_id'],
   };
   return [
     for (final a in hubAccounts)
@@ -75,7 +76,8 @@ List<Map<String, dynamic>> hubOnlySeats({
             'borrowed',
             'returning',
           ].contains('${a['hold_state'] ?? ''}') &&
-          !held.contains('${a['provider']}/${hubSeatName(a)}'))
+          !heldNames.contains('${a['provider']}/${hubSeatName(a)}') &&
+          !heldIDs.contains(a['seat_id']))
         {
           for (final e in a.entries) '${e.key}': e.value,
           'hub_seat': true,
@@ -93,7 +95,7 @@ bool hubSeatTaken(Map seat) =>
 bool hubSeatBorrowable(Map seat) =>
     seat['hub_seat'] == true &&
     seat['lendable'] == true &&
-    !hubSeatTaken(seat) &&
+    (!hubSeatTaken(seat) || seat['assignable'] == true) &&
     (seat['quota'] is! Map || (seat['quota'] as Map)['signin'] != true);
 
 /// "Read 12m ago by probook" for a limits reading the Hub serves (a borrower read it and
@@ -119,7 +121,8 @@ AgentTarget hubSeatTarget(Map seat, {required String name}) => {
   'name': name,
   if ('${seat['group'] ?? ''}'.isNotEmpty) 'group': '${seat['group']}',
   'borrowed_from': '${seat['hub_name']}',
-  if (hubSeatTaken(seat))
+  if (seat['assignable'] == true) 'assignable': true,
+  if (hubSeatTaken(seat) && seat['assignable'] != true)
     'lent_to': '${seat['lent_to']}'.isEmpty
         ? 'another device'
         : '${seat['lent_to']}',
@@ -134,7 +137,10 @@ Map<String, dynamic>? hubSeatQuota(Map seat, AgentTarget target) {
   final q = seat['quota'];
   if (q is! Map) return null;
   return {
-    for (final e in q.entries) '${e.key}': e.value,
+    for (final e in q.entries)
+      if (seat['assignable'] != true ||
+          !const {'lent_to', 'hold_state'}.contains(e.key))
+        '${e.key}': e.value,
     'provider': target['provider'],
     'account': target['account'],
     'name': target['name'],

@@ -13,10 +13,10 @@ import (
 )
 
 // hubPair makes a Hub ("dubai") and a device ("poco") that follows it.
-func hubPair(t *testing.T) (hub, poco *Manager) {
+func hubPair(t *testing.T, devicePath ...string) (hub, poco *Manager) {
 	t.Helper()
 	hub, _ = newTestManager(t)
-	poco, _ = newTestManager(t)
+	poco, _ = newTestManager(t, devicePath...)
 	hub.DeviceID = func() string { return "dubai" }
 	poco.DeviceID = func() string { return "poco" }
 	hub.PeerName = func(id string) string { return map[string]string{"poco": "POCO"}[id] }
@@ -294,7 +294,6 @@ func TestAgySeatWithExtraKeyringItemsHandsOverCleaned(t *testing.T) {
 }
 
 func TestAgySeatClearsIdleDesktopKeyringDuplicateOnHandover(t *testing.T) {
-	hub, laptop := hubPair(t)
 	bin := t.TempDir()
 	deskFile := filepath.Join(bin, "desktop-secret")
 	tok := `{"token":{"access_token":"a","refresh_token":"r-same"},"id_token_email":"gymfiapp@gmail.com"}`
@@ -316,10 +315,7 @@ exit 1
 	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prevEnv := laptop.Launcher.Env
-	laptop.Launcher = &Launcher{Env: func() []string {
-		return append(prevEnv(), "PATH="+bin+":"+os.Getenv("PATH"))
-	}}
+	hub, laptop := hubPair(t, bin)
 	raw, _ := json.Marshal(ssFile{Items: []ssStored{
 		{Label: "Password for 'antigravity' on 'gemini'", Attributes: map[string]string{"service": "gemini", "username": "antigravity"}, Value: []byte(tok)},
 	}})
@@ -354,10 +350,6 @@ EOF
 	if err := os.WriteFile(fakeCodex, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prevEnv := poco.Launcher.Env
-	poco.Launcher = &Launcher{Env: func() []string {
-		return append(prevEnv(), "PATH="+bin+":"+os.Getenv("PATH"))
-	}}
 	prov, _ := json.Marshal([]Provider{
 		{ID: "codex", Name: "Codex", Protocol: ProtoCodex, Command: []string{fakeCodex}},
 	})

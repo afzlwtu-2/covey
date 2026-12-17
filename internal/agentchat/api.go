@@ -205,7 +205,7 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1" && r.Header.Get(PeerHeader) == ""), "settings": set,
 			"mode": mode, "mode_source": source, "smoke": m.SmokeResults(),
 			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled(),
-			"profile_groups": m.ProfileGroups()})
+			"profile_groups": m.ProfileGroups(), "read_holder": m.assignmentHub()})
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/warmup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -315,6 +315,12 @@ func (m *Manager) Handler() http.Handler {
 		name := peer
 		if m.PeerName != nil && peer != "" {
 			name = firstNonEmpty(m.PeerName(peer), peer)
+		}
+		if req.Action == "hold" && req.Assign {
+			if err := m.releaseForAssignment(r.Context(), r.PathValue("provider"), r.PathValue("name"), peer, req); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		rep, err := m.Lend(r.PathValue("provider"), r.PathValue("name"), peer, name, req)
 		reply(w, rep, err)
@@ -610,14 +616,18 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	type acct struct {
-		Provider     string `json:"provider"`
-		Account      string `json:"account"`
-		Name         string `json:"name"`
-		Active       bool   `json:"active,omitempty"`
-		Group        string `json:"group,omitempty"`
-		BorrowedFrom string `json:"borrowed_from,omitempty"`
-		LentTo       string `json:"lent_to,omitempty"`
-		HoldState    string `json:"hold_state,omitempty"`
+		Provider      string `json:"provider"`
+		Account       string `json:"account"`
+		Name          string `json:"name"`
+		Active        bool   `json:"active,omitempty"`
+		Group         string `json:"group,omitempty"`
+		BorrowedFrom  string `json:"borrowed_from,omitempty"`
+		LentTo        string `json:"lent_to,omitempty"`
+		HoldState     string `json:"hold_state,omitempty"`
+		Peer          string `json:"peer,omitempty"`
+		SourceAccount string `json:"source_account,omitempty"`
+		SeatID        string `json:"seat_id,omitempty"`
+		Assigned      bool   `json:"assigned,omitempty"`
 	}
 	var accts []acct
 	fullAccts := m.accountList(ctx)
@@ -633,7 +643,11 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		if g := cachedGroup[accountKey(a.Provider, a.Account)]; g != "" {
 			grp = g
 		}
-		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, grp, a.BorrowedFrom, a.LentTo, a.HoldState})
+		accts = append(accts, acct{
+			Provider: a.Provider, Account: a.Account, Name: a.Name, Active: a.Active, Group: grp,
+			BorrowedFrom: a.BorrowedFrom, LentTo: a.LentTo, HoldState: a.HoldState,
+			Peer: a.Peer, SourceAccount: a.SourceAccount, SeatID: a.SeatID, Assigned: a.Assigned,
+		})
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
 	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
@@ -654,10 +668,13 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if first {
-				accts = append(accts, acct{ps.ID, "", ps.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", "", ""})
+				accts = append(accts, acct{Provider: ps.ID, Name: ps.Name, Group: InferProfileGroup(ps.ID, "", "", "", groups)})
 				first = false
 			}
-			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", "", ""})
+			accts = append(accts, acct{
+				Provider: ps.ID, Account: l.Name, Name: ps.Name + " · " + l.Name,
+				Group: InferProfileGroup(ps.ID, "", "", "", groups),
+			})
 		}
 	}
 	projects, projectWorkspaces := m.projectCatalog(r.Header.Get(PeerHeader) == "")

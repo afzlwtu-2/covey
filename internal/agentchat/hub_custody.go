@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -128,7 +129,7 @@ func (m *Manager) custodyQuota(provider, account string) Quota {
 		name += " · " + account
 	}
 	q := Quota{Provider: provider, Account: account, Name: name, Stale: true}
-	rep, ok := m.seatQuotas()[leaseKey(provider, account)]
+	rep, ok := m.profileQuota(provider, account)
 	if !ok {
 		return q
 	}
@@ -139,9 +140,29 @@ func (m *Manager) custodyQuota(provider, account string) Quota {
 	return q
 }
 
+func (m *Manager) profileQuota(provider, account string) (SeatQuota, bool) {
+	key := leaseKey(provider, account)
+	metas := m.seatMetas()
+	readings := m.seatQuotas()
+	rep, found := readings[key]
+	prefix := loginFamily(provider) + "/"
+	label := firstNonEmpty(metas[key].Account, strings.TrimPrefix(key, prefix))
+	for other, reading := range readings {
+		if !strings.HasPrefix(other, prefix) ||
+			!strings.EqualFold(label, firstNonEmpty(metas[other].Account, strings.TrimPrefix(other, prefix))) {
+			continue
+		}
+		if !found || reading.Quota.Updated > rep.Quota.Updated {
+			rep, found = reading, true
+		}
+	}
+	return rep, found
+}
+
 // custodyPlan is the plan of a seat's last reported reading.
 func (m *Manager) custodyPlan(provider, account string) string {
-	return m.seatQuotas()[leaseKey(provider, account)].Quota.Plan
+	rep, _ := m.profileQuota(provider, account)
+	return rep.Quota.Plan
 }
 
 // localQuota is the last limits reading this device holds for a sign-in (a borrowed seat's
@@ -209,6 +230,10 @@ func ifOK(ok bool, v int64) int64 {
 // them to the Hub and, when this call borrowed the seat, gives it back with the refreshed
 // tokens. A seat this device already borrows is read and kept.
 func (m *Manager) RefreshSeatQuota(ctx context.Context, provider, name, peer string) (Quota, error) {
+	return m.refreshSeatQuota(ctx, provider, name, peer, false)
+}
+
+func (m *Manager) refreshSeatQuota(ctx context.Context, provider, name, peer string, askHolder bool) (Quota, error) {
 	if err := m.denyProviderRun(); err != nil {
 		return Quota{}, err
 	}
@@ -229,6 +254,14 @@ func (m *Manager) RefreshSeatQuota(ctx context.Context, provider, name, peer str
 		}
 	}
 	if local == "" {
+		if askHolder {
+			var reading hubSeatReading
+			err := m.PeerJSON(ctx, peer, http.MethodPost, Prefix+"/seat-hub/read-holder",
+				hubSeatRequest{Provider: provider, Name: name}, &reading)
+			if err != nil || reading.Held {
+				return reading.Quota, err
+			}
+		}
 		loan, err := m.acquireSignin(ctx, Borrow{Provider: provider, Name: name, Peer: peer})
 		if err != nil {
 			return Quota{}, err
@@ -253,6 +286,7 @@ func (m *Manager) RefreshSeatQuota(ctx context.Context, provider, name, peer str
 }
 
 func (m *Manager) custodyRoutes(mux *http.ServeMux) {
+	m.assignmentRoutes(mux)
 	// A fresh reading of a seat another device keeps (the Hub): this device borrows it, reads
 	// it, reports it and gives it back. Local only: the borrowing is this device's.
 	mux.HandleFunc("POST "+Prefix+"/seat-hub/quota", func(w http.ResponseWriter, r *http.Request) {
@@ -261,14 +295,15 @@ func (m *Manager) custodyRoutes(mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Provider string `json:"provider"`
-			Name     string `json:"name"`
-			Peer     string `json:"peer,omitempty"`
+			Provider  string `json:"provider"`
+			Name      string `json:"name"`
+			Peer      string `json:"peer,omitempty"`
+			AskHolder bool   `json:"ask_holder,omitempty"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		q, err := m.RefreshSeatQuota(r.Context(), req.Provider, req.Name, req.Peer)
+		q, err := m.refreshSeatQuota(r.Context(), req.Provider, req.Name, req.Peer, req.AskHolder)
 		reply(w, q, err)
 	})
 }

@@ -32,6 +32,7 @@ type Borrow struct {
 	PeerName string `json:"peer_name"` // for display
 	Local    string `json:"local"`     // the account name here ("work-laptop")
 	Force    bool   `json:"force,omitempty"`
+	Assign   bool   `json:"assign,omitempty"` // a Hub seat that stays here until another device needs it
 }
 
 // Lease is a lender's record of who holds a sign-in.
@@ -47,6 +48,7 @@ type Lease struct {
 	Returning  bool   `json:"returning,omitempty"`
 	Key        string `json:"key,omitempty"`
 	Given      bool   `json:"given,omitempty"` // the borrower kept it (seat_move.go)
+	Assigned   bool   `json:"assigned,omitempty"`
 }
 
 func (l Lease) active() bool {
@@ -60,6 +62,8 @@ type LendRequest struct {
 	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
 	Force       bool             `json:"force,omitempty"`
+	Assign      bool             `json:"assign,omitempty"`
+	Window      string           `json:"window,omitempty"`
 	// Quota is the limits reading the borrower made of this seat (report-quota, and sent along
 	// with release-hold): a lender that runs no agent program (the Hub) keeps and serves it.
 	Quota *Quota `json:"quota,omitempty"`
@@ -74,8 +78,11 @@ type LendReply struct {
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
 	Known       *KnownModels     `json:"known,omitempty"`
 	// Account and SeatID name the seat (hold and give), so the borrower groups it.
-	Account string `json:"account,omitempty"`
-	SeatID  string `json:"seat_id,omitempty"`
+	Account       string `json:"account,omitempty"`
+	SeatID        string `json:"seat_id,omitempty"`
+	Home          string `json:"home,omitempty"`
+	Assigned      bool   `json:"assigned,omitempty"`
+	WarmupGranted bool   `json:"warmup_granted,omitempty"`
 }
 
 // Lendable is one sign-in a device offers to lend.
@@ -191,7 +198,7 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if peer == "" {
 		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
 	}
-	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" || req.Action == "sync-hold" || req.Action == "report-quota" {
+	if slices.Contains([]string{"hold", "release-hold", "give", "sync-hold", "report-quota", "warmup-claim"}, req.Action) {
 		return m.holdLend(provider, name, peer, peerName, req)
 	}
 	if !slices.Contains(signinAgents, provider) {

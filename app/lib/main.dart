@@ -1812,7 +1812,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                                   core: widget.core,
                                   peers: peers,
                                   selfId: identity?['id'] as String?,
-                                  onGoToTab: _selectTab,
                                 ),
                                 _ => QuickShare(
                                   core: widget.core,

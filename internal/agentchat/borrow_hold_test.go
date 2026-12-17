@@ -286,6 +286,33 @@ func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
 	}
 }
 
+func TestBorrowedSigninOverviewIdentifiesItsHubSeat(t *testing.T) {
+	hub, _ := newTestManager(t)
+	borrower, _ := newTestManager(t)
+	writeFile(t, filepath.Join(hub.signinDir("codex", "hrm"), signinCredential("codex")),
+		`{"tokens":{"access_token":"fake-token"}}`)
+	borrower.PeerJSON = peerJSONTo(hub, "laptop")
+	loan, err := borrower.acquireSignin(context.Background(), Borrow{Provider: "codex", Name: "hrm", Peer: "hub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	borrower.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, Prefix, nil))
+	var overview struct{ Accounts []Account }
+	if err := json.Unmarshal(rec.Body.Bytes(), &overview); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range overview.Accounts {
+		if a.Provider == "codex" && a.Account == loan.Local {
+			if a.HoldState != "borrowed" || a.Peer != "hub" || a.SourceAccount != "hrm" {
+				t.Fatalf("overview cannot match the local sign-in to its Hub seat: %+v", a)
+			}
+			return
+		}
+	}
+	t.Fatal("the borrowed sign-in was missing from the chat overview")
+}
+
 func TestNewChatKeepsOpeningMessageWhenBorrowedSigninCannotStart(t *testing.T) {
 	m, _ := newTestManager(t)
 	// An interrupted loan can leave a known borrower without a usable credential.

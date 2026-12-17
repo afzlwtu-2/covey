@@ -607,19 +607,17 @@ Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
   ),
 );
 
-Widget _agentsApp(_FakeClient client, {ValueChanged<int>? onGoToTab}) =>
-    MaterialApp(
-      home: Scaffold(
-        body: AgentsTab(
-          core: LocalCore(),
-          peers: const [
-            {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
-          ],
-          client: client,
-          onGoToTab: onGoToTab ?? (_) {},
-        ),
-      ),
-    );
+Widget _agentsApp(_FakeClient client) => MaterialApp(
+  home: Scaffold(
+    body: AgentsTab(
+      core: LocalCore(),
+      peers: const [
+        {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
+      ],
+      client: client,
+    ),
+  ),
+);
 
 Future<void> _openFolder(
   WidgetTester tester,
@@ -2449,8 +2447,7 @@ void main() {
     expect(find.text('Fruit chat'), findsWidgets);
     expect(find.text('Quick question'), findsNothing);
 
-    final tabs = <int>[];
-    await tester.pumpWidget(_agentsApp(client, onGoToTab: tabs.add));
+    await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
@@ -2460,10 +2457,26 @@ void main() {
     expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('quick-chat-new')));
-    await tester.pump();
-    expect(tabs, [3]);
-    expect(chatNewRequests.value?.quick, isTrue);
-    chatNewRequests.value = null;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NewChatSheet>(find.byType(NewChatSheet)).quick,
+      isTrue,
+    );
+    final agent = find.byKey(const ValueKey('new-chat-agent-codex-gem'));
+    await tester.ensureVisible(agent);
+    await tester.tap(agent);
+    await tester.pumpAndSettle();
+    await _chooseModel(tester, 'codex-gem', 'GPT-6');
+    final start = find.byKey(const ValueKey('new-chat-start'));
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect((client.creates.single as Map)['quick'], isTrue);
+    expect(find.byType(NewChatSheet), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
+    expect(find.text('Quick question'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -3515,6 +3528,7 @@ class _DevicesClient extends _FakeClient {
 
   /// The next reads of the Hub's accounts that fail (a slow relay, the Hub restarting).
   int hubFailures = 0;
+  bool readHolder = false;
 
   /// Accounts this device holds besides the fake's own (a seat borrowed from the Hub).
   List<Map<String, dynamic>> localExtra = const [];
@@ -3538,11 +3552,34 @@ class _DevicesClient extends _FakeClient {
       bodies['$method $path'] = body;
       return {'local': 'borrower-9'};
     }
+    if (method == 'POST' && path == '/seat-hub/quota') {
+      calls.add('$method $path');
+      bodies['$method $path'] = body;
+      return {
+        'updated': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        'limits': [
+          {'window': '5h', 'used_percent': 30},
+        ],
+      };
+    }
     if (method == 'GET' && path == '/accounts' && host == null) {
       final r = Map<String, dynamic>.from(
         await super.request(method, host, path, query: query, timeout: timeout)
             as Map,
       );
+      return {
+        ...r,
+        'accounts': [...(r['accounts'] as List), ...localExtra],
+      };
+    }
+    if (method == 'GET' && path.isEmpty && host == null) {
+      final r = await super.request(
+        method,
+        host,
+        path,
+        query: query,
+        timeout: timeout,
+      ) as Map;
       return {
         ...r,
         'accounts': [...(r['accounts'] as List), ...localExtra],
@@ -3565,6 +3602,7 @@ class _DevicesClient extends _FakeClient {
       }
       return {
         'settings': <String, dynamic>{},
+        if (readHolder) 'read_holder': true,
         'accounts': [
           {
             'provider': 'claude',
@@ -3653,7 +3691,6 @@ void _agentsDevicesMain() {
               {'id': 'old', 'name': 'Old', 'status': 'revoked'},
             ],
             client: client,
-            onGoToTab: (_) {},
           ),
         ),
       ),
@@ -3817,6 +3854,29 @@ void _agentsDevicesMain() {
   );
 
   testWidgets(
+    'agents tab: refreshes a held profile through its Hub without taking the seat',
+    (tester) async {
+      final client = _DevicesClient()..readHolder = true;
+      await open(tester, client);
+      final refresh = await reveal(
+        tester,
+        find.byKey(const ValueKey('refresh-limits-codex/work')),
+      );
+      await tester.ensureVisible(refresh);
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /seat-hub/quota'], {
+        'provider': 'codex',
+        'name': 'work',
+        'peer': 'dubai',
+        'ask_holder': true,
+      });
+      expect(client.calls, isNot(contains('POST /borrow/signin')));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'new chat: no device strip; a Hub seat is listed and borrowed when the chat starts',
     (tester) async {
       tester.view.physicalSize = const Size(420, 1800);
@@ -3868,6 +3928,58 @@ void _agentsDevicesMain() {
       final first = client.creates.first as Map;
       expect(first['account'], 'borrower-9');
       expect(first['provider'], 'codex');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'new chat: All uses the local copy of a seat this device already borrowed',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _DevicesClient()
+        ..localExtra = [
+          {
+            'provider': 'codex',
+            'account': 'borrower-work',
+            'name': 'Codex · Borrower · work',
+            'peer': 'dubai',
+            'source_account': 'work',
+            'borrowed_from': 'dubai',
+            'hold_state': 'borrowed',
+            'group': 'Borrowed Profiles',
+          },
+        ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              host: const ChatHost(null, 'This device'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.calls, contains('GET dubai/accounts'));
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-hub:work')),
+        findsNothing,
+      );
+      final held = find.byKey(
+        const ValueKey('new-chat-agent-codex-borrower-work'),
+      );
+      await tester.ensureVisible(held);
+      await tester.tap(held);
+      await tester.pumpAndSettle();
+      await _chooseModel(tester, 'codex-borrower-work', 'GPT-6');
+      final start = find.byKey(const ValueKey('new-chat-start'));
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect((client.creates.single as Map)['account'], 'borrower-work');
+      expect(client.calls, isNot(contains('POST /borrow/signin')));
       await tester.pumpWidget(const SizedBox());
     },
   );

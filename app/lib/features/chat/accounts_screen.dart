@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/ui_helpers.dart' show showCoveyConfirm;
+import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
 import 'chat_client.dart';
@@ -84,11 +84,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
   DateTime? _hubAt;
   String? _hubError;
   bool _hubBusy = false;
+  bool _hubReadsHolder = false;
   int _hubFails = 0;
   Timer? _hubRetry;
 
   /// Hub seats being borrowed now (provider/account).
   final _borrowing = <String>{};
+  final _refreshingLimits = <String>{};
+  final _limitsSpinner = <String>{};
 
   @override
   void initState() {
@@ -115,6 +118,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       _hubRaw = widget.hub == null ? const [] : HubSeatsCache.of(widget.hub!);
       _hubAt = _hubRaw.isEmpty ? null : HubSeatsCache.readAt;
       _hubError = null;
+      _hubReadsHolder = false;
       _hubFails = 0;
       unawaited(_loadHub());
     }
@@ -128,6 +132,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
     loading = true;
     warming.clear();
     checking.clear();
+    _refreshingLimits.clear();
+    _limitsSpinner.clear();
     unawaited(_load(quiet: true));
   }
 
@@ -187,6 +193,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if (mounted && widget.hub?.id == hub.id) {
         setState(() {
           _hubRaw = list;
+          _hubReadsHolder = d['read_holder'] == true;
           _hubAt = DateTime.now();
           _hubError = null;
           _hubFails = 0;
@@ -232,6 +239,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final local = _localAccounts;
     if (hub == null) return local;
     final fromHub = hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub);
+    final hubNumbers = {
+      for (final a in _hubRaw)
+        if (a['seat_id'] != null) a['seat_id']: a,
+    };
     final hubProviders = {
       for (final a in fromHub) '${a['provider']}',
       for (final a in local)
@@ -248,7 +259,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (!(a['signed_out'] == true &&
             '${a['account'] ?? ''}'.isEmpty &&
             hubProviders.contains('${a['provider']}')))
-          a,
+          if (hubNumbers[a['seat_id']] case final Map match)
+            {...a, 'seat': match['seat'], 'seats': match['seats']}
+          else
+            a,
       ...fromHub,
     ];
   }
@@ -281,6 +295,68 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if (mounted) setState(() => error = agentsErrorText(e));
     } finally {
       if (mounted) setState(() => warming.remove(k));
+    }
+  }
+
+  Future<void> _refreshProfileLimits(String key, Map seat) async {
+    final generation = _generation;
+    final fromHub = seat['hub_seat'] == true;
+    final hub = widget.hub;
+    setState(() => _refreshingLimits.add(key));
+    final spinner = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && generation == _generation) {
+        setState(() => _limitsSpinner.add(key));
+      }
+    });
+    try {
+      if (fromHub && hub != null) {
+        final q = await widget.client.refreshSeatLimits(
+          '${seat['provider']}',
+          hubSeatName(seat),
+          hub.id,
+          askHolder: _hubReadsHolder,
+        );
+        if ('${q['error'] ?? ''}'.isNotEmpty) {
+          throw ChatError('quota_error', '${q['error']}');
+        }
+        if (mounted &&
+            widget.hub?.id == hub.id &&
+            ((q['limits'] as List?)?.isNotEmpty ?? false)) {
+          setState(() {
+            _hubRaw = [
+              for (final a in _hubRaw)
+                if (a['provider'] == seat['provider'] &&
+                    a['account'] == seat['account'])
+                  {...a, 'quota': q}
+                else
+                  a,
+            ];
+          });
+          await _loadHub();
+        }
+      } else {
+        final host = widget.host;
+        final fresh = await widget.client.accounts(host, refresh: true);
+        _cache[host] = fresh;
+        if (mounted && generation == _generation) {
+          setState(() => data = fresh);
+        }
+      }
+    } catch (e) {
+      if (mounted && generation == _generation) {
+        showCoveyNotice(
+          context,
+          'Could not refresh limits. ${agentsErrorText(e)}',
+        );
+      }
+    } finally {
+      spinner.cancel();
+      if (mounted && generation == _generation) {
+        setState(() {
+          _limitsSpinner.remove(key);
+          _refreshingLimits.remove(key);
+        });
+      }
     }
   }
 
@@ -826,6 +902,21 @@ class _AccountsScreenState extends State<AccountsScreen> {
             if (mounted) setState(() => _borrowing.remove(key));
           }
           return;
+        case 'assign-here':
+          final key = '$provider/${hubSeatName(a)}';
+          setState(() => _borrowing.add(key));
+          try {
+            await widget.client.borrowSignin(
+              provider,
+              hubSeatName(a),
+              '${a['hub_id']}',
+              assign: true,
+            );
+            await _load(quiet: true);
+          } finally {
+            if (mounted) setState(() => _borrowing.remove(key));
+          }
+          return;
         case 'takeback':
           await widget.client.takeBack(widget.host, provider, name);
         case 'return':
@@ -1191,9 +1282,25 @@ class _AccountsScreenState extends State<AccountsScreen> {
   static Widget _dimIf(bool dim, Widget child) =>
       dim ? Opacity(opacity: 0.58, child: child) : child;
 
-  /// No quota left on the account's shared limits (read from any of its seats).
+  static Map? _latestLimits(List<Map> seats) {
+    Map? best;
+    for (final a in seats) {
+      final q = a['quota'];
+      if (q is! Map || q['limits'] is! List || (q['limits'] as List).isEmpty) {
+        continue;
+      }
+      if (best == null ||
+          ((q['updated'] as num?) ?? 0) >
+              ((best['quota']['updated'] as num?) ?? 0)) {
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  /// All seats share the newest reading for this account.
   static bool _usedUp(List<Map> seats) =>
-      seats.any((a) => quotaUsedUp(a['quota'] as Map?));
+      quotaUsedUp(_latestLimits(seats)?['quota'] as Map?);
 
   static bool _here(Map a) =>
       a['hub_seat'] != true &&
@@ -1402,16 +1509,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   /// One account: its shared limits and warm-up, and its seats on and off this device.
   Widget _accountGroup(AgentsPalette p, List<Map> seats, DateTime now) {
-    Map? withLimits;
-    for (final a in seats) {
-      final q = a['quota'];
-      if (q is Map &&
-          ((q['limits'] as List?)?.isNotEmpty ?? false) &&
-          (_here(a) || a['hub_seat'] == true)) {
-        withLimits = a;
-        break;
-      }
-    }
+    final withLimits = _latestLimits(seats);
     final best =
         withLimits ?? seats.firstWhere(_here, orElse: () => seats.first);
     final provider = '${best['provider']}';
@@ -1426,6 +1524,23 @@ class _AccountsScreenState extends State<AccountsScreen> {
       for (final a in seats)
         if (a['can_warmup'] == true) a,
     ];
+    final warmSeat = warmable.firstWhere(
+      (a) => (a['quota'] as Map?)?['signin'] != true,
+      orElse: () => best,
+    );
+    final warmKey = '${warmSeat['provider']}/${warmSeat['account']}';
+    final refreshable = [
+      for (final a in seats)
+        if (a['seatless'] != true &&
+            a['signed_out'] != true &&
+            ((a['hub_seat'] == true && (!hubSeatTaken(a) || _hubReadsHolder)) ||
+                _here(a)))
+          a,
+    ];
+    final refreshSeat = refreshable.isEmpty
+        ? null
+        : refreshable.firstWhere(_here, orElse: () => refreshable.first);
+    final refreshKey = '$provider/${label.toLowerCase()}';
     // Only an account with a 5-hour window and a signed-in seat can be warmed up.
     final usedUp = _usedUp(seats);
     final canWarm =
@@ -1472,13 +1587,32 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ),
                     if ('${q['plan'] ?? ''}'.isNotEmpty)
                       AgentsPill(label: '${q['plan']}', color: p.muted),
+                    if (refreshSeat != null)
+                      IconButton(
+                        key: ValueKey('refresh-limits-$refreshKey'),
+                        tooltip: 'Refresh limits',
+                        visualDensity: VisualDensity.compact,
+                        icon: _limitsSpinner.contains(refreshKey)
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.refresh, size: 20),
+                        onPressed: _refreshingLimits.contains(refreshKey)
+                            ? null
+                            : () => unawaited(
+                                _refreshProfileLimits(refreshKey, refreshSeat),
+                              ),
+                      ),
                     // No quota left: a ping would only fail until the limit resets.
                     if (canWarm && !usedUp)
                       IconButton(
                         key: ValueKey('warm-now-$k'),
                         tooltip: 'Start the 5-hour window now',
                         visualDensity: VisualDensity.compact,
-                        icon: warming.contains(k)
+                        icon: warming.contains(warmKey)
                             ? const SizedBox.square(
                                 dimension: 16,
                                 child: CircularProgressIndicator(
@@ -1489,9 +1623,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
                                 Icons.local_fire_department_outlined,
                                 size: 20,
                               ),
-                        onPressed: warming.contains(k)
+                        onPressed: warming.contains(warmKey)
                             ? null
-                            : () => unawaited(_warmup(best)),
+                            : () => unawaited(_warmup(warmSeat)),
                       ),
                     if (canWarm || provider != 'qwen')
                       IconButton(
@@ -1519,7 +1653,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   const SizedBox(height: 6),
                   ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
                 ],
-                if (best['hub_seat'] == true)
+                if (best['hub_seat'] == true || q['reported_by_name'] != null)
                   Builder(
                     builder: (_) {
                       final line = quotaReadLine(
@@ -1583,7 +1717,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     if (kSigninAgentIds.contains(provider) &&
                         seats.any(
                           (a) =>
-                              a['covey'] == true || '${a['account']}'.isEmpty,
+                              a['covey'] == true ||
+                              a['assigned'] == true ||
+                              '${a['account']}'.isEmpty,
                         ))
                       ActionChip(
                         key: ValueKey(
@@ -1613,7 +1749,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       'moving' => '→ $to…',
       'pending' => 'from $from…',
       'returning' => '→ $from…',
-      'borrowed' => 'from $from',
+      'borrowed' => a['assigned'] == true ? 'here' : 'from $from',
       _ when to.isNotEmpty => '→ $to',
       _ => 'here',
     };
@@ -1624,6 +1760,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final key = '${a['provider']}/${hubSeatName(a)}';
     final borrowing = _borrowing.contains(key);
     final free = hubSeatBorrowable(a);
+    final assign = a['assignable'] == true;
     final many = ((a['seats'] as num?)?.toInt() ?? 1) > 1;
     final taken = '${a['lent_to'] ?? ''}'.isEmpty
         ? 'in use'
@@ -1642,20 +1779,24 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
       label: Text(
         '${many ? '#${a['seat'] ?? 1} ' : ''}${borrowing
-            ? 'Borrowing…'
+            ? (assign ? 'Moving…' : 'Borrowing…')
             : free
             ? 'Use here'
             : taken}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      tooltip: free
+      tooltip: free && assign
+          ? 'Use this seat here when it is idle'
+          : free
           ? 'Borrow this seat from ${a['hub_name']} for this device'
           : 'On ${a['hub_name']}, $taken',
       onPressed: borrowing
           ? null
           : free
-          ? () => unawaited(_accountAction(a, 'borrow-here'))
+          ? () => unawaited(
+              _accountAction(a, assign ? 'assign-here' : 'borrow-here'),
+            )
           : () => unawaited(_seatSheet(a)),
     );
   }
@@ -1720,9 +1861,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final broken =
         q['signin'] == true || a['signed_out'] == true || a['seat'] == 0;
     final hubSeat = a['hub_seat'] == true;
+    final assigned = a['assigned'] == true;
+    final assignable = a['assignable'] == true;
     final actions = <(String, IconData, String)>[
       if (hubSeat && hubSeatBorrowable(a))
-        ('borrow-here', Icons.download_outlined, 'Use on this device'),
+        (
+          assignable ? 'assign-here' : 'borrow-here',
+          Icons.download_outlined,
+          'Use on this device',
+        ),
       if (!hubSeat) ...[
         if (a['can_terminal'] == true &&
             a['active'] != true &&
@@ -1752,7 +1899,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
           ('takeback', Icons.undo, 'Take back now'),
         if (widget.host == null && hold == 'pending')
           ('retry-borrow', Icons.refresh, 'Retry borrowing'),
-        if (widget.host == null &&
+        if (!assigned &&
+            widget.host == null &&
             ['pending', 'borrowed', 'returning'].contains(hold))
           (
             'return',
@@ -1761,7 +1909,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ? 'Cancel checkout'
                 : 'Return to ${a['borrowed_from'] ?? 'its home'}',
           ),
-        if (_canMove && movable && hold == 'borrowed') ...[
+        if (!assigned && _canMove && movable && hold == 'borrowed') ...[
           ('keep', Icons.home_outlined, 'Keep on this device'),
           if (widget.peers.any((h) => h.id != null && h.id != peer))
             (
@@ -1787,7 +1935,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
       ],
       if (hold == 'lent') 'Lent to $lentTo until it comes back',
       if (hold == 'moving') 'Moving to $lentTo; not used here meanwhile',
-      if (hold == 'borrowed') 'Borrowed from ${a['borrowed_from']}',
+      if (hold == 'borrowed')
+        assigned
+            ? 'Available here until another device asks for it'
+            : 'Borrowed from ${a['borrowed_from']}',
       if (hold == 'pending') 'Checkout pending from ${a['borrowed_from']}',
       if (hold == 'returning') 'Return pending to ${a['borrowed_from']}',
       if (['borrowed', 'returning', 'lent'].contains(hold)) ...[

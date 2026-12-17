@@ -1134,6 +1134,26 @@ class ChatClient {
   Future<Map<String, dynamic>> seatHub() async =>
       Map<String, dynamic>.from(await request('GET', null, '/seat-hub') as Map);
 
+  Future<Map<String, dynamic>> refreshSeatLimits(
+    String provider,
+    String name,
+    String hub, {
+    required bool askHolder,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      null,
+      '/seat-hub/quota',
+      body: {
+        'provider': provider,
+        'name': name,
+        'peer': hub,
+        if (askHolder) 'ask_holder': true,
+      },
+      timeout: const Duration(seconds: 100),
+    ) as Map,
+  );
+
   /// Names the Hub (a device ID, `self`, or empty for none) and its backup; this device tells
   /// the other paired devices.
   Future<Map<String, dynamic>> setSeatHub(String hub, String backup) async =>
@@ -1431,6 +1451,7 @@ class ChatClient {
     String name,
     String peer, {
     bool force = false,
+    bool assign = false,
   }) async {
     final r = await request(
       'POST',
@@ -1441,6 +1462,7 @@ class ChatClient {
         'name': name,
         'peer': peer,
         if (force) 'force': true,
+        if (assign) 'assign': true,
       },
     );
     return r is Map ? '${r['local'] ?? ''}' : '';

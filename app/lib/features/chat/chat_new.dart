@@ -479,6 +479,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
           '${t['provider']}',
           '${t['hub_account']}',
           '${t['hub_id']}',
+          assign: t['assignable'] == true,
         );
         if (name.isEmpty) {
           // An older agent answers nothing: find the copy it made.
@@ -505,6 +506,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
             'hub_account',
             'borrowed_from',
             'lent_to',
+            'assignable',
           }.contains(e.key))
             e.key: e.value,
         'account': local,
@@ -1620,7 +1622,9 @@ List<Map<String, dynamic>> signinTargets(Map? overview) {
         'name': '${a['name'] ?? pr['name']}',
         if (a['active'] == true) 'active': true,
         if ('${a['group'] ?? ''}'.isNotEmpty) 'group': '${a['group']}',
-        if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
+        if (a['assigned'] == true)
+          'borrowed_from': ''
+        else if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
           'borrowed_from': '${a['borrowed_from']}',
         if ('${a['lent_to'] ?? ''}'.isNotEmpty) 'lent_to': '${a['lent_to']}',
         if ('${a['hold_state'] ?? ''}'.isNotEmpty)

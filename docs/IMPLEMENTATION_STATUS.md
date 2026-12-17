@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-17 · 0.2.70 · Device-held seats, account limits and Quick chats.**
+
+- Go tests exercised an authenticated Hub handoff across three isolated managers, a rotated credential checkpoint, a busy and an unreachable holder, stale lease rejection, graceful release and reacquisition, two seats sharing one warm-up claim, and a limits read on the current holder. The focused Go suite passed with the race detector.
+- All 57 tests in `app/test/agent_chats_test.dart` passed. The regressions cover Quick chats opening under Agents and returning there, the All picker reusing its local seat, and refreshing a remote holder's limits without transferring its seat.
+
 **2026-12-17 · 0.2.69 · Preserve the first chat message when startup fails.**
 
 - Go regression tests verify that a multiline first message is on disk before chat creation returns, stays above the startup error for an unavailable Codex seat, and follows imported history when resuming Codex and ACP chats. Both regression tests passed with the race detector.

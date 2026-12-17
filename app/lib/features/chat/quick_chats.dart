@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../device_alerts.dart' show readHiddenDevices;
+import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
+import 'chat_new.dart' show NewChatSheet, OpenChat;
+import 'chat_thread.dart' show ChatThreadView;
 import 'folder_chat_tile.dart' show isQuickChatInfo;
 import 'provider_mark.dart';
 
@@ -16,27 +19,23 @@ class QuickAgentChats extends StatefulWidget {
     super.key,
     required this.core,
     required this.peers,
-    required this.onOpenAgents,
+    this.onOpenAgents,
     this.onBackHome,
     this.selfId,
     this.client,
     this.count = 3,
     this.quickOnly = false,
-    this.onNewQuick,
   });
 
   /// Lists only Quick chats (chats without a project folder), for the Agents tab.
   final bool quickOnly;
 
-  /// Starts a new Quick chat; when set, the card shows even with no chats yet.
-  final VoidCallback? onNewQuick;
-
   final CoreBridge core;
   final List peers;
   final String? selfId;
 
-  /// Shows the Agents tab (a chat opens there through [chatOpenRequests]).
-  final VoidCallback onOpenAgents;
+  /// Shows Projects for chats opened from Home.
+  final VoidCallback? onOpenAgents;
 
   /// Shows Home again when a chat opened from here is closed.
   final VoidCallback? onBackHome;
@@ -272,26 +271,101 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   }
 
   void _open(String? host, String id) {
+    if (widget.quickOnly) {
+      unawaited(_openQuick(host, id));
+      return;
+    }
     chatOpenRequests.value = ChatOpenRequest(
       host,
       id,
       onBack: widget.onBackHome,
     );
-    widget.onOpenAgents();
+    widget.onOpenAgents?.call();
+  }
+
+  Map<String, dynamic> _knownModels() {
+    var known = <String, dynamic>{};
+    for (final data in [
+      ...(_snap?.overviews.values ?? const <Map<String, dynamic>>[]),
+      for (final entry in _remote.values) entry.body,
+    ]) {
+      final models = data['known_models'];
+      if (models is Map) known = mergeKnownModels(known, models);
+    }
+    return known;
+  }
+
+  Future<void> _newQuick() async {
+    final client = _client;
+    if (client == null) return;
+    final open = await showModalBottomSheet<OpenChat>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => NewChatSheet(
+        client: client,
+        host: const ChatHost(null, 'This device'),
+        quick: true,
+        fallbackKnownModels: _knownModels(),
+      ),
+    );
+    if (open == null || !mounted) return;
+    await _openQuick(open.host, '${open.info['id']}');
+  }
+
+  Future<void> _openQuick(String? host, String id) async {
+    final client = _client;
+    if (client == null) return;
+    final current = ValueNotifier(ChatThread(client, host, id));
+    final route = MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        resizeToAvoidBottomInset: false,
+        backgroundColor: Colors.transparent,
+        body: ValueListenableBuilder<ChatThread>(
+          valueListenable: current,
+          builder: (context, thread, _) => ChatThreadView(
+            key: ValueKey('${thread.host}|${thread.id}'),
+            core: widget.core,
+            thread: thread,
+            selfId: widget.selfId,
+            hostName: _hostName,
+            deviceMode: (host) {
+              final data = host == null
+                  ? _local
+                  : _remote[host]?.body ?? _snap?.overviews[host];
+              return data?['mode'] as String?;
+            },
+            fallbackKnownModels: _knownModels(),
+            onClose: () => Navigator.pop(context),
+            onDeleted: () => Navigator.pop(context),
+            onOpenChat: (info) {
+              final nextID = '${info['id']}';
+              if (nextID == thread.id) return;
+              current.value = ChatThread(client, thread.host, nextID);
+              thread.dispose();
+            },
+          ),
+        ),
+      ),
+    );
+    await Navigator.of(context).push(route);
+    await route.completed;
+    current.value.dispose();
+    current.dispose();
+    if (mounted) unawaited(_load());
   }
 
   @override
   Widget build(BuildContext context) {
     if (_client == null) return const SizedBox.shrink();
     final chats = _chats;
-    if (chats.isEmpty && widget.onNewQuick == null) {
+    if (chats.isEmpty && !widget.quickOnly) {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
     final p = AgentsPalette.of(context);
     final now = DateTime.now();
     final manyHosts = chats.any((c) => c.$1 != null);
-    final newQuick = widget.onNewQuick;
     return Card(
       key: ValueKey(widget.quickOnly ? 'quick-chats-card' : 'home-quick-chats'),
       child: Column(
@@ -306,10 +380,10 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                if (newQuick != null)
+                if (widget.quickOnly)
                   TextButton.icon(
                     key: const ValueKey('quick-chat-new'),
-                    onPressed: newQuick,
+                    onPressed: () => unawaited(_newQuick()),
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('New'),
                   )
