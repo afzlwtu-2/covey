@@ -1,5 +1,9 @@
 # Implementation status
 
+**2026-12-17 · 0.2.69 · Preserve the first chat message when startup fails.**
+
+- Go regression tests verify that a multiline first message is on disk before chat creation returns, stays above the startup error for an unavailable Codex seat, and follows imported history when resuming Codex and ACP chats. Both regression tests passed with the race detector.
+
 **2026-12-17 · 0.2.67 · Hub is custody only; one Agents Hub (no device pickers); `ch` plan.**
 
 - Go tests: a Server Agent starts no agent program (chat, quota, warm-up, smoke, terminal, sign-in), serves borrower-reported limits, keeps them across a restart. Flutter widget tests: Hub seats with limits and age, one-tap borrow of Claude and Codex seats, return, retry and cached copy when the Hub does not answer, no device chips. Waydroid portrait 360 dp: Projects, New chat and Agents tab have no device strip; the Hub seat list was not exercised there (no Hub paired).

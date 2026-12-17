@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.69
+
+- Covey keeps your full first message in the chat if the selected sign-in or agent fails to start. You can copy it and try again.
+
 ## 0.2.68
 
 - **Antigravity and new seats hand over cleanly to the Hub.** Antigravity keyrings with extra local items (such as Chromium Safe Storage) now strip down to the sign-in item when handed over, stale desktop keyring duplicates are cleared when no desktop Antigravity process is running, and every newly signed-in seat moves to the Hub immediately so the Hub owns it and the signing device borrows it.

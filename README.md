@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.69
+
+- Covey saves the first message before starting the agent, so you can recover the full text if startup fails.
+
 ## What's new in 0.2.68
 
 - **Immediate Hub ownership and Antigravity handover**: Antigravity seats strip stray local keyring entries and clear idle desktop duplicates on move; new sign-ins hand over to the Hub right away so the Hub owns them and the signing device borrows them; redundant local signed-out defaults stay hidden when the Hub already serves that agent.
