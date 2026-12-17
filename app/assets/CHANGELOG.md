@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **One list of keyboard effects**: Keyboard decoration now has a single Effect list (Steady glow, Rainbow wave, Breathing, Shine and every pattern) with one direction and one light color, instead of switches plus a separate pattern list. RGB key borders and Rainbow wave were the same effect and are now one. Settings that combined several effects keep the main one.
+- **Wing flap**: two mirrored wings of light flap out from the middle keys, at the animation speed.
+- **Theme color by default**: effects use the theme's color unless you pick one; the old cyan default is gone.
+
 ## 0.2.74
 
 - **Seats have owners, not loans**: the Agents tab offers Own here on a seat whose owner is not using it, and the old borrow, return, take back and force-stop actions are gone.

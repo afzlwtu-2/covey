@@ -2509,20 +2509,20 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Keyboard decoration',
                         'Termux & Keyboard Settings → Keyboard decoration lights the '
-                            'border of each key at its normal thickness. Choose an RGB wave, breathing that '
-                            'keeps a faint outline at its dimmest and brightens toward the chosen breathing color, '
-                            'and a theme-accent shine. Set the RGB wave and shine directions separately. '
-                            'Add one pattern on top: rainbow or color wave, spread, ambient ripple, reactive '
-                            'keys, key-press ripple, waterfall, spectrum cycle, spiral, radar, starlight or '
-                            'marquee, in the chosen light color where it uses one. '
-                            'Adjust animation speed and brightness for '
+                            'border of each key at its normal thickness with one effect, picked from one '
+                            'list: steady glow, rainbow wave, spectrum cycle, spiral, breathing, color wave, '
+                            'shine, radar, marquee, spread, ambient ripple, wing flap, waterfall, starlight, '
+                            'reactive keys or key-press ripple. Effects that move across the keys share one '
+                            'direction, and single-color effects use one light color (the theme color unless '
+                            'you pick another). A key texture (spider web or broken glass) can sit under any '
+                            'effect. Adjust animation speed and brightness for '
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '
                             'visible and Covey is in front, and stand still when Android’s Remove animations '
                             'is on. Text boxes and the agent chat\'s text box and Send button light with the same '
                             'effect only while Covey\'s keyboard is on screen, in step with the keys, like the '
-                            'terminal window above the terminal keyboard; otherwise they keep the steady static '
-                            'color or their own border. Same speed and battery use in Standard, Shizuku and '
+                            'terminal window above the terminal keyboard; otherwise they keep a steady glow '
+                            'or their own border. Same speed and battery use in Standard, Shizuku and '
                             'Root.',
                       ),
                     ],

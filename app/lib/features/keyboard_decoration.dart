@@ -42,8 +42,9 @@ enum KeyboardLightDirection {
   }
 }
 
-/// A lighting pattern painted over the key borders on the shared clock, alongside static color,
-/// RGB, breathing and shine. Saved by [name], so add new values at the end and never rename.
+/// A lighting pattern painted over the key borders on the shared clock. The owner picks one
+/// [KeyboardLightEffect]; the patterns among them are saved here by [name], so add new values
+/// at the end and never rename.
 ///
 /// TODO(audio-visualizer): an Audio Visualizer pattern needs a continuous microphone level. The
 /// only level Covey has today is Android's speech recognizer RMS during voice typing
@@ -68,7 +69,11 @@ enum KeyboardLightPattern {
   spiral('Spiral', 'Colors turn around the keyboard center'),
   radar('Radar', 'A beam sweeps back and forth'),
   starlight('Starlight', 'Random keys twinkle and fade'),
-  marquee('Marquee', 'A short glowing segment runs along the key rows');
+  marquee('Marquee', 'A short glowing segment runs along the key rows'),
+  wingFlap(
+    'Wing flap',
+    'Two mirrored wings of light flap out from the middle keys',
+  );
 
   const KeyboardLightPattern(this.label, this.description);
 
@@ -88,6 +93,61 @@ enum KeyboardLightPattern {
   /// Follows the pattern direction.
   bool get usesDirection =>
       this == rainbowWave || this == colorWave || this == radar;
+
+  /// Lights up from key presses.
+  bool get reactsToKeys => this == reactive || this == ripple;
+}
+
+/// The one light effect the keys show, picked in one list (owner, 2026-12-17: no effect shown
+/// twice, no toggles beside a pattern list). Steady, rainbow, breathing and shine are the
+/// original effects; the rest are [KeyboardLightPattern]s of the same name. Rainbow wave is the
+/// original RGB key borders (the pattern of that name duplicated it and loads as this one).
+enum KeyboardLightEffect {
+  none('None', 'Keys keep their own borders'),
+  steady('Steady glow', 'Borders glow steadily in the light color'),
+  rainbow('Rainbow wave', 'A rainbow flows across the key borders'),
+  spectrum('Spectrum cycle', 'Every key shifts through the colors together'),
+  spiral('Spiral', 'Colors turn around the keyboard center'),
+  breathing('Breathing', 'Borders slowly brighten and dim'),
+  colorWave('Color wave', 'A brightness wave drifts across the keys'),
+  shine('Shine', 'A highlight sweeps across the borders now and then'),
+  radar('Radar', 'A beam sweeps back and forth'),
+  marquee('Marquee', 'A short glowing segment runs along the key rows'),
+  spread('Spread', 'Light swells from the middle keys outward'),
+  ambientRipple(
+    'Ambient ripple',
+    'Rings pulse out from the center on their own',
+  ),
+  wingFlap(
+    'Wing flap',
+    'Two mirrored wings of light flap out from the middle keys',
+  ),
+  waterfall('Waterfall', 'Streaks fall down the key columns'),
+  starlight('Starlight', 'Random keys twinkle and fade'),
+  reactive('Reactive', 'Pressed keys light up and fade'),
+  ripple('Ripple', 'Each key press sends a ring across nearby keys');
+
+  const KeyboardLightEffect(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  /// The pattern that paints it, or null for the original four and none.
+  KeyboardLightPattern? get pattern => switch (this) {
+    none || steady || rainbow || breathing || shine => null,
+    _ => KeyboardLightPattern.values.byName(name),
+  };
+
+  /// Painted in the one light color (the rainbow effects choose their own).
+  bool get usesColor =>
+      this != none && this != rainbow && this != spectrum && this != spiral;
+
+  /// Follows the direction setting.
+  bool get usesDirection =>
+      this == rainbow || this == shine || this == colorWave || this == radar;
+
+  /// Moves on the clock (all but none and steady).
+  bool get animated => this != none && this != steady;
 
   /// Lights up from key presses.
   bool get reactsToKeys => this == reactive || this == ripple;
@@ -116,12 +176,12 @@ class KeyboardDecor {
   const KeyboardDecor({
     this.enabled = false,
     this.staticBorder = false,
-    this.staticColor = 0xff00e5ff,
+    this.staticColor = 0,
     this.rgbBorders = true,
     this.rgbDirection = KeyboardLightDirection.keyOrder,
     this.breathing = false,
     this.breathingColor = 0,
-    this.shine = true,
+    this.shine = false,
     this.shineDirection = KeyboardLightDirection.keyOrder,
     this.pattern = KeyboardLightPattern.none,
     this.patternDirection = KeyboardLightDirection.leftToRight,
@@ -141,7 +201,7 @@ class KeyboardDecor {
   /// Lights key, terminal and text-box borders steadily with [staticColor] (no animation).
   final bool staticBorder;
 
-  /// An opaque ARGB color for [staticBorder], or zero to use the theme accent.
+  /// The one light color (opaque ARGB), or zero (the default) for the theme's accent.
   final int staticColor;
 
   /// A rainbow wave across the key borders.
@@ -200,6 +260,53 @@ class KeyboardDecor {
   bool get needsAnimation =>
       rgbBorders || breathing || shine || pattern != KeyboardLightPattern.none;
   bool get active => enabled && anyEffect;
+
+  /// The effect shown: a pattern first, then breathing, rainbow, shine and steady, as the
+  /// painter layers them (settings from before the single list can hold more than one).
+  KeyboardLightEffect get effect {
+    if (pattern == KeyboardLightPattern.rainbowWave) {
+      return KeyboardLightEffect.rainbow;
+    }
+    if (pattern != KeyboardLightPattern.none) {
+      return KeyboardLightEffect.values.byName(pattern.name);
+    }
+    if (breathing) return KeyboardLightEffect.breathing;
+    if (rgbBorders) return KeyboardLightEffect.rainbow;
+    if (shine) return KeyboardLightEffect.shine;
+    if (staticBorder) return KeyboardLightEffect.steady;
+    return KeyboardLightEffect.none;
+  }
+
+  /// The direction the shown effect moves in.
+  KeyboardLightDirection get direction => switch (effect) {
+    KeyboardLightEffect.rainbow => rgbDirection,
+    KeyboardLightEffect.shine => shineDirection,
+    _ => patternDirection,
+  };
+
+  /// Shows [e] alone, keeping the direction and painting breathing in the light color.
+  KeyboardDecor withEffect(KeyboardLightEffect e) {
+    final dir = direction;
+    return copyWith(
+      staticBorder: e == KeyboardLightEffect.steady,
+      rgbBorders: e == KeyboardLightEffect.rainbow,
+      breathing: e == KeyboardLightEffect.breathing,
+      shine: e == KeyboardLightEffect.shine,
+      pattern: e.pattern ?? KeyboardLightPattern.none,
+      breathingColor: staticColor,
+      rgbDirection: dir,
+      shineDirection: dir,
+      patternDirection: dir,
+    );
+  }
+
+  /// The one light color, for every effect that uses one.
+  KeyboardDecor withColor(int argb) =>
+      copyWith(staticColor: argb, breathingColor: argb);
+
+  /// Moves the shown effect (and any picked later) in [d].
+  KeyboardDecor withDirection(KeyboardLightDirection d) =>
+      copyWith(rgbDirection: d, shineDirection: d, patternDirection: d);
 
   /// The light replaces the plain border (static color, RGB, breathing or a filling pattern).
   bool get replacesBase =>
@@ -270,6 +377,7 @@ class KeyboardDecor {
     if (breathingColor != 0) 'breathing_color': breathingColor,
     'shine': shine,
     'shine_direction': shineDirection.name,
+    'effect': effect.name,
     'pattern': pattern.name,
     'pattern_direction': patternDirection.name,
     if (texture != KeyboardKeyTexture.none) 'texture': texture.name,
@@ -307,7 +415,7 @@ class KeyboardDecor {
                 (rawStatic >= 0xff000000 && rawStatic <= 0xffffffff))
         ? rawStatic
         : base.staticColor;
-    return KeyboardDecor(
+    final loaded = KeyboardDecor(
       enabled: flag('enabled', base.enabled),
       staticBorder: flag('static_border', base.staticBorder),
       staticColor: parsedStaticColor,
@@ -346,6 +454,23 @@ class KeyboardDecor {
       window: flag('window', base.window),
       chat: flag('chat', base.chat),
     );
+    // One effect at a time: saved settings name it; older ones keep the effect that showed
+    // most, and a breathing color of their own becomes the light color.
+    final saved = KeyboardLightEffect.values
+        .where((e) => e.name == map['effect'])
+        .firstOrNull;
+    if (saved != null) return loaded.withEffect(saved);
+    final effect = loaded.effect;
+    // Builds before the single list saved cyan as the default static color, not a choice the
+    // owner made: those settings take the theme's color (owner, 2026-12-17).
+    final themed = loaded.staticColor == 0xff00e5ff
+        ? loaded.copyWith(staticColor: 0)
+        : loaded;
+    final colored =
+        effect == KeyboardLightEffect.breathing && loaded.breathingColor != 0
+        ? themed.copyWith(staticColor: loaded.breathingColor)
+        : themed;
+    return colored.withEffect(effect);
   }
 
   static KeyboardDecor decode(String? raw) {
@@ -1279,7 +1404,7 @@ void _paintDecorBorder({
     final phase = ((t - delay) / 3.6) % 1.0;
     if (phase < 0.45) {
       final pos = -0.2 + phase / 0.45 * 1.4;
-      final tint = accent;
+      final tint = decor.staticColor == 0 ? accent : Color(decor.staticColor);
       paint
         ..color = tint
         ..shader = LinearGradient(
@@ -1322,6 +1447,20 @@ double _hash(double x) {
   final v = math.sin(x * 12.9898 + 78.233) * 43758.5453;
   return v - v.floorToDouble();
 }
+
+/// How strongly [decor]'s pattern lights the border at [center] at clock time [t] (0: dark).
+@visibleForTesting
+double keyboardPatternLevel(KeyboardDecor decor, Offset center, double t) =>
+    _patternLight(
+      decor: decor,
+      accent: const Color(0xff808080),
+      t: t,
+      center: center,
+      index: 0,
+      path: null,
+      presses: const [],
+    )?.level ??
+    0;
 
 /// The color and strength (0–1, before brightness) of [KeyboardDecor.pattern] for the border at
 /// [center] (keyboard 0–1 coordinates; borders above the keyboard have y < 0) at clock time [t].
@@ -1431,6 +1570,25 @@ double _hash(double x) {
       final behind = head - at;
       if (behind < 0 || behind > 0.09) return null;
       return (color: one, level: 1 - behind / 0.09);
+    case KeyboardLightPattern.wingFlap:
+      // Two mirrored wings hinge at the middle columns (G-H, B-N, Space). Each wing's leading
+      // edge is a line from the hinge out to the side, tilting up and down as the wings flap;
+      // light trails behind the edge as it moves and thins toward the wing tips.
+      final out = ((center.dx - _keyboardMiddle.dx).abs() * 2).clamp(0.0, 1.0);
+      final beat = 2 * math.pi * t / 1.8;
+      final tilt = 0.75 * math.sin(beat);
+      final rising = math.cos(beat) > 0; // the edge moves up (toward smaller y)
+      final edge = _keyboardMiddle.dy + 0.1 - tilt * out;
+      final behind = rising ? center.dy - edge : edge - center.dy;
+      // A keyboard has about four rows, so the edge is soft and the trail long enough to
+      // light a row or two behind it.
+      if (behind < -0.14 || behind > 0.6) return null;
+      final lead = behind < 0 ? 1 + behind / 0.14 : 1.0;
+      final trail = behind > 0
+          ? math.pow(1 - behind / 0.6, 1.6).toDouble()
+          : 1.0;
+      final feather = 1 - 0.3 * out;
+      return (color: one, level: lead * trail * feather);
   }
 }
 
@@ -1657,11 +1815,7 @@ Path _brokenGlass(Size board) {
 String keyboardDecorSummary(KeyboardDecor d) {
   if (!d.enabled) return 'Off';
   final parts = [
-    if (d.staticBorder) 'static color',
-    if (d.rgbBorders) 'RGB key borders',
-    if (d.breathing) 'breathing',
-    if (d.shine) 'shine',
-    if (d.pattern != KeyboardLightPattern.none) d.pattern.label.toLowerCase(),
+    if (d.effect != KeyboardLightEffect.none) d.effect.label.toLowerCase(),
     if (d.texture != KeyboardKeyTexture.none) d.texture.label.toLowerCase(),
   ];
   if (parts.isEmpty) return 'On, no effect chosen';
@@ -1728,14 +1882,6 @@ class KeyboardDecorationScreen extends StatefulWidget {
 }
 
 class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
-  static const _breathingColors = {
-    0: 'Theme',
-    0xff00e5ff: 'Cyan',
-    0xffb49cff: 'Violet',
-    0xffffd660: 'Amber',
-    0xff64e895: 'Green',
-    0xffffffff: 'White',
-  };
   static const _staticSwatches = <({int argb, String label})>[
     (argb: 0, label: 'Theme'),
     (argb: 0xff00e5ff, label: 'Cyan'),
@@ -1924,7 +2070,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     hexController.dispose();
     if (picked != null && mounted) {
       // The light color is shared by static color and one-color patterns.
-      _set(d.copyWith(staticColor: picked));
+      _set(d.withColor(picked));
     }
   }
 
@@ -1951,9 +2097,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
                   key: ValueKey(
                     'decor-static-swatch-${swatch.label.toLowerCase()}',
                   ),
-                  onTap: enabled
-                      ? () => _set(d.copyWith(staticColor: swatch.argb))
-                      : null,
+                  onTap: enabled ? () => _set(d.withColor(swatch.argb)) : null,
                   radius: 22,
                   child: SizedBox(
                     width: 40,
@@ -2108,26 +2252,9 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     ),
   );
 
-  /// A pattern that lights every border takes the place of static color, RGB and breathing,
-  /// which would only show through it.
-  void _setPattern(KeyboardLightPattern pattern) => _set(
-    pattern.fills
-        ? d.copyWith(
-            pattern: pattern,
-            staticBorder: false,
-            rgbBorders: false,
-            breathing: false,
-          )
-        : d.copyWith(pattern: pattern),
-  );
-
-  /// Turning on static color, RGB or breathing ends a pattern that lights every border.
-  KeyboardDecor _withoutFillingPattern(KeyboardDecor next) => next.pattern.fills
-      ? next.copyWith(pattern: KeyboardLightPattern.none)
-      : next;
-
-  Future<void> _pickPattern() async {
-    final picked = await showModalBottomSheet<KeyboardLightPattern>(
+  /// Every light effect in one list; picking one replaces the last.
+  Future<void> _pickEffect() async {
+    final picked = await showModalBottomSheet<KeyboardLightEffect>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -2136,19 +2263,19 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
           ),
-          child: RadioGroup<KeyboardLightPattern>(
-            groupValue: d.pattern,
+          child: RadioGroup<KeyboardLightEffect>(
+            groupValue: d.effect,
             onChanged: (value) => Navigator.pop(ctx, value),
             child: ListView(
-              key: const ValueKey('decor-pattern-list'),
+              key: const ValueKey('decor-effect-list'),
               shrinkWrap: true,
               children: [
-                for (final pattern in KeyboardLightPattern.values)
-                  RadioListTile<KeyboardLightPattern>(
-                    key: ValueKey('decor-pattern-${pattern.name}'),
-                    value: pattern,
-                    title: Text(pattern.label),
-                    subtitle: Text(pattern.description),
+                for (final effect in KeyboardLightEffect.values)
+                  RadioListTile<KeyboardLightEffect>(
+                    key: ValueKey('decor-effect-${effect.name}'),
+                    value: effect,
+                    title: Text(effect.label),
+                    subtitle: Text(effect.description),
                   ),
               ],
             ),
@@ -2156,7 +2283,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
         ),
       ),
     );
-    if (picked != null && mounted) _setPattern(picked);
+    if (picked != null && mounted) _set(d.withEffect(picked));
   }
 
   Future<void> _pickTexture() async {
@@ -2191,8 +2318,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     final on = d.enabled;
     final previewDecor = d.copyWith(covey: true);
     final scheme = Theme.of(context).colorScheme;
-    final pattern = d.pattern;
-    final showColor = d.staticBorder || pattern.usesColor;
+    final effect = d.effect;
     return Scaffold(
       appBar: AppBar(title: const Text('Keyboard decoration')),
       body: ListView(
@@ -2258,7 +2384,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
               borderRadius: BorderRadius.circular(14),
               // Keys that react to presses can be tried here; they type nothing.
               child: IgnorePointer(
-                ignoring: !(on && pattern.reactsToKeys),
+                ignoring: !(on && effect.reactsToKeys),
                 child: UnexpectedTextKeyboard(
                   key: const ValueKey('decor-preview'),
                   config: const TerminalKeyboardConfig(
@@ -2295,126 +2421,26 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             on,
             (v) => _set(d.copyWith(enabled: v)),
           ),
-          _header('Light'),
-          _switch(
-            'static-border',
-            Icons.color_lens_outlined,
-            'Static color',
-            'Borders glow steadily in the light color',
-            d.staticBorder,
-            (v) => _set(
-              v
-                  ? _withoutFillingPattern(
-                      d.copyWith(
-                        staticBorder: true,
-                        rgbBorders: false,
-                        breathing: false,
-                      ),
-                    )
-                  : d.copyWith(staticBorder: false),
-            ),
-            enabled: on,
-          ),
-          _switch(
-            'rgb-borders',
-            Icons.keyboard_outlined,
-            'RGB key borders',
-            'A slow rainbow across the key borders',
-            d.rgbBorders,
-            (v) => _set(
-              v
-                  ? _withoutFillingPattern(
-                      d.copyWith(rgbBorders: true, staticBorder: false),
-                    )
-                  : d.copyWith(rgbBorders: false),
-            ),
-            enabled: on,
-          ),
-          if (d.rgbBorders)
-            _direction(
-              'rgb-direction',
-              'RGB direction',
-              d.rgbDirection,
-              on ? (v) => _set(d.copyWith(rgbDirection: v)) : null,
-            ),
-          _switch(
-            'breathing',
-            Icons.air,
-            'Breathing',
-            'Borders pulse while keeping a visible outline',
-            d.breathing,
-            (v) => _set(
-              v
-                  ? _withoutFillingPattern(
-                      d.copyWith(breathing: true, staticBorder: false),
-                    )
-                  : d.copyWith(breathing: false),
-            ),
-            enabled: on,
-          ),
-          if (d.breathing)
-            ListTile(
-              leading: const Icon(Icons.palette_outlined),
-              title: const Text('Breathing color'),
-              enabled: on,
-              trailing: DropdownButton<int>(
-                key: const ValueKey('decor-breathing-color'),
-                value: _breathingColors.containsKey(d.breathingColor)
-                    ? d.breathingColor
-                    : null,
-                hint: const Text('Custom'),
-                items: [
-                  for (final preset in _breathingColors.entries)
-                    DropdownMenuItem(
-                      value: preset.key,
-                      child: Text(preset.value),
-                    ),
-                ],
-                onChanged: on
-                    ? (value) => _set(d.copyWith(breathingColor: value))
-                    : null,
-              ),
-            ),
-          _switch(
-            'shine',
-            Icons.flare,
-            'Shine',
-            'A highlight sweeps across the borders',
-            d.shine,
-            (v) => _set(d.copyWith(shine: v)),
-            enabled: on,
-          ),
-          if (d.shine)
-            _direction(
-              'shine-direction',
-              'Shine direction',
-              d.shineDirection,
-              on ? (v) => _set(d.copyWith(shineDirection: v)) : null,
-            ),
-          _header('Pattern'),
+          _header('Effect'),
           ListTile(
-            key: const ValueKey('decor-pattern'),
+            key: const ValueKey('decor-effect'),
             leading: const Icon(Icons.blur_on),
-            title: Text(
-              pattern == KeyboardLightPattern.none ? 'None' : pattern.label,
-            ),
+            title: Text(effect.label),
             subtitle: Text(
-              pattern == KeyboardLightPattern.none
-                  ? 'Waves, ripples, rain, radar and more'
-                  : pattern.reactsToKeys && on
-                  ? '${pattern.description}. Tap the preview to try it'
-                  : pattern.description,
+              effect.reactsToKeys && on
+                  ? '${effect.description}. Tap the preview to try it'
+                  : effect.description,
             ),
             trailing: const Icon(Icons.chevron_right),
             enabled: on,
-            onTap: _pickPattern,
+            onTap: _pickEffect,
           ),
-          if (pattern.usesDirection)
+          if (effect.usesDirection)
             _direction(
-              'pattern-direction',
-              'Pattern direction',
-              d.patternDirection,
-              on ? (v) => _set(d.copyWith(patternDirection: v)) : null,
+              'direction',
+              'Direction',
+              d.direction,
+              on ? (v) => _set(d.withDirection(v)) : null,
             ),
           ListTile(
             key: const ValueKey('decor-texture'),
@@ -2433,7 +2459,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             enabled: on,
             onTap: _pickTexture,
           ),
-          if (showColor) ...[
+          if (effect.usesColor) ...[
             _header('Light color'),
             _staticColorPicker(context, on),
           ],
@@ -2446,7 +2472,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             min: KeyboardDecor.minSpeed,
             max: KeyboardDecor.maxSpeed,
             divisions: 11,
-            enabled: on && d.needsAnimation,
+            enabled: on && effect.animated,
             onChanged: (v) => _set(d.copyWith(speed: v)),
           ),
           _slider(
@@ -2493,7 +2519,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             Icons.chat_bubble_outline,
             'Text boxes & composer',
             'Follow the keyboard while it is on screen; otherwise keep '
-                'the static color or their own border',
+                'the steady glow or their own border',
             d.chat,
             (v) => _set(d.copyWith(chat: v)),
             enabled: on,
@@ -2506,7 +2532,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
               'texture on the keycaps when one is picked: '
               'keys, typing, terminal text and haptics are '
               'unchanged. Animated effects pause when Covey is in the background '
-              'or when Android\'s Remove animations is on; static color uses zero animation. '
+              'or when Android\'s Remove animations is on; Steady glow uses no animation. '
               'Same in Root, Shizuku and Standard.',
             ),
           ),

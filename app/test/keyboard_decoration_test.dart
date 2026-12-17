@@ -58,30 +58,69 @@ void main() {
   test('decoration settings round-trip, clamp and default to off', () {
     expect(KeyboardDecor.decode(null).enabled, isFalse);
     expect(KeyboardDecor.decode('not json').enabled, isFalse);
-    const custom = KeyboardDecor(
-      enabled: true,
-      staticBorder: true,
-      staticColor: 0xffff4081,
-      rgbBorders: true,
-      rgbDirection: KeyboardLightDirection.leftToRight,
-      breathing: true,
-      shine: false,
-      shineDirection: KeyboardLightDirection.bottomToTop,
-      pattern: KeyboardLightPattern.waterfall,
-      patternDirection: KeyboardLightDirection.topToBottom,
-      speed: 2,
-      brightness: 0.4,
-      glowWidth: 5,
-      terminal: false,
-      window: false,
-    );
+    final custom =
+        const KeyboardDecor(
+              enabled: true,
+              staticColor: 0xffff4081,
+              speed: 2,
+              brightness: 0.4,
+              glowWidth: 5,
+              terminal: false,
+              window: false,
+            )
+            .withEffect(KeyboardLightEffect.waterfall)
+            .withDirection(KeyboardLightDirection.topToBottom);
     expect(KeyboardDecor.decode(custom.encode()), custom);
-    expect(KeyboardDecor.decode(custom.encode()).staticBorder, isTrue);
     expect(KeyboardDecor.decode(custom.encode()).staticColor, 0xffff4081);
     expect(KeyboardDecor.decode(custom.encode()).window, isFalse);
     expect(
-      KeyboardDecor.decode(custom.encode()).pattern,
-      KeyboardLightPattern.waterfall,
+      KeyboardDecor.decode(custom.encode()).effect,
+      KeyboardLightEffect.waterfall,
+    );
+    expect(
+      KeyboardDecor.decode(custom.encode()).direction,
+      KeyboardLightDirection.topToBottom,
+    );
+    // One effect at a time: settings from before the single list keep the one that showed
+    // most (a pattern, then breathing, rainbow, shine, steady), and a breathing color of its
+    // own becomes the light color.
+    final combo = KeyboardDecor.fromJson({
+      'enabled': true,
+      'static_border': true,
+      'rgb_borders': true,
+      'breathing': true,
+      'breathing_color': 0xffb49cff,
+      'shine': true,
+    });
+    expect(combo.effect, KeyboardLightEffect.breathing);
+    expect(combo.staticBorder || combo.rgbBorders || combo.shine, isFalse);
+    expect(combo.staticColor, 0xffb49cff);
+    final rgbShine = KeyboardDecor.fromJson({
+      'enabled': true,
+      'rgb_borders': true,
+      'shine': true,
+    });
+    expect(rgbShine.effect, KeyboardLightEffect.rainbow);
+    expect(rgbShine.shine, isFalse);
+    // The Rainbow wave pattern duplicated RGB key borders and loads as that one effect.
+    final wave = KeyboardDecor.fromJson({
+      'rgb_borders': false,
+      'shine': false,
+      'pattern': 'rainbowWave',
+    });
+    expect(wave.effect, KeyboardLightEffect.rainbow);
+    expect(wave.rgbBorders, isTrue);
+    expect(wave.pattern, KeyboardLightPattern.none);
+    // The default is one effect: the rainbow, with no shine on top, in the theme's color.
+    expect(const KeyboardDecor().effect, KeyboardLightEffect.rainbow);
+    expect(const KeyboardDecor().shine, isFalse);
+    expect(const KeyboardDecor().staticColor, 0);
+    // Older builds saved cyan as the default color: it loads as the theme's color, and a
+    // color the owner picked stays.
+    expect(KeyboardDecor.fromJson({'static_color': 0xff00e5ff}).staticColor, 0);
+    expect(
+      KeyboardDecor.fromJson({'static_color': 0xffff4081}).staticColor,
+      0xffff4081,
     );
     // Settings saved before patterns existed, or with a pattern this build does not know, load
     // with no pattern and the default pattern direction.
@@ -107,10 +146,11 @@ void main() {
       isTrue,
     );
     expect(keyboardDecorSummary(patternOnly), 'Starlight');
-    // Away from the keyboard only the steady static color stays.
-    final resting = custom.resting;
-    expect(resting.staticBorder, isTrue);
-    expect(resting.needsAnimation, isFalse);
+    // Away from the keyboard only a steady glow stays; animated effects rest.
+    final steady = custom.withEffect(KeyboardLightEffect.steady);
+    expect(steady.resting.staticBorder, isTrue);
+    expect(custom.resting.effect, KeyboardLightEffect.none);
+    expect(custom.resting.needsAnimation, isFalse);
     expect(
       const KeyboardDecor(
         enabled: true,
@@ -130,7 +170,7 @@ void main() {
           shine: false,
         ),
       ),
-      'Static color',
+      'Steady glow',
     );
     // Settings saved before the terminal window switch light the window too.
     expect(KeyboardDecor.fromJson({'enabled': true}).window, isTrue);
@@ -845,6 +885,40 @@ void main() {
     }
   });
 
+  test('wing flap mirrors around the middle keys and flaps up and down', () {
+    final wing = const KeyboardDecor(enabled: true)
+        .withEffect(KeyboardLightEffect.wingFlap);
+    expect(wing.effect.usesColor, isTrue);
+    expect(wing.effect.usesDirection, isFalse);
+    double at(double x, double y, double t) =>
+        keyboardPatternLevel(wing, Offset(x, y), t);
+    // The two wings are mirror images at every moment.
+    for (final t in [0.1, 0.4, 0.9, 1.3]) {
+      for (final (x, y) in [(0.1, 0.2), (0.3, 0.5), (0.05, 0.9), (0.4, 0.7)]) {
+        expect(at(x, y, t), closeTo(at(1 - x, y, t), 1e-9));
+      }
+    }
+    // A wing tip is lit high when the wings are up and low when they are down.
+    double tipRow(double t) {
+      var best = 0.0, row = 0.0;
+      for (var y = 0.0; y <= 1.0; y += 0.05) {
+        final l = at(0.95, y, t);
+        if (l > best) (best, row) = (l, y);
+      }
+      return row;
+    }
+
+    expect(
+      tipRow(0.45),
+      lessThan(tipRow(1.35)),
+    ); // a quarter beat up, then down
+    // Light reaches the middle keys, so the hinge stays lit.
+    expect(
+      [0.0, 0.3, 0.6, 0.9, 1.2, 1.5].any((t) => at(0.5, 0.65, t) > 0.5),
+      isTrue,
+    );
+  });
+
   testWidgets('the decoration screen applies at once and saves', (
     tester,
   ) async {
@@ -856,49 +930,57 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: KeyboardDecorationScreen(core: core)),
     );
-    // Off: effect switches are disabled, and glow-width slider is removed.
-    final shine = find.byKey(const ValueKey('decor-shine'));
-    expect(tester.widget<SwitchListTile>(shine).onChanged, isNull);
+    // Off: the effect row is disabled, and there is no glow-width slider.
+    final effect = find.byKey(const ValueKey('decor-effect'));
+    expect(tester.widget<ListTile>(effect).enabled, isFalse);
     expect(find.byKey(const ValueKey('decor-glow-width')), findsNothing);
+    // One place for effects: no toggles beside the list.
+    for (final gone in [
+      'decor-static-border',
+      'decor-rgb-borders',
+      'decor-breathing',
+      'decor-shine',
+      'decor-pattern',
+    ]) {
+      expect(find.byKey(ValueKey(gone)), findsNothing, reason: gone);
+    }
 
     await tester.tap(find.byKey(const ValueKey('decor-enabled')));
     await tester.pump();
     expect(service.decor.value.enabled, isTrue);
-    expect(tester.widget<SwitchListTile>(shine).onChanged, isNotNull);
+    expect(tester.widget<ListTile>(effect).enabled, isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('decor-rgb-direction')));
+    // The default rainbow has one direction.
+    await tester.tap(find.byKey(const ValueKey('decor-direction')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Left center → right center').last);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const ValueKey('decor-shine-direction')));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Bottom center → top center').last);
-    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('decor-breathing')),
-      100,
-    );
-    await tester.tap(find.byKey(const ValueKey('decor-breathing')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('decor-breathing-color')));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Violet').last);
+    // Breathing replaces it and uses the one light color.
+    await tester.tap(effect);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('decor-effect-breathing')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('decor-direction')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('decor-static-swatch-violet')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(service.decor.value.breathing, isTrue);
     final saved = KeyboardDecor.decode(
       core.settings['keyboard_decoration'] as String?,
     );
     expect(saved.enabled, isTrue);
-    expect(saved.breathing, isTrue);
+    expect(saved.effect, KeyboardLightEffect.breathing);
+    expect(saved.rgbBorders, isFalse);
     expect(saved.breathingColor, 0xffb49cff);
-    expect(saved.rgbDirection, KeyboardLightDirection.leftToRight);
-    expect(saved.shineDirection, KeyboardLightDirection.bottomToTop);
+    expect(saved.staticColor, 0xffb49cff);
+    // The direction carries over to the next effect that moves.
+    expect(saved.patternDirection, KeyboardLightDirection.leftToRight);
 
     // Leaving before the save timer fires still saves.
-    await tester.tap(find.byKey(const ValueKey('decor-static-border')));
-    await tester.pump();
+    await tester.tap(effect);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('decor-effect-steady')));
+    await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('decor-static-swatch-pink')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('decor-terminal')));
@@ -909,86 +991,76 @@ void main() {
       core.settings['keyboard_decoration'] as String?,
     );
     expect(finalSaved.terminal, isFalse);
-    expect(finalSaved.staticBorder, isTrue);
+    expect(finalSaved.effect, KeyboardLightEffect.steady);
     expect(finalSaved.staticColor, 0xffff4081);
-    expect(finalSaved.rgbBorders, isFalse);
+    expect(finalSaved.breathing, isFalse);
   });
 
-  testWidgets('the decoration screen fits 360 dp and picks a pattern', (
+  testWidgets('the decoration screen fits 360 dp and picks any effect', (
     tester,
   ) async {
     final core = _Core();
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    service.decor.value = const KeyboardDecor(
-      enabled: true,
-      staticBorder: true,
-      rgbBorders: false,
-      breathing: true,
-      pattern: KeyboardLightPattern.colorWave,
-    );
+    service.decor.value = const KeyboardDecor(enabled: true)
+        .withEffect(KeyboardLightEffect.colorWave);
     await tester.pumpWidget(
       MaterialApp(home: KeyboardDecorationScreen(core: core)),
     );
     await tester.pump();
     final list = find.byKey(const ValueKey('decor-list'));
-    // Sub-options show only for the effects that are on; scrolling the whole screen at 360 dp
-    // finds no overflow.
+    // Direction and color show for an effect that uses them; scrolling the whole screen at
+    // 360 dp finds no overflow.
     bool shown(String key) => find.byKey(ValueKey(key)).evaluate().isNotEmpty;
-    var sawPatternDirection = false, sawBreathingColor = false;
-    var sawRgbDirection = false;
+    var sawDirection = false, sawColor = false;
     for (var i = 0; i < 30; i++) {
-      sawPatternDirection |= shown('decor-pattern-direction');
-      sawBreathingColor |= shown('decor-breathing-color');
-      sawRgbDirection |= shown('decor-rgb-direction');
+      sawDirection |= shown('decor-direction');
+      sawColor |= shown('decor-static-color');
       await tester.drag(list, const Offset(0, -200));
       await tester.pump();
     }
-    expect(sawPatternDirection, isTrue);
-    expect(sawBreathingColor, isTrue);
-    expect(sawRgbDirection, isFalse);
+    expect(sawDirection, isTrue);
+    expect(sawColor, isTrue);
     expect(tester.takeException(), isNull);
-    await _reveal(
-      tester,
-      find.byKey(const ValueKey('decor-pattern')),
-      list,
-      -200,
-    );
-    await tester.tap(find.byKey(const ValueKey('decor-pattern')));
-    await _settle(tester);
-    await _reveal(
-      tester,
-      find.byKey(const ValueKey('decor-pattern-spiral')),
-      find.byKey(const ValueKey('decor-pattern-list')),
-      150,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.byKey(const ValueKey('decor-pattern-spiral')));
-    await _settle(tester);
-    // Spiral lights every border, so it takes the place of static color and breathing.
-    expect(service.decor.value.pattern, KeyboardLightPattern.spiral);
-    expect(service.decor.value.staticBorder, isFalse);
-    expect(service.decor.value.breathing, isFalse);
-    expect(find.byKey(const ValueKey('decor-pattern-direction')), findsNothing);
 
-    await tester.ensureVisible(find.byKey(const ValueKey('decor-pattern')));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('decor-pattern')));
-    await _settle(tester);
-    await _reveal(
-      tester,
-      find.byKey(const ValueKey('decor-pattern-ripple')),
-      find.byKey(const ValueKey('decor-pattern-list')),
-      150,
+    Future<void> pick(KeyboardLightEffect e) async {
+      await _reveal(
+        tester,
+        find.byKey(const ValueKey('decor-effect')),
+        list,
+        -200,
+      );
+      await tester.tap(find.byKey(const ValueKey('decor-effect')));
+      await _settle(tester);
+      await _reveal(
+        tester,
+        find.byKey(ValueKey('decor-effect-${e.name}')),
+        find.byKey(const ValueKey('decor-effect-list')),
+        150,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(ValueKey('decor-effect-${e.name}')));
+      await _settle(tester);
+      expect(service.decor.value.effect, e);
+    }
+
+    // Every effect is in the one list, Wing flap included.
+    await pick(KeyboardLightEffect.spiral);
+    expect(
+      service.decor.value.breathing || service.decor.value.rgbBorders,
+      isFalse,
     );
-    await tester.tap(find.byKey(const ValueKey('decor-pattern-ripple')));
-    await _settle(tester);
+    expect(find.byKey(const ValueKey('decor-direction')), findsNothing);
+    expect(find.byKey(const ValueKey('decor-static-color')), findsNothing);
+    await pick(KeyboardLightEffect.wingFlap);
+    expect(service.decor.value.pattern, KeyboardLightPattern.wingFlap);
+    await pick(KeyboardLightEffect.ripple);
     await tester.pump(const Duration(milliseconds: 500));
     final saved = KeyboardDecor.decode(
       core.settings['keyboard_decoration'] as String?,
     );
-    expect(saved.pattern, KeyboardLightPattern.ripple);
+    expect(saved.effect, KeyboardLightEffect.ripple);
     // Ripple can be tried on the preview keys.
     await _reveal(
       tester,
