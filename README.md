@@ -88,6 +88,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.71
+
+- **Direct seat ownership for all four providers** (Claude Code, Codex, Qwen, Antigravity): devices own seats locally, claim idle or offline devices' seats from the Hub's synced recovery backup, and sync updated tokens only when a token file changes (event-driven, no 5 s polling).
+- **Hub-coordinated profiles, limits, and 5-hour warm-ups**: seats share one Hub profile across linked devices; the Hub picks one online device for limit refreshes (showing last reported limits and expiry when offline) and sends one 5-hour warm-up ping per profile.
+- **UI & Markdown fixes**: inline code in Markdown messages now displays text selection highlights properly, Borrow/Lend filters are removed from Agents and pickers, and Projects uses New project as its primary action.
+
 ## What's new in 0.2.70
 
 - A device keeps a seat until another device requests it. Agents shows shared profile limits and coordinates one five-hour warm-up across the profile's seats.

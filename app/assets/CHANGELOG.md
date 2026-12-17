@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.71
+
+- **Direct seat ownership across all four providers** (Claude Code, Codex, Qwen, Antigravity): devices own seats locally without borrowing/lending; any idle or offline device's seat can be claimed from the Hub's encrypted recovery backup, and returning devices automatically retire stale copies.
+- **Event-driven token sync**: owned seats sync updated access and refresh tokens to the Hub only when credential files actually change (via inotify) instead of polling every 5 seconds.
+- **Hub-coordinated profiles, limits, and 5-hour warm-ups**: seats of an account share one Hub-wide profile across all linked devices; the Hub chooses one online owning device for limit refreshes (falling back to last reported limits and token expiry when offline) and dispatches a single 5-hour warm-up ping per profile.
+- **Cleaner Projects & Agents UI and Markdown selection**: inline code in chat messages now shows text selection highlights cleanly; Lent/Borrowed filters and Borrowed Profiles are removed from Agents and pickers; Projects now uses a single New project button and compact overflow menu.
+
 ## 0.2.70
 
 - An idle seat can move to the device that needs it. The Hub keeps an encrypted recovery copy, and a device that goes offline keeps its assignment until it can safely release it.
