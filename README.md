@@ -88,6 +88,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.77
+
+- **Keyboard skins**: import a keyboard look (colors, border, corner radius, animated light, key texture) as one JSON file from Keyboard decoration → Skin, or drop it into the skin folder. **Copy guide for an AI agent** gives any agent the format to write one.
+- **Wing flap** now goes up and comes down like the reference keyboard.
+
 ## What's new in 0.2.76
 
 - **Wing flap redone after a real backlit keyboard**: light sweeps up and out from Space, and keys glow from their front edge. There is also a new **Spill** key texture with lit drips.

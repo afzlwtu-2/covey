@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.77
+
+- **Keyboard skins**: import a whole keyboard look as one JSON file, with no app update. A skin can set the key, border, label and background colors, the border width and corner radius, an animated light (on the borders and glowing inside the keys), and a keycap texture. Import it from Keyboard decoration → Skin (paste or a file), or drop it into the skin folder (`~/.covey/keyboard-skins/` in Covey's Terminal on Android, `~/.local/share/covey/keyboard-skins/` on Linux). Spill wings, Spider web and Aurora ripple come built in.
+- **Copy guide for an AI agent**: copies the skin format with instructions, so any AI agent can write a skin from a description or a video.
+- **Wing flap goes up and comes down**: as on the reference keyboard, the upper rows light, then the lower rows, starting at the middle and reaching the sides half a beat later. The triangle of light on each key is gone.
+
 ## 0.2.76
 
 - **Wing flap like a real backlit keyboard**: the light now leaves Space and sweeps up and out to both sides about once a second, as on the owner's reference keyboard. The far corners light last, and keys stay softly lit between beats. Each key glows from its front edge, with a beam of light rising into the clear cap.
