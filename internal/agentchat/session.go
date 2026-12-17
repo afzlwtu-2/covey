@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"covey/internal/fileutil"
 	"encoding/json"
@@ -100,6 +101,23 @@ func newSession(m *Manager, info Info) *Session {
 }
 
 func nowMS() int64 { return time.Now().UnixMilli() }
+
+func openingPromptID(chatID string) string { return "u-" + chatID }
+
+// nativeHistory reports whether a resumed agent still needs to supply its old timeline.
+// A saved opening message can already be present before that timeline is loaded.
+func (s *Session) nativeHistory() (load bool, opening string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.items) == 0 {
+		return true, ""
+	}
+	id := openingPromptID(s.info.ID)
+	if s.info.LastWorked == 0 && len(s.items) == 1 && s.items[0].ID == id {
+		return true, id
+	}
+	return false, ""
+}
 
 // bumpLocked records a change and wakes waiting clients. s.mu must be held.
 func (s *Session) bumpLocked(o op) {
@@ -276,8 +294,9 @@ func (s *Session) modify(id string, fn func(*Item)) bool {
 	return true
 }
 
-// moveToEnd puts an item after all the others (clients move it when they see its update).
-func (s *Session) moveToEnd(id string) {
+// moveToEnd puts an item after all the others. Queued messages already tell clients to
+// move them when the queue flag clears. Other moves need a timeline reset.
+func (s *Session) moveToEnd(id string, reset bool) {
 	s.mu.Lock()
 	it := s.index[id]
 	if it == nil {
@@ -291,7 +310,7 @@ func (s *Session) moveToEnd(id string) {
 		}
 	}
 	s.rewrite = true
-	s.bumpLocked(op{item: id})
+	s.bumpLocked(op{item: id, reset: reset})
 	s.mu.Unlock()
 	s.m.saveSoon(s)
 }
@@ -693,6 +712,7 @@ func (s *Session) save() error {
 	}
 	s.mu.Lock()
 	info := s.info
+	firstSave := len(s.saved) == 0
 	var lines [][]byte
 	for _, it := range s.items {
 		if it.Streaming {
@@ -715,6 +735,12 @@ func (s *Session) save() error {
 	s.mu.Unlock()
 	if rewrite {
 		s.compact()
+	} else if firstSave && len(lines) > 0 {
+		// The first accepted message must be written successfully before Create returns.
+		journal := append(bytes.Join(lines, []byte{'\n'}), '\n')
+		if err := writeAtomic(filepath.Join(s.dir, "items.jsonl"), journal); err != nil {
+			return err
+		}
 	} else if len(lines) > 0 {
 		f, err := os.OpenFile(filepath.Join(s.dir, "items.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {

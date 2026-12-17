@@ -406,11 +406,14 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		// One Covey chat per saved session.
 		m.mu.Lock()
 		for _, s := range m.sessions {
-			if s.info.Provider == p.ID && s.info.NativeID == req.Resume {
+			info := s.Info()
+			if info.Provider == p.ID && info.NativeID == req.Resume {
 				m.mu.Unlock()
 				if req.Prompt != "" {
 					m.noteOperator(s, req.origin)
-					_ = m.Prompt(s.info.ID, req.Prompt)
+					if err := m.Prompt(info.ID, req.Prompt); err != nil {
+						return Info{}, err
+					}
 				}
 				return s.Info(), nil
 			}
@@ -472,23 +475,36 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info.AccountLimits = m.cachedLimits(info.Provider, info.Account)
 	s := newSession(m, info)
 	s.quiet = req.quiet
+	if req.Resume != "" && p.Protocol == ProtoClaude {
+		importClaudeHistory(s, envValue(m.Launcher.environ(), "HOME"))
+	}
+	text := strings.TrimRight(req.Prompt, " \n\t")
+	if strings.TrimSpace(text) != "" {
+		// The chat exists for the owner even when the sign-in or the agent cannot start.
+		s.upsert(Item{ID: openingPromptID(info.ID), Kind: KindUser, Text: text})
+		s.promptGen = 1
+		if err := s.save(); err != nil {
+			return Info{}, fmt.Errorf("could not save the first message: %w", err)
+		}
+	} else {
+		text = ""
+	}
 	m.mu.Lock()
 	m.sessions[info.ID] = s
 	m.mu.Unlock()
 	if req.HubTicket != "" {
 		m.claimTicket(s, req.HubTicket, req.origin)
 	}
-	if req.Resume != "" && p.Protocol == ProtoClaude {
-		importClaudeHistory(s, envValue(m.Launcher.environ(), "HOME"))
-	}
 	m.saveSoon(s)
 	go func() {
-		if err := m.ensureLive(s); err != nil {
+		if err := m.ensureLive(s); err != nil || text == "" {
 			return
 		}
-		if req.Prompt != "" {
-			_ = m.Prompt(info.ID, req.Prompt)
+		if err := m.checkPromptTarget(s); err != nil {
+			s.fail(err)
+			return
 		}
+		m.deliver(s, text+m.operatorNote(s, text))
 	}()
 	return s.Info(), nil
 }
@@ -715,17 +731,25 @@ func (m *Manager) Prompt(id, text string) error {
 	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil, false)
 }
 
-// prompt shows the owner's message (with its attached files) and hands it to the agent.
-func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
-	if strings.TrimSpace(text) == "" && len(files) == 0 {
-		return fmt.Errorf("%w: empty message", ErrBadRequest)
-	}
+// checkPromptTarget prevents a turn from writing to a session or folder in use elsewhere.
+func (m *Manager) checkPromptTarget(s *Session) error {
 	if c := m.cliOpen(s.Info(), m.CLISessions()); c != nil {
 		// Two agent processes would write the same saved session.
 		return fmt.Errorf("%w: this chat is open in a terminal (%s); close it there first", ErrBusy, c.ProviderName)
 	}
 	if loan := m.folderLentTo(s.Info().Cwd); loan != nil {
 		return fmt.Errorf("%w: this folder is currently lent to %s — return it before continuing here", ErrBusy, firstNonEmpty(loan.PeerName, loan.Peer))
+	}
+	return nil
+}
+
+// prompt shows the owner's message (with its attached files) and hands it to the agent.
+func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
+	if strings.TrimSpace(text) == "" && len(files) == 0 {
+		return fmt.Errorf("%w: empty message", ErrBadRequest)
+	}
+	if err := m.checkPromptTarget(s); err != nil {
+		return err
 	}
 	id := "u-" + newID()
 	s.upsert(Item{ID: id, Kind: KindUser, Text: text, Files: files})

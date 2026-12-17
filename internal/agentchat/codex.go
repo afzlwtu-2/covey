@@ -198,16 +198,17 @@ func (d *codexDriver) start(ctx context.Context) error {
 	}
 	if info.NativeID != "" {
 		params["threadId"] = info.NativeID
-		d.s.mu.Lock()
-		empty := len(d.s.items) == 0
-		d.s.mu.Unlock()
-		params["excludeTurns"] = !empty
+		load, opening := d.s.nativeHistory()
+		params["excludeTurns"] = !load
 		err = d.rpc.Call(ctx, "thread/resume", params, &res)
-		if err == nil && empty {
+		if err == nil && load {
 			for _, t := range res.Thread.Turns {
 				for _, raw := range t.Items {
 					d.item(raw, true, true)
 				}
+			}
+			if opening != "" {
+				d.s.moveToEnd(opening, true)
 			}
 		}
 	} else {

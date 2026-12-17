@@ -220,6 +220,44 @@ func TestACPResumeImportsHistoryAndConfig(t *testing.T) {
 	}
 }
 
+func TestResumeWithOpeningMessageKeepsEarlierHistory(t *testing.T) {
+	for _, tc := range []struct {
+		provider, native, earlier, prompt, reply string
+	}{
+		{"fake-acp", "acp-old", "old question", "Reply with exactly: resumed", "resumed"},
+		{"codex", "thread-1", "earlier", "Continue from the earlier turn", "full access now"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			m, _ := newTestManager(t)
+			info, err := m.Create(CreateRequest{
+				Provider: tc.provider, Cwd: t.TempDir(), Resume: tc.native, Mode: CoveyYOLO, Prompt: tc.prompt,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, items := waitFor(t, m, info.ID, "resumed turn", func(i Info, items []Item) bool {
+				return i.Status == StatusIdle && findText(items, KindText, tc.reply)
+			})
+			var messages []string
+			for _, it := range items {
+				if it.Kind == KindUser {
+					messages = append(messages, it.Text)
+				}
+			}
+			if len(messages) != 2 || messages[0] != tc.earlier || messages[1] != tc.prompt {
+				t.Fatalf("expected the earlier message followed by the opening message: %q", messages)
+			}
+			s, err := m.Get(info.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev := s.Events(context.Background(), 1, 0); !ev.Reset {
+				t.Fatal("a client that saw the opening message needs the reordered timeline")
+			}
+		})
+	}
+}
+
 func ptr(s string) *string { return &s }
 
 func TestCodexChatApprovalAndLimits(t *testing.T) {

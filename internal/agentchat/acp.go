@@ -179,15 +179,13 @@ func (d *acpDriver) start(ctx context.Context) error {
 	base := map[string]any{"cwd": info.Cwd, "mcpServers": []any{}}
 	if info.NativeID != "" {
 		base["sessionId"] = info.NativeID
-		d.s.mu.Lock()
-		empty := len(d.s.items) == 0
-		d.s.mu.Unlock()
+		load, opening := d.s.nativeHistory()
 		switch {
-		case !empty && init.Caps.Session.Resume != nil:
+		case !load && init.Caps.Session.Resume != nil:
 			err = d.rpc.Call(ctx, "session/resume", base, &res)
 		case init.Caps.LoadSession:
 			d.mu.Lock()
-			d.replaying, d.importing = true, empty
+			d.replaying, d.importing = true, load
 			d.mu.Unlock()
 			err = d.rpc.Call(ctx, "session/load", base, &res)
 			d.mu.Lock()
@@ -195,6 +193,9 @@ func (d *acpDriver) start(ctx context.Context) error {
 			d.curText = ""
 			d.mu.Unlock()
 			d.s.finishStreaming()
+			if opening != "" {
+				d.s.moveToEnd(opening, true)
+			}
 		case init.Caps.Session.Resume != nil:
 			err = d.rpc.Call(ctx, "session/resume", base, &res)
 		default:

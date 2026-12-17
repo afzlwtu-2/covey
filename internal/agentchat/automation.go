@@ -381,7 +381,7 @@ func (m *Manager) gatherQueued(s *Session) {
 // takenIn marks a queued message read by the agent: it moves to where the agent read it.
 func (s *Session) takenIn(item string) {
 	if s.modify(item, func(it *Item) { it.Queued = false }) {
-		s.moveToEnd(item)
+		s.moveToEnd(item, false)
 	}
 }
 

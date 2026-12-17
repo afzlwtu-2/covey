@@ -286,6 +286,37 @@ func TestBorrowedSigninSeedsKnownModelsAndEfforts(t *testing.T) {
 	}
 }
 
+func TestNewChatKeepsOpeningMessageWhenBorrowedSigninCannotStart(t *testing.T) {
+	m, _ := newTestManager(t)
+	// An interrupted loan can leave a known borrower without a usable credential.
+	borrow := heldBorrow{
+		Borrow: Borrow{Provider: "codex", Name: "hrm", Local: "borrower-0123456789abcdef", Peer: "hub"},
+		ID:     "0123456789abcdef",
+	}
+	if err := storeBorrowRecord(filepath.Join(m.heldBorrowDir(borrow), "borrow.json"), borrow); err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "Review the current design.\n\n1. Keep this complete message.\n2. Show it even if the seat is unavailable."
+	info, err := m.Create(CreateRequest{Provider: "codex", Account: borrow.Local, Cwd: t.TempDir(), Prompt: prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := loadSession(m, filepath.Join(m.sessionsDir(), info.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := s.Events(context.Background(), 0, 0).Items
+	if len(items) == 0 || items[0].Kind != KindUser || items[0].Text != prompt {
+		t.Fatalf("full prompt was not journaled before Create returned: %+v", items)
+	}
+	_, items = waitFor(t, m, info.ID, "unavailable borrowed sign-in", func(i Info, items []Item) bool {
+		return i.Status == StatusError && strings.Contains(i.Error, "complete or return this borrowed sign-in")
+	})
+	if len(items) != 2 || items[0].Kind != KindUser || items[0].Text != prompt || items[1].Kind != KindError {
+		t.Fatalf("expected the opening message followed by the startup error: %+v", items)
+	}
+}
+
 func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
 	ctx := context.Background()
 	owner, _ := newTestManager(t)
