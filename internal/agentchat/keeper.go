@@ -132,6 +132,9 @@ func (m *Manager) runKeeper(ctx context.Context) {
 // keepTick reads the watched accounts' limits, sends refill alerts and warm-ups, and returns
 // how long to wait before the next check.
 func (m *Manager) keepTick(ctx context.Context) time.Duration {
+	if m.custodyOnly() {
+		return 30 * time.Minute // a Server Agent reads no limits and sends no warm-up
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	now := time.Now().Unix()
@@ -461,6 +464,9 @@ func (m *Manager) warmup(ctx context.Context, a Account, window string) {
 
 // ping sends the warm-up prompt in a throwaway folder, read-only, with the cheapest model.
 func (m *Manager) ping(ctx context.Context, p Provider, account, window string, set Settings) error {
+	if err := m.denyProviderRun(); err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "covey-warmup-")
 	if err != nil {
 		return err
@@ -594,6 +600,9 @@ func (m *Manager) codexCheapModel(ctx context.Context, p Provider) (string, stri
 
 // WarmupNow starts an account's free 5-hour windows at once (the owner asked).
 func (m *Manager) WarmupNow(provider, account string) error {
+	if err := m.denyProviderRun(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	for _, a := range m.accountList(ctx) {

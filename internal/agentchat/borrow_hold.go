@@ -279,6 +279,7 @@ func (m *Manager) returnSignin(ctx context.Context, provider, name string) error
 	defer cancel()
 	err = m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{
 		Action: "release-hold", Lease: b.ID, Credentials: data, Warmup: m.warmupReceipts(provider, name),
+		Quota: m.localQuota(provider, name),
 	}, &reply)
 	if err != nil {
 		return err
@@ -394,9 +395,17 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name),
 			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, err
 	}
-	if req.Action == "sync-hold" {
+	if req.Action == "sync-hold" || req.Action == "report-quota" {
 		if !same || cur.Returning {
 			return LendReply{}, fmt.Errorf("%w: the loan of %s has ended", ErrConflict, key)
+		}
+		if req.Quota != nil {
+			if err := m.storeSeatQuota(provider, name, peer, peerName, *req.Quota); err != nil {
+				return LendReply{}, err
+			}
+		}
+		if req.Action == "report-quota" {
+			return LendReply{}, nil
 		}
 		return LendReply{}, m.syncHold(provider, name, parked, file, req)
 	}
@@ -419,6 +428,9 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 	}
 	if len(req.Credentials) != 0 && !validLoanCredential(provider, file, req.Credentials) {
 		return LendReply{}, fmt.Errorf("%w: invalid returned sign-in file", ErrBadRequest)
+	}
+	if req.Quota != nil {
+		_ = m.storeSeatQuota(provider, name, peer, peerName, *req.Quota)
 	}
 	if !cur.Returning {
 		if _, err := os.Lstat(parked); err == nil && len(req.Credentials) != 0 {

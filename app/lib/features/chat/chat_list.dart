@@ -119,10 +119,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   final _updatesFailed = <String?>{};
   DateTime? _updatesAt;
 
-  /// The device chip: whose usage limits, updates and new chats (null = this device). The
-  /// chat list itself always shows every followed device's chats.
-  String? _filter;
-
   ChatThread? _thread;
 
   /// Devices whose overview shows what the agent remembered, until it is read live.
@@ -256,16 +252,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _newProject({required bool wide}) async {
     final client = _client;
     if (client == null) return;
-    final made = await showNewProjectSheet(
-      context,
-      client: client,
-      hosts: _hosts,
-      host: _filter,
-    );
+    final made = await showNewProjectSheet(context, client: client);
     if (made == null || !mounted) return;
     unawaited(_refresh(force: true));
     if (wide) {
-      _compose(host: made.host, cwd: made.path, pickHost: false);
+      _compose(host: made.host, cwd: made.path);
     } else {
       unawaited(
         _newChat(wide: false, host: made.host, localProject: made.path),
@@ -289,7 +280,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     // as ~/@Teresol) and their @ subworkspaces. An older Covey also sent plain folders and
     // deeper @ folders (gymfi/@BE); those are not workspaces.
     for (final entry in _overviews.entries) {
-      if (_filter != null && entry.key != _filter) continue;
       final raw = entry.value['project_workspaces'];
       if (raw is! List) continue;
       for (final item in raw) {
@@ -562,9 +552,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// covey-relay FCM); they are only queried on demand (selecting the device, tapping
   /// Refresh, opening New chat) or while a chat on that device is actively running.
   bool _remoteHostNeedsPoll(String hostId) {
-    if (_filter == hostId && ChatPresence.active) {
-      return true;
-    }
     final openThread = _thread?.host == hostId
         ? _thread
         : (_routeThread?.value.host == hostId ? _routeThread!.value : null);
@@ -602,9 +589,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             state == AppLifecycleState.detached)) {
       return;
     }
-    final hosts = _hosts.where(
-      (h) => h.id == _filter || _listed(h.id) || _started.contains(h.id),
-    );
+    final hosts = _hosts.where((h) => _listed(h.id) || _started.contains(h.id));
     await Future.wait([
       for (final h in hosts)
         // Devices that refused (old Covey, no grant) are retried only on demand;
@@ -629,10 +614,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     await Future.wait([
       for (final h in _hosts)
         // Avoid waking idle sleeping remote devices just to poll tool updates.
-        if (h.id == null ||
-            ((force || h.id == _filter) &&
-                !_errors.containsKey(h.id) &&
-                (force || !_updatesFailed.contains(h.id))))
+        if (h.id == null || (force && !_errors.containsKey(h.id)))
           () async {
             try {
               final u = ToolUpdates(await client.updates(h.id));
@@ -696,7 +678,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
-  String? get _quotaTarget => _filter;
+  /// Whose usage limits, tool updates and new chats the screen shows: always this device
+  /// (its own sign-ins and the seats it borrowed from the Hub).
+  String? get _quotaTarget => null;
 
   /// Returns the cached quotas belonging specifically to [hostId] (never another device's).
   List<Map<String, dynamic>> _quotasForHost(String? hostId) {
@@ -1030,7 +1014,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (mounted) {
       setState(() {
         _hidden = hidden;
-        if (_filter != null && hidden.contains(_filter)) _filter = null;
       });
     }
     try {
@@ -1094,7 +1077,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final offers = [
       for (final h in _hosts)
         if (h.id != null &&
-            _filter == h.id &&
             _overviews.containsKey(h.id) &&
             !_errors.containsKey(h.id) &&
             following[h.id] != 'on' &&
@@ -1271,8 +1253,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     bool skipWaiting = false,
   }) {
     final groups = <String, List<_Chat>>{};
-    final quickHost = _filter;
-    final primaryQuickKey = _quickKeyFor(quickHost);
+    final primaryQuickKey = _quickKeyFor(null);
     // Quick chats (no project folder) live in the Agents tab, not in this projects list.
     for (final c in chats) {
       if (skipWaiting && c.status == 'waiting') continue;
@@ -1287,7 +1268,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final activeWorkspace = _workspace;
     // Include active borrowed/lent project folders even before any chat is started in them.
     for (final h in _hosts) {
-      if (_filter != null && _filter != h.id) continue;
       for (final loan in _projectLoansFor(h.id)) {
         final st = '${loan['status'] ?? ''}';
         if (st != 'borrowed' && st != 'lent') continue;
@@ -1305,7 +1285,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final catalogOnlyKeys = <String>[];
     final catalogSortKey = <String, String>{};
     for (final h in _hosts) {
-      if (_filter != null && _filter != h.id) continue;
       final catalog = _catalogProjectsFor(h.id);
       if (catalog.isEmpty) continue;
       final wsWithChildren = <String>{};
@@ -1666,14 +1645,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
-  void _compose({
-    String? host,
-    String? cwd,
-    bool quick = false,
-    bool pickHost = true,
-  }) {
+  void _compose({String? host, String? cwd, bool quick = false}) {
     if (_client == null) return;
-    final targetHost = pickHost ? _filter : host;
+    final targetHost = host;
     setState(() {
       _composing = (host: targetHost, cwd: quick ? null : cwd, quick: quick);
       if (quick) {
@@ -1693,22 +1667,16 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final client = _client;
     if (client == null) return;
     if (wide) {
-      _compose(
-        host: host,
-        cwd: localProject,
-        quick: quick,
-        pickHost: !quick && localProject == null && host == null,
-      );
+      _compose(host: host, cwd: localProject, quick: quick);
       return;
     }
-    final targetHost = _host(host ?? (localProject == null ? _filter : null));
+    final targetHost = _host(host);
     final open = await showModalBottomSheet<OpenChat>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => NewChatSheet(
         client: client,
-        hosts: _hosts,
         host: targetHost,
         cwd: quick ? null : localProject,
         quick: quick,
@@ -1744,7 +1712,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) =>
-          HistorySheet(client: client, hosts: _hosts, host: _host(_filter)),
+          HistorySheet(client: client, hosts: _hosts, host: _host(null)),
     );
     if (open == null || !mounted) return;
     _noteStarted(open.host);
@@ -2032,7 +2000,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               child: NewChatSheet(
                 key: ValueKey('compose|${c.host}|${c.cwd}|${c.quick}'),
                 client: _client!,
-                hosts: _hosts,
                 host: _host(c.host),
                 cwd: c.cwd,
                 quick: c.quick,
@@ -2111,12 +2078,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   child: Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: NewChatSheet(
-                      key: ValueKey('start|$_filter'),
+                      key: const ValueKey('start'),
                       client: _client!,
-                      hosts: _hosts,
-                      host: _host(_filter),
-                      quotas: _quotasForHost(_host(_filter).id),
-                      profileGroups: _quotaHost == _host(_filter).id
+                      host: _host(null),
+                      quotas: _quotasForHost(null),
+                      profileGroups: _quotaHost == null
                           ? _profileGroups
                           : const [],
                       fallbackKnownModels: _fallbackKnownModels(),
@@ -2196,12 +2162,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         _openFolderKey != null && groups.containsKey(_openFolderKey)
         ? _openFolderKey
         : null;
-    final hosts = _hosts;
     final localError = _errors[null];
-    final error =
-        _clientError ??
-        localError ??
-        (_filter != null ? _errors[_filter] : null);
+    final error = _clientError ?? localError;
     return Material(
       color: p.screen,
       child: Column(
@@ -2245,17 +2207,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
               ],
             ),
-          ),
-          HostChipStrip(
-            hosts: hosts,
-            selectedHostId: _filter,
-            errors: _errors,
-            horizontalPadding: 12,
-            height: 42,
-            tooltipFor: (h, err) => err != null
-                ? '${h.name} cannot be reached: $err'
-                : '${h.name}: usage limits, updates and new chats',
-            onSelect: (h) => _selectHost(h.id),
           ),
           _workspaceStrip(p, horizontal: 12),
           if (_query.isNotEmpty || order.length > 1 || chats.isNotEmpty)
@@ -2461,12 +2412,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (client == null) return;
     await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => ProjectsScreen(
-          client: client,
-          peers: _hosts,
-          borrowMode: true,
-          initialHost: _filter,
-        ),
+        builder: (_) =>
+            ProjectsScreen(client: client, peers: _hosts, borrowMode: true),
       ),
     );
     if (mounted) unawaited(_refresh(force: true));
@@ -2619,7 +2566,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     host: hostId,
                     cwd: isQuick || cwd.isEmpty ? null : cwd,
                     quick: isQuick,
-                    pickHost: false,
                   )
                 : unawaited(
                     _newChat(
@@ -2686,7 +2632,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       host: hostId,
                       cwd: isQuick || cwd.isEmpty ? null : cwd,
                       quick: isQuick,
-                      pickHost: false,
                     )
                   : unawaited(
                       _newChat(
@@ -2727,7 +2672,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 onPressed: _client == null
                     ? null
                     : () => wide
-                          ? _compose(host: hostId, quick: true, pickHost: false)
+                          ? _compose(host: hostId, quick: true)
                           : unawaited(
                               _newChat(wide: false, host: hostId, quick: true),
                             ),
@@ -2755,7 +2700,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         _openFolderKey != null && groups.containsKey(_openFolderKey)
         ? _openFolderKey
         : null;
-    final hosts = _hosts;
     final localError = _errors[null];
     return PopScope(
       canPop: openFolder == null,
@@ -2829,17 +2773,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                     ),
                   ),
-                  HostChipStrip(
-                    hosts: hosts,
-                    selectedHostId: _filter,
-                    errors: _errors,
-                    horizontalPadding: 16,
-                    height: 46,
-                    tooltipFor: (h, err) => err != null
-                        ? '${h.name} cannot be reached: $err'
-                        : '${h.name}: usage limits, updates and new chats',
-                    onSelect: (h) => _selectHost(h.id),
-                  ),
                   _workspaceStrip(p, horizontal: 16),
                   if (_query.isNotEmpty || order.length > 1 || chats.isNotEmpty)
                     _searchBox(horizontal: 16),
@@ -2851,18 +2784,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         padding: const EdgeInsets.all(12),
                         child: Text(
                           _clientError ?? localError!,
-                          style: TextStyle(color: p.warning),
-                        ),
-                      ),
-                    ),
-                  if (_filter != null && _errors[_filter] != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: AgentsCard(
-                        color: p.warningBg,
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          '${_errors[_filter]}',
                           style: TextStyle(color: p.warning),
                         ),
                       ),
@@ -3002,28 +2923,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ),
       onPressed: () => unawaited(_openUpdates(host)),
     );
-  }
-
-  void _selectHost(String? id) {
-    setState(() {
-      _filter = id;
-      // Never show the last device's limits under this one's name.
-      if (_quotaHost != id) {
-        _quotas = [];
-        _quotaHost = id;
-        _quotaAt = null;
-        _quotaLoading = true;
-      }
-    });
-    unawaited(_refresh(force: true));
-    // That device's last limits show while they are read again.
-    unawaited(() async {
-      final snap = await _client?.snapshot();
-      if (!mounted || _filter != id) return;
-      if (snap != null) _showSnapshot(snap);
-      if (_quotas.isNotEmpty) setState(() => _quotaLoading = false);
-      await _loadQuota();
-    }());
   }
 
   Widget _quotaStrip(AgentsPalette p) {

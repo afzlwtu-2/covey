@@ -279,6 +279,7 @@ func (m *Manager) Handler() http.Handler {
 		reply(w, res, err)
 	})
 	m.holdBorrowRoutes(mux)
+	m.custodyRoutes(mux)
 	m.chatCredentialRoutes(mux)
 	m.projectRoutes(mux)
 	// Lending sign-ins to the owner's other devices (lend.go).
@@ -781,6 +782,8 @@ func fail(w http.ResponseWriter, err error) {
 		code, status = "unknown_agent", http.StatusNotFound
 	case errors.As(err, &ni):
 		code, status = "agent_not_installed", http.StatusNotFound
+	case errors.Is(err, ErrCustodyOnly):
+		code, status = "custody_only", http.StatusForbidden
 	case errors.Is(err, ErrBadRequest):
 		code, status = "bad_request", http.StatusBadRequest
 	case errors.Is(err, ErrBusy):

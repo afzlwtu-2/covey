@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -78,25 +77,22 @@ func TestStartSeatRecordsTheAccountAndUndoesOnFailure(t *testing.T) {
 	}
 }
 
-// A server agent (owner, 2026-12-16) is a full agent without a UI: it runs chats, reads limits
-// and signs in seats; only its 5-hour warm-ups start off, per account, until the owner turns
-// them on. Settings written by installs before then ("cloud") load as a server agent.
-func TestServerAgentIsAFullAgentWithWarmupsOff(t *testing.T) {
+// A server agent (owner, 2026-12-16) shows its seats like any device but its account warm-ups
+// start off, and since 2026-12-17 it is custody only (hub_custody_test.go: it runs no agent
+// program at all). Settings written by installs before then ("cloud") load as a server agent.
+func TestServerAgentRoleAndWarmupDefaults(t *testing.T) {
 	m, _ := newTestManager(t)
 	writeFile(t, filepath.Join(m.signinDir("codex", "gymfi"), "auth.json"), `{"tokens":{"access_token":"x"}}`)
-	warmup := func() bool {
+	warmup := func() (warm, can bool) {
 		for _, a := range m.accountList(context.Background()) {
 			if a.Provider == "codex" && a.Account == "gymfi" {
-				if !a.CanWarmup {
-					t.Fatalf("account cannot warm up: %+v", a)
-				}
-				return a.Warmup
+				return a.Warmup, a.CanWarmup
 			}
 		}
 		t.Fatal("codex/gymfi is not listed")
-		return false
+		return false, false
 	}
-	if runtime.GOOS != "android" && !warmup() {
+	if warm, can := warmup(); runtime.GOOS != "android" && (!warm || !can) {
 		t.Fatal("a laptop's account warm-up must default on")
 	}
 
@@ -106,34 +102,14 @@ func TestServerAgentIsAFullAgentWithWarmupsOff(t *testing.T) {
 	if !s.ServerAgent() || s.Interaction != ModeAttended {
 		t.Fatalf("old cloud settings: %+v", s)
 	}
-	if warmup() {
-		t.Fatal("a server agent's account warm-up must default off")
+	if warm, can := warmup(); warm || can {
+		t.Fatalf("a server agent starts no warm-up (%v, %v)", warm, can)
 	}
 	if !s.WarmupsEnabled() && runtime.GOOS != "android" {
-		t.Fatal("the global switch must stay on so one account can be turned on")
+		t.Fatal("the global switch must stay on")
 	}
 	if !s.SmokeEnabled() && runtime.GOOS != "android" {
-		t.Fatal("protocol checks must run on a server agent like on any computer")
-	}
-	on := true
-	s.Accounts = map[string]AccountPrefs{accountKey("codex", "gymfi"): {Warmup: &on}}
-	if err := m.SaveSettings(s); err != nil {
-		t.Fatal(err)
-	}
-	if !warmup() {
-		t.Fatal("the owner turned this account's warm-up on")
-	}
-
-	// Limit reads, chats and seat sign-ins are not refused because of the role.
-	if q := m.accountQuotaAge(context.Background(), "codex", "gymfi", 0); strings.Contains(q.Error, "cloud") || strings.Contains(q.Error, "server") {
-		t.Fatalf("limit read refused: %q", q.Error)
-	}
-	if _, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "hi"}); err != nil {
-		t.Fatalf("chat refused on a server agent: %v", err)
-	}
-	boom := errors.New("signing in")
-	if _, err := m.StartSeat(func(string) (AgyLogin, error) { return AgyLogin{}, boom }, "codex", "gymfi"); !errors.Is(err, boom) {
-		t.Fatalf("a server agent must sign in seats: %v", err)
+		t.Fatal("the protocol-check setting is unchanged by the role")
 	}
 
 	// "server" is stored as the compatible "cloud"; unknown roles are refused.

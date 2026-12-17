@@ -50,6 +50,9 @@ type TerminalCommand struct {
 // TerminalCommandFor builds the command for req. Only this device asks: sign-in folders and
 // borrowed credentials stay here.
 func (m *Manager) TerminalCommandFor(ctx context.Context, req TerminalRequest) (TerminalCommand, error) {
+	if err := m.denyProviderRun(); err != nil {
+		return TerminalCommand{}, err
+	}
 	p, err := m.provider(req.Provider)
 	if err != nil {
 		return TerminalCommand{}, err

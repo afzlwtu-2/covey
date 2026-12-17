@@ -86,6 +86,9 @@ type Launcher struct {
 	// Shell is a POSIX shell used to start agents so scripts with `#!/usr/bin/env node` work
 	// (on Android it is Termux's sh with termux-exec preloaded).
 	Shell string
+	// Deny, when it returns an error, stops every agent program from starting (a Server Agent
+	// runs none: hub_custody.go). The Manager sets it.
+	Deny func() error
 
 	mu    sync.Mutex
 	env   []string
@@ -140,6 +143,11 @@ func (l *Launcher) lookPath(name string) string {
 
 // command prepares an agent process in dir.
 func (l *Launcher) command(ctx context.Context, p Provider, dir string, args ...string) (*exec.Cmd, error) {
+	if l.Deny != nil {
+		if err := l.Deny(); err != nil {
+			return nil, err
+		}
+	}
 	if len(p.Command) == 0 {
 		return nil, errors.New("provider has no command")
 	}

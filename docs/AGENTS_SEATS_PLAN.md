@@ -14,7 +14,7 @@ later on 2026-12-16 (rule 4 below).
 | **Seat** | One sign-in (its own refresh token) of an account. Signing in to the same account again adds a seat: *gymfi #1*, *gymfi #2*. Seats are what move between devices. |
 | **Holder** | The one device that has a seat's credentials right now. Only the holder can use or hand over the seat. |
 | **Home** | Where a seat goes back to by default (the device that signed it in, unless moved). |
-| **Server Agent** | A full Covey agent without a UI on an always-on server (dubai, sin) that may also run the relay. It is paired like any device and listed in Devices as "Server Agent". |
+| **Server Agent** | A Covey agent without a UI on an always-on server (dubai, sin) that keeps and lends seats (custody only: it runs no agent program) and may also run the relay. It is paired like any device and listed in Devices as "Server Agent". |
 
 ## Rules
 
@@ -28,17 +28,14 @@ later on 2026-12-16 (rule 4 below).
 3. **If the holder is off, its seats wait.** A laptop that keeps seats can lend them only
    while it runs; parking seats on a Server Agent keeps them available. A Server Agent lends
    every seat it keeps (a seat its own chats are using is refused until they stop).
-4. **A Server Agent is a full agent** (owner, 2026-12-16, replacing "cloud holders hold only").
-   Everything a device offers works on it: Agent SSH and the terminal, file transfers, Projects
-   (browse, borrow, New Project) and Agents (accounts, seats, limit reads and chats running
-   there). One safe default remains: **its 5-hour warm-ups are off** until the owner turns them
-   on per account, because a warm-up shows the provider a Dubai or Singapore address on the
-   owner's sign-in. The stored setting stays `role: "cloud"` (installs from before load as a
-   Server Agent; `"server"` is accepted and stored as `"cloud"`).
+4. **A Server Agent is custody only** (owner, 2026-12-17, replacing "a full agent" of 2026-12-16
+   and, before it, "cloud holders hold only"). It keeps, lends, moves and mirrors seats, serves
+   Agent SSH, file transfers, Projects and the relay, but runs no agent program and asks no
+   provider anything (see "Hub is custody only"). The stored setting stays `role: "cloud"`
+   (installs from before load as a Server Agent; `"server"` is accepted and stored as `"cloud"`).
 5. **Warm-ups run once per account, not once per seat**, in the existing device order so two
    devices never both ping: computers by device ID, then phones, borrowed seats last. A Server
-   Agent takes part only for the accounts whose warm-ups the owner turned on there (it then
-   counts as a computer). A seat is a signed-in sign-in: a signed-out one is no seat and never
+   Agent never takes part (custody only: a ping would show the provider a server address). A seat is a signed-in sign-in: a signed-out one is no seat and never
    pings, and an account without a 5-hour window, or whose longer window of the same model is
    used up, is not pinged (`windowBlocked`).
 
@@ -48,7 +45,7 @@ later on 2026-12-16 (rule 4 below).
 | --- | --- | --- |
 | P1 | Accounts with seats: `seats.json`, "+ Seat" (sign in again to the same account), one warm-up per account, Server Agent role. New **Agents** screen: one card per account, shared limits, seat chips, filters All · Here · Lent · Borrowed; settings move to **Agent settings**. Profile groups leave the UI. | Go tests, Flutter tests, portrait Waydroid screenshots |
 | P2 | Custody moves: seat identity travels with every hand-over; **Move to device** (receiver becomes home), **Keep here** (a borrower becomes holder and home), **Return to…** another device; idempotent transfers with parked copies until confirmed; old lend/hold peers keep working. | Go tests incl. interrupted transfers; laptop + Waydroid pair |
-| P3 | Server Agent: headless `covey-core agent` (`covey-agent.service`) on dubai and sin with the Server Agent role, installed over SSH (or `scripts/deploy_covey_server.sh`) and paired as the owner's devices; a full agent whose 5-hour warm-ups default off; paired devices learn its kind from `/v1/device` (`capabilities.kind: "server"`) and label it "Server Agent". | In code: `covey-core server setup` writes `covey-agent.service` when missing; SSH install option "Server Agent"; Devices list and host pickers show the label. Deploying and pairing dxb and sin need the owner's go-ahead |
+| P3 | Server Agent: headless `covey-core agent` (`covey-agent.service`) on dubai and sin with the Server Agent role, installed over SSH (or `scripts/deploy_covey_server.sh`) and paired as the owner's devices; custody only (no agent program, no warm-ups); paired devices learn its kind from `/v1/device` (`capabilities.kind: "server"`) and label it "Server Agent". | In code: `covey-core server setup` writes `covey-agent.service` when missing; SSH install option "Server Agent"; Devices list and host pickers show the label. Deploying and pairing dxb and sin need the owner's go-ahead |
 | P4 | Relay role inside `covey-core` on the Server Agents (WebSocket through Caddy, signed policy, push wake). The Rust relay keeps running until the Go relay has soaked. | In code (0.2.57): `covey-core relay-serve` (`internal/relayserver`) passes the relay client suite; the Rust relay stays the fallback |
 | P5 | Projects on the same custody model (home, holder, return to any device) and a tidier Projects tab: projects list with Here · Lent · Borrowed filters, borrow from any device that holds a copy. | Go + Waydroid |
 
@@ -131,20 +128,31 @@ So the Hub cannot break `ch` or the spare today. Nothing in Covey writes the `ch
 
 **Goal.** Replace `ch` with Covey modules: one Claude login that the spare always owns, that Covey can lend to other devices through the Hub, and that keeps the Singapore relay as the checkpoint store, with `ch` kept until parity.
 
-**Rules (all existing seat rules apply).**
-1. The spare is the master of this login: only it refreshes the token and writes a new generation. Every other device, main included, is a borrower. A borrower never refreshes; it asks the master (a refreshed token is pushed to the master at once, the same `sync-hold` as other seats).
-2. A borrowed copy returns by the Hub rule: idle, with access > 15 min and refresh > 1 day left.
-3. If the spare is off, the Singapore checkpoint is the fallback master. Main may only take over with an explicit owner "recover" (as `ch recover-spare --confirm-off`), never automatically.
-4. One generation counter; a stale generation is never written over a newer one (same no-overwrite rule as files).
+**Rules (owner correction 2026-12-17; all existing seat rules apply).**
+1. The spare is a friend's laptop and the **original sign-in owner**: it is the *main* of this login and also handles a revoked token (re-login). The owner never touches it and must never make it show "Claude is not logged in" in VS Code. The owner's laptop (probook) and every other device only **borrow** from it without blocking its work, or run through it as a proxy (`ch day`-style).
+2. A borrowed copy is read-only for the owner's side: probook never refreshes or re-logs-in a login the spare owns; it asks the spare (through Singapore or directly). If the spare cannot be reached, probook keeps using the copy it has until it expires and says so; it never claims the login.
+3. The Hub (dubai) is not involved: this login never goes to a cloud device, and `ch`'s profile is never moved by the seat Hub. Borrow and return follow the Hub's idle rule (access > 15 min, refresh > 1 day) between probook and the spare only.
+4. One generation counter; a stale generation is never written over a newer one.
 
 **Phases.**
 - **H0 (now, no code):** keep `ch`; the guards above stay. Add tests that `handoverSeats` skips a login whose directory `ch` controls, and that the `ch` seat shows "managed by ch" with its own limits (`ch usage --json`) in the Agents tab.
 - **H1, Covey generation store:** a `claude-handoff` module in Go (`internal/agentchat/handoff`): reads and writes the same gpg generations and config so `ch` and Covey can run side by side; read-only first (status, expiry, usage), no writes.
-- **H2, Covey master/borrow:** the spare's Server-Agent-style role "master" owns the generation; main and other devices borrow through the Hub rule; Singapore keeps the checkpoint (reuse the relay mailbox, no new service).
+- **H2, Covey owner/borrow:** the spare owns the generation (it runs Covey in a no-UI owner role, or `ch` keeps owning until that exists); probook and other devices borrow through the Hub rule; Singapore keeps the checkpoint (reuse the relay mailbox, no new service).
 - **H3, scripts:** modular, owner-editable Covey scripts (per-agent launch wrapper, proxy choice for Singapore, pre/post hooks) replace `ch run`/`ch launch`; `ch` retired after one release of parity.
 
-**Open points for the owner.** (1) "Spare is master": today `ch` calls the probook *main* and the spare the remote follower (`ch status`: "Main owns login (gen 40)"); confirm the spare should now own refreshes instead. (2) The spare gateway is currently unreachable from main (TLS EOF via the private relay, 2026-12-17), so H2 cannot be tested until it is back. (3) Does the VS Code hook on the spare stay?
+**Open points.** (1) Today `ch status` says "Main owns login (gen 40)" for probook; the build must flip that so the spare owns generations and probook is the borrower. (2) The spare gateway is currently unreachable from main (TLS EOF via the private relay, 2026-12-17), so H2 cannot be tested until it is back. (3) Does the VS Code hook on the spare stay?
 
-### Limits on every device (owner, 2026-12-17)
+### Hub is custody only (owner, 2026-12-17)
 
-Limits are read by running the agent's own program (`claude` usage request, `codex`, `qwen`) on the device that holds the seat, so the Hub must have those programs: `scripts/deploy_covey_server.sh` now installs them at user level (done on dubai 2026-12-17; `antigravity` has no arm64 Linux build to install yet). The Agents tab shows the Hub's accounts with every seat's limits, whether or not any device is borrowing it. The Projects "Usage limits" strip stays per device and shows what that device can use now: its own sign-ins and the seats it has borrowed. A borrower never needs the limits of seats it does not hold; it reads them from the Hub's card, and picks a seat in a new chat from the Hub's list (borrowing is then on demand).
+The Hub (dubai, in the UAE) never runs an agent CLI and never calls a provider (usage, refresh, chat), because a provider that sees a foreign IP signs the owner out. Only the borrowing device runs CLIs and refreshes tokens; it pushes refreshed tokens and the limits it read back to the Hub, which shows them as the last known (with their age). A seat that nobody has borrowed shows no limits until someone reads them by borrowing it. Agent CLIs are therefore never installed on a Server Agent (`scripts/deploy_covey_server.sh` no longer installs them).
+
+**What a Server Agent (`Settings.Role == "cloud"`) refuses** (`internal/agentchat/hub_custody.go`, `ErrCustodyOnly`, HTTP 403 `custody_only`): a new chat (`Create`), limit reads (`Quotas`, `accountQuotaAge`, the background `runQuotas`), 5-hour warm-ups (`keepTick`, `WarmupNow`, `ping`), protocol checks (`smokeTick`, `RunSmoke`), terminal commands (`TerminalCommandFor`), sign-ins and new seats (`StartSignin`, `StartSeat`: sign in on a device, `handoverSeats` gives the seat to the Hub) and `RefreshSeatQuota`. As the backstop, `Launcher.command` (the one place that builds any agent process: chats, MCP lists, history, usage commands) fails there through `Launcher.Deny`, so no other path can start a program. Custody work (lending, parking, moving, mirroring, `sync-hold`) is unchanged.
+
+**Seats without a program.** `accountList` on a Server Agent lists every seat it keeps even when no program is installed: seat number and count, `lendable`, never `signed_out`, no default sign-in of its own, and `can_warmup`, `warmup`, `can_terminal` false. `GET /v1/chat/seat-hub` carries `custody_only: true`.
+
+**Quota reports (JSON the app needs).**
+- A borrower reports the limits it read for a borrowed seat to the lender: `POST /v1/chat/signins/{provider}/{name}/lend` with `{"action":"report-quota","lease":"<hold id>","quota":{"plan":"max","limits":[{"window":"5h","used_percent":23,"resets_at":1797000000}],"text":"","updated":1797000000}}`. It sends a newer reading at most every 30 s (every 5 minutes after a refusal from an older Hub), from `tendHeld` (5 s tick). The same `quota` object rides on `release-hold` (a return) and on `SeatTransfer.quota` (a seat handed to the Hub, and the Hub's mirror copies to its backup), so a seat never arrives without its last reading. Only the device that holds the loan may report (`409 lease_ended` otherwise).
+- The Hub keeps one reading per seat in `STATE/agentchat/hub-quotas.json` (`{"claude/gymfi":{"quota":{...},"by":"<device id>","by_name":"POCO"}}`). An older reading never replaces a newer one, an empty or failed read is dropped (the last good one stays; an `error` is never stored), a reading with no plan keeps the known plan, and the file survives a restart. A seat that leaves the Hub drops its reading.
+- The Hub serves it as that seat's `quota` in `accounts[].quota` (`GET /v1/chat/accounts`), in `GET /v1/chat/quota?accounts=1` and in the overview's `quotas`. New `quota` fields: `stale` (the reading is older than 15 minutes, or there is none yet), `reported_by` (device ID) and `reported_by_name`; `updated` is when the borrower read it (unix seconds, 0 when no borrower has reported). `error` is always empty on a Server Agent, so the app shows "read by POCO 4 min ago" or "no reading yet", never "not signed in". A window whose `resets_at` has passed is the app's to show as reset.
+- **Fresh reading by borrowing.** The app asks its own device: `POST /v1/chat/seat-hub/quota` (local only) with `{"provider":"claude","name":"gymfi","peer":"<Hub device id, optional: defaults to the Hub>"}`. The device borrows the seat, reads its limits with its own program, reports them, gives the seat back with the refreshed tokens and answers with the `quota` it read (`error` set when its read failed). A seat this device already borrows is read and kept; a seat lent to another device answers `409 signin_busy`. The seat is lent for a few seconds meanwhile.
+- Not done: a lender that is not a Server Agent still reads its own seats and still shows "lent to X" for a seat that is out; it stores the reports but does not serve them.

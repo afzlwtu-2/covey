@@ -197,7 +197,7 @@ func (m *Manager) binaryStamp(p Provider) string {
 
 // smokeTick checks for changed CLIs and runs the checks of the ones whose version changed.
 func (m *Manager) smokeTick(ctx context.Context) {
-	if !m.Settings().SmokeEnabled() {
+	if !m.Settings().SmokeEnabled() || m.custodyOnly() {
 		return
 	}
 	st := m.smokeState()
@@ -223,6 +223,9 @@ func (m *Manager) smokeTick(ctx context.Context) {
 // RunSmoke checks one agent now: a chat on its cheapest model must start, answer two prompts
 // and finish each turn. A failure (or a recovery) sends a notice.
 func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
+	if err := m.denyProviderRun(); err != nil {
+		return SmokeResult{Provider: provider, Error: err.Error()}
+	}
 	p, err := m.provider(provider)
 	if err != nil {
 		return SmokeResult{Provider: provider, Error: err.Error()}

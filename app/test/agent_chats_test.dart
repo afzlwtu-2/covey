@@ -12,6 +12,7 @@ import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/agents_tab.dart';
+import 'package:covey/features/chat/hub_seats.dart';
 import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
 import 'package:covey/features/appearance.dart' show AmoledStyleConfig;
@@ -2651,64 +2652,30 @@ void main() {
   });
 
   testWidgets(
-    'device chips pick usage; chats list followed devices with their device',
+    'no device chips: one list of this device and the followed devices, with their device',
     (tester) async {
       tester.view.physicalSize = const Size(500, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final client = _FakeClient()..phoneQuota = Completer<dynamic>();
-      final core = _FakeCore();
-      await tester.pumpWidget(_app(client, core: core));
+      final client = _FakeClient();
+      await tester.pumpWidget(_app(client, core: _FakeCore()));
       await tester.pumpAndSettle();
-      // This device is picked; there is no "All devices".
+      // No device is picked: no "All devices" and no chip for This device or POCO.
       expect(find.text('All devices'), findsNothing);
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'This device'))
-            .selected,
-        isTrue,
-      );
-      // Not following POCO: its chats are not listed and no offer shows under This device.
+      expect(find.widgetWithText(ChoiceChip, 'This device'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'POCO'), findsNothing);
+      // Not following POCO: its chats are not listed.
       expect(find.text('Phone chat'), findsNothing);
       expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
       expect(find.byKey(const ValueKey('chat-device-c1')), findsOneWidget);
+      // This device's usage limits show, never another device's.
+      expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
 
-      // POCO's chip: its limits replace this device's at once (nothing stale while loading),
-      // and the offer to follow it appears.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
-      client.phoneQuota!.complete({
-        'quotas': [
-          {
-            'provider': 'agy',
-            'name': 'Antigravity',
-            'limits': [
-              {'window': 'week · Gemini', 'used_percent': 20},
-            ],
-          },
-        ],
-      });
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('quota-agy-')), findsOneWidget);
-      expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
-      expect(
-        find.text(
-          "Show POCO's chats here and notify this device when they need you or finish",
-        ),
-        findsOneWidget,
+      // Following POCO: its folder tile joins the list, labeled with POCO.
+      await tester.pumpWidget(
+        _app(_FakeClient(), core: _FakeCore({'phone': 'on'})),
       );
-      // The list still shows this device's chats under POCO's chip.
-      expect(find.text('Fruit chat'), findsWidgets);
-      await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
-      await tester.pumpAndSettle();
-      expect(
-        core.runs.map((r) => r.join(' ')),
-        contains('agents subscribe phone on'),
-      );
-      expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-      // Following POCO: its folder tile joins the list, labeled with POCO; tapping shows its chats.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'This device'));
       await tester.pumpAndSettle();
       expect(find.text('Phone chat'), findsOneWidget);
       expect(
@@ -2728,14 +2695,12 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox());
 
-      // Paused: its chats stay listed, and POCO's chip offers to resume alerts.
+      // Paused: its chats stay listed and a line offers to resume alerts, with no chip to pick.
       await tester.pumpWidget(
         _app(_FakeClient(), core: _FakeCore({'phone': 'paused'})),
       );
       await tester.pumpAndSettle();
       expect(find.text('Phone chat'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
-      await tester.pumpAndSettle();
       expect(find.text('Alerts from POCO are paused here'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('chat-notify-skip-phone')));
       await tester.pumpAndSettle();
@@ -3488,8 +3453,8 @@ void _signinsSheetMain() {
         ),
       );
 
-      // When both folders are idle, /home/u/other (created 1000) sits above /home/u/proj (100),
-      // and opening /home/u/proj promotes it cleanly above /home/u/other.
+      // When both folders are idle, the one worked in last stays on top: /home/u/proj was
+      // updated after /home/u/other, so it keeps its place instead of falling back.
       await tester.pumpWidget(const SizedBox());
       final idleClient = _FakeClient()
         ..status = 'idle'
@@ -3498,14 +3463,12 @@ void _signinsSheetMain() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .getTopLeft(
-              find.byKey(const ValueKey('project-null|/home/u/other')),
-            )
+            .getTopLeft(find.byKey(const ValueKey('project-null|/home/u/proj')))
             .dy,
         lessThan(
           tester
               .getTopLeft(
-                find.byKey(const ValueKey('project-null|/home/u/proj')),
+                find.byKey(const ValueKey('project-null|/home/u/other')),
               )
               .dy,
         ),
@@ -3550,6 +3513,12 @@ class _DevicesClient extends _FakeClient {
     ],
   };
 
+  /// The next reads of the Hub's accounts that fail (a slow relay, the Hub restarting).
+  int hubFailures = 0;
+
+  /// Accounts this device holds besides the fake's own (a seat borrowed from the Hub).
+  List<Map<String, dynamic>> localExtra = const [];
+
   @override
   Future<dynamic> request(
     String method,
@@ -3564,12 +3533,34 @@ class _DevicesClient extends _FakeClient {
       bodies['$method ${host ?? ''}$path'] = body;
       return seatHubState;
     }
+    if (method == 'POST' && path == '/borrow/signin') {
+      calls.add('$method $path');
+      bodies['$method $path'] = body;
+      return {'local': 'borrower-9'};
+    }
+    if (method == 'GET' && path == '/accounts' && host == null) {
+      final r = Map<String, dynamic>.from(
+        await super.request(method, host, path, query: query, timeout: timeout)
+            as Map,
+      );
+      return {
+        ...r,
+        'accounts': [...(r['accounts'] as List), ...localExtra],
+      };
+    }
     if (method == 'GET' && path == '/accounts' && host != null) {
       calls.add('$method $host$path');
       if (host == 'tablet') {
         throw ChatError(
           'ssh_approval_required',
           'Turn on Terminal and commands for this device on the other one first.',
+        );
+      }
+      if (hubFailures > 0) {
+        hubFailures--;
+        throw ChatError(
+          'peer_unreachable',
+          'Cannot reach the device: relay: device unreachable',
         );
       }
       return {
@@ -3584,6 +3575,18 @@ class _DevicesClient extends _FakeClient {
             'seat_account': 'max',
             'seat': 1,
             'seats': 1,
+            'quota': {
+              'provider': 'claude',
+              'account': 'max',
+              'plan': 'Max',
+              'updated': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 600,
+              'reported_by_name': 'probook',
+              'stale': true,
+              'limits': [
+                {'window': '5h', 'used_percent': 30},
+                {'window': 'week', 'used_percent': 55},
+              ],
+            },
           },
           {
             'provider': 'codex',
@@ -3591,9 +3594,19 @@ class _DevicesClient extends _FakeClient {
             'name': 'Codex · work',
             'covey': true,
             'lendable': true,
-            'lent_to': 'probook',
+            'lent_to': 'Tab',
             'hold_state': 'lent',
             'seat_account': 'work',
+            'seat': 1,
+            'seats': 1,
+          },
+          {
+            'provider': 'codex',
+            'account': 'spare',
+            'name': 'Codex · spare',
+            'covey': true,
+            'lendable': true,
+            'seat_account': 'spare',
             'seat': 1,
             'seats': 1,
           },
@@ -3612,6 +3625,19 @@ class _DevicesClient extends _FakeClient {
 }
 
 void _agentsDevicesMain() {
+  setUp(HubSeatsCache.clear);
+
+  /// Scrolls the Agents tab's list until [finder] is built (it builds only what shows).
+  Future<Finder> reveal(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    return finder;
+  }
+
   Future<void> open(WidgetTester tester, _DevicesClient client) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
@@ -3637,32 +3663,37 @@ void _agentsDevicesMain() {
   }
 
   testWidgets(
-    'agents tab: the Hub\'s seats, no device strip, borrow from the Hub',
+    'agents tab: the Hub\'s seats with their limits, one tap to use one here',
     (tester) async {
       final client = _DevicesClient();
       await open(tester, client);
-      // Quick chats, the Agent Hub row and the Hub card sit above the Hub's accounts.
+      // Quick chats, the Agent Hub row and the Hub card sit above the seats.
       expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
-      final card = find.byKey(const ValueKey('hub-card'));
-      expect(card, findsOneWidget);
-      expect(find.text('dubai'), findsWidgets);
+      expect(find.byKey(const ValueKey('hub-card')), findsOneWidget);
       expect(find.text('Seat Hub · backup Tab'), findsOneWidget);
+      // No device strip: this device's own accounts and the Hub's seats are one list.
       expect(find.byKey(const ValueKey('agents-host-local')), findsNothing);
       expect(find.byKey(const ValueKey('agents-host-dubai')), findsNothing);
       expect(client.calls, contains('GET dubai/accounts'));
-      expect(find.byKey(const ValueKey('account-codex-gem')), findsNothing);
-      expect(find.byKey(const ValueKey('account-claude-max')), findsOneWidget);
+      expect(client.calls, contains('GET /accounts'));
+      await reveal(tester, find.byKey(const ValueKey('account-codex-gem')));
+      await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
+      // The Hub's limits come as the last borrower read them, with their age.
+      final read = tester.widget<Text>(
+        find.byKey(const ValueKey('hub-read-claude/max')),
+      );
+      expect(read.data, 'Read 10m ago by probook');
       expect(tester.takeException(), isNull);
 
-      // A seat there offers Borrow to this device; moves and take-backs stay with the Hub.
+      // A free seat is "Use here": one tap borrows it for this device.
       final seat = find.byKey(const ValueKey('seat-claude-max'));
       await tester.ensureVisible(seat);
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: seat, matching: find.text('Use here')),
+        findsOneWidget,
+      );
       await tester.tap(seat);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('seat-action-move')), findsNothing);
-      expect(find.text('Lend to my devices'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('seat-action-borrow-here')));
       await tester.pumpAndSettle();
       expect(client.bodies['POST /borrow/signin'], {
         'provider': 'claude',
@@ -3670,10 +3701,32 @@ void _agentsDevicesMain() {
         'peer': 'dubai',
       });
 
-      // A seat the Hub lent out cannot be borrowed or taken back from here.
-      final lent = find.byKey(const ValueKey('seat-codex-work'));
+      // Every agent the Hub holds can be borrowed: Codex too.
+      final spare = await reveal(
+        tester,
+        find.byKey(const ValueKey('seat-codex-spare')),
+      );
+      await tester.ensureVisible(spare);
+      await tester.pumpAndSettle();
+      await tester.tap(spare);
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /borrow/signin'], {
+        'provider': 'codex',
+        'name': 'spare',
+        'peer': 'dubai',
+      });
+
+      // A seat another device holds says so and cannot be borrowed or taken back from here.
+      final lent = await reveal(
+        tester,
+        find.byKey(const ValueKey('seat-codex-work')),
+      );
       await tester.ensureVisible(lent);
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: lent, matching: find.text('with Tab')),
+        findsOneWidget,
+      );
       await tester.tap(lent);
       await tester.pumpAndSettle();
       expect(
@@ -3681,10 +3734,7 @@ void _agentsDevicesMain() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('seat-action-takeback')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('seat-action-cancel-move')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('seat-action-move')), findsNothing);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
@@ -3692,8 +3742,140 @@ void _agentsDevicesMain() {
   );
 
   testWidgets(
+    'agents tab: a seat borrowed from the Hub is returned from the list',
+    (tester) async {
+      final client = _DevicesClient()
+        ..localExtra = [
+          {
+            'provider': 'claude',
+            'account': 'borrower-1',
+            'name': 'Claude Code · Borrower · max',
+            'covey': true,
+            'borrowed_from': 'dubai',
+            'peer': 'dubai',
+            'source_account': 'max',
+            'hold_state': 'borrowed',
+            'seat_account': 'max',
+            'seat': 1,
+            'seats': 1,
+          },
+        ];
+      await open(tester, client);
+      // The borrowed copy is the seat: the Hub's own row for it is not listed again.
+      expect(
+        find.byKey(const ValueKey('seat-claude-borrower-1')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('seat-claude-max')), findsNothing);
+      final seat = find.byKey(const ValueKey('seat-claude-borrower-1'));
+      await tester.ensureVisible(seat);
+      await tester.pumpAndSettle();
+      await tester.tap(seat);
+      await tester.pumpAndSettle();
+      expect(find.text('Return to dubai'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('seat-action-return')));
+      await tester.pumpAndSettle();
+      expect(client.calls, contains('DELETE /borrow/signin/claude/borrower-1'));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'agents tab: a Hub that does not answer keeps its last seats and asks again',
+    (tester) async {
+      HubSeatsCache.clear();
+      final client = _DevicesClient()..hubFailures = 1;
+      await open(tester, client);
+      // Plain words, no codes, no device IDs, no red banner; nothing to show yet.
+      final note = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('hub-note')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(
+        note.data,
+        'dubai did not answer. Showing its seats as last read; trying again.',
+      );
+      expect(find.byKey(const ValueKey('agents-error')), findsNothing);
+      expect(find.byKey(const ValueKey('seat-claude-max')), findsNothing);
+      // It asks again by itself: the seats arrive and the note goes.
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(client.calls.where((c) => c == 'GET dubai/accounts').length, 2);
+      expect(find.byKey(const ValueKey('hub-note')), findsNothing);
+      await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
+      await tester.pumpWidget(const SizedBox());
+
+      // Opening the tab again shows the last reading at once, even while the Hub is slow.
+      final slow = _DevicesClient()..hubFailures = 5;
+      await open(tester, slow);
+      expect(find.byKey(const ValueKey('hub-note')), findsOneWidget);
+      await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'new chat: no device strip; a Hub seat is listed and borrowed when the chat starts',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _DevicesClient();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              host: const ChatHost(null, 'This device'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The chat runs on this device: nothing to choose.
+      expect(find.text('Device'), findsNothing);
+      // This device's own sign-in and the Hub's free Codex seat sit in one picker; a seat
+      // another device holds is shown but cannot be picked.
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-gem')),
+        findsOneWidget,
+      );
+      final hubSeat = find.byKey(
+        const ValueKey('new-chat-agent-codex-hub:spare'),
+      );
+      await tester.ensureVisible(hubSeat);
+      await tester.pumpAndSettle();
+      expect(client.calls, contains('GET dubai/accounts'));
+      await tester.tap(hubSeat);
+      await tester.pumpAndSettle();
+      await _chooseModel(tester, 'codex-hub:spare', 'GPT-6');
+      await tester.enterText(
+        find.byKey(const ValueKey('new-chat-prompt')),
+        'Go',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
+      await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+      await tester.pumpAndSettle();
+      // The seat is borrowed from the Hub first; the chat then runs on the borrowed copy.
+      expect(client.bodies['POST /borrow/signin'], {
+        'provider': 'codex',
+        'name': 'spare',
+        'peer': 'dubai',
+      });
+      expect(client.creates, hasLength(1));
+      final first = client.creates.first as Map;
+      expect(first['account'], 'borrower-9');
+      expect(first['provider'], 'codex');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'agents tab: a Hub that is down shows its backup, with what to do',
     (tester) async {
+      HubSeatsCache.clear();
       final client = _DevicesClient()
         ..seatHubState = {
           'hub': {'id': 'dubai', 'name': 'dubai', 'server': true},
@@ -3709,11 +3891,11 @@ void _agentsDevicesMain() {
       expect(client.calls, contains('GET tablet/accounts'));
       final text = tester.widget<Text>(
         find.descendant(
-          of: find.byKey(const ValueKey('agents-error')),
+          of: find.byKey(const ValueKey('hub-note')),
           matching: find.byType(Text),
         ),
       );
-      expect(text.data, contains('Tab does not share its agents'));
+      expect(text.data, contains('Tab does not share its seats'));
       expect(text.data, contains('turn on Terminal and commands'));
       expect(text.data, isNot(contains('ssh_approval_required')));
       await tester.pumpWidget(const SizedBox());

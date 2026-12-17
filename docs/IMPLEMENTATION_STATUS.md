@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-17 · 0.2.67 · Hub is custody only; one Agents Hub (no device pickers); `ch` plan.**
+
+- Go tests: a Server Agent starts no agent program (chat, quota, warm-up, smoke, terminal, sign-in), serves borrower-reported limits, keeps them across a restart. Flutter widget tests: Hub seats with limits and age, one-tap borrow of Claude and Codex seats, return, retry and cached copy when the Hub does not answer, no device chips. Waydroid portrait 360 dp: Projects, New chat and Agents tab have no device strip; the Hub seat list was not exercised there (no Hub paired).
+- Not exercised: borrowing a real seat from dubai (it holds none yet), idle return, backup takeover, limits push from a borrower. Claude, Codex, Qwen and Antigravity CLIs that were briefly installed on dubai were removed again (a provider seeing the UAE address can sign the owner out).
+
 **2026-12-17 · 0.2.65 · Seat Hub, backup, relay inside the Server Agent; signed-out and API-key sign-ins are no seat.**
 
 - **Deployed (2026-12-17T04:24Z and 04:44Z, `scripts/deploy_covey_server.sh ubuntu@dubai dxb`).** dubai runs one `covey-agent.service` (Server Agent, port 8731 on LAN/Tailscale) with the relay `dxb` inside it (`--relay-name dxb`, 127.0.0.1:4317 behind Caddy) and `covey-push-gateway.service`; no `covey-relay.service` (kept as `.pre-embedded-20261217T044446Z`). The laptop's `relay status` shows `dxb` and `sin` connected after the switch. Not exercised: a phone reconnecting or a push wake through the embedded relay (phones asleep; the earlier wake gap is still open).

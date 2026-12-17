@@ -11,10 +11,12 @@ import (
 	"strings"
 )
 
-// RoleServer marks a server agent (owner, 2026-12-16): a full Covey agent without a UI on an
-// always-on machine that may also run the relay. It runs agents, reads limits and keeps seats
-// like any device, lends every seat it keeps, and leaves 5-hour warm-ups off until the owner
-// turns them on per account, so the agents' companies see a server address only by choice.
+// RoleServer marks a server agent (owner, 2026-12-16): a Covey agent without a UI on an
+// always-on machine that may also run the relay and be the Seat Hub. Since 2026-12-17 it is
+// custody only (hub_custody.go): it keeps and lends every seat, but never runs an agent
+// program (chats, terminals, sign-ins, limit reads, warm-ups, protocol checks) or asks a
+// provider anything, because the providers would see a server address and sign the owner out.
+// The device that borrows a seat reads its limits and refreshes its tokens, then reports both.
 // The stored value stays "cloud", what installs before then wrote, so older binaries still
 // load it; "server" is accepted as a synonym.
 const RoleServer = "cloud"
@@ -154,6 +156,9 @@ func (m *Manager) signinPending(provider, name string) bool {
 // StartSeat signs in another seat of an existing account: a new sign-in (its own refresh
 // token) that shares the account's limits, so one seat can be lent while another stays.
 func (m *Manager) StartSeat(ctxSignin func(name string) (AgyLogin, error), provider, of string) (AgyLogin, error) {
+	if err := m.denyProviderRun(); err != nil {
+		return AgyLogin{}, err
+	}
 	label := strings.TrimSpace(of)
 	if meta := m.seatMetas()[leaseKey(provider, of)]; meta.Account != "" {
 		label = meta.Account

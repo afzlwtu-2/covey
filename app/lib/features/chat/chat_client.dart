@@ -1119,13 +1119,14 @@ class ChatClient {
   Future<Map<String, dynamic>> accounts(
     String? host, {
     bool refresh = false,
+    Duration timeout = const Duration(seconds: 100),
   }) async => Map<String, dynamic>.from(
     await request(
       'GET',
       host,
       '/accounts',
       query: refresh ? {'refresh': '1'} : null,
-      timeout: const Duration(seconds: 100),
+      timeout: timeout,
     ) as Map,
   );
 
@@ -1423,22 +1424,27 @@ class ChatClient {
 
   /// Takes a sign-in for this device until it is explicitly returned.
   /// When [force] is true, the lender stops active chats and terminal agents using it first.
-  Future<void> borrowSignin(
+  /// Answers the borrowed copy's account name on this device (`local`), empty from an older
+  /// agent.
+  Future<String> borrowSignin(
     String provider,
     String name,
     String peer, {
     bool force = false,
-  }) => request(
-    'POST',
-    null,
-    '/borrow/signin',
-    body: {
-      'provider': provider,
-      'name': name,
-      'peer': peer,
-      if (force) 'force': true,
-    },
-  );
+  }) async {
+    final r = await request(
+      'POST',
+      null,
+      '/borrow/signin',
+      body: {
+        'provider': provider,
+        'name': name,
+        'peer': peer,
+        if (force) 'force': true,
+      },
+    );
+    return r is Map ? '${r['local'] ?? ''}' : '';
+  }
 
   Future<void> returnSignin(String provider, String name) => request(
     'DELETE',

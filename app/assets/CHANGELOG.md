@@ -3,11 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.67
+
+- **One Agents Hub, no device pickers.** The Projects tab, New chat and New project no longer ask which device to use: a new chat starts on this device with any seat. The Agents tab is the Hub: it lists the Hub's seats with their last-read limits and how old they are, and every free seat has a "Use here" button that borrows it (Claude, Codex, Antigravity and Qwen); a borrowed seat has "Return". New chat lists the Hub's seats too and borrows the one you pick.
+- **The Hub is custody only.** A Server Agent such as dubai never runs an agent program or calls a provider, so providers never see its foreign address. It stores and lends the tokens; the device that works with a seat refreshes it, reads its limits and sends both back. Limits of a seat nobody has used show as not read yet.
+- **No false "cannot be reached".** The Agents tab keeps the Hub's last answer on screen, shows one calm line when the Hub does not answer and asks again by itself.
+
 ## 0.2.66
 
 - **Projects stay where you worked.** A project you worked in recently stays near the top after its chats finish, newest first, instead of falling back to its old place.
 - **New chats start on the last model and effort.** Each agent (and each account of it) opens with the model and effort you used last; change it only when you want something else.
-- **Server Agents come with the agents' programs.** The deploy script installs Claude Code, Codex and Qwen for the server, so the Hub can read every seat's limits.
 
 ## 0.2.65
 

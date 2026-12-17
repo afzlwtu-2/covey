@@ -1,4 +1,4 @@
-/// New Project (Projects tab): picks a device, a workspace (~/@Projects, an @-workspace in it, or a root the owner added such as ~/@Teresol), an optional subworkspace and a name, then creates the folder with Git on that device.
+/// New Project (Projects tab): picks a workspace (~/@Projects, an @-workspace in it, or a root the owner added such as ~/@Teresol), an optional subworkspace and a name, then creates the folder with Git on this device.
 library;
 
 import 'dart:async';
@@ -9,33 +9,25 @@ import '../../core/ui_helpers.dart' show showCoveyPrompt;
 import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
 import 'chat_client.dart';
-import 'chat_limits_panel.dart' show HostChipStrip;
 
 /// Shows New Project and returns the device and folder of the project it created.
 Future<({String? host, String path})?> showNewProjectSheet(
   BuildContext context, {
   required ChatClient client,
-  required List<ChatHost> hosts,
   String? host,
 }) => showModalBottomSheet<({String? host, String path})>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => NewProjectSheet(client: client, hosts: hosts, host: host),
+  builder: (_) => NewProjectSheet(client: client, host: host),
 );
 
 class NewProjectSheet extends StatefulWidget {
-  const NewProjectSheet({
-    super.key,
-    required this.client,
-    required this.hosts,
-    this.host,
-  });
+  const NewProjectSheet({super.key, required this.client, this.host});
 
   final ChatClient client;
 
-  /// This device (id null) and the paired devices.
-  final List<ChatHost> hosts;
+  /// The device the project is made on: this one (null) unless a caller names another.
   final String? host;
 
   @override
@@ -92,7 +84,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
         _loaded = true;
         _targets = const [];
         _error =
-            'Could not read the workspaces on ${_hostName(host)}: ${agentsErrorText(e)}';
+            'Could not read the workspaces on this device: ${agentsErrorText(e)}';
       });
     }
   }
@@ -109,9 +101,6 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
       if (_sub != null && !_subs.contains(_sub)) _sub = null;
     });
   }
-
-  String _hostName(String? id) =>
-      widget.hosts.where((h) => h.id == id).firstOrNull?.name ?? 'this device';
 
   /// Roots and the workspaces directly in them: the first picker.
   List<String> get _topLevel => [
@@ -215,20 +204,6 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (widget.hosts.length > 1)
-                HostChipStrip(
-                  hosts: widget.hosts,
-                  selectedHostId: _host,
-                  keyPrefix: 'new-project-host',
-                  horizontalPadding: 0,
-                  onSelect: (h) {
-                    if (h.id == _host) return;
-                    _host = h.id;
-                    _workspace = null;
-                    _sub = null;
-                    unawaited(_load());
-                  },
-                ),
               const SizedBox(height: 8),
               if (!_loaded && _slow)
                 const Padding(

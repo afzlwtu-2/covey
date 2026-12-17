@@ -179,6 +179,9 @@ func NewManager(state string, l *Launcher) *Manager {
 	m := &Manager{State: state, Launcher: l, sessions: map[string]*Session{}, pending: map[*Session]bool{},
 		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, quotaChecked: map[string]time.Time{}, quotaFlight: map[string]chan struct{}{}, quotaNews: make(chan struct{}), hist: map[string]histCache{},
 		keepWake: make(chan struct{}, 1)}
+	if l.Deny == nil {
+		l.Deny = m.denyProviderRun // a Server Agent runs no agent program (hub_custody.go)
+	}
 	env := m.Launcher.environ()
 	entries, _ := os.ReadDir(m.sessionsDir())
 	for _, e := range entries {
@@ -358,6 +361,9 @@ func newID() string {
 
 // Create starts a chat (or resumes an agent's saved session) and sends its first prompt.
 func (m *Manager) Create(req CreateRequest) (Info, error) {
+	if err := m.denyProviderRun(); err != nil {
+		return Info{}, err
+	}
 	if req.Plan != nil {
 		if err := m.checkPlan(&req); err != nil {
 			return Info{}, err

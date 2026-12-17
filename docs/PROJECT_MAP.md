@@ -315,11 +315,11 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/lib/features/chat/`
 
-- `accounts_screen.dart` — Agents: one device's agent accounts (this one or a paired one), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats… · AccountsScreen, SigninNeeded, SigninDialog
+- `accounts_screen.dart` — Agents: one device's agent accounts (this one or a paired one; on the Agents tab this device's plus the seat Hub's, each Hub seat one tap from "Use here"), one card per… · AccountsScreen, SigninNeeded, SigninDialog
 - `agent_hub.dart` — The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail… · HubSection, AgentHubScreen
 - `agent_tiles.dart` — New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows a… · AgentTarget, TargetModelChips, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle, AgentsSearchField
-- `agents_tab.dart` — The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), the seat Hub card, and the accounts of… · AgentsTab
+- `agents_tab.dart` — The Agents tab is the seat Hub itself: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), the seat Hub car… · AgentsTab
 - `chat_attachments.dart` — Agent chat attachments in the app: files waiting in the message box (thumbnails, upload progress, remove), the files a sent message carried (image previews fetched from… · PendingFile, AttachmentStrip, SentFiles, MentionList
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost, ChatSnapshot
 - `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView, SigninsSheet
@@ -338,11 +338,12 @@ first comment does not describe it yet; adding one improves this map.
 - `hub_card.dart` — The Agents tab's Hub card and its picker: which device owns and lends the owner's agent seats (a Server Agent when there is one), who takes over while it is down, and a… · SeatHub, HubCard
 - `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
 - `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves (the originals are deleted once verified)… · HubMigrationCard, HubMigrateSheet
+- `hub_seats.dart` — The seats a device can borrow from the seat Hub: the Hub's accounts this device does not hold yet (tagged so the Agents tab and New chat list them next to its own), how… · HubRef, HubSeatsCache
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
 - `keep_reading_place.dart` — Keeps the text the owner is reading still while the newest turn of a bottom-anchored (reversed) chat list grows below it. · ReadingAnchor, KeepReadingPlace, RenderKeepReadingPlace
 - `live_voice.dart` — Live mode for agent chats: hands-free talk like a voice assistant. · LiveEars, Transcriber, AndroidEars, LivePhase, LiveVoice, LivePanel
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
-- `new_project_sheet.dart` — New Project (Projects tab): picks a device, a workspace (~/@Projects, an @-workspace in it, or a root the owner added such as ~/@Teresol), an optional subworkspace and a… · NewProjectSheet
+- `new_project_sheet.dart` — New Project (Projects tab): picks a workspace (~/@Projects, an @-workspace in it, or a root the owner added such as ~/@Teresol), an optional subworkspace and a name, the… · NewProjectSheet
 - `port_forward.dart` — Opens a paired device's loopback web address (http://localhost:8080 that an agent started there) on this device through `covey-core port-forward PEER PORT`, one forward… · PortForwards
 - `project_inspect_sheet.dart` — Project inspector and smart multi-framework borrow sheet opened from Folder Tiles on the Agents tab. · ProjectInspectSheet
 - `projects_screen.dart` — Pull-based project browser: browse .gitignore projects and @ workspaces on a paired lending device to borrow, or return active loans on this device. · ProjectsScreen
@@ -532,6 +533,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `folders.go` — Finding a folder for a new chat by typing part of its name, as zoxide does: zoxide's own scores where it is installed, the folders of earlier chats, and a bounded walk o… · FolderHit
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
 - `hub.go` — The Agent Hub's read-only index of what coding agents share on this device: the shared rules (AGENTS.md), memories and guides, temporary agent sessions, MCP servers regi… · HubFile, HubSession, HubMCP, HubCredential, Hub, MarkdownText
+- `hub_custody.go` — A Server Agent (Settings.Role "cloud", where the Seat Hub sits) is custody only: it stores and lends tokens but never runs an agent program or asks a provider anything,… · SeatQuota
 - `hub_edit.go` — Edits to the Agent Hub's Markdown (shared rules, memories, guides such as the installed-tools log, session notes) from the app or the Covey MCP: writes stay inside the h… · HubWriteRequest
 - `hub_mcp.go` — The Agent Hub's MCP registry API: the servers every agent shares, with a switch per agent config, and the plan and apply that write them into Claude, Codex, Qwen, Gemini… · HubMCPState, MCPServerEdit
 - `hub_migrate.go` — The Agent Hub migration API: scan, move into ~/.afzl-covey (the originals are deleted once verified), and the agents' rules link check and repair (this device only). · HubMigration
@@ -572,7 +574,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `stop.go` — Stopping an agent process gently: it exits at the end of its input and closes its MCP servers' input so they can clean up; signals come only when it does not. · stopProcess
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1219,4 +1221,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_980 files indexed, 100 without a descriptive header._
+_983 files indexed, 100 without a descriptive header._

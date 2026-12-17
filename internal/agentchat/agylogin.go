@@ -55,6 +55,9 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 // StartSignin starts signing account in to provider (agy, claude or codex) and returns the URL
 // to open. again signs an existing Covey sign-in in anew (its token expired or was revoked).
 func (m *Manager) StartSignin(ctx context.Context, provider, account string, again bool) (AgyLogin, error) {
+	if err := m.denyProviderRun(); err != nil {
+		return AgyLogin{}, err // sign in on a device: it gives the seat to the Hub
+	}
 	if provider == "" {
 		provider = "agy"
 	}

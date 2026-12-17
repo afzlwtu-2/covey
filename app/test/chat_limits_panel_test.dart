@@ -362,10 +362,6 @@ void main() {
           home: Scaffold(
             body: NewChatSheet(
               client: client,
-              hosts: const [
-                ChatHost(null, 'POCO'),
-                ChatHost('laptop', 'probook-450-g9'),
-              ],
               host: const ChatHost('laptop', 'probook-450-g9'),
               // Simulate stale/wrong-host quotas passed in: lacks laptop's named accounts!
               quotas: const [
@@ -463,7 +459,6 @@ void main() {
           home: Scaffold(
             body: NewChatSheet(
               client: client,
-              hosts: const [ChatHost(null, 'Laptop')],
               host: const ChatHost(null, 'Laptop'),
               onOpen: (o) => opened = o,
             ),
@@ -608,10 +603,6 @@ void main() {
           home: Scaffold(
             body: NewChatSheet(
               client: client,
-              hosts: const [
-                ChatHost(null, 'POCO'),
-                ChatHost('laptop', 'Laptop'),
-              ],
               host: const ChatHost(null, 'POCO'),
               fallbackKnownModels: const {
                 'codex': {
@@ -741,7 +732,6 @@ void main() {
           home: Scaffold(
             body: NewChatSheet(
               client: client,
-              hosts: const [ChatHost(null, 'probook-450-g9')],
               host: const ChatHost(null, 'probook-450-g9'),
             ),
           ),
@@ -985,7 +975,6 @@ void main() {
           home: Scaffold(
             body: NewChatSheet(
               client: client,
-              hosts: const [ChatHost(null, 'This device')],
               host: const ChatHost(null, 'This device'),
             ),
           ),

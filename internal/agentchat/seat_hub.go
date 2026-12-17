@@ -49,6 +49,10 @@ type HubState struct {
 	IsHub bool `json:"is_hub"`
 	// Declared: this device's own setting names itself the Hub (what other devices adopt).
 	Declared bool `json:"declared,omitempty"`
+	// CustodyOnly: this device is a Server Agent: it keeps and lends seats and never runs an
+	// agent program, so its limits are the last readings borrowers reported (Quota.Stale,
+	// Quota.ReportedBy) and POST /v1/chat/seat-hub/quota on a device asks for a fresh one.
+	CustodyOnly bool `json:"custody_only,omitempty"`
 	// Offer is a paired Server Agent that could be made the Hub (no Hub is set yet).
 	Offer   *SeatHubDevice  `json:"offer,omitempty"`
 	Devices []SeatHubDevice `json:"devices"`
@@ -75,6 +79,10 @@ type seatHubRuntime struct {
 	// installed the copies for the current outage.
 	mirrored string
 	promoted bool
+	// quotaSent is what this device last reported to a lender per borrowed seat; qmu guards the
+	// Hub's file of reported readings (hub_custody.go).
+	quotaSent map[string]quotaMark
+	qmu       sync.Mutex
 }
 
 func (m *Manager) selfID() string {
@@ -148,6 +156,7 @@ func (m *Manager) HubState() HubState {
 	m.seatHub.mu.Unlock()
 	st.IsHub = st.Serving != nil && st.Serving.Self
 	st.Declared = set.Hub != "" && set.Hub == m.selfID()
+	st.CustodyOnly = set.ServerAgent()
 	if self := m.hubDevice(m.selfID()); self != nil && self.ID != "" {
 		st.Devices = append(st.Devices, *self)
 	}
@@ -368,6 +377,9 @@ func (m *Manager) tendHeld(ctx context.Context, b heldBorrow) {
 			m.seatHub.mu.Unlock()
 		}
 	}
+	// The lender cannot read this seat's limits itself (a Server Agent runs no agent program):
+	// tell it what this device read.
+	_ = m.reportHeldQuota(ctx, b, false)
 	if !m.onHubPolicy() || b.Peer != m.hubID() {
 		return
 	}
@@ -459,8 +471,13 @@ func (m *Manager) mirrorSeats(ctx context.Context) {
 			meta := m.seatMetas()[leaseKey(provider, name)]
 			t := SeatTransfer{Provider: provider, Name: name, Account: firstNonEmpty(meta.Account, name),
 				SeatID: meta.ID, Credential: file, Credentials: data}
+			var reported int64
+			if rep, ok := m.seatQuotas()[leaseKey(provider, name)]; ok {
+				q := rep.Quota
+				t.Quota, reported = &q, q.Updated
+			}
 			out.Seats = append(out.Seats, t)
-			fmt.Fprintf(h, "%s\x00%s\x00%x\x00", provider, name, sha256.Sum256(data))
+			fmt.Fprintf(h, "%s\x00%s\x00%x\x00%d\x00", provider, name, sha256.Sum256(data), reported)
 		}
 	}
 	sum := fmt.Sprintf("%s|%x", set.HubBackup, h.Sum(nil))
@@ -517,6 +534,9 @@ func (m *Manager) promoteMirror() int {
 			continue
 		}
 		_ = m.setSeat(t.Provider, t.Name, seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID})
+		if t.Quota != nil {
+			_ = m.storeSeatQuota(t.Provider, t.Name, "", "", *t.Quota)
+		}
 		n++
 	}
 	if n > 0 {

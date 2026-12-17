@@ -56,7 +56,7 @@ func (m *Manager) runQuotas(ctx context.Context) {
 			m.quotaMu.Lock()
 			wanted := time.Since(m.quotaWanted) < quotaInterest
 			m.quotaMu.Unlock()
-			if wanted {
+			if wanted && !m.custodyOnly() { // a Server Agent reads nothing
 				// Just under the interval, so each tick reads again.
 				m.accounts(QuotaEvery - 10*time.Second)
 			}
@@ -198,6 +198,9 @@ func (m *Manager) WaitQuota(ctx context.Context, seq int64, wait time.Duration) 
 
 // Quotas returns the usage limits of every installed agent that reports them.
 func (m *Manager) Quotas(refresh bool) []Quota {
+	if m.custodyOnly() {
+		return []Quota{} // a Server Agent has no sign-in of its own to read: see AccountQuotas
+	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var out []Quota
@@ -258,14 +261,18 @@ func (m *Manager) CachedAccountQuotas(accts []Account) []Quota {
 		}
 	}
 	m.quotaMu.Unlock()
-	if len(snap) == 0 {
+	set := m.Settings()
+	custody := set.ServerAgent()
+	if len(snap) == 0 && !custody {
 		return nil
 	}
-	set := m.Settings()
 	groups := m.ProfileGroups()
 	var out []Quota
 	for _, a := range accts {
 		q, ok := snap[accountKey(a.Provider, a.Account)]
+		if custody {
+			q, ok = m.custodyQuota(a.Provider, a.Account), true // the last reported reading, stale or empty
+		}
 		if !ok {
 			continue
 		}

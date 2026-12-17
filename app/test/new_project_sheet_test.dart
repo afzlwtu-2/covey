@@ -57,11 +57,8 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => made = await showNewProjectSheet(
-                context,
-                client: client,
-                hosts: const [ChatHost(null, 'This device')],
-              ),
+              onPressed: () async =>
+                  made = await showNewProjectSheet(context, client: client),
               child: const Text('open'),
             ),
           ),
@@ -71,6 +68,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('Workspace Home (~/@Projects)'), findsOneWidget);
+    // The project is made on this device: no device to pick.
+    expect(find.byType(ChoiceChip), findsNothing);
     // No subworkspace picker for a root (its workspaces are in the first list).
     expect(find.text('Subworkspace (optional)'), findsNothing);
 
@@ -107,9 +106,7 @@ void main() {
     final client = _ProjectsClient();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: NewProjectSheet(client: client, hosts: const []),
-        ),
+        home: Scaffold(body: NewProjectSheet(client: client)),
       ),
     );
     await tester.pumpAndSettle();

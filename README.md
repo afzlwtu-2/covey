@@ -88,9 +88,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.67
+
+- **One Agents Hub**: no device pickers in Projects, New chat or New project; the Agents tab lists the Hub's seats with their limits and a "Use here" button to borrow any of them. The Hub never runs an agent program, so providers never see its address.
+
 ## What's new in 0.2.66
 
-- **Projects stay where you worked**: a project you worked in recently stays near the top after its chats finish. **New chats start on the last model and effort** used with each agent sign-in. Server Agents get the agents' programs, so the Hub can read every seat's limits.
+- **Projects stay where you worked**: a project you worked in recently stays near the top after its chats finish. **New chats start on the last model and effort** used with each agent sign-in.
 
 ## What's new in 0.2.65
 

@@ -434,6 +434,13 @@ type Quota struct {
 	// list can show one row per account (AccountQuotas only).
 	SeatAccount string `json:"seat_account,omitempty"`
 	Seat        int    `json:"seat,omitempty"`
+	// Stale, ReportedBy and ReportedByName describe a reading a Server Agent (the Seat Hub)
+	// serves without reading anything itself (hub_custody.go): a device that borrowed the seat
+	// read it and reported it. Updated is when that device read it (0: no reading yet), Stale
+	// that it is older than hubQuotaFresh or missing, ReportedBy the reading device's ID.
+	Stale          bool   `json:"stale,omitempty"`
+	ReportedBy     string `json:"reported_by,omitempty"`
+	ReportedByName string `json:"reported_by_name,omitempty"`
 }
 
 // MCPServer is one MCP server an agent has configured.

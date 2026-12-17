@@ -143,15 +143,13 @@ func warmable(provider string) bool {
 	return provider == "codex" || provider == "claude" || provider == "agy"
 }
 
-// WarmupsEnabled is the global warm-up switch, the same on a server agent so the owner can
-// turn on one account there (accountWarmupDefault keeps each account off until then).
+// WarmupsEnabled is the global warm-up switch (a server agent never warms up: hub_custody.go).
 func (s Settings) WarmupsEnabled() bool {
 	return boolOr(s.Warmups, runtime.GOOS != "android")
 }
 
 // accountWarmupDefault is an account's warm-up switch until the owner sets it: on for
-// computers, off on Android (battery) and on a server agent, whose pings would show the
-// agent's company a server address on the owner's sign-in.
+// computers, off on Android (battery) and on a server agent, which runs no agent program.
 func (s Settings) accountWarmupDefault() bool {
 	return runtime.GOOS != "android" && !s.ServerAgent()
 }
@@ -345,6 +343,9 @@ func InferProfileGroup(provider, plan, borrowedFrom, holdState string, groups []
 }
 
 func (m *Manager) cachedQuotaPlan(provider, account string) string {
+	if m.custodyOnly() {
+		return m.custodyPlan(provider, account)
+	}
 	m.quotaMu.Lock()
 	defer m.quotaMu.Unlock()
 	if q, ok := m.quotas[accountKey(provider, account)]; ok && q.Plan != "" {
@@ -522,18 +523,20 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 	st := m.keeperState()
 	term := m.terminalChoice()
 	moves := m.pendingMoves()
+	custody := set.ServerAgent() // it keeps seats and runs no agent program (hub_custody.go)
 	var out []Account
 	for _, ps := range m.Providers() {
 		p := ps.Provider
-		held := m.heldBorrows(p.ID)
-		if !ps.Available && len(held) == 0 {
-			continue
-		}
 		if p.ID == "claude-acp" {
 			continue // runs Claude Code's sign-ins, listed under Claude
 		}
-		names := []string{""}
+		held := m.heldBorrows(p.ID)
 		covey := m.coveySignins(p.ID)
+		// A seat is listed with or without the agent's program: a Server Agent has none.
+		if !ps.Available && len(held) == 0 && !(custody && len(covey) > 0) {
+			continue
+		}
+		names := []string{""}
 		names = append(names, covey...)
 		for _, l := range m.logins(set) {
 			if l.Provider == p.ID && !slices.Contains(names, l.Name) {
@@ -561,8 +564,14 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			}
 			heldByName[b.Local] = b
 		}
-		// The default sign-in is left out when it repeats a listed one or holds none.
-		if m.lentTo(p.ID, "") == "" && m.hideDefault(p.ID, names[1:]) {
+		// The default sign-in is left out when it repeats a listed one or holds none; a Server
+		// Agent has none of its own, only seats.
+		if custody {
+			names = names[1:]
+			if len(names) == 0 {
+				continue
+			}
+		} else if m.lentTo(p.ID, "") == "" && m.hideDefault(p.ID, names[1:]) {
 			if same := m.defaultSignin(p.ID).same; same != "" && term[loginFamily(p.ID)] == "" && p.ID != "agy" {
 				term[loginFamily(p.ID)] = same // the terminal runs that account
 			}
@@ -615,6 +624,9 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				a.HoldState, a.LentTo = "moving", firstNonEmpty(mv.ToName, mv.To)
 				a.CanWarmup, a.CanTerminal, a.Lendable = false, false, false
 			}
+			if custody {
+				a.CanWarmup, a.CanTerminal, a.Active = false, false, false
+			}
 			pref := set.Accounts[accountKey(p.ID, n)]
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, set.accountWarmupDefault())
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
@@ -651,6 +663,10 @@ func (m *Manager) accountQuota(ctx context.Context, provider, account string, re
 }
 
 func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string, maxAge time.Duration) Quota {
+	if m.custodyOnly() {
+		// A Server Agent reads nothing: it serves the last reading a borrower reported.
+		return m.custodyQuota(provider, account)
+	}
 	return m.cachedQuota(accountKey(provider, account), maxAge, func() Quota {
 		p, err := m.provider(provider)
 		if err != nil {

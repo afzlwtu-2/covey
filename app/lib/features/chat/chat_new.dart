@@ -10,6 +10,8 @@ import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
+import 'hub_card.dart' show SeatHub;
+import 'hub_seats.dart';
 import 'chat_limits_panel.dart'
     show
         ChatProfileActions,
@@ -30,12 +32,11 @@ class OpenChat {
   final Map<String, dynamic> info;
 }
 
-/// New chat: pick the device, the agent, the folder and the permissions, then write the first message.
+/// New chat on this device: pick the agent (a sign-in here or a seat of the Hub, borrowed when the chat starts), the folder and the permissions, then write the first message.
 class NewChatSheet extends StatefulWidget {
   const NewChatSheet({
     super.key,
     required this.client,
-    required this.hosts,
     required this.host,
     this.cwd,
     this.quick = false,
@@ -49,7 +50,8 @@ class NewChatSheet extends StatefulWidget {
   });
 
   final ChatClient client;
-  final List<ChatHost> hosts;
+
+  /// The device the chat runs on: the one in hand, or the one whose project folder it opens.
   final ChatHost host;
   final String? cwd;
   final bool quick;
@@ -79,7 +81,7 @@ class NewChatSheet extends StatefulWidget {
 }
 
 class _NewChatSheetState extends State<NewChatSheet> {
-  late ChatHost host = widget.host;
+  ChatHost get host => widget.host;
   Map<String, dynamic>? overview;
   String? provider;
   String? cwd;
@@ -118,6 +120,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Map? hubStore;
   String? hubTicket;
 
+  /// The seat Hub this device borrows from, its accounts as last read, and why they could
+  /// not be read (null when they could, or there is no Hub).
+  HubRef? _hub;
+  List<Map> _hubRaw = const [];
+  String? _hubError;
+
   @override
   void initState() {
     super.initState();
@@ -125,20 +133,19 @@ class _NewChatSheetState extends State<NewChatSheet> {
     isQuick = widget.quick || widget.cwd == kQuickChatFolderKey;
     cwd = isQuick ? null : widget.cwd;
     unawaited(_load());
+    unawaited(_loadHub());
   }
 
   @override
   void didUpdateWidget(covariant NewChatSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (host == widget.host) {
-      if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
-        quotas = widget.quotas;
-        quotasLoading = false;
-      }
-      if (widget.profileGroups.isNotEmpty &&
-          widget.profileGroups != oldWidget.profileGroups) {
-        profileGroups = widget.profileGroups;
-      }
+    if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
+      quotas = widget.quotas;
+      quotasLoading = false;
+    }
+    if (widget.profileGroups.isNotEmpty &&
+        widget.profileGroups != oldWidget.profileGroups) {
+      profileGroups = widget.profileGroups;
     }
   }
 
@@ -263,7 +270,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       });
       // If any installed profile on this host still lacks a quota readout (e.g. initial
       // prop quotas were stale or partial), fetch fresh quotas for this host.
-      final missingQuota = _targets.any(
+      final missingQuota = _ownTargets.any(
         (t) => findProfileQuota(quotas, t) == null,
       );
       if (missingQuota) fetchQuotas();
@@ -382,7 +389,144 @@ class _NewChatSheetState extends State<NewChatSheet> {
   }
 
   /// Every sign-in a plan can use (see [signinTargets]).
-  List<Map<String, dynamic>> get _targets => signinTargets(overview);
+  List<Map<String, dynamic>> get _targets => [
+    ...signinTargets(overview),
+    for (final h in _hubSeats) h.target,
+  ];
+
+  /// This device's sign-ins alone (what its own limits readout covers).
+  List<Map<String, dynamic>> get _ownTargets => signinTargets(overview);
+
+  /// The Hub's seats this device does not hold, for the agents installed here, each with the
+  /// target it is picked as and its limits as the Hub last had them.
+  List<({Map<String, dynamic> seat, AgentTarget target})> get _hubSeats {
+    final hub = _hub;
+    final o = overview;
+    if (hub == null || o == null) return const [];
+    final installed = {
+      for (final pr in _providers(o))
+        if (pr['available'] == true) '${pr['id']}',
+    };
+    return [
+      for (final s in hubOnlySeats(
+        hubAccounts: _hubRaw,
+        local: [
+          for (final a in (o['accounts'] as List?) ?? const [])
+            if (a is Map) a,
+        ],
+        hub: hub,
+      ))
+        if (installed.contains('${s['provider']}'))
+          (
+            seat: s,
+            target: hubSeatTarget(s, name: '${s['name'] ?? s['provider']}'),
+          ),
+    ];
+  }
+
+  /// This device's limits and the Hub seats' last readings.
+  List<Map<String, dynamic>> get _allQuotas => [
+    ...quotas,
+    for (final h in _hubSeats) ?hubSeatQuota(h.seat, h.target),
+  ];
+
+  /// Reads the Hub's seats; a Hub that does not answer only leaves its seats out.
+  Future<void> _loadHub() async {
+    if (host.id != null) return;
+    try {
+      final ref = hubRefOf(SeatHub(await widget.client.seatHub()));
+      if (ref == null || !mounted) return;
+      setState(() {
+        _hub = ref;
+        _hubRaw = HubSeatsCache.of(ref);
+      });
+      final d = await widget.client.accounts(
+        ref.id,
+        timeout: const Duration(seconds: 20),
+      );
+      final list = [
+        for (final a in (d['accounts'] as List?) ?? const [])
+          if (a is Map) a,
+      ];
+      HubSeatsCache.put(ref, list);
+      if (mounted) {
+        setState(() {
+          _hubRaw = list;
+          _hubError = null;
+        });
+      }
+    } catch (e) {
+      final hub = _hub;
+      if (mounted && hub != null) {
+        setState(() => _hubError = hubReadErrorText(hub.name, e));
+      }
+    }
+  }
+
+  /// Borrows each Hub seat the chat's line uses and puts the borrowed copy in its place, so
+  /// the chat starts on a sign-in this device holds.
+  Future<void> _borrowHubSeats() async {
+    final borrowed = <String, String>{};
+    Future<Map<String, dynamic>> held(Map<String, dynamic> t) async {
+      if (t['hub_seat'] != true) return t;
+      final key = '${t['provider']}/${t['hub_id']}/${t['hub_account']}';
+      final String local;
+      final known = borrowed[key];
+      if (known != null) {
+        local = known;
+      } else {
+        var name = await widget.client.borrowSignin(
+          '${t['provider']}',
+          '${t['hub_account']}',
+          '${t['hub_id']}',
+        );
+        if (name.isEmpty) {
+          // An older agent answers nothing: find the copy it made.
+          final o = await widget.client.overview(host.id);
+          for (final a in (o['accounts'] as List?) ?? const []) {
+            if (a is Map &&
+                '${a['provider']}' == '${t['provider']}' &&
+                '${a['peer']}' == '${t['hub_id']}' &&
+                '${a['source_account']}' == '${t['hub_account']}') {
+              name = '${a['account']}';
+            }
+          }
+        }
+        if (name.isEmpty) throw StateError('That seat could not be borrowed.');
+        borrowed[key] = name;
+        local = name;
+      }
+      final next = {
+        for (final e in t.entries)
+          if (!const {
+            'hub_seat',
+            'hub_id',
+            'hub_name',
+            'hub_account',
+            'borrowed_from',
+            'lent_to',
+          }.contains(e.key))
+            e.key: e.value,
+        'account': local,
+      };
+      final from = targetChoiceKey(t);
+      final to = targetChoiceKey(next);
+      final c = choices.remove(from);
+      if (c != null) choices[to] = c;
+      return next;
+    }
+
+    final order = [for (final t in plan) await held(t)];
+    final fb = fallback == null ? null : await held(fallback!);
+    if (!mounted) return;
+    setState(() {
+      plan
+        ..clear()
+        ..addAll(order);
+      fallback = fb;
+      _sync();
+    });
+  }
 
   Map get _knownModels => mergeKnownModels(
     (overview?['known_models'] as Map?) ?? const {},
@@ -479,6 +623,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       error = null;
     });
     try {
+      await _borrowHubSeats();
       final text = prompt.text.trim();
       final first = await widget.client.create(host.id, {
         if (!planOn) 'provider': provider,
@@ -637,29 +782,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     ),
                 ],
               ),
-              if (widget.hosts.length > 1) ...[
-                const SizedBox(height: 14),
-                _label(p, 'Device'),
-                HostChipStrip(
-                  hosts: widget.hosts,
-                  selectedHostId: host.id,
-                  wrap: true,
-                  onSelect: (h) {
-                    if (h == host) return;
-                    setState(() {
-                      host = h;
-                      cwd = null;
-                      // A plan names that device's sign-ins.
-                      plan.clear();
-                      fallback = null;
-                      choices.clear();
-                      _sync();
-                      quotas = const [];
-                    });
-                    unawaited(_load());
-                  },
-                ),
-              ],
               const SizedBox(height: 14),
               _label(
                 p,
@@ -679,7 +801,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   targets: _targets,
                   order: [for (final t in plan) t],
                   fallback: fallback,
-                  quotas: quotas,
+                  quotas: _allQuotas,
                   quotasLoading: quotasLoading,
                   profileGroups: _effectiveProfileGroups,
                   onAddGroup: _addProfileGroup,
@@ -701,6 +823,15 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     fallback = f;
                     _sync();
                   }),
+                ),
+              if (_hubError != null && _hubSeats.isEmpty)
+                Padding(
+                  key: const ValueKey('new-chat-hub-note'),
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _hubError!,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
                 ),
               if (o != null) _modelRow(p),
               const SizedBox(height: 14),

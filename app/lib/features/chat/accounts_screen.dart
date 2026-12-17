@@ -1,4 +1,4 @@
-/// Agents: one device's agent accounts (this one or a paired one), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with each seat's actions (terminal, borrow, move, keep, return, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks and operator grants.
+/// Agents: one device's agent accounts (this one or a paired one; on the Agents tab this device's plus the seat Hub's, each Hub seat one tap from "Use here"), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, lent, moving or borrowed, with each seat's actions (terminal, borrow, move, keep, return, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks and operator grants.
 library;
 
 import 'dart:async';
@@ -16,6 +16,8 @@ import 'chat_limits_panel.dart'
         ProfileLimitsWrap,
         hasOtherModelLimits,
         quotaUsedUp;
+import 'folder_chat_tile.dart' show formatLastWorkedAgo;
+import 'hub_seats.dart';
 import 'provider_mark.dart';
 import 'projects_screen.dart';
 
@@ -31,7 +33,7 @@ class AccountsScreen extends StatefulWidget {
     this.settingsOnly = false,
     this.embedded = false,
     this.header = const [],
-    this.onHostError,
+    this.hub,
   });
 
   final ChatClient client;
@@ -52,9 +54,9 @@ class AccountsScreen extends StatefulWidget {
   /// Shown above the accounts (the Agents tab's Quick chats, Agent Hub and device picker).
   final List<Widget> header;
 
-  /// Told after each load what failed on [host] (null when it answered), so a device picker
-  /// can mark the device.
-  final ValueChanged<String?>? onHostError;
+  /// The seat Hub this device borrows from: its seats are listed with this device's own, each
+  /// borrowed with one tap (null: this device owns the seats, or there is no Hub).
+  final HubRef? hub;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -69,15 +71,34 @@ class _AccountsScreenState extends State<AccountsScreen> {
   String _query = '';
   Timer? _poll;
 
-  /// Each device's last accounts, so switching back shows them at once while they reload.
-  final _byHost = <String?, Map<String, dynamic>>{};
+  /// Each device's last accounts for the life of the app, so a screen that opens again shows
+  /// them at once while they reload.
+  static final _cache = <String?, Map<String, dynamic>>{};
 
   /// Bumped when the device changes, so a reply from the previous one is dropped.
   int _generation = 0;
 
+  /// The Hub's accounts as last read (from the app's memory until the first answer), what
+  /// went wrong the last time, and the retry that follows a failure.
+  List<Map> _hubRaw = const [];
+  DateTime? _hubAt;
+  String? _hubError;
+  bool _hubBusy = false;
+  int _hubFails = 0;
+  Timer? _hubRetry;
+
+  /// Hub seats being borrowed now (provider/account).
+  final _borrowing = <String>{};
+
   @override
   void initState() {
     super.initState();
+    data = _cache[widget.host];
+    final hub = widget.hub;
+    if (hub != null) {
+      _hubRaw = HubSeatsCache.of(hub);
+      _hubAt = _hubRaw.isEmpty ? null : HubSeatsCache.readAt;
+    }
     unawaited(_load());
     // The agent reads every sign-in's limits every two minutes while a device shows them;
     // pick up each new readout without the refresh button.
@@ -89,12 +110,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
   @override
   void didUpdateWidget(AccountsScreen old) {
     super.didUpdateWidget(old);
+    if (old.hub?.id != widget.hub?.id) {
+      _hubRetry?.cancel();
+      _hubRaw = widget.hub == null ? const [] : HubSeatsCache.of(widget.hub!);
+      _hubAt = _hubRaw.isEmpty ? null : HubSeatsCache.readAt;
+      _hubError = null;
+      _hubFails = 0;
+      unawaited(_loadHub());
+    }
     if (old.host == widget.host) return;
     // Another device: nothing of the previous one's accounts, seats or errors stays.
     _generation++;
     final d = data;
-    if (d != null) _byHost[old.host] = d;
-    data = _byHost[widget.host];
+    if (d != null) _cache[old.host] = d;
+    data = _cache[widget.host];
     error = null;
     loading = true;
     warming.clear();
@@ -105,6 +134,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _hubRetry?.cancel();
     super.dispose();
   }
 
@@ -112,14 +142,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final generation = _generation;
     final host = widget.host;
     if (!quiet) setState(() => loading = true);
+    if (widget.hub != null) unawaited(_loadHub());
     try {
       final d = await widget.client.accounts(host, refresh: refresh);
+      _cache[host] = d;
       if (mounted && generation == _generation) {
         setState(() {
           data = d;
           error = null;
         });
-        widget.onHostError?.call(null);
       }
     } catch (e) {
       if (mounted && generation == _generation) {
@@ -127,7 +158,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ? agentsErrorText(e)
             : hostAgentsErrorText(widget.hostName, e);
         setState(() => error = text);
-        widget.onHostError?.call(text);
       }
     } finally {
       if (mounted && generation == _generation) {
@@ -136,13 +166,75 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
+  /// Reads the Hub's seats and limits. A reading that fails keeps the last one on screen and
+  /// asks again after a short wait (10 s, then longer, at most every two minutes), so a Hub
+  /// that answers slowly once is not shown as gone.
+  Future<void> _loadHub() async {
+    final hub = widget.hub;
+    if (hub == null || _hubBusy) return;
+    _hubBusy = true;
+    _hubRetry?.cancel();
+    try {
+      final d = await widget.client.accounts(
+        hub.id,
+        timeout: const Duration(seconds: 30),
+      );
+      final list = [
+        for (final a in (d['accounts'] as List?) ?? const [])
+          if (a is Map) a,
+      ];
+      HubSeatsCache.put(hub, list);
+      if (mounted && widget.hub?.id == hub.id) {
+        setState(() {
+          _hubRaw = list;
+          _hubAt = DateTime.now();
+          _hubError = null;
+          _hubFails = 0;
+        });
+      }
+    } catch (e) {
+      if (mounted && widget.hub?.id == hub.id) {
+        _hubFails++;
+        setState(() => _hubError = hubReadErrorText(hub.name, e));
+        // A Hub that is too old or refuses us does not change by asking again soon.
+        final code = e is ChatError ? e.code : '';
+        final wait =
+            const [
+              'ssh_approval_required',
+              'chat_unavailable',
+              'not_found',
+              'too_old',
+            ].contains(code)
+            ? 120
+            : (10 * (1 << (_hubFails - 1).clamp(0, 4))).clamp(10, 120);
+        _hubRetry = Timer(Duration(seconds: wait), () {
+          if (mounted) unawaited(_loadHub());
+        });
+      }
+    } finally {
+      _hubBusy = false;
+    }
+  }
+
   Map<String, dynamic> get _settings =>
       Map<String, dynamic>.from(data?['settings'] as Map? ?? const {});
 
-  List<Map> get _accounts => [
+  /// This device's own accounts and seats (the shown device's).
+  List<Map> get _localAccounts => [
     for (final a in (data?['accounts'] as List?) ?? const [])
       if (a is Map) a,
   ];
+
+  /// What is listed: this device's accounts, then the Hub's seats it does not hold yet.
+  List<Map> get _accounts {
+    final hub = widget.hub;
+    final local = _localAccounts;
+    if (hub == null) return local;
+    return [
+      ...local,
+      ...hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub),
+    ];
+  }
 
   Future<void> _save(Map<String, dynamic> settings) async {
     try {
@@ -702,14 +794,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
         case 'terminal':
           await widget.client.useInTerminal(widget.host, provider, name);
         case 'borrow-here':
-          // The seat is on the device shown; borrow it to this one.
-          await _borrowWithForcePrompt(
-            provider: provider,
-            name: name.isEmpty ? '~default' : name,
-            label: _label(a),
-            peerId: widget.host!,
-            peerName: widget.hostName,
-          );
+          // The seat is on the Hub (or the device shown); borrow it to this one.
+          final key = '$provider/${name.isEmpty ? '~default' : name}';
+          setState(() => _borrowing.add(key));
+          try {
+            await _borrowWithForcePrompt(
+              provider: provider,
+              name: name.isEmpty ? '~default' : name,
+              label: _label(a),
+              peerId: '${a['hub_id'] ?? widget.host}',
+              peerName: '${a['hub_name'] ?? widget.hostName}',
+            );
+          } finally {
+            if (mounted) setState(() => _borrowing.remove(key));
+          }
           return;
         case 'takeback':
           await widget.client.takeBack(widget.host, provider, name);
@@ -987,7 +1085,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   /// The overflow menu: sign in, borrow a seat, projects and the agent settings.
   Widget _overflow() {
-    final installed = {for (final a in _accounts) '${a['provider']}'};
+    final installed = {for (final a in _localAccounts) '${a['provider']}'};
     return PopupMenuButton<String>(
       key: const ValueKey('agents-overflow'),
       tooltip: 'More',
@@ -1030,7 +1128,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
               value: 'signin:$id',
               child: Text('Sign in to ${agentDisplayName(id)}'),
             ),
-        if (widget.host == null && widget.peers.isNotEmpty)
+        if (widget.host == null &&
+            widget.hub == null &&
+            widget.peers.isNotEmpty)
           const PopupMenuItem(
             key: ValueKey('borrow-signin'),
             value: 'borrow',
@@ -1076,6 +1176,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       seats.any((a) => quotaUsedUp(a['quota'] as Map?));
 
   static bool _here(Map a) =>
+      a['hub_seat'] != true &&
       const ['', 'borrowed'].contains('${a['hold_state'] ?? ''}');
 
   /// The sign-ins grouped by account (seats of one account share its limits).
@@ -1122,6 +1223,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
               'borrowed' => g.any(
                 (a) => '${a['borrowed_from'] ?? ''}'.isNotEmpty,
               ),
+              'hub' => g.any((a) => a['hub_seat'] == true),
               _ => true,
             })
           g,
@@ -1176,11 +1278,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 padding: EdgeInsets.fromLTRB(16, widget.embedded ? 0 : 8, 8, 4),
                 child: Row(
                   children: [
-                    for (final (id, label) in const [
+                    for (final (id, label) in [
                       ('all', 'All'),
                       ('here', 'Here'),
                       ('lent', 'Lent'),
                       ('borrowed', 'Borrowed'),
+                      if (widget.hub != null) ('hub', 'On the Hub'),
                     ])
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
@@ -1198,6 +1301,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
           ],
         ),
+      if (widget.hub != null) _hubNote(p, now),
       if (data == null && error == null)
         const Padding(
           padding: EdgeInsets.all(24),
@@ -1212,6 +1316,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
               'No agent matches "${_query.trim()}".',
             'lent' => 'No seat is lent to another device.',
             'borrowed' => 'No seat is borrowed from another device.',
+            'hub' => 'The Hub has no seat this device can borrow.',
             _ =>
               'No seat is on ${widget.host == null ? 'this device' : widget.hostName}.',
           }, style: TextStyle(color: p.muted)),
@@ -1226,6 +1331,44 @@ class _AccountsScreenState extends State<AccountsScreen> {
           ),
         ),
     ];
+  }
+
+  /// One calm line on the Hub: it did not answer (the seats shown are as last read, the screen
+  /// asks again by itself), or it holds nothing yet.
+  Widget _hubNote(AgentsPalette p, DateTime now) {
+    final hub = widget.hub!;
+    final raw = _hubRaw;
+    final String? text;
+    if (_hubError != null) {
+      final at = _hubAt;
+      text = at == null
+          ? _hubError
+          : '$_hubError (last read ${formatLastWorkedAgo(at.millisecondsSinceEpoch, now)})';
+    } else if (_hubAt != null && raw.isEmpty) {
+      text =
+          '${hub.name} holds no seats yet. A seat you sign in on a device moves to it by itself.';
+    } else {
+      text = null;
+    }
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('hub-note'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            _hubError == null ? Icons.cloud_outlined : Icons.cloud_off_outlined,
+            size: 16,
+            color: p.muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 12, color: p.muted)),
+          ),
+        ],
+      ),
+    );
   }
 
   String _expiry(Object? value) {
@@ -1244,7 +1387,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       final q = a['quota'];
       if (q is Map &&
           ((q['limits'] as List?)?.isNotEmpty ?? false) &&
-          _here(a)) {
+          (_here(a) || a['hub_seat'] == true)) {
         withLimits = a;
         break;
       }
@@ -1356,6 +1499,31 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   const SizedBox(height: 6),
                   ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
                 ],
+                if (best['hub_seat'] == true)
+                  Builder(
+                    builder: (_) {
+                      final line = quotaReadLine(
+                        best['quota'] as Map?,
+                        now,
+                        always: true,
+                      );
+                      return line == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                key: ValueKey('hub-read-$k'),
+                                line,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: q['stale'] == true
+                                      ? p.warning
+                                      : p.muted,
+                                ),
+                              ),
+                            );
+                    },
+                  ),
                 if (q['signin'] == true)
                   SigninNeeded(
                     key: ValueKey('account-signin-$k'),
@@ -1427,7 +1595,49 @@ class _AccountsScreenState extends State<AccountsScreen> {
     };
   }
 
+  /// A Hub seat: one tap borrows it for this device; one another device holds opens its card.
+  Widget _hubSeatChip(AgentsPalette p, Map a) {
+    final key = '${a['provider']}/${hubSeatName(a)}';
+    final borrowing = _borrowing.contains(key);
+    final free = hubSeatBorrowable(a);
+    final many = ((a['seats'] as num?)?.toInt() ?? 1) > 1;
+    final taken = '${a['lent_to'] ?? ''}'.isEmpty
+        ? 'in use'
+        : 'with ${a['lent_to']}';
+    return ActionChip(
+      key: ValueKey('seat-${a['provider']}-${a['account']}'),
+      avatar: borrowing
+          ? const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              free ? Icons.download_outlined : Icons.swap_horiz,
+              size: 16,
+              color: free ? p.primary : p.muted,
+            ),
+      label: Text(
+        '${many ? '#${a['seat'] ?? 1} ' : ''}${borrowing
+            ? 'Borrowing…'
+            : free
+            ? 'Use here'
+            : taken}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      tooltip: free
+          ? 'Borrow this seat from ${a['hub_name']} for this device'
+          : 'On ${a['hub_name']}, $taken',
+      onPressed: borrowing
+          ? null
+          : free
+          ? () => unawaited(_accountAction(a, 'borrow-here'))
+          : () => unawaited(_seatSheet(a)),
+    );
+  }
+
   Widget _seatChip(AgentsPalette p, Map a) {
+    if (a['hub_seat'] == true) return _hubSeatChip(p, a);
     final q = a['quota'] is Map ? a['quota'] as Map : const {};
     final broken = q['signin'] == true || a['signed_out'] == true;
     if (a['seatless'] == true) {
@@ -1485,61 +1695,72 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final q = a['quota'] is Map ? a['quota'] as Map : const {};
     final broken =
         q['signin'] == true || a['signed_out'] == true || a['seat'] == 0;
+    final hubSeat = a['hub_seat'] == true;
     final actions = <(String, IconData, String)>[
-      if (a['can_terminal'] == true &&
-          a['active'] != true &&
-          !isTargetLentOut(a))
-        ('terminal', Icons.terminal, 'Use in new terminals'),
-      // Every signed-in seat on another device can be borrowed here (no lend switch).
-      if (widget.host != null &&
-          a['lendable'] == true &&
-          !broken &&
-          hold.isEmpty &&
-          lentTo.isEmpty &&
-          '${a['borrowed_from'] ?? ''}'.isEmpty)
-        ('borrow-here', Icons.download_outlined, 'Borrow to this device'),
-      if (_canMove &&
-          movable &&
-          a['covey'] == true &&
-          hold.isEmpty &&
-          lentTo.isEmpty)
-        ('move', Icons.drive_file_move_outline, 'Move to another device…'),
-      // Moves and take-backs run on the seat's holder: only for this device's seats.
-      if (widget.host == null && hold == 'moving')
-        ('cancel-move', Icons.undo, 'Cancel move'),
-      if (widget.host == null &&
-          lentTo.isNotEmpty &&
-          hold != 'lent' &&
-          hold != 'moving')
-        ('takeback', Icons.undo, 'Take back now'),
-      if (widget.host == null && hold == 'pending')
-        ('retry-borrow', Icons.refresh, 'Retry borrowing'),
-      if (widget.host == null &&
-          ['pending', 'borrowed', 'returning'].contains(hold))
-        (
-          'return',
-          Icons.keyboard_return,
-          hold == 'pending'
-              ? 'Cancel checkout'
-              : 'Return to ${a['borrowed_from'] ?? 'its home'}',
-        ),
-      if (_canMove && movable && hold == 'borrowed') ...[
-        ('keep', Icons.home_outlined, 'Keep on this device'),
-        if (widget.peers.any((h) => h.id != null && h.id != peer))
+      if (hubSeat && hubSeatBorrowable(a))
+        ('borrow-here', Icons.download_outlined, 'Use on this device'),
+      if (!hubSeat) ...[
+        if (a['can_terminal'] == true &&
+            a['active'] != true &&
+            !isTargetLentOut(a))
+          ('terminal', Icons.terminal, 'Use in new terminals'),
+        // Every signed-in seat on another device can be borrowed here (no lend switch).
+        if (widget.host != null &&
+            a['lendable'] == true &&
+            !broken &&
+            hold.isEmpty &&
+            lentTo.isEmpty &&
+            '${a['borrowed_from'] ?? ''}'.isEmpty)
+          ('borrow-here', Icons.download_outlined, 'Borrow to this device'),
+        if (_canMove &&
+            movable &&
+            a['covey'] == true &&
+            hold.isEmpty &&
+            lentTo.isEmpty)
+          ('move', Icons.drive_file_move_outline, 'Move to another device…'),
+        // Moves and take-backs run on the seat's holder: only for this device's seats.
+        if (widget.host == null && hold == 'moving')
+          ('cancel-move', Icons.undo, 'Cancel move'),
+        if (widget.host == null &&
+            lentTo.isNotEmpty &&
+            hold != 'lent' &&
+            hold != 'moving')
+          ('takeback', Icons.undo, 'Take back now'),
+        if (widget.host == null && hold == 'pending')
+          ('retry-borrow', Icons.refresh, 'Retry borrowing'),
+        if (widget.host == null &&
+            ['pending', 'borrowed', 'returning'].contains(hold))
           (
-            'return-to',
-            Icons.drive_file_move_outline,
-            'Hand to another device…',
+            'return',
+            Icons.keyboard_return,
+            hold == 'pending'
+                ? 'Cancel checkout'
+                : 'Return to ${a['borrowed_from'] ?? 'its home'}',
           ),
+        if (_canMove && movable && hold == 'borrowed') ...[
+          ('keep', Icons.home_outlined, 'Keep on this device'),
+          if (widget.peers.any((h) => h.id != null && h.id != peer))
+            (
+              'return-to',
+              Icons.drive_file_move_outline,
+              'Hand to another device…',
+            ),
+        ],
+        if ('${a['borrowed_from'] ?? ''}'.isNotEmpty && hold.isEmpty)
+          ('unborrow', Icons.link_off, 'Stop borrowing'),
+        if (a['covey'] == true && hold != 'lent' && hold != 'moving')
+          ('again', Icons.login, 'Sign in again'),
+        if (a['covey'] == true && hold != 'lent' && hold != 'moving')
+          ('signout', Icons.logout, 'Sign out'),
       ],
-      if ('${a['borrowed_from'] ?? ''}'.isNotEmpty && hold.isEmpty)
-        ('unborrow', Icons.link_off, 'Stop borrowing'),
-      if (a['covey'] == true && hold != 'lent' && hold != 'moving')
-        ('again', Icons.login, 'Sign in again'),
-      if (a['covey'] == true && hold != 'lent' && hold != 'moving')
-        ('signout', Icons.logout, 'Sign out'),
     ];
     final detail = [
+      if (hubSeat) ...[
+        'On ${a['hub_name']}',
+        if (hubSeatTaken(a))
+          'With ${lentTo.isEmpty ? 'another device' : lentTo} now; free when it comes back',
+        ?quotaReadLine(a['quota'] as Map?, DateTime.now(), always: true),
+      ],
       if (hold == 'lent') 'Lent to $lentTo until it comes back',
       if (hold == 'moving') 'Moving to $lentTo; not used here meanwhile',
       if (hold == 'borrowed') 'Borrowed from ${a['borrowed_from']}',
@@ -1551,7 +1772,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if ((a['refresh_expires_at'] as num? ?? 0) > 0)
           'Refresh token expires ${_expiry(a['refresh_expires_at'])}',
       ],
-      if ('${a['account']}'.isNotEmpty && hold.isEmpty)
+      if (!hubSeat && '${a['account']}'.isNotEmpty && hold.isEmpty)
         'Sign-in name: ${a['account']}',
     ];
     final pick = await showModalBottomSheet<String>(

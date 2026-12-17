@@ -55,11 +55,14 @@ func (l Lease) active() bool {
 
 // LendRequest is what a borrower sends to the lender.
 type LendRequest struct {
-	Action      string           `json:"action"` // take, renew, return, hold, release-hold, give, sync-hold
+	Action      string           `json:"action"` // take, renew, return, hold, release-hold, give, sync-hold, report-quota
 	Lease       string           `json:"lease,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
 	Force       bool             `json:"force,omitempty"`
+	// Quota is the limits reading the borrower made of this seat (report-quota, and sent along
+	// with release-hold): a lender that runs no agent program (the Hub) keeps and serves it.
+	Quota *Quota `json:"quota,omitempty"`
 }
 
 // LendReply is the lender's answer.
@@ -188,7 +191,7 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if peer == "" {
 		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
 	}
-	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" || req.Action == "sync-hold" {
+	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" || req.Action == "sync-hold" || req.Action == "report-quota" {
 		return m.holdLend(provider, name, peer, peerName, req)
 	}
 	if !slices.Contains(signinAgents, provider) {

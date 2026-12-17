@@ -21,7 +21,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-remote() { ssh -o ConnectTimeout=15 "$TARGET" 'bash -s' "$@"; }
+# A paired device named like the host makes Covey's ssh config give it Covey's own host key: keep sshd's separate.
+SSHD_ALIAS="sshd-${TARGET#*@}"
+remote() { ssh -o ConnectTimeout=15 -o HostKeyAlias="$SSHD_ALIAS" "$TARGET" 'bash -s' "$@"; }
 
 if [[ "${1:-}" == "--rollback" ]]; then
   TARGET=${2:?SSH_TARGET}
@@ -70,7 +72,7 @@ fi
 
 echo "== upload source $(git rev-parse --short HEAD) to $TARGET"
 git archive --format=tar.gz HEAD -- go.mod go.sum cmd internal protocol |
-  ssh -o ConnectTimeout=15 "$TARGET" 'rm -rf ~/.cache/covey-build && mkdir -p ~/.cache/covey-build && tar -xz -C ~/.cache/covey-build'
+  ssh -o ConnectTimeout=15 -o HostKeyAlias="$SSHD_ALIAS" "$TARGET" 'rm -rf ~/.cache/covey-build && mkdir -p ~/.cache/covey-build && tar -xz -C ~/.cache/covey-build'
 
 echo "== build, install and set up"
 remote "$NAME" "$FLEET" "$LISTEN" <<'EOF'
@@ -87,14 +89,6 @@ install -m 755 covey-core.built "$bin.new" && mv "$bin.new" "$bin"
 state=~/.local/share/covey
 mkdir -p "$state" && chmod 700 "$state"
 "$bin" --state "$state" init "$(hostname -s)" >/dev/null
-# The Hub reads each seat's limits and runs its chats with the agents' own programs, so a Server
-# Agent needs them (user level, no root). Skipped when already there; refresh them with npm.
-if command -v npm >/dev/null; then
-  npm config set prefix ~/.local >/dev/null
-  for pkg in @anthropic-ai/claude-code:claude @openai/codex:codex @qwen-code/qwen-code:qwen; do
-    command -v "${pkg##*:}" >/dev/null || npm install -g --allow-scripts="${pkg%%:*}" "${pkg%%:*}" >/dev/null 2>&1 || echo "could not install ${pkg%%:*}" >&2
-  done
-fi
 # An install over SSH looks for the agent here first, so pairing from the app reuses this build.
 mkdir -p "$state/bin"
 [[ -e "$state/bin/covey-core" ]] || ln -s "$bin" "$state/bin/covey-core"

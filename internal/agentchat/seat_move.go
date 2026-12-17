@@ -31,6 +31,8 @@ type SeatTransfer struct {
 	Lend   bool             `json:"lend,omitempty"`
 	Warmup map[string]int64 `json:"warmup,omitempty"`
 	Known  *KnownModels     `json:"known,omitempty"`
+	// Quota is the last limits reading of the seat (a Hub that cannot read keeps it).
+	Quota *Quota `json:"quota,omitempty"`
 	// Abort asks the receiver to refuse this transfer from now on, or to say it has it.
 	Abort bool `json:"abort,omitempty"`
 }
@@ -179,6 +181,7 @@ func (m *Manager) sendMove(ctx context.Context, key string, p pendingMove) (Seat
 	req.Credentials = data
 	req.Warmup = m.warmupReceipts(p.Provider, p.Name)
 	req.Known = m.knownForAccount(p.Provider, p.Name)
+	req.Quota = m.localQuota(p.Provider, p.Name)
 	ctx, cancel := context.WithTimeout(ctx, lendTakeWait)
 	defer cancel()
 	var rc SeatReceipt
@@ -215,6 +218,7 @@ func (m *Manager) forgetMovedSeat(key string, p pendingMove) error {
 		_ = os.RemoveAll(m.signinDir(p.Provider, p.Name))
 	}
 	_ = m.setSeat(p.Provider, p.Name, seatMeta{})
+	m.dropSeatQuota(p.Provider, p.Name)
 	if err := m.dropSeatSettings(p.Provider, p.Name); err != nil {
 		return err
 	}
@@ -315,6 +319,9 @@ func (m *Manager) ReceiveSeat(peer string, t SeatTransfer) (SeatReceipt, error) 
 	m.mergeWarmup(t.Provider, name, t.Warmup)
 	if t.Known != nil {
 		m.seedKnownModels(t.Provider, name, *t.Known)
+	}
+	if t.Quota != nil {
+		_ = m.storeSeatQuota(t.Provider, name, peer, m.deviceName(peer), *t.Quota)
 	}
 	rc = SeatReceipt{Name: name}
 	m.wakeKeeper()
@@ -447,6 +454,7 @@ func (m *Manager) giveLend(provider, name, key, peer string, cur Lease, receipt 
 		_ = os.RemoveAll(cur.OwnerDir)
 	}
 	_ = m.setSeat(provider, name, seatMeta{})
+	m.dropSeatQuota(provider, name)
 	if err := m.dropSeatSettings(provider, name); err != nil {
 		return LendReply{}, err
 	}
