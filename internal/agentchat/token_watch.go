@@ -116,8 +116,9 @@ func (m *Manager) runTokenWatch(ctx context.Context) {
 	}
 
 	refreshWatches()
-	// Catch any token change that happened before the watcher started (e.g. across restart).
-	if m.PeerJSON != nil {
+	// Catch any token change that happened before the watcher started (e.g. across restart),
+	// only when owned seats already exist on disk.
+	if len(wdByDir) > 0 {
 		m.syncChangedSeats(ctx)
 	}
 
@@ -219,9 +220,6 @@ func (m *Manager) runTokenWatch(ctx context.Context) {
 // syncChangedSeats pushes only those locally owned seats whose credential bytes differ from
 // the hash last acknowledged by the Hub.
 func (m *Manager) syncChangedSeats(ctx context.Context) {
-	if m.PeerJSON == nil {
-		return
-	}
 	for _, provider := range loanProviders {
 		for _, b := range m.heldBorrows(provider) {
 			if b.Ready {

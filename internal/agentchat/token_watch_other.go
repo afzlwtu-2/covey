@@ -18,9 +18,6 @@ func (m *Manager) runTokenWatch(ctx context.Context) {
 }
 
 func (m *Manager) syncChangedSeats(ctx context.Context) {
-	if m.PeerJSON == nil {
-		return
-	}
 	for _, provider := range loanProviders {
 		for _, b := range m.heldBorrows(provider) {
 			if b.Ready {
