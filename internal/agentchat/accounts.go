@@ -49,6 +49,9 @@ type Account struct {
 	Seat        int    `json:"seat,omitempty"`
 	Seats       int    `json:"seats,omitempty"`
 	SeatID      string `json:"seat_id,omitempty"`
+	// SignedOut is set for a device's own default sign-in that holds no credentials at all: it
+	// stays listed so it can be signed in, but it is no seat (never counted or numbered).
+	SignedOut bool `json:"signed_out,omitempty"`
 	tokenExpiry
 }
 
@@ -115,6 +118,10 @@ type Settings struct {
 	Loop LoopDefaults `json:"loop,omitempty"`
 	// Role is "" for an ordinary device or RoleServer for a server agent (no UI, may relay).
 	Role string `json:"role,omitempty"`
+	// Hub is the device ID of the Hub that owns and lends the owner's seats ("" : none, every
+	// device lends its own); HubBackup takes over while the Hub is down (seat_hub.go).
+	Hub       string `json:"hub,omitempty"`
+	HubBackup string `json:"hub_backup,omitempty"`
 }
 
 // LoopDefaults are the loop and retry settings new chats start with.
@@ -471,7 +478,7 @@ func signedInSeats(out []Account) {
 		slices.SortStableFunc(idx, func(a, b int) int { return out[a].Seat - out[b].Seat })
 		n := 0
 		for _, i := range idx {
-			if q := out[i].Quota; q != nil && signInError(q.Error) {
+			if q := out[i].Quota; out[i].SignedOut || q != nil && signInError(q.Error) {
 				out[i].Seat = 0
 				continue
 			}
@@ -556,10 +563,11 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 		for _, n := range names {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Covey: slices.Contains(covey, n),
 				CanWarmup: warmable(p.ID) && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
+			a.SignedOut = n == "" && m.defaultSignin(p.ID).signedOut
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
 			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {
-				a.Lendable = !m.signedOut(p.ID, n) // every signed-in seat (no lend switch)
+				a.Lendable = m.mayLend() && !m.signedOut(p.ID, n) // every signed-in seat of the Hub (no lend switch)
 				a.LentTo = m.lentTo(p.ID, n)
 				if m.leases()[leaseKey(p.ID, n)].Persistent {
 					a.HoldState = "lent"

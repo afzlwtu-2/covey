@@ -262,6 +262,9 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 		return Account{}, loginError(r.Provider, r.out.String(), r.err)
 	}
 	m.forgetQuota(r.Provider, r.Account)
+	if r.Account != "" && m.onHubPolicy() {
+		go m.handoverSeats(context.Background()) // a new seat goes to the Hub (seat_hub.go)
+	}
 	for _, a := range m.accountList(ctx) {
 		if a.Provider == r.Provider && a.Account == r.Account {
 			return a, nil

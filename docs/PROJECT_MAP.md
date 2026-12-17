@@ -559,6 +559,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `quotawait.go` — Loop chats and usage limits: a looping chat whose agents are all at their limits waits and re-checks every two minutes, and one on its plan's fallback moves back to a me… · pollText, nextQuotaCheck, openLimits
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError, retryLimit
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
+- `seat_hub.go` — The Hub: the one device (a Server Agent when there is one) that owns and lends the owner's agent seats; every other device only borrows, hands new seats to it, gives bor… · SeatHubDevice, HubState, HubSet
 - `seat_move.go` — Moving seats between the owner's devices: the holder parks its copy, the receiver installs the seat as its own sign-in and becomes its home, and only the receiver's answ… · SeatTransfer, SeatReceipt
 - `seats.go` — Seats: several sign-ins of one agent account (each with its own refresh token) are grouped under the account whose limits they share, so one seat can be lent while the o… · seatMeta, seatLabel
 - `secrets.go` — The Agent Hub's credential store in the chat manager: unlocking for the device or one chat (at New chat, from the chat menu, or when an agent asks through the secure PIN… · SecretWait, UnlockRequest, UnlockReply, SecretRead, SecretValue, SecretWrite, HubDevice
@@ -568,7 +569,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `stop.go` — Stopping an agent process gently: it exits at the end of its input and closes its MCP servers' input so they can clean up; signals come only when it does not. · stopProcess
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1215,4 +1216,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_974 files indexed, 100 without a descriptive header._
+_976 files indexed, 100 without a descriptive header._

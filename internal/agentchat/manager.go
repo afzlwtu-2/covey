@@ -113,6 +113,9 @@ type Manager struct {
 	// the owner's devices so only one warms up an account they share.
 	DeviceID func() string
 	PeerIDs  func() []string
+	// PeerKind is a paired device's kind as it last reported it ("server" for a Server Agent).
+	PeerKind func(peer string) string
+	seatHub  seatHubRuntime
 	// PeerKnownOS is a paired device's operating system as last seen (stored, never dialed,
 	// so asking never wakes a phone); "" when unknown. Laptops warm up before phones.
 	PeerKnownOS func(peer string) string
@@ -207,6 +210,7 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 	m.importModeFile()
 	go m.runBorrows(ctx)
+	go m.runHub(ctx)
 	go m.runKeeper(ctx)
 	go m.runQuotas(ctx)
 	go m.runQuotaWatch(ctx)

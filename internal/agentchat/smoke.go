@@ -323,7 +323,7 @@ func limitResetAt(text string, now time.Time) int64 {
 	return at.Unix()
 }
 
-var signInRE = regexp.MustCompile(`(?i)not logged in|log ?in|sign ?in|unauthori[sz]ed|\b401\b|not eligible|credentials`)
+var signInRE = regexp.MustCompile(`(?i)not logged in|log ?in|sign ?in|unauthori[sz]ed|authentication required|\b401\b|not eligible|credentials`)
 
 func signInError(msg string) bool { return msg != "" && signInRE.MatchString(msg) }
 

@@ -55,7 +55,7 @@ func (l Lease) active() bool {
 
 // LendRequest is what a borrower sends to the lender.
 type LendRequest struct {
-	Action      string           `json:"action"` // take, renew, return, hold, release-hold, give
+	Action      string           `json:"action"` // take, renew, return, hold, release-hold, give, sync-hold
 	Lease       string           `json:"lease,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
@@ -108,6 +108,9 @@ func (m *Manager) leases() map[string]Lease {
 // or its last limits read said it must sign in again) is no seat and cannot be lent, and a
 // seat moving to another device is not lent meanwhile.
 func (m *Manager) canLend(provider, name string) bool {
+	if !m.mayLend() {
+		return false // a Hub owns the seats; this device only borrows (seat_hub.go)
+	}
 	if _, moving := m.pendingMoves()[leaseKey(provider, name)]; moving {
 		return false
 	}
@@ -185,7 +188,7 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if peer == "" {
 		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
 	}
-	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" {
+	if req.Action == "hold" || req.Action == "release-hold" || req.Action == "give" || req.Action == "sync-hold" {
 		return m.holdLend(provider, name, peer, peerName, req)
 	}
 	if !slices.Contains(signinAgents, provider) {

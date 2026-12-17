@@ -282,6 +282,20 @@ func (m *Manager) Handler() http.Handler {
 	m.chatCredentialRoutes(mux)
 	m.projectRoutes(mux)
 	// Lending sign-ins to the owner's other devices (lend.go).
+	mux.HandleFunc("GET "+Prefix+"/seat-hub", func(w http.ResponseWriter, r *http.Request) {
+		send(w, m.HubState())
+	})
+	mux.HandleFunc("POST "+Prefix+"/seat-hub", func(w http.ResponseWriter, r *http.Request) {
+		var req HubSet
+		if !decode(w, r, &req) {
+			return
+		}
+		if r.Header.Get(PeerHeader) != "" {
+			req.Announced = true // a paired device tells this one; it does not repeat it
+		}
+		st, err := m.SetHub(r.Context(), req)
+		reply(w, st, err)
+	})
 	mux.HandleFunc("GET "+Prefix+"/signins/lendable", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"lendable": m.Lendables()})
 	})

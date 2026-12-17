@@ -394,6 +394,12 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name),
 			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, err
 	}
+	if req.Action == "sync-hold" {
+		if !same || cur.Returning {
+			return LendReply{}, fmt.Errorf("%w: the loan of %s has ended", ErrConflict, key)
+		}
+		return LendReply{}, m.syncHold(provider, name, parked, file, req)
+	}
 	if req.Action == "give" {
 		if !same {
 			return LendReply{}, fmt.Errorf("%w: the loan of %s has ended", ErrConflict, key)
