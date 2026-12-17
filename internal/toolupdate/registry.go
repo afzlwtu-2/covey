@@ -34,6 +34,11 @@ type Tool struct {
 	Env map[string]string
 	// Settings stop it through its own configuration files.
 	Settings []Setting
+	// Stamps are files (relative to HOME) whose age the tool reads to decide whether to look
+	// for an update; Covey dates them in the future so it never looks by itself. For tools
+	// that ignore their own hold variable (Antigravity 1.5 downloaded 300 MB updates on
+	// metered networks with AGY_CLI_DISABLE_AUTO_UPDATE=1 set).
+	Stamps []string
 	// Termux is the Termux package name when the tool can be one.
 	Termux string
 	// Android tools only (the Termux package set).
@@ -70,6 +75,8 @@ var Tools = []Tool{
 		ID: "agy", Name: "Antigravity", Bin: "agy",
 		Changelog: "https://raw.githubusercontent.com/google-antigravity/antigravity-cli/refs/heads/main/CHANGELOG.md",
 		Env:       map[string]string{"AGY_CLI_DISABLE_AUTO_UPDATE": "1"},
+		// agy skips its updater while this file is under 15 minutes old.
+		Stamps: []string{".gemini/antigravity-cli/last_check.timestamp"},
 	},
 	{
 		ID: "qwen", Name: "Qwen Code", Bin: "qwen", NPM: "@qwen-code/qwen-code",

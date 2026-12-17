@@ -64,6 +64,7 @@ class QuickTerminal {
 
   /// Manual wake & route verification (e.g. send one FCM wake to verify LAN/relay & battery).
   final VoidCallback? onWake;
+
   /// Shows a wake bolt only for sleeping/unreachable Android peers; non-Android/live peers use refresh.
   final bool wakeIcon;
   final bool waking;
@@ -189,6 +190,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   Map<String, dynamic>? _firewall;
   bool _openingFirewall = false;
 
+  /// Why the last Open port failed and the command that opens it by hand, shown in the
+  /// firewall card itself until the next try (a notice would vanish before it is read).
+  String? _firewallFailure;
+
   Future<void> _readFirewall() async {
     if (!Platform.isLinux) return;
     try {
@@ -200,7 +205,10 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Future<void> _openFirewall() async {
     if (_openingFirewall) return;
-    setState(() => _openingFirewall = true);
+    setState(() {
+      _openingFirewall = true;
+      _firewallFailure = null;
+    });
     String? failure;
     try {
       final r = await widget.core.run(['firewall', 'open', '--prompt']);
@@ -212,12 +220,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       failure = 'Could not open the firewall: $e';
     }
     if (!mounted) return;
-    setState(() => _openingFirewall = false);
-    if (failure != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(failure), duration: const Duration(seconds: 12)),
-      );
-    }
+    setState(() {
+      _openingFirewall = false;
+      _firewallFailure = failure;
+    });
     await _readFirewall();
   }
 
@@ -416,8 +422,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       final r = await widget.core.run(args);
       if (r is Map) {
         final measured =
-            r['terminal_measured'] == true ||
-            args.length == (reset ? 4 : 3);
+            r['terminal_measured'] == true || args.length == (reset ? 4 : 3);
         return (Map<String, dynamic>.from(r), measured);
       }
     } catch (_) {
@@ -546,8 +551,9 @@ class _HomeDashboardState extends State<HomeDashboard>
           level: TrafficLightLevel.amber,
           title: 'The firewall may block your phones',
           detail:
+              _firewallFailure ??
               'Your phone changes address, so Covey opens TCP ${_firewall?['port'] ?? 8731} '
-              'for every address (each connection is still authenticated). Asks for your password once.',
+                  'for every address (each connection is still authenticated). Asks for your password once.',
           actionLabel: _openingFirewall ? 'Opening…' : 'Open port',
           onAction: _openFirewall,
         ),

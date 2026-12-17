@@ -165,9 +165,12 @@ void main() {
       expect(find.byKey(const ValueKey('tool-updates-local')), findsOneWidget);
       expect(find.byKey(const ValueKey('tool-updates-poco')), findsOneWidget);
       expect(find.byKey(const ValueKey('tool-updates-old')), findsNothing);
-      expect(find.textContaining('2 updates · copy from Vivo'), findsOneWidget);
       expect(
-        find.textContaining('1 update · waits for unmetered Wi-Fi'),
+        find.textContaining('Copying from Vivo · 2 updates'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Waiting for unmetered Wi-Fi · 1 update'),
         findsOneWidget,
       );
       expect(find.text('Claude Code, Codex'), findsOneWidget);
@@ -411,19 +414,19 @@ void main() {
   });
 
   test('summary lines', () {
-    expect(ToolUpdates(_status()).summary, '2 updates · copy from Vivo');
+    expect(ToolUpdates(_status()).summary, 'Copying from Vivo · 2 updates');
     expect(
       ToolUpdates(_status(settings: {'from_peers': false})).summary,
-      '2 updates · waits for unmetered Wi-Fi',
+      'Waiting for unmetered Wi-Fi · 2 updates',
     );
     expect(
       ToolUpdates(_status(settings: {'auto': false, 'from_peers': false}))
           .summary,
-      '2 updates · automatic updates off',
+      'Automatic updates off · 2 updates',
     );
     expect(
       ToolUpdates(_status(free: true, settings: {'from_peers': false})).summary,
-      '2 updates · installing on this network',
+      'Installing on this network · 2 updates',
     );
     expect(
       toolVersionText({'id': 'termux', 'packages': 12, 'update': true}),
@@ -441,7 +444,12 @@ void main() {
         ],
       ),
     );
-    expect(failed.summary, '1 update · 1 failed · waits for unmetered Wi-Fi');
+    expect(failed.summary, 'Waiting for unmetered Wi-Fi · 1 update · 1 failed');
     expect(failed.notable, isTrue);
+    expect(failed.waiting, isTrue);
+    expect(
+      ToolUpdates(_status(free: true, settings: {'from_peers': false})).waiting,
+      isFalse,
+    );
   });
 }

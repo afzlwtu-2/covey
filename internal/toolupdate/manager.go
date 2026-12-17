@@ -75,6 +75,12 @@ type Status struct {
 	Running   string       `json:"running,omitempty"`
 	// Plan says in one line what happens next ("3 updates wait for unmetered Wi-Fi").
 	Plan string `json:"plan"`
+	// Events is the recent updates activity (watch.go), newest last; SeenAt is when the owner
+	// last looked at it, so alerts after it are new.
+	Events []Event `json:"events,omitempty"`
+	SeenAt int64   `json:"seen_at,omitempty"`
+	// Sigs is each tool's program as Covey last saw it (watch.go).
+	Sigs map[string]string `json:"sigs,omitempty"`
 }
 
 // Manager owns the updates of one device.
@@ -200,6 +206,8 @@ func (m *Manager) Status() Status {
 	s := m.status
 	s.Registry = RegistryVersion
 	s.Tools = append([]ToolStatus(nil), s.Tools...)
+	s.Events = append([]Event(nil), s.Events...)
+	s.Sigs = nil
 	s.Network, s.Settings = n, m.Settings()
 	s.Free, s.Why = n.Free(s.Settings), n.Why(s.Settings)
 	s.Running = m.running
@@ -387,6 +395,7 @@ func (m *Manager) Check(ctx context.Context) Status {
 	m.status.Tools = out
 	m.status.CheckedAt = now
 	m.mu.Unlock()
+	m.rebaseline()
 	m.save()
 	return m.Status()
 }
@@ -601,6 +610,10 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 		m.mu.Lock()
 		m.running = ""
 		m.mu.Unlock()
+		// An update (or a failed one) may have reset a tool's own check stamp.
+		if on(m.Settings().Hold) {
+			holdStamps(envValue(m.environ(), "HOME"), "")
+		}
 	}()
 	if m.Busy != nil && m.Busy(id) {
 		return fmt.Errorf("%w: a chat is running on %s; stop it first", ErrBadRequest, t.Name)
@@ -619,6 +632,8 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 		m.mu.Unlock()
 	}
 	m.setState(id, "updating", "")
+	n := m.network()
+	m.addEvent(Event{Tool: id, Kind: "started", Text: "Covey started updating " + t.Name + " (" + n.Why(m.Settings()) + ")", Metered: n.Online && !n.Free(m.Settings())})
 	var err error
 	copied := fromPeers && ts.PeerID != ""
 	if copied {
@@ -638,6 +653,9 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 		m.lastFail[id] = time.Now()
 		m.mu.Unlock()
 		m.setState(id, "failed", err.Error())
+		m.addEvent(Event{Tool: id, Kind: "failed", Text: t.Name + " update failed: " + err.Error()})
+		m.rebaseline()
+		m.save()
 		return err
 	}
 	m.Check(ctx)
@@ -655,6 +673,11 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 	}
 	m.mu.Unlock()
 	m.save()
+	if ts.State == "updated" {
+		m.addEvent(Event{Tool: id, Kind: "updated", Text: t.Name + " updated to " + ts.Installed})
+	} else if ts.State == "failed" {
+		m.addEvent(Event{Tool: id, Kind: "failed", Text: t.Name + ": " + ts.Error})
+	}
 	if m.OnUpdated != nil && ts.State == "updated" {
 		m.OnUpdated(ts)
 	}
@@ -835,11 +858,16 @@ func (t *tailBuffer) last() string {
 // Run checks every few hours, takes newer installations from paired devices on the LAN, and
 // installs updates whenever the network is unmetered.
 func (m *Manager) Run(ctx context.Context) {
+	// Before the first check (a minute away): the agents' limit readings start the CLIs at
+	// once, and some look for updates on every start.
 	check := time.NewTimer(time.Minute)
 	defer check.Stop()
 	tick := time.NewTicker(3 * time.Minute)
 	defer tick.Stop()
 	var lastPeers time.Time
+	if on(m.Settings().Hold) {
+		holdStamps(envValue(m.environ(), "HOME"), "")
+	}
 	for {
 		lanTriggered := false
 		select {
@@ -854,6 +882,12 @@ func (m *Manager) Run(ctx context.Context) {
 			lanTriggered = true
 		}
 		set := m.Settings()
+		// Keep the CLIs' own update-check stamps fresh (every 3 minutes) so a CLI started
+		// outside Covey, in a terminal, does not look for an update by itself either.
+		if on(set.Hold) {
+			holdStamps(envValue(m.environ(), "HOME"), "")
+		}
+		m.watchSelfUpdates(ctx)
 		// Never run periodic background LAN scans against paired devices: polling sleeping
 		// phones on LAN wakes their radios or extends their awake window. On Android, a single
 		// LAN check still runs when the phone itself actively joins a new LAN (so it can pull

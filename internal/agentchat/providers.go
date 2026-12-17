@@ -89,6 +89,9 @@ type Launcher struct {
 	// Deny, when it returns an error, stops every agent program from starting (a Server Agent
 	// runs none: hub_custody.go). The Manager sets it.
 	Deny func() error
+	// BeforeStart runs right before an agent program starts, with its environment and path
+	// (Covey renews the CLIs' update-check stamps there so they do not update themselves).
+	BeforeStart func(env []string, program string)
 
 	mu    sync.Mutex
 	env   []string
@@ -170,6 +173,9 @@ func (l *Launcher) command(ctx context.Context, p Provider, dir string, args ...
 		env = append(env, k+"="+v)
 	}
 	cmd.Env = netprocess.SetProcessProxyEnv(env, netprocess.ProcessProxyAddress(l.NetworkState))
+	if l.BeforeStart != nil {
+		l.BeforeStart(env, path)
+	}
 	setProcAttr(cmd)
 	cmd.Cancel = func() error { return killGroup(cmd, true) }
 	cmd.WaitDelay = 3 * time.Second

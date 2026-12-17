@@ -22,7 +22,8 @@ import 'terminal_voice.dart' show ParakeetModelTile, RomanVoiceSettings;
 
 /// Shared action labels for Covey keyboard gesture & config-key mappings.
 const kCoveyKeyboardActionLabels = <String, String>{
-  'terminal_settings': 'Covey Keyboard Settings',
+  'keyboard_settings': 'Covey Keyboard Settings',
+  'terminal_settings': 'Terminal Settings (Termux)',
   'command_palette': 'Command Palette (Terminal)',
   'new_session': 'New tmux Tab (^B c)',
   'next_session': 'Next tmux Tab (^B n)',

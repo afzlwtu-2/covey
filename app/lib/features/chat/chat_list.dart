@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/debug_trace.dart';
 import '../../core/formatters.dart' show pathLeaf, workspaceKey, workspaceName;
 import '../../core/ui_helpers.dart' show showCoveyNotice;
 import '../../core/bridge.dart';
@@ -86,6 +87,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   String? _clientError;
   final _overviews = <String?, Map<String, dynamic>>{};
   final _errors = <String?, String>{};
+
+  /// Paired devices whose last reads failed for a temporary reason, with how many times in a
+  /// row: each is asked again on the next ticks, up to five times, so a device that is only
+  /// slow to connect when the tab opens shows up without a refresh (and an asleep one is
+  /// not woken forever).
+  final _transientFails = <String, int>{};
   final _loading = <String?>{};
   List<Map<String, dynamic>> _quotas = [];
   String? _quotaHost;
@@ -539,6 +546,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// covey-relay FCM); they are only queried on demand (selecting the device, tapping
   /// Refresh, opening New chat) or while a chat on that device is actively running.
   bool _remoteHostNeedsPoll(String hostId) {
+    if ((_transientFails[hostId] ?? 0) case final n when n > 0 && n <= 5) {
+      return true;
+    }
     final openThread = _thread?.host == hostId
         ? _thread
         : (_routeThread?.value.host == hostId ? _routeThread!.value : null);
@@ -600,12 +610,18 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _updatesAt = DateTime.now();
     await Future.wait([
       for (final h in _hosts)
-        // Avoid waking idle sleeping remote devices just to poll tool updates.
-        if (h.id == null || (force && !_errors.containsKey(h.id)))
+        // Background ticks never wake an idle remote device for its updates; a device the
+        // agent's snapshot did not cover is read once (so its alerts show), then on a refresh.
+        if (h.id == null ||
+            (!_errors.containsKey(h.id) &&
+                (force ||
+                    (!_updates.containsKey(h.id) &&
+                        !_updatesFailed.contains(h.id)))))
           () async {
             try {
               final u = ToolUpdates(await client.updates(h.id));
               _updatesFailed.remove(h.id);
+              traceToolEvents(h.id, _hostName(h.id), u);
               if (mounted) setState(() => _updates[h.id] = u);
             } catch (_) {
               _updatesFailed.add(h.id);
@@ -645,6 +661,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         _overviews[host] = o;
         _remembered.remove(host);
         _errors.remove(host);
+        _transientFails.remove(host);
       });
     } catch (e) {
       if (!mounted) return;
@@ -654,6 +671,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           e.code == 'agent_down' &&
           _overviews.containsKey(host) &&
           DateTime.now().difference(_openedAt) < const Duration(seconds: 30)) {
+        return;
+      }
+      // A paired device that fails for a temporary reason (its link is still coming up, a
+      // slow answer) keeps the chats last read from it and is asked again on the next tick;
+      // only a refusal or an old Covey drops it until the owner refreshes.
+      if (host != null && !isLastingChatError(e)) {
+        _transientFails[host] = (_transientFails[host] ?? 0) + 1;
+        DebugTrace.logFlow(
+          'Projects',
+          '${_hostName(host)} did not answer (try ${_transientFails[host]}); kept its last chats',
+          detail: e,
+        );
+        if (_overviews.containsKey(host)) return;
+        setState(() {});
         return;
       }
       setState(() {
@@ -2760,7 +2791,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                                 value: 'new',
                                 child: ListTile(
                                   dense: true,
-                                  leading: Icon(Icons.create_new_folder_outlined),
+                                  leading: Icon(
+                                    Icons.create_new_folder_outlined,
+                                  ),
                                   title: Text('Create project folder'),
                                 ),
                               ),

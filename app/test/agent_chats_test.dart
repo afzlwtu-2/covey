@@ -3863,9 +3863,27 @@ void _agentsDevicesMain() {
     'agents tab: a Hub that does not answer keeps its last seats and asks again',
     (tester) async {
       HubSeatsCache.clear();
+      // One failed read while the link comes up: no notice, a quick quiet retry.
       final client = _DevicesClient()..hubFailures = 1;
       await open(tester, client);
-      // Plain words, no codes, no device IDs, no red banner; nothing to show yet.
+      expect(find.byKey(const ValueKey('hub-note')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-error')), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(client.calls.where((c) => c == 'GET dubai/accounts').length, 2);
+      expect(find.byKey(const ValueKey('hub-note')), findsNothing);
+      await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
+      await tester.pumpWidget(const SizedBox());
+
+      // A Hub that stays unreachable is named after about 20 s, in plain words, while the
+      // last reading stays on screen.
+      final slow = _DevicesClient()..hubFailures = 50;
+      await open(tester, slow);
+      expect(find.byKey(const ValueKey('hub-note')), findsNothing);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 3));
+      }
+      await tester.pump();
       final note = tester.widget<Text>(
         find.descendant(
           of: find.byKey(const ValueKey('hub-note')),
@@ -3874,22 +3892,10 @@ void _agentsDevicesMain() {
       );
       expect(
         note.data,
-        'dubai did not answer. Showing its seats as last read; trying again.',
+        startsWith(
+          'dubai did not answer. Showing its seats as last read; trying again.',
+        ),
       );
-      expect(find.byKey(const ValueKey('agents-error')), findsNothing);
-      expect(find.byKey(const ValueKey('seat-claude-max')), findsNothing);
-      // It asks again by itself: the seats arrive and the note goes.
-      await tester.pump(const Duration(seconds: 11));
-      await tester.pumpAndSettle();
-      expect(client.calls.where((c) => c == 'GET dubai/accounts').length, 2);
-      expect(find.byKey(const ValueKey('hub-note')), findsNothing);
-      await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
-      await tester.pumpWidget(const SizedBox());
-
-      // Opening the tab again shows the last reading at once, even while the Hub is slow.
-      final slow = _DevicesClient()..hubFailures = 5;
-      await open(tester, slow);
-      expect(find.byKey(const ValueKey('hub-note')), findsOneWidget);
       await reveal(tester, find.byKey(const ValueKey('account-claude-max')));
       await tester.pumpWidget(const SizedBox());
     },
@@ -3955,9 +3961,7 @@ void _agentsDevicesMain() {
       await tester.pumpAndSettle();
       expect(client.calls, contains('GET dubai/accounts'));
       // Deselect auto-selected local codex-gem so only the Hub seat is borrowed & used.
-      await tester.tap(
-        find.byKey(const ValueKey('new-chat-agent-codex-gem')),
-      );
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
       await tester.pump();
       await tester.tap(hubSeat);
       await tester.pumpAndSettle();
@@ -4019,9 +4023,7 @@ void _agentsDevicesMain() {
         find.byKey(const ValueKey('new-chat-agent-codex-hub:work')),
         findsNothing,
       );
-      await tester.tap(
-        find.byKey(const ValueKey('new-chat-agent-codex-gem')),
-      );
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
       await tester.pump();
       final held = find.byKey(
         const ValueKey('new-chat-agent-codex-borrower-work'),
@@ -4393,7 +4395,10 @@ void _composerBreathingMain() {
         find.byKey(const ValueKey('agents-profile-group-Free Profiles')),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('account-agy-free-acct')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('account-agy-free-acct')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('account-claude-ch')), findsNothing);
 
       // Back to All shows both again without overflow.

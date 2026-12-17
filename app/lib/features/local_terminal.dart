@@ -469,7 +469,7 @@ class TerminalKeyboardConfig {
     this.showGpuUsage = true,
     this.statusBand = 'auto',
     this.statsIntervalMs = 2000,
-    this.configKeyAction = 'terminal_settings',
+    this.configKeyAction = 'keyboard_settings',
     this.spaceNorthAction = 'command_palette',
     this.spaceSouthAction = 'switch_backward',
     this.enterNorthAction = 'voice_typing',
@@ -621,7 +621,7 @@ class TerminalKeyboardConfig {
     'voice_engine': voiceEngine,
     'voice_roman_engine': voiceRomanEngine,
     'use_system_keyboard': useSystemKeyboard,
-    'config_version': 2,
+    'config_version': 3,
   };
 
   factory TerminalKeyboardConfig.fromJson(Map<String, dynamic> map) {
@@ -665,20 +665,18 @@ class TerminalKeyboardConfig {
           ((map['stats_interval_ms'] as num?)?.toInt() ?? base.statsIntervalMs)
               .clamp(500, 30000),
       configKeyAction:
-          (map['config_key_action'] as String?) == 'termux_settings'
-          ? 'terminal_settings'
-          : ((map['config_key_action'] as String?) ?? base.configKeyAction),
+          _mappedAction(map, 'config_key_action') ?? base.configKeyAction,
       spaceNorthAction:
-          (map['space_north_action'] as String?) ?? base.spaceNorthAction,
+          _mappedAction(map, 'space_north_action') ?? base.spaceNorthAction,
       spaceSouthAction:
-          (map['space_south_action'] as String?) ?? base.spaceSouthAction,
+          _mappedAction(map, 'space_south_action') ?? base.spaceSouthAction,
       // Version 1 stored the old Enter-up default; it becomes voice typing.
       enterNorthAction:
           ((map['config_version'] as num?) ?? 1) < 2 &&
               (map['enter_north_action'] == null ||
                   map['enter_north_action'] == 'command_palette')
           ? base.enterNorthAction
-          : (map['enter_north_action'] as String?) ?? base.enterNorthAction,
+          : _mappedAction(map, 'enter_north_action') ?? base.enterNorthAction,
       fontPresets: parseFontPresets(map['font_presets']) ?? base.fontPresets,
       voiceLanguage: (map['voice_language'] as String?)?.trim() ?? '',
       voicePreferOffline: map['voice_prefer_offline'] != false,
@@ -689,6 +687,18 @@ class TerminalKeyboardConfig {
           : 'auto',
       useSystemKeyboard: map['use_system_keyboard'] == true,
     );
+  }
+
+  /// A stored key or gesture action. Before version 3, `terminal_settings` was labelled
+  /// "Covey Keyboard Settings" but opened the terminal sheet; it meant the keyboard settings.
+  static String? _mappedAction(Map<String, dynamic> map, String key) {
+    final v = map[key] as String?;
+    if (v == null || v.isEmpty) return null;
+    final version = (map['config_version'] as num?) ?? 1;
+    if (version < 3 && (v == 'terminal_settings' || v == 'termux_settings')) {
+      return 'keyboard_settings';
+    }
+    return v == 'termux_settings' ? 'terminal_settings' : v;
   }
 
   /// Accepts a list or "11, 13.5, 17"; keeps 2–6 distinct sizes in 8–28 pt.
@@ -2002,6 +2012,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   void _executeMappedAction(String action) {
     switch (action) {
+      case 'keyboard_settings':
+        unawaited(openKeyboardSettings());
+        return;
       case 'terminal_settings':
       case 'termux_settings':
         openTerminalSettings();
@@ -2565,8 +2578,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           ),
           (
             Icons.tune_outlined,
-            'Termux & Keyboard Settings',
-            'Font size, row height, system monitor, and key mappings',
+            'Terminal settings',
+            'Font size, tmux tabs, system monitor and the keyboard',
             () {
               Navigator.pop(ctx);
               openTerminalSettings();
@@ -2617,6 +2630,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     );
   }
 
+  /// The Covey keyboard settings screen itself (the keyboard's gear key opens it directly).
+  Future<void> openKeyboardSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CoveyKeyboardSettingsScreen(
+          core: widget.core,
+          appearance: widget.appearance,
+          amoled: widget.amoledConfig,
+          onConfigChanged: (next) => unawaited(_saveConfig(next)),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   void openTerminalSettings() {
     showModalBottomSheet<void>(
       context: context,
@@ -2644,7 +2672,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Termux & Keyboard Settings',
+                          'Terminal settings',
                           style: Theme.of(ctx).textTheme.titleLarge,
                         ),
                       ),
@@ -2658,6 +2686,22 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                           label: const Text('App Settings'),
                         ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  ListTile(
+                    key: const ValueKey('terminal-open-keyboard-settings'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.keyboard_outlined),
+                    title: const Text('Covey keyboard settings'),
+                    subtitle: const Text(
+                      'Layout, haptics, voice typing, decoration and key gestures',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      unawaited(openKeyboardSettings());
+                    },
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -3008,33 +3052,6 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                         return;
                       }
                       await updateCfg(_config.copyWith(fontPresets: parsed));
-                    },
-                  ),
-                  const Divider(height: 28),
-                  ListTile(
-                    key: const ValueKey('terminal-open-keyboard-settings'),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.keyboard_outlined),
-                    title: const Text('Covey keyboard settings'),
-                    subtitle: const Text(
-                      'Layout, haptics, voice typing, decoration and gestures (moved to Global Settings → Keyboard)',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await Navigator.of(ctx).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => CoveyKeyboardSettingsScreen(
-                            core: widget.core,
-                            appearance: widget.appearance,
-                            amoled: widget.amoledConfig,
-                            onConfigChanged: (next) {
-                              unawaited(updateCfg(next));
-                            },
-                          ),
-                        ),
-                      );
-                      setSheetState(() {});
                     },
                   ),
                 ],

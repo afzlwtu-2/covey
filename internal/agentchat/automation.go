@@ -185,6 +185,18 @@ func (m *Manager) autoAnswer(s *Session, it Item) {
 	go func() {
 		if delay > 0 {
 			time.Sleep(delay)
+			// The owner is writing an answer: wait until they have stopped typing for the whole
+			// answer window, however long the answer takes.
+			for {
+				s.mu.Lock()
+				typed := s.lastTyping
+				s.mu.Unlock()
+				left := delay - time.Since(typed)
+				if typed.IsZero() || left <= 0 {
+					break
+				}
+				time.Sleep(left)
+			}
 		}
 		cur, ok := s.item(it.ID)
 		if !ok || cur.Request == nil || cur.Request.State != "open" {
@@ -201,6 +213,19 @@ func (m *Manager) autoAnswer(s *Session, it Item) {
 		}
 		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Covey answered for you: " + why})
 	}()
+}
+
+// OwnerTyping records that the owner is typing in chat id (the app sends it every few seconds
+// while text changes), so an attended question waits for their answer.
+func (m *Manager) OwnerTyping(id string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.lastTyping = time.Now()
+	s.mu.Unlock()
+	return nil
 }
 
 // defaultAnswer picks each question's recommended option (or the first one) and tells the agent

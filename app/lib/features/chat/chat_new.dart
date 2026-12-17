@@ -567,8 +567,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
     return result;
   }
 
-  /// Reads the Hub's seats; a Hub that does not answer only leaves its seats out.
-  Future<void> _loadHub() async {
+  /// Reads the Hub's seats; a Hub that does not answer only leaves its seats out. A first
+  /// failure (the link may still be coming up) is retried once before it is mentioned.
+  Future<void> _loadHub({bool retried = false}) async {
     if (host.id != null) return;
     try {
       final ref = hubRefOf(SeatHub(await widget.client.seatHub()));
@@ -601,6 +602,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
       }
     } catch (e) {
       final hub = _hub;
+      if (!retried && !isLastingChatError(e) && mounted) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (mounted) return _loadHub(retried: true);
+        return;
+      }
       if (mounted && hub != null) {
         setState(() => _hubError = hubReadErrorText(hub.name, e));
       }

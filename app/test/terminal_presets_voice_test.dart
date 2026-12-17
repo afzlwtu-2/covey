@@ -18,6 +18,30 @@ class _Core extends LocalCore {
 }
 
 void main() {
+  test('the keyboard gear key opens keyboard settings, also after an update', () {
+    expect(const TerminalKeyboardConfig().configKeyAction, 'keyboard_settings');
+    // Before version 3 "terminal_settings" was labelled Covey Keyboard Settings.
+    final old = TerminalKeyboardConfig.fromJson({
+      'config_version': 2,
+      'config_key_action': 'terminal_settings',
+      'space_north_action': 'termux_settings',
+    });
+    expect(old.configKeyAction, 'keyboard_settings');
+    expect(old.spaceNorthAction, 'keyboard_settings');
+    // Chosen under the new labels: the terminal sheet stays the terminal sheet.
+    final chosen = TerminalKeyboardConfig.fromJson({
+      'config_version': 3,
+      'config_key_action': 'terminal_settings',
+    });
+    expect(chosen.configKeyAction, 'terminal_settings');
+    expect(
+      TerminalKeyboardConfig.fromJson(
+        const TerminalKeyboardConfig(configKeyAction: 'app_settings').toJson(),
+      ).configKeyAction,
+      'app_settings',
+    );
+  });
+
   test('Enter-up migrates to voice typing only from the old default', () {
     final legacy = TerminalKeyboardConfig.fromJson({
       'enter_north_action': 'command_palette',

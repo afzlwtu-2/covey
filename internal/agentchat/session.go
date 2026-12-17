@@ -68,8 +68,11 @@ type Session struct {
 	rewrite   bool // the journal must be written again in full (an item moved or went away)
 	lastUse   time.Time
 	lastPoll  time.Time // the last Events call from a client in front, for watched
-	waiters   int       // long polls from clients in front
-	bgGen     int       // changes when background tasks change (lost_work.go)
+	// lastTyping is when the owner last typed in this chat (composer or question card): an
+	// attended question is not answered for them while they are still writing.
+	lastTyping time.Time
+	waiters    int // long polls from clients in front
+	bgGen      int // changes when background tasks change (lost_work.go)
 	// alertedAway: the last alert about this chat went to the owner's other devices, so they
 	// are told when it is answered or the chat moves on (Manager.resolved).
 	alertedAway     bool

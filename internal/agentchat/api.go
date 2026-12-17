@@ -541,6 +541,9 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "answered"}, m.Answer(r.PathValue("id"), a))
 	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/typing", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"status": "ok"}, m.OwnerTyping(r.PathValue("id")))
+	})
 	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/alerts", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.ChatAlerts(r.PathValue("id"), r.Header.Get(PeerHeader))
 		reply(w, list, err)

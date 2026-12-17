@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // HoldResult is what one hold did.
@@ -50,7 +51,67 @@ func applyHolds(home, prefix string, android bool) []HoldResult {
 			}
 		}
 	}
+	out = append(out, holdStamps(home, "")...)
 	return append(out, holdShells(home, prefix, android)...)
+}
+
+// stampFresh is how old a hold stamp may get before it is renewed. The tools skip their own
+// update check while the stamp is younger than their interval (agy: 15 minutes); a stamp in
+// the future does not work (agy takes it as invalid, checks and resets it).
+const stampFresh = time.Minute
+
+// holdStamps dates every tool's update-check stamp now, for the tools whose folder exists;
+// only bin's tool when bin is set. Covey's own updates run the tools' update commands, which
+// ignore it.
+func holdStamps(home, bin string) []HoldResult {
+	var out []HoldResult
+	if home == "" {
+		return nil
+	}
+	for _, t := range Tools {
+		if bin != "" && t.Bin != bin {
+			continue
+		}
+		for _, rel := range t.Stamps {
+			path := filepath.Join(home, rel)
+			if _, err := os.Stat(filepath.Dir(path)); err != nil {
+				continue // the tool was never used here
+			}
+			out = append(out, holdStamp(t.ID, path, time.Now()))
+		}
+	}
+	return out
+}
+
+func holdStamp(tool, path string, now time.Time) HoldResult {
+	r := HoldResult{Tool: tool, Where: path}
+	if st, err := os.Stat(path); err == nil {
+		if age := now.Sub(st.ModTime()); age >= 0 && age < stampFresh {
+			r.Done = true
+			return r
+		}
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		err = f.Close()
+	}
+	if err == nil {
+		err = os.Chtimes(path, now, now)
+	}
+	r.Done = err == nil
+	if err != nil {
+		r.Error = err.Error()
+	}
+	return r
+}
+
+// HoldStampsBefore renews the update-check stamp of the tool program is, right before Covey
+// starts it (a limits reading, a chat), unless the owner let the CLIs update themselves.
+func HoldStampsBefore(state, home, program string) {
+	if state != "" && !on((&Manager{State: state}).Settings().Hold) {
+		return
+	}
+	holdStamps(home, filepath.Base(program))
 }
 
 // settingPaths expands a pattern in the folder part (one per profile home); the file itself

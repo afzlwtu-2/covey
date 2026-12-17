@@ -5790,7 +5790,7 @@ void _syncModeTests() {
   );
 
   testWidgets(
-    'Home Termux button opens full-screen Termux window with no bottom tab bar, preserves session on return, and opens Termux & Keyboard Settings',
+    'Home Termux button opens full-screen Termux window with no bottom tab bar, preserves session on return, and opens Terminal settings',
     (tester) async {
       final core = FakeCore();
       await tester.pumpWidget(CoveyApp(core: core));
@@ -5839,11 +5839,20 @@ void _syncModeTests() {
       // Selecting the active terminal button opens its settings.
       await tester.tap(shell);
       await tester.pumpAndSettle();
-      expect(find.text('Termux & Keyboard Settings'), findsOneWidget);
+      expect(find.text('Terminal settings'), findsOneWidget);
+      // The keyboard's own settings are the first row, not the last.
+      expect(
+        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
+        findsOneWidget,
+      );
       expect(find.text('tmux Tabs & Workspace'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Show RAM usage'),
+        80,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Top Bar System Monitor'), findsOneWidget);
       expect(find.text('Show CPU usage'), findsOneWidget);
-      expect(find.text('Show RAM usage'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Monitor update interval'),
         80,
@@ -5857,20 +5866,7 @@ void _syncModeTests() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text(r"Bell (printf '\a')"), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
-        160,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(
-        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
-        findsOneWidget,
-      );
-      Navigator.of(
-        tester.element(
-          find.byKey(const ValueKey('terminal-open-keyboard-settings')),
-        ),
-      ).pop();
+      Navigator.of(tester.element(find.text(r"Bell (printf '\a')"))).pop();
       await tester.pumpAndSettle();
 
       // Returning to Home via Back button restores the 4-tab NavigationBar and reopening Termux preserves the session
@@ -5977,7 +5973,7 @@ void _syncModeTests() {
       );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('terminal-open-keyboard-settings')),
-        80,
+        -80,
         scrollable: find.byType(Scrollable).last,
       );
       expect(

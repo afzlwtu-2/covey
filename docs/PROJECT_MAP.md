@@ -376,7 +376,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, rawPeerDial +11
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
-- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +10
+- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +11
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
 - `agents_tui.go` — The home screen of `covey agents` (and `covey ai`) in a terminal: Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list; picking one op… · aiRow, agentShort, agentsOpensPicker
 - `ai_cmd.go` — `covey ai`: a picker sized for a phone's tmux pane (40 columns or fewer) that starts Claude Code, Codex, Antigravity, Qwen and other agents' own CLIs under any Covey sig… · aiOverview, aiUI, aiCommand, aiRun, terminalAgents, findAgent, agentFamily, oneLine, shortAge
@@ -588,7 +588,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
 - `token_watch.go` — notifyTokenWatch wakes the token watcher to refresh its watched folders after a seat is acquired, released or retired. · tokenWatchTarget
 - `token_watch_other.go` — (no header)
-- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1073,7 +1073,7 @@ Package tmuxtabs gives every tmux window tab a filled-circle state icon, for the
 Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating themselves, shows which updates are available, installs them on unmetered networks, and…
 
 - `api.go` — HTTP API under /v1/chat/updates (served beside the chat API, so paired devices reach it with the same Terminal and commands grant): status, check, update now, settings,… · longWrite, serveFile, code, send, fail
-- `hold.go` — Stops coding-agent CLIs updating themselves: keys in their own settings files (edited in place, other keys and their order kept) and environment variables exported for s… · HoldResult, HoldEnv
+- `hold.go` — Stops coding-agent CLIs updating themselves: keys in their own settings files (edited in place, other keys and their order kept) and environment variables exported for s… · HoldResult, HoldEnv, HoldStampsBefore
 - `lan_sync.go` — Automatic LAN peer-to-peer sync of universal models (STT/TTS/LLMs) and architecture-matched Covey core/APK releases, with XXH64 verification and zero-prompt upgrades bet… · OfferModel, OfferArtifact
 - `manager.go` — The updater: finds each tool's installed and newest version, keeps the CLIs from updating themselves, installs updates only on unmetered networks (or when the owner says… · Settings, ToolStatus, Status, Manager, New
 - `network.go` — Whether this device's internet is unmetered: the owner's list of free Wi-Fi networks when set, else the system's own metered flag (NetworkManager on Linux, Android's def… · Network, MeteredNow
@@ -1082,7 +1082,8 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 - `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
 - `registry.go` — Tool is one entry of the versioned registry of updatable tools. · Tool, Setting
 - `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
-- tests: `lan_sync_test.go`, `signin_env_test.go`, `toolupdate_test.go`
+- `watch.go` — Notices a CLI that updated itself outside Covey (its program changed while Covey ran no update), records it with Covey's own update steps in a short activity list, and r… · Event
+- tests: `lan_sync_test.go`, `signin_env_test.go`, `stamp_test.go`, `toolupdate_test.go`
 
 ### `internal/transcribe/`
 
@@ -1236,4 +1237,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1005 files indexed, 101 without a descriptive header._
+_1008 files indexed, 101 without a descriptive header._

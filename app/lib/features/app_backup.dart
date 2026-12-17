@@ -51,7 +51,7 @@ Future<void> backUpAppData(BuildContext context, CoreBridge core) async {
     if (report == null) return;
     messenger?.showSnackBar(
       SnackBar(
-        duration: const Duration(seconds: 8),
+        duration: const Duration(seconds: 4),
         content: Text(
           'Backup saved and verified (XXH64 ${report['xxh64']}). '
           'Keep the passphrase: without it the backup cannot be opened.',
@@ -136,7 +136,7 @@ Future<void> restoreAppData(BuildContext context, CoreBridge core) async {
     if (result == null) return;
     messenger?.showSnackBar(
       SnackBar(
-        duration: const Duration(seconds: 10),
+        duration: const Duration(seconds: 4),
         content: Text(
           Platform.isAndroid
               ? 'Restored. Covey restarts now with the restored data.'

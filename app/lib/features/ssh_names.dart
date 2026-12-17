@@ -83,20 +83,14 @@ class SshNames {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     final text = conflicts.whereType<Map>().map(describeConflict).join('; ');
-    messenger.showMaterialBanner(
-      MaterialBanner(
+    // A short notice: the conflict itself stays listed under SSH names until it is fixed.
+    messenger.showSnackBar(
+      SnackBar(
         key: const ValueKey('ssh-name-conflict-banner'),
-        leading: const Icon(Icons.warning_amber_rounded),
+        duration: const Duration(seconds: 4),
         content: Text(
-          'SSH name conflict: $text. ssh by that name reaches none of them. '
-          'Rename one under Networks → Services → SSH names or in its device details.',
+          'SSH name conflict: $text. Rename one under Networks → Services → SSH names.',
         ),
-        actions: [
-          TextButton(
-            onPressed: messenger.hideCurrentMaterialBanner,
-            child: const Text('Dismiss'),
-          ),
-        ],
       ),
     );
   }

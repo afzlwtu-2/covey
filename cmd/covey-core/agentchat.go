@@ -249,13 +249,28 @@ func chatLauncher(state string) *agentchat.Launcher {
 				// Agents never update themselves in the background (Covey's updates do it).
 				return append(env, toolupdate.HoldEnv()...)
 			},
-			Shell: termuxShell(state),
+			Shell:       termuxShell(state),
+			BeforeStart: holdToolStamps(state),
 		}
 	}
 	return &agentchat.Launcher{NetworkState: state, Env: func() []string {
 		// Agents never update themselves in the background (Covey's updates do it).
 		return append(loginEnvironment(), toolupdate.HoldEnv()...)
-	}, Shell: "/bin/sh"}
+	}, Shell: "/bin/sh", BeforeStart: holdToolStamps(state)}
+}
+
+// holdToolStamps renews a CLI's update-check stamp right before Covey starts it, since some
+// CLIs ignore their hold variable (Antigravity updated itself during limit readings).
+func holdToolStamps(state string) func(env []string, program string) {
+	return func(env []string, program string) {
+		home := ""
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+				home = v
+			}
+		}
+		toolupdate.HoldStampsBefore(state, home, program)
+	}
 }
 
 func termuxShell(state string) string {

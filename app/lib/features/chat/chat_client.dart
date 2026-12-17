@@ -131,6 +131,19 @@ class ChatError implements Exception {
   String toString() => message.isEmpty ? code : message;
 }
 
+/// Whether [error] will not change by asking again soon: the other device refuses this one
+/// (no grant) or runs a Covey too old for the request. Anything else (a timeout, a link that
+/// is still coming up, the agent restarting) is temporary and worth a quiet retry.
+bool isLastingChatError(Object error) =>
+    error is ChatError &&
+    const {
+      'ssh_approval_required',
+      'hub_access_required',
+      'chat_unavailable',
+      'not_found',
+      'too_old',
+    }.contains(error.code);
+
 /// Talks to the agent over its Unix socket.
 class ChatClient {
   ChatClient(this.socketPath) {
@@ -625,6 +638,15 @@ class ChatClient {
           'the key as gemini/api-key in the Agent Hub and unlock it, or sign in to agy there.',
     );
   }
+
+  /// Tells the chat's agent that the owner is typing (composer or question card), so an
+  /// attended question is not answered for them mid-sentence. Older Covey answers 404.
+  Future<void> typing(String? host, String id) => request(
+    'POST',
+    host,
+    '/sessions/$id/typing',
+    timeout: const Duration(seconds: 10),
+  );
 
   Future<void> answer(String? host, String id, Map<String, dynamic> answer) =>
       request('POST', host, '/sessions/$id/answer', body: answer);
@@ -1188,6 +1210,12 @@ class ChatClient {
           '/updates/check',
           timeout: const Duration(seconds: 150),
         ) as Map,
+      );
+
+  /// Marks the updates activity as seen (its alerts stop showing in red).
+  Future<Map<String, dynamic>> seeUpdateEvents(String? host) async =>
+      Map<String, dynamic>.from(
+        await request('POST', host, '/updates/events/seen') as Map,
       );
 
   /// Starts one tool's update now; the status shows how it goes.

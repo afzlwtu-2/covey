@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/debug_trace.dart';
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
@@ -97,6 +98,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
   int _hubFails = 0;
   Timer? _hubRetry;
 
+  /// When the current run of failed Hub reads began. A Hub that fails once while the link
+  /// is still coming up (the app just opened) is asked again at once without a notice; the
+  /// "did not answer" line appears only when it stays unreachable for [_hubQuietFor].
+  DateTime? _hubFailingSince;
+  static const _hubQuietFor = Duration(seconds: 20);
+
   /// Hub seats this device is taking ownership of now (provider/account).
   final _taking = <String>{};
   final _refreshingLimits = <String>{};
@@ -130,6 +137,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       _hubError = null;
       _hubReadsHolder = false;
       _hubFails = 0;
+      _hubFailingSince = null;
       unawaited(_loadHub());
     }
     if (old.host == widget.host) return;
@@ -212,22 +220,33 @@ class _AccountsScreenState extends State<AccountsScreen> {
           _hubAt = DateTime.now();
           _hubError = null;
           _hubFails = 0;
+          _hubFailingSince = null;
         });
       }
     } catch (e) {
       if (mounted && widget.hub?.id == hub.id) {
         _hubFails++;
-        setState(() => _hubError = hubReadErrorText(hub.name, e));
+        final now = DateTime.now();
+        final since = _hubFailingSince ??= now;
         // A Hub that is too old or refuses us does not change by asking again soon.
-        final code = e is ChatError ? e.code : '';
-        final wait =
-            const [
-              'ssh_approval_required',
-              'chat_unavailable',
-              'not_found',
-              'too_old',
-            ].contains(code)
+        final lasting = isLastingChatError(e);
+        // Quiet for the first few quick retries only: a Hub that keeps failing is named
+        // after three of them or 20 s, whichever comes first.
+        final quiet =
+            !lasting && _hubFails <= 3 && now.difference(since) < _hubQuietFor;
+        DebugTrace.logFlow(
+          'Agents',
+          'Hub ${hub.name} did not answer (try $_hubFails, '
+              '${quiet ? 'retrying quietly' : 'shown to the owner'})',
+          detail: e,
+        );
+        if (!quiet) {
+          setState(() => _hubError = hubReadErrorText(hub.name, e));
+        }
+        final wait = lasting
             ? 120
+            : quiet
+            ? 3
             : (10 * (1 << (_hubFails - 1).clamp(0, 4))).clamp(10, 120);
         _hubRetry = Timer(Duration(seconds: wait), () {
           if (mounted) unawaited(_loadHub());
@@ -2008,9 +2027,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      tooltip: free
-          ? 'Make this device the seat\'s owner'
-          : 'Stays $kept',
+      tooltip: free ? 'Make this device the seat\'s owner' : 'Stays $kept',
       onPressed: taking
           ? null
           : free

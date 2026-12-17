@@ -714,7 +714,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Browser pane',
-                        'Android: the globe button in the Workspace opens a web page above this phone’s terminal, with no address bar. It belongs to local tabs: on a paired device’s tab the button goes away and the pane steps aside with its page still running, and it returns on a local tab. The slim bar between them drags to any height and has Hide, Split and Large presets; Hide keeps the page loaded and running behind the terminal. Tap the title to enter an address or search, and use the menu to copy the address, open it in Chrome, switch Desktop site (a desktop Chrome user agent, on by default) or close it. Sign-ins persist in its cookies. Agent control (off by default) opens Chrome DevTools Protocol on 127.0.0.1:9222 whenever Covey runs, so Playwright, Puppeteer or MCP tools in Covey’s Termux can drive it (curl http://127.0.0.1:9222/json/version). The pane need not be open: an agent’s first connection starts the page at screen size, a dot on the globe button shows it is running, and opening the pane shows what the agent is doing. Hiding the pane keeps the page; Close ends it, and turning agent control off ends a page no pane shows. Loopback ports are open to every app, so Covey accepts only connections its own Termux opened (checked by UID) and refuses the rest. Web page fields type with Covey keys: while they are on, a field you tap or focus is marked inputmode="none" and virtualkeyboardpolicy="manual" so Android’s keyboard stays down, and the page’s own values return when you switch to the system keyboard in Termux & Keyboard Settings. Browser resolution renders the page at 1280×720, 1920×1080 or 1080×1920 scaled into the pane. Fullscreen, Fullscreen portrait and Fullscreen landscape fill the screen at its own resolution and keep Android’s status bar. The eye button on the bar auto-hides it in the split pane and in fullscreen, leaving only the page; the small see-through eye (drag it anywhere) brings the bar back for a few seconds. Standard, Shizuku and Root work the same way; neither adds speed or battery savings here.',
+                        'Android: the globe button in the Workspace opens a web page above this phone’s terminal, with no address bar. It belongs to local tabs: on a paired device’s tab the button goes away and the pane steps aside with its page still running, and it returns on a local tab. The slim bar between them drags to any height and has Hide, Split and Large presets; Hide keeps the page loaded and running behind the terminal. Tap the title to enter an address or search, and use the menu to copy the address, open it in Chrome, switch Desktop site (a desktop Chrome user agent, on by default) or close it. Sign-ins persist in its cookies. Agent control (off by default) opens Chrome DevTools Protocol on 127.0.0.1:9222 whenever Covey runs, so Playwright, Puppeteer or MCP tools in Covey’s Termux can drive it (curl http://127.0.0.1:9222/json/version). The pane need not be open: an agent’s first connection starts the page at screen size, a dot on the globe button shows it is running, and opening the pane shows what the agent is doing. Hiding the pane keeps the page; Close ends it, and turning agent control off ends a page no pane shows. Loopback ports are open to every app, so Covey accepts only connections its own Termux opened (checked by UID) and refuses the rest. Web page fields type with Covey keys: while they are on, a field you tap or focus is marked inputmode="none" and virtualkeyboardpolicy="manual" so Android’s keyboard stays down, and the page’s own values return when you switch to the system keyboard in Covey keyboard settings. Browser resolution renders the page at 1280×720, 1920×1080 or 1080×1920 scaled into the pane. Fullscreen, Fullscreen portrait and Fullscreen landscape fill the screen at its own resolution and keep Android’s status bar. The eye button on the bar auto-hides it in the split pane and in fullscreen, leaving only the page; the small see-through eye (drag it anywhere) brings the bar back for a few seconds. Standard, Shizuku and Root work the same way; neither adds speed or battery savings here.',
                       ),
                       (
                         'Transfer permission',
@@ -1504,7 +1504,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Settings',
-                        'Termux & Keyboard Settings → Font size presets (2–6 sizes, 8–28 pt), Voice typing '
+                        'Terminal settings → Font size presets (2–6 sizes, 8–28 pt). Covey keyboard settings '
+                            '(the keyboard\'s gear key, or Settings → Keyboard) → Voice typing '
                             'language, Prefer on-device recognition, and Make Insert & Run the main button. '
                             'Enter ↑ and the other gestures can be remapped to Voice Typing or Cycle Font Size Preset.',
                       ),
@@ -1887,6 +1888,18 @@ class _WikiScreenState extends State<WikiScreen> {
                             'with a live chat waits until the chat is idle. Covey runs the CLI\'s own updater '
                             '(claude update, codex update, agy update, npm, apt) with the holds lifted for that '
                             'run only.',
+                      ),
+                      (
+                        'CLIs that update themselves',
+                        'Each CLI\'s own updater is turned off with its setting and variable. Antigravity ignores '
+                            'its variable, so Covey also keeps its last-check stamp '
+                            '(~/.gemini/antigravity-cli/last_check.timestamp) fresh: before Covey starts agy and '
+                            'every 3 minutes, so agy believes it has just checked. Every 3 minutes Covey also '
+                            'compares each CLI\'s program with the last one it saw; a change Covey did not make is '
+                            'recorded in Activity (Tool updates sheet) and, on a metered network, shown in red on '
+                            'the Projects tab until you open the sheet. The same lines go to the debug log '
+                            '(Settings → Diagnostics) when it is on. Standard, Shizuku and Root work the same way: '
+                            'all CLIs run as Covey\'s own user, so a network block per app would also block Covey.',
                       ),
                       (
                         'Tiers',
@@ -2508,7 +2521,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Keyboard decoration',
-                        'Termux & Keyboard Settings → Keyboard decoration lights the '
+                        'Covey keyboard settings (the keyboard\'s gear key) → Keyboard decoration lights the '
                             'border of each key at its normal thickness with one effect, picked from one '
                             'list: steady glow, rainbow wave, spectrum cycle, spiral, breathing, color wave, '
                             'shine, radar, marquee, spread, ambient ripple, wing flap, waterfall, starlight, '

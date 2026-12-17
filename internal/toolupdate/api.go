@@ -28,6 +28,10 @@ func (m *Manager) Mount(next http.Handler) http.Handler {
 		}
 		send(w, m.Status())
 	})
+	mux.HandleFunc("POST "+Prefix+"/events/seen", func(w http.ResponseWriter, r *http.Request) {
+		m.SeeEvents()
+		send(w, m.Status())
+	})
 	mux.HandleFunc("PUT "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
 		var s Settings
 		if err := httputil.DecodeJSON(r, 1<<16, &s); err != nil {

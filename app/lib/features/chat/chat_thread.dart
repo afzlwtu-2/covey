@@ -355,6 +355,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     _focus.addListener(_focusChanged);
     _focus.onKeyEvent = _composerKey;
     _input.addListener(_mentionChanged);
+    _input.addListener(_typed);
     unawaited(_loadSigninLimits());
     _tick = AlignedTimer(const Duration(seconds: 1), () {
       // Countdowns (a waiting retry or quota check) move while idle too.
@@ -1102,6 +1103,31 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   static final _mentionAt = RegExp(r'(?:^|\s)@("?[^\s@"]*)$');
 
   /// Follows an @ before the cursor and asks the chat's device for matching files.
+  /// While the owner types (composer or a question's own answer), the agent hears it at most
+  /// every 10 s, so an attended question waits for them instead of answering after 2 minutes.
+  DateTime? _typingSent;
+  bool _typingUnsupported = false;
+  final _typedText = <Object, String>{};
+
+  void _typed([Object? source, String? text]) {
+    final key = source ?? _input;
+    final now = text ?? _input.text;
+    if (_typedText[key] == now) return; // a caret move, not typing
+    _typedText[key] = now;
+    if (_typingUnsupported || now.isEmpty) return;
+    final last = _typingSent;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 10)) {
+      return;
+    }
+    _typingSent = DateTime.now();
+    client.typing(t.host, t.id).catchError((Object e) {
+      if (e is ChatError && (e.code == 'not_found' || e.code == '404')) {
+        _typingUnsupported = true;
+      }
+    });
+  }
+
   void _mentionChanged() {
     final v = _input.value;
     ({int start, String query})? m;
@@ -3829,7 +3855,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       final qid = '${q['id']}';
       final key = '$id|$qid';
       final sel = _selected.putIfAbsent(key, () => <String>{});
-      final other = _other.putIfAbsent(key, TextEditingController.new);
+      final other = _other.putIfAbsent(key, () {
+        final c = TextEditingController();
+        c.addListener(() => _typed(c, c.text));
+        return c;
+      });
       final multi = q['multi'] == true;
       if (qs.length > 1 ||
           '${q['question']}' != '${qs.first['question']}' ||

@@ -681,16 +681,18 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
     _shift = capitalize ? _Shift.once : _Shift.off;
   }
 
-  Future<void> _openKeyboardSettings(TerminalKeyboardConfig config) async {
+  /// Opens what [action] names: App settings for `app_settings`, nothing for `none`, and the
+  /// keyboard settings otherwise (a text box has no terminal sheet to open).
+  Future<void> _openKeyboardSettings(String action) async {
     final core = widget.core;
     final ctx = FocusManager.instance.primaryFocus?.context ?? context;
     if (core == null || !ctx.mounted) return;
     final nav =
-        Navigator.maybeOf(ctx) ?? Navigator.maybeOf(context, rootNavigator: true);
+        Navigator.maybeOf(ctx) ??
+        Navigator.maybeOf(context, rootNavigator: true);
     if (nav == null) return;
     service.hide();
     FocusManager.instance.primaryFocus?.unfocus();
-    final action = config.configKeyAction;
     if (action == 'none') return;
     if (action == 'app_settings') {
       await nav.push(
@@ -810,7 +812,7 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
       case 'paste':
         unawaited(service.paste());
       case 'config':
-        unawaited(_openKeyboardSettings(config));
+        unawaited(_openKeyboardSettings(config.configKeyAction));
       case 'tool:app.command_palette:󱎱':
         switch (config.spaceNorthAction) {
           case 'voice_typing':
@@ -821,8 +823,8 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
                   ? UnexpectedKeyboardLayer.numeric
                   : UnexpectedKeyboardLayer.qwerty,
             );
-          case 'terminal_settings' || 'app_settings':
-            unawaited(_openKeyboardSettings(config));
+          case 'keyboard_settings' || 'terminal_settings' || 'app_settings':
+            unawaited(_openKeyboardSettings(config.spaceNorthAction));
           case 'paste':
             unawaited(service.paste());
           case 'hide_keyboard':

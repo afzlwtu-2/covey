@@ -178,7 +178,7 @@ enum KeyboardKeyTexture {
   final String description;
 }
 
-/// Light effects for Covey's keyboards (Termux & Keyboard Settings → Keyboard decoration).
+/// Light effects for Covey's keyboards (Covey keyboard settings → Keyboard decoration).
 ///
 /// Everything here is paint only: the effects never change key sizes, touch targets or what a
 /// key types. They animate only while a keyboard is on screen and Covey is in front, and stand

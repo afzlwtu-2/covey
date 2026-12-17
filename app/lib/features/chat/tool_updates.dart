@@ -5,8 +5,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/debug_trace.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'folder_chat_tile.dart' show formatLastWorkedAgo;
 
 /// One device's update status as the agent reports it (`GET /v1/chat/updates`).
 class ToolUpdates {
@@ -57,34 +59,83 @@ class ToolUpdates {
       if (h is Map) Map<String, dynamic>.from(h),
   ];
 
-  /// Worth a line in the list: something to install, installing or failed.
-  bool get notable =>
-      pending.isNotEmpty || running.isNotEmpty || failed.isNotEmpty;
+  /// The updates activity, newest first: Covey's own updates and CLIs that updated themselves.
+  List<Map<String, dynamic>> get events => [
+    for (final e in ((raw['events'] as List?) ?? const []).reversed)
+      if (e is Map) Map<String, dynamic>.from(e),
+  ];
 
-  /// The line's short text: "3 updates · wait for unmetered Wi-Fi".
+  int get seenAt => (raw['seen_at'] as num?)?.toInt() ?? 0;
+
+  /// What the owner should look at: a CLI that updated itself on a metered network (a
+  /// download Covey did not start), not seen yet.
+  List<Map<String, dynamic>> get alerts => [
+    for (final e in events)
+      if (e['alert'] == true && ((e['at'] as num?)?.toInt() ?? 0) > seenAt) e,
+  ];
+
+  /// Worth a line in the list: something to install, installing, failed or an alert.
+  bool get notable =>
+      pending.isNotEmpty ||
+      running.isNotEmpty ||
+      failed.isNotEmpty ||
+      alerts.isNotEmpty;
+
+  /// Updates that are held until an unmetered network: nothing is downloading now.
+  bool get waiting {
+    if (pending.isEmpty || running.isNotEmpty || free || !setting('auto')) {
+      return false;
+    }
+    final fromPeer = pending.any((t) => '${t['peer'] ?? ''}'.isNotEmpty);
+    return !(fromPeer && setting('from_peers'));
+  }
+
+  /// The line's short text, its state first so a narrow screen never cuts it off:
+  /// "Waiting for unmetered Wi-Fi · 3 updates".
   String get summary {
+    final alert = alerts.firstOrNull;
+    if (alert != null) return '${alert['text']}';
     if (running.isNotEmpty) return 'Updating $running…';
     final n = pending.length;
-    final parts = <String>[
-      if (n > 0) n == 1 ? '1 update' : '$n updates',
-      if (failed.isNotEmpty) '${failed.length} failed',
-    ];
+    final count = n == 1 ? '1 update' : '$n updates';
+    final failedPart = failed.isEmpty ? null : '${failed.length} failed';
+    if (n == 0) return failedPart ?? '';
     final fromPeer = pending
         .map((t) => '${t['peer'] ?? ''}')
         .firstWhere((p) => p.isNotEmpty, orElse: () => '');
-    if (n > 0) {
-      if (fromPeer.isNotEmpty && setting('from_peers')) {
-        parts.add('copy from $fromPeer');
-      } else if (!setting('auto')) {
-        parts.add('automatic updates off');
-      } else if (free) {
-        parts.add('installing on this network');
-      } else {
-        parts.add('waits for unmetered Wi-Fi');
-      }
+    final String state;
+    if (fromPeer.isNotEmpty && setting('from_peers')) {
+      state = 'Copying from $fromPeer';
+    } else if (!setting('auto')) {
+      state = 'Automatic updates off';
+    } else if (free) {
+      state = 'Installing on this network';
+    } else {
+      state = 'Waiting for unmetered Wi-Fi';
     }
-    return parts.join(' · ');
+    return [state, count, ?failedPart].join(' · ');
   }
+}
+
+/// Copies new updates activity into the app's debug trace (Settings → Diagnostics), once per
+/// event, so what the agent saw sits next to what the app did.
+final _tracedUpTo = <String?, int>{};
+
+void traceToolEvents(String? host, String hostName, ToolUpdates u) {
+  final since = _tracedUpTo[host] ?? 0;
+  var newest = since;
+  for (final e in u.events.reversed) {
+    final at = (e['at'] as num?)?.toInt() ?? 0;
+    if (at <= since) continue;
+    newest = at > newest ? at : newest;
+    final text = '$hostName: ${e['text']}';
+    if (e['alert'] == true) {
+      DebugTrace.logError('Tool updates', text);
+    } else {
+      DebugTrace.logFlow('Tool updates', text);
+    }
+  }
+  _tracedUpTo[host] = newest;
 }
 
 /// "installed → latest" or just the version.
@@ -138,7 +189,7 @@ class ToolUpdatesStrip extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
                   child: Row(
                     children: [
-                      e.value.running.isNotEmpty
+                      e.value.running.isNotEmpty && e.value.alerts.isEmpty
                           ? const SizedBox.square(
                               dimension: 14,
                               child: CircularProgressIndicator(
@@ -146,12 +197,20 @@ class ToolUpdatesStrip extends StatelessWidget {
                               ),
                             )
                           : Icon(
-                              e.value.failed.isNotEmpty
+                              e.value.alerts.isNotEmpty ||
+                                      e.value.failed.isNotEmpty
                                   ? Icons.error_outline
+                                  : e.value.waiting
+                                  // Held, not downloading: a clock, not an arrow.
+                                  ? Icons.schedule
                                   : Icons.system_update_alt,
                               size: 16,
-                              color: e.value.failed.isNotEmpty
+                              color:
+                                  e.value.alerts.isNotEmpty ||
+                                      e.value.failed.isNotEmpty
                                   ? p.danger
+                                  : e.value.waiting
+                                  ? p.muted
                                   : p.primary,
                             ),
                       const SizedBox(width: 8),
@@ -166,7 +225,12 @@ class ToolUpdatesStrip extends StatelessWidget {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              TextSpan(text: e.value.summary),
+                              TextSpan(
+                                text: e.value.summary,
+                                style: e.value.alerts.isNotEmpty
+                                    ? TextStyle(color: p.danger)
+                                    : null,
+                              ),
                             ],
                           ),
                           maxLines: 1,
@@ -225,6 +289,7 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
   bool _checking = false;
   bool _saving = false;
   bool _settingsOpen = false;
+  bool _activityOpen = false;
   Timer? _poll;
 
   @override
@@ -240,8 +305,16 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
     super.dispose();
   }
 
+  bool _markedSeen = false;
+
   void _take(Map<String, dynamic> raw) {
     final u = ToolUpdates(raw);
+    traceToolEvents(widget.host, widget.hostName, u);
+    // Opening the sheet shows the alerts: they stop being red on the Projects tab.
+    if (!_markedSeen && u.alerts.isNotEmpty) {
+      _markedSeen = true;
+      widget.client.seeUpdateEvents(widget.host).catchError((_) => raw);
+    }
     setState(() {
       _u = u;
       _error = null;
@@ -370,6 +443,50 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
     });
   }
 
+  /// One activity line: when, what, and red when it was a download Covey did not start on
+  /// a metered network.
+  Widget _eventRow(
+    AgentsPalette p,
+    ToolUpdates u,
+    Map<String, dynamic> e,
+    DateTime now,
+  ) {
+    final at = (e['at'] as num?)?.toInt() ?? 0;
+    final alert = e['alert'] == true;
+    final icon = switch ('${e['kind']}') {
+      'self_updated' => alert ? Icons.error_outline : Icons.info_outline,
+      'failed' => Icons.error_outline,
+      'updated' => Icons.check_circle_outline,
+      _ => Icons.system_update_alt,
+    };
+    final red = alert || e['kind'] == 'failed';
+    return Padding(
+      key: ValueKey('tool-event-$at-${e['tool']}-${e['kind']}'),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: red ? p.danger : p.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${e['text']}',
+              style: TextStyle(
+                fontSize: 13,
+                color: red ? p.danger : p.foreground,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            at == 0 ? '' : formatLastWorkedAgo(at * 1000, now),
+            style: TextStyle(fontSize: 11, color: p.tertiary),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
@@ -446,6 +563,16 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
                     style: TextStyle(color: p.muted),
                   ),
                 ),
+              if (u.events.isNotEmpty) ...[
+                AgentsSectionHeader(
+                  label: 'Activity',
+                  expanded: _activityOpen || u.alerts.isNotEmpty,
+                  onToggle: () =>
+                      setState(() => _activityOpen = !_activityOpen),
+                ),
+                if (_activityOpen || u.alerts.isNotEmpty)
+                  for (final e in u.events.take(20)) _eventRow(p, u, e, now),
+              ],
               AgentsSectionHeader(
                 label: 'Settings',
                 expanded: _settingsOpen,

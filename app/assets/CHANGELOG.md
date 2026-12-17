@@ -3,6 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.0
+
+- **No more surprise CLI downloads on metered data**: Antigravity ignored its "don't update" variable and downloaded about 300 MB of updates on its own while Covey read its limits (on the POCO and the laptop). Covey now keeps Antigravity's update-check stamp fresh, so it never looks for updates by itself; Covey's own updates still wait for unmetered Wi-Fi.
+- **CLIs that update themselves are caught**: every 3 minutes Covey checks whether a CLI's program changed without Covey updating it. It is listed under Activity in the Tool updates sheet and, on metered data, shown in red on the Projects tab. The same lines go to the debug log when it is on.
+- **Held updates no longer look like downloads**: the updates line says "Waiting for unmetered Wi-Fi · 1 update" with a clock icon, not a blue download arrow.
+- **Covey waits while you type an answer**: an agent's question is not answered for you after 2 minutes while you are still writing in the chat; it waits until you stop typing for 2 minutes.
+- **No "did not answer" flash on the Agents tab**: a Hub that is slow to connect when the app opens is retried quietly; the note appears only if it stays unreachable. Paired devices on the Projects tab keep their chats through a brief failure and are retried, instead of disappearing until a refresh. New chat retries the Hub once before saying it did not answer.
+- **The keyboard's gear key opens keyboard settings**: in the Terminal it opened the Terminal sheet, with keyboard settings at the bottom. The Terminal sheet now lists Covey keyboard settings first, and the mappings call it "Terminal Settings (Termux)" when that is what opens.
+- **Notices that vanished too soon or stayed too long**: a failed "Open port" now explains itself inside the firewall card; the SSH name conflict warning is a short notice instead of a banner with Dismiss; backup and restore notices close after 4 seconds.
+
 ## 0.2.77
 
 - **Keyboard skins**: import a whole keyboard look as one JSON file, with no app update. A skin can set the key, border, label and background colors, the border width and corner radius, an animated light (on the borders and glowing inside the keys), and a keycap texture. Import it from Keyboard decoration → Skin (paste or a file), or drop it into the skin folder (`~/.covey/keyboard-skins/` in Covey's Terminal on Android, `~/.local/share/covey/keyboard-skins/` on Linux). Spill wings, Spider web and Aurora ripple come built in.

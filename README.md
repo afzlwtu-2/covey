@@ -88,6 +88,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.3.0
+
+- **No surprise CLI downloads on metered data**: Antigravity can no longer update itself while Covey reads its limits, and any CLI that updates itself outside Covey shows in red on the Projects tab (Activity in the Tool updates sheet, and the debug log).
+- **Covey waits while you type**: a question is not answered for you while you are still writing your answer.
+- **Calmer, more honest screens**: no "did not answer" flash when the Agents tab opens; held updates say they are waiting; the keyboard's gear key opens keyboard settings.
+
 ## What's new in 0.2.77
 
 - **Keyboard skins**: import a keyboard look (colors, border, corner radius, animated light, key texture) as one JSON file from Keyboard decoration → Skin, or drop it into the skin folder. **Copy guide for an AI agent** gives any agent the format to write one.
