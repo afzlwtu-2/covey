@@ -1733,6 +1733,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         ))
                       ActionChip(
                         visualDensity: VisualDensity.compact,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                         key: ValueKey(
                           'add-seat-$provider-${label.toLowerCase()}',
                         ),
@@ -1779,6 +1780,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     return ActionChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
       visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       avatar: borrowing
           ? const SizedBox.square(
               dimension: 14,
@@ -1822,6 +1824,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       return ActionChip(
         key: ValueKey('seat-${a['provider']}-${a['account']}'),
         visualDensity: VisualDensity.compact,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
         avatar: Icon(Icons.vpn_key_outlined, size: 16, color: p.muted),
         label: const Text('API key · no seat'),
         tooltip:
@@ -1833,6 +1836,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     return ActionChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
       visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       avatar: Icon(
         broken
             ? Icons.error_outline
