@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.66
 
 - **Projects stay where you worked.** A project you worked in recently stays near the top after its chats finish, newest first, instead of falling back to its old place.
 - **New chats start on the last model and effort.** Each agent (and each account of it) opens with the model and effort you used last; change it only when you want something else.
