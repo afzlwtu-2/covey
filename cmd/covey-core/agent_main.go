@@ -557,8 +557,11 @@ func runAgent() error {
 	}
 	grants := opgrant.Open(*state)
 	exposed := newExposer()
+	server.SetOnSessionEnded(func() { agentActivity.extendHold(terminalWakeHold) })
+	defer server.SetOnSessionEnded(nil)
 	newSrv = func() *server.Server {
 		srv := server.New(s, id, providers)
+		srv.OnActivity = agentActivity.noteActivity
 		srv.Operate = operateHooks(*state, grants, exposed)
 		srv.Chat = chatHandler
 		srv.Stats = sharedStats

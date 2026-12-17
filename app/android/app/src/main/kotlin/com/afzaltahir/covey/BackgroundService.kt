@@ -59,8 +59,8 @@ class BackgroundService : Service() {
         private const val ACTION_OFFLINE = "offline"
         private const val IDLE_CLOSE_DELAY_MS = 2_000L
         private const val TASK_REMOVED_DELAY_MS = 1_000L
-        private const val PUSH_WAKE_GRACE_MS = 20_000L
-        private const val PUSH_WAKE_AFTER_CONNECT_MS = 8_000L
+        private const val PUSH_WAKE_GRACE_MS = 25_000L
+        private const val PUSH_WAKE_AFTER_CONNECT_MS = 15_000L
         private const val BOOT_SYNC_GRACE_MS = 12_000L
 
         private val main = Handler(Looper.getMainLooper())

@@ -184,9 +184,19 @@ func (m *Manager) providerModes() map[string][]Option {
 		default:
 			modes := known[p.ID].Modes
 			if len(modes) == 0 {
-				// ACP reports its native modes at session/new. Offer YOLO before
+				// ACP reports its native modes at session/new. Offer Ask and YOLO before
 				// the first chat and select the native mode once it is known.
-				modes = []Option{{Name: "Default permissions"}, coveyYOLOOption}
+				modes = []Option{{Name: "Ask", Description: "Ask before edits and commands"}, coveyYOLOOption}
+			} else {
+				clean := make([]Option, len(modes))
+				for i, opt := range modes {
+					if strings.EqualFold(strings.TrimSpace(opt.Name), "default") ||
+						strings.EqualFold(strings.TrimSpace(opt.Name), "default permissions") {
+						opt.Name = "Ask"
+					}
+					clean[i] = opt
+				}
+				modes = clean
 			}
 			out[p.ID] = modes
 		}

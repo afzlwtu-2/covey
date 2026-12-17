@@ -17,8 +17,39 @@ import (
 	"covey/internal/storage"
 )
 
-// defaultDozeIdle is how long the device stays awake after its last connection or session.
+// defaultDozeIdle is how long the device stays awake after its last generic connection or session.
 const defaultDozeIdle = 5 * time.Minute
+
+// Activity-specific wake holds keep a sleeping-capable phone (e.g. POCO/Vivo) awake while a
+// paired device is actively browsing files, streaming buffered video, using a terminal, or
+// running agent chats, while passive status checks (/v1/device) still yield promptly.
+const (
+	fileManagerWakeHold = 10 * time.Minute
+	mediaStreamWakeHold = 15 * time.Minute
+	terminalWakeHold    = 15 * time.Minute
+	agentChatWakeHold   = 15 * time.Minute
+)
+
+// holdDurationForPath returns how long an authenticated peer request on path should keep this
+// device awake after the request finishes (0 means use only the normal idle window).
+func holdDurationForPath(path string) time.Duration {
+	switch {
+	case path == "/v1/files/range":
+		return mediaStreamWakeHold
+	case strings.HasPrefix(path, "/v1/files/"),
+		strings.HasPrefix(path, "/v1/termux-files/"),
+		strings.HasPrefix(path, "/v1/share/"):
+		return fileManagerWakeHold
+	case path == "/v1/ssh",
+		path == "/v1/desktop",
+		strings.HasPrefix(path, "/v1/terminal-files"):
+		return terminalWakeHold
+	case strings.HasPrefix(path, "/v1/chat"):
+		return agentChatWakeHold
+	default:
+		return 0
+	}
+}
 
 // pushTokenPath holds this device's FCM token, written by the Android app.
 func pushTokenPath(state string) string { return filepath.Join(state, "push", "token") }
@@ -71,11 +102,13 @@ func dozeIdle(cfg storage.RelaySettings) time.Duration {
 	return defaultDozeIdle
 }
 
-// relayActivity counts connections that are open (relayed, direct LAN and overlay) and when
-// one last opened or closed.
+// relayActivity counts connections that are open (relayed, direct LAN and overlay), when
+// one last opened or closed, and feature-specific awake holds (file manager, video streaming,
+// terminal, running agents).
 type relayActivity struct {
 	open      atomic.Int64
 	last      atomic.Int64 // unix nanoseconds
+	holdUntil atomic.Int64 // unix nanoseconds: minimum time until which the device stays awake
 	kick      chan struct{}
 	busyCheck atomic.Pointer[func() bool]
 }
@@ -94,11 +127,44 @@ func (a *relayActivity) setBusyCheck(fn func() bool) {
 	a.busyCheck.Store(&fn)
 }
 
+// extendHold extends the device's active wake window to at least now+d.
+func (a *relayActivity) extendHold(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	target := time.Now().Add(d).UnixNano()
+	for {
+		cur := a.holdUntil.Load()
+		if cur >= target {
+			break
+		}
+		if a.holdUntil.CompareAndSwap(cur, target) {
+			break
+		}
+	}
+	a.touch()
+	a.kickBusy()
+}
+
+// noteActivity records an authenticated peer request and extends the wake hold for active
+// user features (file manager, video streaming, terminal, agent chats).
+func (a *relayActivity) noteActivity(path string) {
+	a.touch()
+	if d := holdDurationForPath(path); d > 0 {
+		a.extendHold(d)
+	}
+}
+
 func (a *relayActivity) busyNow() bool {
 	if a.open.Load() > 0 || server.LiveSessions() > 0 {
 		return true
 	}
 	if fn := a.busyCheck.Load(); fn != nil && (*fn)() {
+		// While an agent chat is actively working, keep the trailing post-turn hold fresh too.
+		a.extendHold(agentChatWakeHold)
+		return true
+	}
+	if until := a.holdUntil.Load(); until > 0 && time.Now().UnixNano() < until {
 		return true
 	}
 	return false
@@ -127,11 +193,18 @@ func (a *relayActivity) track(l net.Listener) net.Listener {
 }
 
 // busyUntil is when the device may doze, given idle time after the last stream.
-// Agent SSH and remote desktop sessions over any transport (tsnet, WireGuard, LAN) count too:
+// Agent SSH, remote desktop, file manager, media streaming and agent chat activity holds count too:
 // dozing pauses those transports on Android.
 func (a *relayActivity) busyUntil(idle time.Duration) time.Time {
+	now := time.Now()
+	var until time.Time
 	if a.busyNow() {
-		return time.Now().Add(idle)
+		until = now.Add(idle)
+	}
+	if h := a.holdUntil.Load(); h > 0 {
+		if ht := time.Unix(0, h); ht.After(until) {
+			until = ht
+		}
 	}
 	last := time.Time{}
 	if n := a.last.Load(); n != 0 {
@@ -140,10 +213,12 @@ func (a *relayActivity) busyUntil(idle time.Duration) time.Time {
 	if ended := server.LastSessionEnded(); ended.After(last) {
 		last = ended
 	}
-	if last.IsZero() {
-		return last
+	if !last.IsZero() {
+		if t := last.Add(idle); t.After(until) {
+			until = t
+		}
 	}
-	return last.Add(idle)
+	return until
 }
 
 type activityListener struct {

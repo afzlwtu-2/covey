@@ -226,31 +226,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
           quotas = cachedQuotas;
         }
         if (rawGroups.isNotEmpty) profileGroups = rawGroups;
-        // Only pre-select an agent when the caller explicitly requested one; otherwise
-        // leave agent selection empty so the user picks the profile(s) consciously.
-        if (widget.provider != null &&
-            available.any((p) => p['id'] == widget.provider)) {
-          provider = widget.provider;
-          _defaultAccount();
-          if (plan.isEmpty && fallback == null && provider != null) {
-            plan.add(
-              _targets.firstWhere(
-                (t) =>
-                    t['provider'] == provider && '${t['account']}' == account,
-                orElse: () => _targets.firstWhere(
-                  (t) => t['provider'] == provider,
-                  orElse: () => _targets.first,
-                ),
-              ),
-            );
-            _sync();
-          }
-        } else if (provider != null &&
-            !available.any((p) => p['id'] == provider)) {
-          provider = null;
-          account = '';
-        }
+        // Pre-select the requested provider (if any), else the last used profile (or active/first
+        // usable profile), along with its last used model, effort and permission level.
+        _selectInitialTarget(available);
         _seedChoices();
+        _seedMode();
         final home = '${o['home'] ?? ''}';
         final recent = [
           for (final r in (o['recent'] as List?) ?? const [])
@@ -347,46 +327,154 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// The chat's agent: the first in line (a plan may move it later).
   void _sync() {
     final first = plan.isNotEmpty ? plan.first : fallback;
+    final prevProvider = provider;
     provider = first == null ? null : '${first['provider']}';
     account = first == null ? '' : '${first['account']}';
     _seedChoices();
+    if (provider != prevProvider || mode.isEmpty) {
+      _seedMode();
+    }
   }
 
-  /// Starts each picked agent on the model and effort last used with that sign-in, so a new
-  /// chat needs no picking unless the owner wants something else.
+  /// Auto-selects the caller's requested provider or the last used profile (with its last used
+  /// account/seat), falling back to the first usable non-lent-out profile so New Chat / New
+  /// Project always opens ready to go with explicit choices.
+  void _selectInitialTarget(Iterable<Map> available) {
+    final targets = _targets;
+    if (targets.isEmpty) {
+      provider = null;
+      account = '';
+      return;
+    }
+    bool usable(Map t) =>
+        !isTargetLentOut(t, findProfileQuota(_allQuotas, t)) &&
+        available.any((p) => p['id'] == t['provider']);
+    final usableTargets = [for (final t in targets) if (usable(t)) t];
+    if (usableTargets.isEmpty) {
+      if (provider != null && !available.any((p) => p['id'] == provider)) {
+        provider = null;
+        account = '';
+      }
+      return;
+    }
+    if (plan.isNotEmpty || fallback != null) return;
+
+    Map<String, dynamic>? picked;
+    final lastProfile = overview?['last_profile'];
+    final lastProv = lastProfile is Map ? '${lastProfile['provider'] ?? ''}' : '';
+    final lastAcct = lastProfile is Map ? '${lastProfile['account'] ?? ''}' : '';
+
+    if (widget.provider != null &&
+        available.any((p) => p['id'] == widget.provider)) {
+      final forProv = [
+        for (final t in usableTargets)
+          if (t['provider'] == widget.provider) t,
+      ];
+      if (forProv.isNotEmpty) {
+        if (lastProv == widget.provider) {
+          picked = forProv
+              .where((t) => '${t['account'] ?? ''}' == lastAcct)
+              .firstOrNull;
+        }
+        picked ??= forProv.where((t) => t['active'] == true).firstOrNull;
+        picked ??= forProv.first;
+      }
+    }
+
+    if (picked == null && lastProv.isNotEmpty) {
+      picked = usableTargets
+          .where(
+            (t) =>
+                t['provider'] == lastProv &&
+                '${t['account'] ?? ''}' == lastAcct,
+          )
+          .firstOrNull;
+      picked ??= usableTargets
+          .where((t) => t['provider'] == lastProv)
+          .firstOrNull;
+    }
+
+    if (picked == null) {
+      final lastChoices = overview?['last_choices'];
+      if (lastChoices is Map) {
+        for (final k in lastChoices.keys) {
+          picked = usableTargets
+              .where((t) => targetChoiceKey(t) == '$k')
+              .firstOrNull;
+          if (picked != null) break;
+        }
+      }
+    }
+
+    picked ??= usableTargets.where((t) => t['active'] == true).firstOrNull;
+    picked ??= usableTargets.first;
+
+    plan.add(picked);
+    provider = '${picked['provider']}';
+    account = '${picked['account'] ?? ''}';
+  }
+
+  /// Starts each picked agent on the explicit model and effort last used with that sign-in
+  /// (falling back to the provider's last used or first known model), never "default".
   void _seedChoices() {
-    final last = overview?['last_choices'];
-    if (last is! Map) return;
+    final last = (overview?['last_choices'] as Map?) ?? const {};
     for (final t in [...plan, ?fallback]) {
       final k = targetChoiceKey(t);
-      if ((choices[k]?['model'] ?? '').isNotEmpty) continue;
-      final c = last[k];
-      if (c is Map && '${c['model'] ?? ''}'.isNotEmpty) {
+      if ((choices[k]?['model'] ?? '').isNotEmpty &&
+          choices[k]!['model']!.toLowerCase() != 'default') {
+        continue;
+      }
+      final resolved = resolveExplicitModelAndEffort(
+        t,
+        knownModels: _knownModels,
+        lastChoices: last,
+        choices: choices,
+        defaultHigh: true,
+      );
+      if (resolved.model.isNotEmpty) {
         choices[k] = {
-          'model': '${c['model']}',
-          if ('${c['effort'] ?? ''}'.isNotEmpty) 'effort': '${c['effort']}',
+          'model': resolved.model,
+          if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
         };
       }
     }
+  }
+
+  /// Selects the last used permission level for the active profile/provider, else YOLO, else
+  /// the provider's first explicit permission mode.
+  void _seedMode() {
+    final modes = _modes(provider);
+    if (modes.isEmpty) return;
+    bool hasMode(String id) =>
+        id.isNotEmpty && modes.any((m) => '${m['id'] ?? ''}' == id);
+    final first = plan.isNotEmpty ? plan.first : fallback;
+    final last = (overview?['last_choices'] as Map?) ?? const {};
+    final lastProfile = overview?['last_profile'] is Map
+        ? overview!['last_profile'] as Map
+        : const {};
+    final candidates = <String>[
+      if (first != null && last[targetChoiceKey(first)] is Map)
+        '${(last[targetChoiceKey(first)] as Map)['mode'] ?? ''}',
+      if (provider != null && '${lastProfile['provider'] ?? ''}' == provider)
+        '${lastProfile['mode'] ?? ''}',
+      if (provider != null && last[provider] is Map)
+        '${(last[provider] as Map)['mode'] ?? ''}',
+      '${modes.firstWhere(isYoloMode, orElse: () => const {})['id'] ?? ''}',
+      '${modes.first['id'] ?? ''}',
+    ];
+    for (final c in candidates) {
+      if (hasMode(c)) {
+        mode = c;
+        return;
+      }
+    }
+    mode = '${modes.first['id'] ?? ''}';
   }
 
   static List<Map> _providers(Map o) => [
     for (final p in (o['providers'] as List?) ?? const [])
       if (p is Map) p,
   ];
-
-  /// An agent whose sign-ins are all named profiles (aisw) starts on the active one.
-  void _defaultAccount() {
-    final accts = [
-      for (final a in (overview?['accounts'] as List?) ?? const [])
-        if (a is Map && a['provider'] == provider) a,
-    ];
-    if (accts.isEmpty || accts.any((a) => '${a['account']}' == account)) {
-      return;
-    }
-    account =
-        '${(accts.firstWhere((a) => a['active'] == true, orElse: () => accts.first))['account']}';
-  }
 
   /// Every sign-in a plan can use (see [signinTargets]).
   List<Map<String, dynamic>> get _targets => [
@@ -494,6 +582,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
         setState(() {
           _hubRaw = list;
           _hubError = null;
+          if (overview != null && plan.isEmpty && fallback == null) {
+            final available = _providers(
+              overview!,
+            ).where((p) => p['available'] == true);
+            _selectInitialTarget(available);
+            _seedChoices();
+            _seedMode();
+          }
         });
       }
     } catch (e) {
@@ -576,14 +672,21 @@ class _NewChatSheetState extends State<NewChatSheet> {
     widget.fallbackKnownModels,
   );
 
-  Map<String, dynamic> _target(Map t) =>
-      targetWithModelPayload(t, knownModels: _knownModels, choices: choices);
+  Map get _lastChoices => (overview?['last_choices'] as Map?) ?? const {};
+
+  Map<String, dynamic> _target(Map t) => targetWithModelPayload(
+    t,
+    knownModels: _knownModels,
+    lastChoices: _lastChoices,
+    choices: choices,
+  );
 
   Future<void> _pickModel(Map t) async {
     final r = await showTargetModelPicker(
       context,
       t: t,
       knownModels: _knownModels,
+      lastChoices: _lastChoices,
       choices: choices,
       requireModel: true,
     );
@@ -601,12 +704,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
       if (m is Map) m,
   ];
 
-  /// The chosen mode if the picked agent offers it, else its YOLO mode (the owner's default
-  /// for new chats, 2026-12-13), else empty (the agent's default).
+  /// The chosen mode if the picked agent offers it, else its YOLO mode, else its first mode.
   String get _mode {
     final modes = _modes(provider);
-    if (modes.any((m) => m['id'] == mode)) return mode;
-    return '${modes.firstWhere(isYoloMode, orElse: () => const {})['id'] ?? ''}';
+    if (modes.isEmpty) return '';
+    if (modes.any((m) => '${m['id'] ?? ''}' == mode)) return mode;
+    final yolo = modes.firstWhere(isYoloMode, orElse: () => const {});
+    if (yolo.isNotEmpty) return '${yolo['id'] ?? ''}';
+    return '${modes.first['id'] ?? ''}';
   }
 
   Future<void> _pickMode() async {
@@ -623,10 +728,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
     if (modes.isEmpty) return null;
     final current = _mode;
     final m = modes.firstWhere(
-      (m) => m['id'] == current,
-      orElse: () => const {},
+      (m) => '${m['id'] ?? ''}' == current,
+      orElse: () => modes.first,
     );
-    final name = '${m['name'] ?? ''}';
+    final label = explicitModeLabel(m);
     final yolo = isYoloMode(m.isEmpty ? {'id': current} : m);
     return ActionChip(
       key: const ValueKey('new-chat-mode'),
@@ -638,7 +743,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       ),
       tooltip: 'What the agent may do without asking',
       label: Text(
-        current.isEmpty ? 'Default permissions' : name,
+        label,
         style: yolo ? TextStyle(color: p.danger) : null,
       ),
       onPressed: () => unawaited(_pickMode()),

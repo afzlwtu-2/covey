@@ -177,3 +177,46 @@ func TestLANConnectionsCountAsActivity(t *testing.T) {
 		t.Fatalf("open connections = %d after close", n)
 	}
 }
+
+func TestActivityWakeHoldsByFeaturePath(t *testing.T) {
+	cases := []struct {
+		path string
+		want time.Duration
+	}{
+		{"/v1/device", 0},
+		{"/v1/files/list", fileManagerWakeHold},
+		{"/v1/files/stat", fileManagerWakeHold},
+		{"/v1/termux-files/roots", fileManagerWakeHold},
+		{"/v1/files/range", mediaStreamWakeHold},
+		{"/v1/ssh", terminalWakeHold},
+		{"/v1/terminal-files/list", terminalWakeHold},
+		{"/v1/chat", agentChatWakeHold},
+		{"/v1/chat/sessions/c1/events", agentChatWakeHold},
+	}
+	for _, tc := range cases {
+		if got := holdDurationForPath(tc.path); got != tc.want {
+			t.Errorf("holdDurationForPath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+
+	// Passive /v1/device does not set a feature wake hold.
+	a := newActivity()
+	a.noteActivity("/v1/device")
+	if a.busyNow() {
+		t.Fatal("passive /v1/device check should not hold busyNow true")
+	}
+
+	// Active media range request holds device awake for mediaStreamWakeHold (> defaultDozeIdle).
+	a.noteActivity("/v1/files/range")
+	if !a.busyNow() {
+		t.Fatal("expected busyNow true during media stream wake hold")
+	}
+	if until := a.busyUntil(defaultDozeIdle); time.Until(until) < mediaStreamWakeHold-2*time.Second {
+		t.Fatalf("busyUntil after /v1/files/range = %v, want >= ~%v", time.Until(until), mediaStreamWakeHold)
+	}
+	select {
+	case <-a.kick:
+	default:
+		t.Fatal("expected noteActivity with wake hold to kick relay loop")
+	}
+}

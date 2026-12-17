@@ -12,10 +12,17 @@ import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
     show
+        ChatProfileActions,
         OtherModelLimitsToggle,
+        ProfileGroupSectionHeader,
+        ProfileGroupStrip,
         ProfileLimitsWrap,
+        groupProfiles,
         hasOtherModelLimits,
-        quotaUsedUp;
+        normalizeProfileGroups,
+        quotaUsedUp,
+        resolveProfileGroup,
+        showMoveProfileGroupSheet;
 import 'folder_chat_tile.dart' show formatLastWorkedAgo;
 import 'hub_seats.dart';
 import 'provider_mark.dart';
@@ -81,6 +88,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
   /// The Hub's accounts as last read (from the app's memory until the first answer), what
   /// went wrong the last time, and the retry that follows a failure.
   List<Map> _hubRaw = const [];
+  List<String> _hubProfileGroups = const [];
+  String? _selectedProfileGroup;
   DateTime? _hubAt;
   String? _hubError;
   bool _hubBusy = false;
@@ -116,6 +125,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     if (old.hub?.id != widget.hub?.id) {
       _hubRetry?.cancel();
       _hubRaw = widget.hub == null ? const [] : HubSeatsCache.of(widget.hub!);
+      _hubProfileGroups = const [];
       _hubAt = _hubRaw.isEmpty ? null : HubSeatsCache.readAt;
       _hubError = null;
       _hubReadsHolder = false;
@@ -189,10 +199,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
         for (final a in (d['accounts'] as List?) ?? const [])
           if (a is Map) a,
       ];
+      final hubGroups = [
+        for (final g in (d['profile_groups'] as List?) ?? const [])
+          if ('$g'.trim().isNotEmpty) '$g'.trim(),
+      ];
       HubSeatsCache.put(hub, list);
       if (mounted && widget.hub?.id == hub.id) {
         setState(() {
           _hubRaw = list;
+          if (hubGroups.isNotEmpty) _hubProfileGroups = hubGroups;
           _hubReadsHolder = d['read_holder'] == true;
           _hubAt = DateTime.now();
           _hubError = null;
@@ -260,7 +275,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
             '${a['account'] ?? ''}'.isEmpty &&
             hubProviders.contains('${a['provider']}')))
           if (hubNumbers[a['seat_id']] case final Map match)
-            {...a, 'seat': match['seat'], 'seats': match['seats']}
+            {
+              ...a,
+              'seat': match['seat'],
+              'seats': match['seats'],
+              if ('${match['group'] ?? ''}'.trim().isNotEmpty)
+                'group': match['group'],
+            }
           else
             a,
       ...fromHub,
@@ -514,157 +535,203 @@ class _AccountsScreenState extends State<AccountsScreen> {
               error == null &&
               (widget.settingsOnly || widget.header.isEmpty)
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                if (!widget.settingsOnly) ...widget.header,
-                if (error != null)
-                  Padding(
-                    key: const ValueKey('agents-error'),
-                    padding: const EdgeInsets.all(16),
-                    child: Text(error!, style: TextStyle(color: p.danger)),
-                  ),
-                if (!widget.settingsOnly) ..._accountsBody(p, now),
-                if (widget.settingsOnly) ...[
-                  const AgentsSectionHeader(label: 'Questions from agents'),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: SegmentedButton<String>(
-                      key: const ValueKey('device-mode'),
-                      segments: const [
-                        ButtonSegment(
-                          value: 'attended',
-                          label: Text('Attended'),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final maxW = constraints.maxWidth;
+                final columns = maxW >= 1400
+                    ? 3
+                    : maxW >= 700
+                    ? 2
+                    : 1;
+                final contentMax = widget.settingsOnly
+                    ? 760.0
+                    : columns >= 3
+                    ? 1440.0
+                    : columns == 2
+                    ? 1080.0
+                    : double.infinity;
+                Widget frame(Widget child) => contentMax.isFinite
+                    ? Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: contentMax),
+                          child: child,
                         ),
-                        ButtonSegment(
-                          value: 'unattended',
-                          label: Text('Unattended'),
+                      )
+                    : child;
+                return ListView(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  children: [
+                    if (!widget.settingsOnly)
+                      for (final w in widget.header) frame(w),
+                    if (error != null)
+                      frame(
+                        Padding(
+                          key: const ValueKey('agents-error'),
+                          padding: EdgeInsets.all(columns > 1 ? 24 : 16),
+                          child: Text(error!, style: TextStyle(color: p.danger)),
                         ),
-                      ],
-                      selected: {'${d?['mode'] ?? 'unattended'}'},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (v) => unawaited(_setMode(v.first)),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                    child: Text(
-                      'Agents read it through Covey (the covey MCP\'s session_status, or `covey mode`). Attended: a question waits '
-                      '${(_settings['answer_after'] as num?)?.toInt() ?? 120} s for you, then gets the recommended '
-                      'answer. Unattended: answered at once. Permissions wait for you unless YOLO is on; in YOLO, '
-                      'the safety prompts an agent still raises are approved for you when unattended (after the same wait '
-                      'when attended), except removing /, the home folder or a top-level folder.',
-                      style: TextStyle(fontSize: 12, color: p.muted),
-                    ),
-                  ),
-                  const AgentsSectionHeader(label: 'Warm-ups on this device'),
-                  SwitchListTile(
-                    key: const ValueKey('warmups-all'),
-                    value: d?['warmups_enabled'] == true,
-                    onChanged: (v) =>
-                        unawaited(_save(_settings..['warmups'] = v)),
-                    title: const Text('Warm-up pings'),
-                    subtitle: const Text(
-                      'Starts a free 5-hour window with one tiny prompt so its reset clock runs, '
-                      'once per account. Off stops every ping from this device; each account '
-                      'has its own switch too.',
-                    ),
-                  ),
-                  const AgentsSectionHeader(label: 'Failover order'),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                    child: Text(
-                      failover.isEmpty
-                          ? 'Automatic: the same agent\'s other accounts first, then the other agents. '
-                                'Chats with failover on move here when a 5-hour or weekly limit is reached; '
-                                'the next agent gets "continue" in the same folder.'
-                          : 'Chats with failover on move through these in order.',
-                      style: TextStyle(fontSize: 12, color: p.muted),
-                    ),
-                  ),
-                  if (failover.isNotEmpty)
-                    ReorderableListView(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: true,
-                      onReorderItem: (from, to) {
-                        final list = [...failover];
-                        final item = list.removeAt(from);
-                        list.insert(to, item);
-                        unawaited(_save(_settings..['failover'] = list));
-                      },
-                      children: [
-                        for (final (i, t) in failover.indexed)
-                          ListTile(
-                            key: ValueKey(
-                              'failover-$i-${t['provider']}-${t['account']}',
-                            ),
-                            leading: ProviderMark(
-                              providerId: '${t['provider']}',
-                              size: 20,
-                            ),
-                            title: Text(
-                              '${t['provider']}${'${t['account'] ?? ''}'.isEmpty ? '' : ' · ${t['account']}'}',
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.close),
-                              onPressed: () => unawaited(
-                                _save(
-                                  _settings
-                                    ..['failover'] = [...failover..removeAt(i)],
-                                ),
+                      ),
+                    if (!widget.settingsOnly)
+                      for (final w in _accountsBody(p, now, columns: columns))
+                        frame(w),
+                    if (widget.settingsOnly) ...[
+                      for (final w in [
+                        const AgentsSectionHeader(
+                          label: 'Questions from agents',
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: SegmentedButton<String>(
+                            key: const ValueKey('device-mode'),
+                            segments: const [
+                              ButtonSegment(
+                                value: 'attended',
+                                label: Text('Attended'),
                               ),
-                            ),
+                              ButtonSegment(
+                                value: 'unattended',
+                                label: Text('Unattended'),
+                              ),
+                            ],
+                            selected: {'${d?['mode'] ?? 'unattended'}'},
+                            showSelectedIcon: false,
+                            onSelectionChanged: (v) =>
+                                unawaited(_setMode(v.first)),
                           ),
-                      ],
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final a in _accounts)
-                          if (!isTargetLentOut(a) &&
-                              !failover.any(
-                                (t) =>
-                                    t['provider'] == a['provider'] &&
-                                    '${t['account'] ?? ''}' ==
-                                        '${a['account']}',
-                              ))
-                            ActionChip(
-                              avatar: const Icon(Icons.add, size: 16),
-                              label: Text(_seatName(a)),
-                              onPressed: () => unawaited(
-                                _save(
-                                  _settings
-                                    ..['failover'] = [
-                                      ...failover,
-                                      {
-                                        'provider': a['provider'],
-                                        'account': a['account'],
-                                      },
-                                    ],
-                                ),
-                              ),
-                            ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                          child: Text(
+                            'Agents read it through Covey (the covey MCP\'s session_status, or `covey mode`). Attended: a question waits '
+                            '${(_settings['answer_after'] as num?)?.toInt() ?? 120} s for you, then gets the recommended '
+                            'answer. Unattended: answered at once. Permissions wait for you unless YOLO is on; in YOLO, '
+                            'the safety prompts an agent still raises are approved for you when unattended (after the same wait '
+                            'when attended), except removing /, the home folder or a top-level folder.',
+                            style: TextStyle(fontSize: 12, color: p.muted),
+                          ),
+                        ),
+                        const AgentsSectionHeader(
+                          label: 'Warm-ups on this device',
+                        ),
+                        SwitchListTile(
+                          key: const ValueKey('warmups-all'),
+                          value: d?['warmups_enabled'] == true,
+                          onChanged: (v) =>
+                              unawaited(_save(_settings..['warmups'] = v)),
+                          title: const Text('Warm-up pings'),
+                          subtitle: const Text(
+                            'Starts a free 5-hour window with one tiny prompt so its reset clock runs, '
+                            'once per account. Off stops every ping from this device; each account '
+                            'has its own switch too.',
+                          ),
+                        ),
+                        const AgentsSectionHeader(label: 'Failover order'),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                          child: Text(
+                            failover.isEmpty
+                                ? 'Automatic: the same agent\'s other accounts first, then the other agents. '
+                                      'Chats with failover on move here when a 5-hour or weekly limit is reached; '
+                                      'the next agent gets "continue" in the same folder.'
+                                : 'Chats with failover on move through these in order.',
+                            style: TextStyle(fontSize: 12, color: p.muted),
+                          ),
+                        ),
                         if (failover.isNotEmpty)
-                          ActionChip(
-                            avatar: const Icon(Icons.restart_alt, size: 16),
-                            label: const Text('Automatic order'),
-                            onPressed: () =>
-                                unawaited(_save(_settings..remove('failover'))),
+                          ReorderableListView(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            buildDefaultDragHandles: true,
+                            onReorderItem: (from, to) {
+                              final list = [...failover];
+                              final item = list.removeAt(from);
+                              list.insert(to, item);
+                              unawaited(
+                                _save(_settings..['failover'] = list),
+                              );
+                            },
+                            children: [
+                              for (final (i, t) in failover.indexed)
+                                ListTile(
+                                  key: ValueKey(
+                                    'failover-$i-${t['provider']}-${t['account']}',
+                                  ),
+                                  leading: ProviderMark(
+                                    providerId: '${t['provider']}',
+                                    size: 20,
+                                  ),
+                                  title: Text(
+                                    '${t['provider']}${'${t['account'] ?? ''}'.isEmpty ? '' : ' · ${t['account']}'}',
+                                  ),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => unawaited(
+                                      _save(
+                                        _settings
+                                          ..['failover'] = [
+                                            ...failover..removeAt(i),
+                                          ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
-                  ),
-                  const AgentsSectionHeader(label: 'Sign-ins'),
-                  ..._signins(p),
-                  const AgentsSectionHeader(label: 'Protocol checks'),
-                  ..._checks(p, now),
-                  ..._operatorGrants(p),
-                ],
-              ],
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final a in _accounts)
+                                if (!isTargetLentOut(a) &&
+                                    !failover.any(
+                                      (t) =>
+                                          t['provider'] == a['provider'] &&
+                                          '${t['account'] ?? ''}' ==
+                                              '${a['account']}',
+                                    ))
+                                  ActionChip(
+                                    avatar: const Icon(Icons.add, size: 16),
+                                    label: Text(_seatName(a)),
+                                    onPressed: () => unawaited(
+                                      _save(
+                                        _settings
+                                          ..['failover'] = [
+                                            ...failover,
+                                            {
+                                              'provider': a['provider'],
+                                              'account': a['account'],
+                                            },
+                                          ],
+                                      ),
+                                    ),
+                                  ),
+                              if (failover.isNotEmpty)
+                                ActionChip(
+                                  avatar: const Icon(
+                                    Icons.restart_alt,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Automatic order'),
+                                  onPressed: () => unawaited(
+                                    _save(_settings..remove('failover')),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const AgentsSectionHeader(label: 'Sign-ins'),
+                        ..._signins(p),
+                        const AgentsSectionHeader(label: 'Protocol checks'),
+                        ..._checks(p, now),
+                        ..._operatorGrants(p),
+                      ])
+                        frame(w),
+                    ],
+                  ],
+                );
+              },
             ),
     );
   }
@@ -1325,6 +1392,131 @@ class _AccountsScreenState extends State<AccountsScreen> {
       a['hub_seat'] != true &&
       const ['', 'borrowed'].contains('${a['hold_state'] ?? ''}');
 
+  List<String> get _profileGroups {
+    final local = [
+      for (final g in (data?['profile_groups'] as List?) ?? const [])
+        if ('$g'.trim().isNotEmpty) '$g'.trim(),
+    ];
+    return normalizeProfileGroups(
+      [..._hubProfileGroups, ...local],
+      _accounts,
+    );
+  }
+
+  String _profileGroupOf(List<Map> seats) {
+    final groups = _profileGroups;
+    for (final a in seats) {
+      final explicit = '${a['group'] ?? ''}'.trim();
+      if (explicit.isNotEmpty &&
+          explicit.toLowerCase() != 'borrowed profiles') {
+        return resolveProfileGroup(
+          a,
+          quota: a['quota'] as Map?,
+          groups: groups,
+        );
+      }
+    }
+    final best =
+        _latestLimits(seats) ?? seats.firstWhere(_here, orElse: () => seats.first);
+    return resolveProfileGroup(
+      best,
+      quota: best['quota'] as Map?,
+      groups: groups,
+    );
+  }
+
+  Future<String?> _addProfileGroup() async {
+    final res = await ChatProfileActions.addGroup(
+      context,
+      client: widget.client,
+      host: widget.host,
+      currentGroups: _profileGroups,
+    );
+    if (res == null || !mounted) return null;
+    if (widget.hub != null) {
+      unawaited(
+        widget.client
+            .setHubProfile(widget.hub!.id, groups: res.groups)
+            .catchError((_) {}),
+      );
+    }
+    setState(() {
+      if (data != null) {
+        data = {...data!, 'profile_groups': res.groups};
+      }
+      _hubProfileGroups = res.groups;
+      _selectedProfileGroup = res.name;
+    });
+    return res.name;
+  }
+
+  Future<void> _moveProfileGroup(List<Map> seats, String group) async {
+    final best = seats.first;
+    final provider = '${best['provider']}';
+    final label = _label(best);
+    try {
+      if (widget.hub != null) {
+        await widget.client.setHubProfile(
+          widget.hub!.id,
+          provider: provider,
+          account: label,
+          group: group,
+        );
+      }
+      for (final a in seats) {
+        if (a['hub_seat'] != true) {
+          await widget.client.setAccountGroup(
+            widget.host,
+            provider,
+            '${a['account'] ?? ''}',
+            group,
+          );
+        }
+      }
+      if (!mounted) return;
+      final nextGroups = normalizeProfileGroups([..._profileGroups, group]);
+      setState(() {
+        _hubProfileGroups = nextGroups;
+        _hubRaw = [
+          for (final a in _hubRaw)
+            if ('${a['provider']}' == provider &&
+                _label(a).toLowerCase() == label.toLowerCase())
+              {...a, 'group': group}
+            else
+              a,
+        ];
+        if (data != null) {
+          final accts = [
+            for (final a in (data!['accounts'] as List?) ?? const [])
+              if (a is Map &&
+                  '${a['provider']}' == provider &&
+                  _label(a).toLowerCase() == label.toLowerCase())
+                {...a, 'group': group}
+              else
+                a,
+          ];
+          data = {...data!, 'accounts': accts, 'profile_groups': nextGroups};
+        }
+      });
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
+
+  Future<void> _pickProfileGroupFor(List<Map> seats, String title) async {
+    final chosen = await showMoveProfileGroupSheet(
+      context,
+      profileName: title,
+      currentGroup: _profileGroupOf(seats),
+      groups: _profileGroups,
+      onAddGroup: _addProfileGroup,
+    );
+    if (chosen != null && mounted) {
+      await _moveProfileGroup(seats, chosen);
+    }
+  }
+
   /// The sign-ins grouped by account (seats of one account share its limits).
   List<List<Map>> get _groups {
     final groups = <String, List<Map>>{};
@@ -1349,6 +1541,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final q = _query.trim().toLowerCase();
     bool matches(List<Map> g) =>
         q.isEmpty ||
+        _profileGroupOf(g).toLowerCase().contains(q) ||
         g.any(
           (a) => [
             agentDisplayName('${a['provider']}'),
@@ -1377,98 +1570,190 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ];
   }
 
-  List<Widget> _accountsBody(AgentsPalette p, DateTime now) {
+  List<Widget> _accountsBody(
+    AgentsPalette p,
+    DateTime now, {
+    int columns = 1,
+  }) {
     final groups = _groups;
-    return [
-      // Refresh and ⋮ sit on the section line so the four filters keep the full width.
-      if (widget.embedded)
-        AgentsSectionHeader(
-          label: 'Accounts and seats',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // One switch for every card: it shows or hides all "other models" windows.
-              if (hasOtherModelLimits(_accounts.map((a) => a['quota'] as Map?)))
-                const OtherModelLimitsToggle(),
-              IconButton(
-                key: const ValueKey('agents-refresh'),
-                tooltip: 'Read the limits again',
-                icon: loading
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh),
-                onPressed: loading
-                    ? null
-                    : () => unawaited(_load(refresh: true)),
-              ),
-              _overflow(),
-            ],
-          ),
-        ),
-      if (_accounts.length > 1)
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, widget.embedded ? 0 : 8, 16, 6),
-          child: AgentsSearchField(
-            key: const ValueKey('agents-search'),
-            hint: 'Search agents and seats',
-            onChanged: (v) => setState(() => _query = v),
-          ),
-        ),
-      if (_accounts.isNotEmpty)
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.fromLTRB(16, widget.embedded ? 0 : 8, 8, 4),
-                child: Row(
-                  children: [
-                    for (final (id, label) in [
-                      ('all', 'All'),
-                      ('here', 'Here'),
-                      ('other', 'Other devices'),
-                      if (widget.hub != null) ('hub', 'On the Hub'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          key: ValueKey('agents-filter-$id'),
-                          label: Text(label),
-                          selected: _filter == id,
-                          showCheckmark: false,
-                          onSelected: (_) => setState(() => _filter = id),
-                        ),
-                      ),
-                  ],
-                ),
+    final profileGroups = _profileGroups;
+    final bucketed = groupProfiles<List<Map>>(
+      items: groups,
+      groupOf: _profileGroupOf,
+      groups: profileGroups,
+      selectedGroup: _selectedProfileGroup,
+    );
+    final wide = columns > 1;
+    final hPad = wide ? 24.0 : 16.0;
+    final locationChips = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: wide
+          ? EdgeInsets.zero
+          : EdgeInsets.fromLTRB(hPad, widget.embedded ? 0 : 8, 8, 4),
+      child: Row(
+        children: [
+          for (final (id, label) in [
+            ('all', 'All'),
+            ('here', 'Here'),
+            ('other', 'Other devices'),
+            if (widget.hub != null) ('hub', 'On the Hub'),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                key: ValueKey('agents-filter-$id'),
+                label: Text(label),
+                selected: _filter == id,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _filter = id),
               ),
             ),
-          ],
+        ],
+      ),
+    );
+    return [
+      // Refresh and ⋮ sit on the section line so the filters keep full width.
+      if (widget.embedded)
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: wide ? 8 : 0),
+          child: AgentsSectionHeader(
+            label: 'Accounts and seats',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // One switch for every card: it shows or hides all "other models" windows.
+                if (hasOtherModelLimits(
+                  _accounts.map((a) => a['quota'] as Map?),
+                ))
+                  const OtherModelLimitsToggle(),
+                IconButton(
+                  key: const ValueKey('agents-refresh'),
+                  tooltip: 'Read the limits again',
+                  icon: loading
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh),
+                  onPressed: loading
+                      ? null
+                      : () => unawaited(_load(refresh: true)),
+                ),
+                _overflow(),
+              ],
+            ),
+          ),
         ),
-      if (widget.hub != null) _hubNote(p, now),
+      if (wide && _accounts.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, widget.embedded ? 0 : 8, hPad, 6),
+          child: Row(
+            children: [
+              if (_accounts.length > 1) ...[
+                SizedBox(
+                  width: 280,
+                  child: AgentsSearchField(
+                    key: const ValueKey('agents-search'),
+                    hint: 'Search agents and seats',
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(child: locationChips),
+            ],
+          ),
+        )
+      else ...[
+        if (_accounts.length > 1)
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, widget.embedded ? 0 : 8, hPad, 6),
+            child: AgentsSearchField(
+              key: const ValueKey('agents-search'),
+              hint: 'Search agents and seats',
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          ),
+        if (_accounts.isNotEmpty)
+          Row(children: [Expanded(child: locationChips)]),
+      ],
+      if (_accounts.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: ProfileGroupStrip(
+            groups: profileGroups,
+            selected: _selectedProfileGroup,
+            onSelect: (g) => setState(() => _selectedProfileGroup = g),
+            onAddGroup: () => unawaited(_addProfileGroup()),
+            horizontalPadding: hPad,
+            keyPrefix: 'agents-profile',
+          ),
+        ),
+      if (widget.hub != null) _hubNote(p, now, horizontalPadding: hPad),
       if (data == null && error == null)
         const Padding(
           padding: EdgeInsets.all(24),
           child: Center(child: _LateSpinner()),
         ),
-      for (final g in groups) _accountGroup(p, g, now),
-      if (_accounts.isNotEmpty && groups.isEmpty)
+      for (final bucket in bucketed) ...[
+        ProfileGroupSectionHeader(
+          group: bucket.group,
+          count: bucket.items.length,
+          padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 6),
+        ),
+        if (columns == 1)
+          for (final g in bucket.items)
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
+              child: _accountGroup(p, g, now),
+            )
+        else
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: hPad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < bucket.items.length; i += columns)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var c = 0; c < columns; c++) ...[
+                          if (c > 0) const SizedBox(width: 12),
+                          Expanded(
+                            child: i + c < bucket.items.length
+                                ? _accountGroup(p, bucket.items[i + c], now)
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+      if (_accounts.isNotEmpty && bucketed.isEmpty)
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(switch (_filter) {
-            _ when _query.trim().isNotEmpty =>
-              'No agent matches "${_query.trim()}".',
-            'other' => 'No seat is on another device.',
-            'hub' => 'No seat is waiting on the Hub.',
-            _ =>
-              'No seat is on ${widget.host == null ? 'this device' : widget.hostName}.',
-          }, style: TextStyle(color: p.muted)),
+          padding: EdgeInsets.all(hPad),
+          child: Text(
+            _selectedProfileGroup != null && groups.isNotEmpty
+                ? 'No accounts in $_selectedProfileGroup.'
+                : switch (_filter) {
+                    _ when _query.trim().isNotEmpty =>
+                      'No agent matches "${_query.trim()}".',
+                    'other' => 'No seat is on another device.',
+                    'hub' => 'No seat is waiting on the Hub.',
+                    _ =>
+                      'No seat is on ${widget.host == null ? 'this device' : widget.hostName}.',
+                  },
+            style: TextStyle(color: p.muted),
+          ),
         ),
       if (data != null && _accounts.isEmpty)
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(hPad),
           child: Text(
             'No agent with usage limits is installed on '
             '${widget.host == null ? 'this device' : widget.hostName}.',
@@ -1480,7 +1765,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   /// One calm line on the Hub: it did not answer (the seats shown are as last read, the screen
   /// asks again by itself), or it holds nothing yet.
-  Widget _hubNote(AgentsPalette p, DateTime now) {
+  Widget _hubNote(
+    AgentsPalette p,
+    DateTime now, {
+    double horizontalPadding = 16,
+  }) {
     final hub = widget.hub!;
     final raw = _hubRaw;
     final String? text;
@@ -1498,7 +1787,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     if (text == null) return const SizedBox.shrink();
     return Padding(
       key: const ValueKey('hub-note'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1599,85 +1888,97 @@ class _AccountsScreenState extends State<AccountsScreen> {
         .firstWhere((e) => e.isNotEmpty, orElse: () => '');
     final title =
         '${agentDisplayName(provider)}${label == 'Default' && seats.length == 1 ? '' : ' · $label'}';
-    return Padding(
+    final canAddSeat =
+        kSigninAgentIds.contains(provider) &&
+        !seats.every(
+          (a) =>
+              a['seatless'] == true ||
+              (a['signed_out'] == true && '${a['account'] ?? ''}'.isEmpty),
+        );
+    return KeyedSubtree(
       key: ValueKey('account-$provider-${label.toLowerCase()}'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: _dimIf(
         usedUp,
-        AgentsCard(
-          padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    ProviderMark(providerId: provider, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: p.foreground,
+        GestureDetector(
+          onLongPress: () => unawaited(_pickProfileGroupFor(seats, title)),
+          onSecondaryTapUp: (_) =>
+              unawaited(_pickProfileGroupFor(seats, title)),
+          child: AgentsCard(
+            padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      ProviderMark(providerId: provider, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: p.foreground,
+                          ),
                         ),
                       ),
-                    ),
-                    if ('${q['plan'] ?? ''}'.isNotEmpty)
-                      AgentsPill(label: '${q['plan']}', color: p.muted),
-                    if (refreshSeat != null)
-                      IconButton(
-                        key: ValueKey('refresh-limits-$refreshKey'),
-                        tooltip: 'Refresh limits',
-                        visualDensity: VisualDensity.compact,
-                        icon: _limitsSpinner.contains(refreshKey)
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                      if ('${q['plan'] ?? ''}'.isNotEmpty)
+                        AgentsPill(label: '${q['plan']}', color: p.muted),
+                      if (refreshSeat != null)
+                        IconButton(
+                          key: ValueKey('refresh-limits-$refreshKey'),
+                          tooltip: 'Refresh limits',
+                          visualDensity: VisualDensity.compact,
+                          icon: _limitsSpinner.contains(refreshKey)
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh, size: 20),
+                          onPressed: _refreshingLimits.contains(refreshKey)
+                              ? null
+                              : () => unawaited(
+                                  _refreshProfileLimits(
+                                    refreshKey,
+                                    refreshSeat,
+                                  ),
                                 ),
-                              )
-                            : const Icon(Icons.refresh, size: 20),
-                        onPressed: _refreshingLimits.contains(refreshKey)
-                            ? null
-                            : () => unawaited(
-                                _refreshProfileLimits(refreshKey, refreshSeat),
-                              ),
-                      ),
-                    // No quota left: a ping would only fail until the limit resets.
-                    if (canWarm && !usedUp)
-                      IconButton(
-                        key: ValueKey('warm-now-$k'),
-                        tooltip: 'Start the 5-hour window now',
-                        visualDensity: VisualDensity.compact,
-                        icon: warming.contains(warmKey)
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                        ),
+                      // No quota left: a ping would only fail until the limit resets.
+                      if (canWarm && !usedUp)
+                        IconButton(
+                          key: ValueKey('warm-now-$k'),
+                          tooltip: 'Start the 5-hour window now',
+                          visualDensity: VisualDensity.compact,
+                          icon: warming.contains(warmKey)
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.local_fire_department_outlined,
+                                  size: 20,
                                 ),
-                              )
-                            : const Icon(
-                                Icons.local_fire_department_outlined,
-                                size: 20,
-                              ),
-                        onPressed: warming.contains(warmKey)
-                            ? null
-                            : () => unawaited(
-                                _warmup(
-                                  warmSeat,
-                                  viaHub: isHubWarmProfile,
-                                  profileAccount: label,
+                          onPressed: warming.contains(warmKey)
+                              ? null
+                              : () => unawaited(
+                                  _warmup(
+                                    warmSeat,
+                                    viaHub: isHubWarmProfile,
+                                    profileAccount: label,
+                                  ),
                                 ),
-                              ),
-                      ),
-                    if (canWarm || provider != 'qwen')
+                        ),
                       IconButton(
                         key: ValueKey('account-options-$k'),
-                        tooltip: 'Warm-up and alerts',
+                        tooltip: 'Profile options',
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.tune, size: 20),
                         onPressed: () => unawaited(
@@ -1697,121 +1998,119 @@ class _AccountsScreenState extends State<AccountsScreen> {
                           ),
                         ),
                       ),
+                    ],
+                  ),
+                  if (limits.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    ProfileLimitsWrap(
+                      quota: q.cast<String, dynamic>(),
+                      now: now,
+                    ),
                   ],
-                ),
-                if (limits.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  ProfileLimitsWrap(quota: q.cast<String, dynamic>(), now: now),
-                ],
-                if (best['hub_seat'] == true || q['reported_by_name'] != null)
-                  Builder(
-                    builder: (_) {
-                      final readLine = quotaReadLine(
-                        best['quota'] as Map?,
-                        now,
-                        always: true,
-                      );
-                      final accessExp =
-                          (best['access_expires_at'] as num?)?.toInt() ?? 0;
-                      final refreshExp =
-                          (best['refresh_expires_at'] as num?)?.toInt() ?? 0;
-                      final tokenExp = !seats.any(_here)
-                          ? (accessExp > 0
-                                ? 'token expires ${_expiry(accessExp)}'
-                                : refreshExp > 0
-                                ? 'refresh expires ${_expiry(refreshExp)}'
-                                : null)
-                          : null;
-                      final line = [
-                        ?readLine,
-                        ?tokenExp,
-                      ].join(' · ');
-                      return line.isEmpty
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                key: ValueKey('hub-read-$k'),
-                                line,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: q['stale'] == true
-                                      ? p.warning
-                                      : p.muted,
+                  if (best['hub_seat'] == true || q['reported_by_name'] != null)
+                    Builder(
+                      builder: (_) {
+                        final readLine = quotaReadLine(
+                          best['quota'] as Map?,
+                          now,
+                          always: true,
+                        );
+                        final accessExp =
+                            (best['access_expires_at'] as num?)?.toInt() ?? 0;
+                        final refreshExp =
+                            (best['refresh_expires_at'] as num?)?.toInt() ?? 0;
+                        final tokenExp = !seats.any(_here)
+                            ? (accessExp > 0
+                                  ? 'token expires ${_expiry(accessExp)}'
+                                  : refreshExp > 0
+                                  ? 'refresh expires ${_expiry(refreshExp)}'
+                                  : null)
+                            : null;
+                        final line = [?readLine, ?tokenExp].join(' · ');
+                        return line.isEmpty
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  key: ValueKey('hub-read-$k'),
+                                  line,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: q['stale'] == true
+                                        ? p.warning
+                                        : p.muted,
+                                  ),
                                 ),
-                              ),
-                            );
-                    },
-                  ),
-                if (q['signin'] == true)
-                  SigninNeeded(
-                    key: ValueKey('account-signin-$k'),
-                    detail: '${q['error']}',
-                    onSignIn: () => unawaited(
-                      _agyLogin(
-                        provider: provider,
-                        again:
-                            widget.hub != null &&
-                                '${best['account'] ?? ''}'.isEmpty
-                            ? null
-                            : '${best['account'] ?? ''}',
-                      ),
+                              );
+                      },
                     ),
-                  )
-                else if ('${q['error'] ?? ''}'.isNotEmpty && _here(best))
-                  Text(
-                    '${q['error']}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: p.warning),
-                  ),
-                if (warmError.isNotEmpty)
-                  Text(
-                    'Warm-up failed: $warmError',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: p.warning),
-                  ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final a in seats)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: _seatChip(p, a),
-                              ),
-                          ],
+                  if (q['signin'] == true)
+                    SigninNeeded(
+                      key: ValueKey('account-signin-$k'),
+                      detail: '${q['error']}',
+                      onSignIn: () => unawaited(
+                        _agyLogin(
+                          provider: provider,
+                          again:
+                              widget.hub != null &&
+                                  '${best['account'] ?? ''}'.isEmpty
+                              ? null
+                              : '${best['account'] ?? ''}',
                         ),
                       ),
+                    )
+                  else if ('${q['error'] ?? ''}'.isNotEmpty && _here(best))
+                    Text(
+                      '${q['error']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.warning),
                     ),
-                    if (kSigninAgentIds.contains(provider) &&
-                        seats.any(
-                          (a) =>
-                              a['covey'] == true ||
-                              a['assigned'] == true ||
-                              '${a['account']}'.isEmpty,
-                        ))
-                      ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        key: ValueKey(
-                          'add-seat-$provider-${label.toLowerCase()}',
+                  if (warmError.isNotEmpty)
+                    Text(
+                      'Warm-up failed: $warmError',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: p.warning),
+                    ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final a in seats)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: _seatChip(p, a),
+                                ),
+                            ],
+                          ),
                         ),
-                        avatar: const Icon(Icons.add, size: 16),
-                        label: const Text('Seat'),
-                        tooltip: 'Sign in to this account again: another seat with the same limits',
-                        onPressed: () => unawaited(_addSeat(best)),
                       ),
-                  ],
-                ),
-              ],
+                      if (canAddSeat)
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                          ),
+                          key: ValueKey(
+                            'add-seat-$provider-${label.toLowerCase()}',
+                          ),
+                          avatar: const Icon(Icons.add, size: 16),
+                          label: const Text('Seat'),
+                          tooltip:
+                              'Sign in to this account again: another seat with the same limits',
+                          onPressed: () => unawaited(_addSeat(best)),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2100,13 +2399,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Future<void> _addSeat(Map a) async {
     final provider = '${a['provider']}';
+    final label = _label(a);
     final added = await showSigninDialog(
       context,
       client: widget.client,
       host: widget.host,
       provider: provider,
-      seatOf: '${a['account']}',
-      seatLabel: _label(a),
+      seatOf: label == 'Default' ? '${a['account'] ?? ''}' : label,
+      seatLabel: label,
     );
     if (added == null || !mounted) return;
     await _load(refresh: true);
@@ -2184,6 +2484,28 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+              ),
+              ListTile(
+                key: ValueKey('profile-group-$k'),
+                leading: const Icon(Icons.workspaces_outlined),
+                title: const Text('Profile group'),
+                subtitle: Text(_profileGroupOf([for (final a in seats) fresh(a)])),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final chosen = await showMoveProfileGroupSheet(
+                    context,
+                    profileName: title,
+                    currentGroup: _profileGroupOf([
+                      for (final a in seats) fresh(a),
+                    ]),
+                    groups: _profileGroups,
+                    onAddGroup: _addProfileGroup,
+                  );
+                  if (chosen != null && mounted) {
+                    await _moveProfileGroup(seats, chosen);
+                    setSheet(() {});
+                  }
+                },
               ),
               if (canWarm)
                 SwitchListTile(

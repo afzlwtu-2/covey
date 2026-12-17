@@ -172,6 +172,15 @@ func dialAgentSSHStream(
 		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
 }
 
+// rawPeerDial opens a raw (pre-TLS) peer stream through netgw.Dial after verifying pairing.
+// Used by gateway-backed HTTP clients (client.NewGateway) where http.Transport handles mTLS.
+func rawPeerDial(ctx context.Context, _ *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
+	if peer, err := s.Peer(c.DeviceID); err != nil || peer.Status != "paired" {
+		return nil, storage.ErrDenied
+	}
+	return netgw.Dial(ctx, s, c, p.Dial)
+}
+
 // dialAgentStream opens a stream through the peer gateway and records the route it used.
 func dialAgentStream(
 	ctx context.Context,
@@ -188,8 +197,29 @@ func dialAgentStream(
 			preferredTransport = saved.PreferredTransport
 		}
 	}
-	conn, use, err := dialPeerRoute(ctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
-		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
+	dialOnce := func(dctx context.Context) (net.Conn, linkUse, error) {
+		return dialPeerRoute(dctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+			tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
+	}
+	var (
+		conn net.Conn
+		use  linkUse
+		err  error
+	)
+	if preferredTransport == "" && !netgw.IsNoPushWake(ctx) {
+		var wonUse linkUse
+		conn, _, err = netgw.DefaultSwitcher.RecoverPeer(ctx, peerID, func(rctx context.Context) (net.Conn, string, error) {
+			c, u, derr := dialOnce(rctx)
+			if derr != nil {
+				return nil, "", derr
+			}
+			wonUse = u
+			return c, u.cand.Transport, nil
+		})
+		use = wonUse
+	} else {
+		conn, use, err = dialOnce(ctx)
+	}
 	if err != nil {
 		return nil, "", err
 	}

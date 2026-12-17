@@ -937,14 +937,16 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(find.byType(NewChatSheet), findsOneWidget);
-      // No agent is selected by default; pick one before starting.
+      // Active profile starts selected automatically with an explicit model (no "Default").
       expect(
-        find.byKey(const ValueKey('new-chat-agent-claude-badge')),
-        findsNothing,
+        find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
+        findsOneWidget,
       );
+      expect(find.textContaining('Default'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
       await tester.pumpAndSettle();
-      await _chooseModel(tester, 'claude', 'Sonnet');
       await tester.enterText(
         find.byKey(const ValueKey('new-chat-prompt')),
         'Hello',
@@ -1189,11 +1191,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
     expect(find.text('Not installed: Gemini CLI'), findsOneWidget);
-    // No agent starts selected by default; pick Codex.
+    // Active profile (codex-gem) starts selected; switch to Codex.
     expect(
-      find.byKey(const ValueKey('new-chat-agent-claude-badge')),
-      findsNothing,
+      find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
+      findsOneWidget,
     );
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
     await _chooseModel(tester, 'codex', 'GPT-6');
@@ -1236,11 +1240,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
     await tester.pumpAndSettle();
     final chip = find.byKey(const ValueKey('new-chat-model-claude'));
+    // Known models auto-select an explicit model + high effort (never "Default" or "Choose model").
     expect(
-      find.descendant(of: chip, matching: find.text('Choose model')),
+      find.descendant(of: chip, matching: find.text('Sonnet · high')),
       findsOneWidget,
     );
     // New chats start in YOLO.
@@ -1254,12 +1261,6 @@ void main() {
     await tester.tap(chip);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('model-default')), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const ValueKey('model-use')))
-          .onPressed,
-      isNull,
-    );
     await tester.tap(find.text('Sonnet'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('effort-high')));
@@ -1310,8 +1311,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
-    await tester.pumpAndSettle();
+    // Last used profile (claude) and its model/effort are auto-selected.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-claude-badge')),
+      findsOneWidget,
+    );
     final chip = find.byKey(const ValueKey('new-chat-model-claude'));
     expect(
       find.descendant(of: chip, matching: find.text('Sonnet · high')),
@@ -1337,13 +1341,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
     final codex = find.byKey(const ValueKey('new-chat-model-codex-gem'));
     expect(
-      find.descendant(of: codex, matching: find.text('2 · Choose model')),
+      find.descendant(of: codex, matching: find.text('2 · GPT-6 · high')),
       findsOneWidget,
     );
     await tester.tap(codex);
@@ -1358,14 +1364,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('model-use')));
     await tester.pumpAndSettle();
     expect(find.text('2 · gpt-6-mini'), findsOneWidget);
-    // A selected fallback or later sign-in needs its model too.
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const ValueKey('new-chat-start')))
-          .onPressed,
-      isNull,
-    );
-    await _chooseModel(tester, 'claude', 'Sonnet');
     await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
@@ -2129,13 +2127,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    // No agent starts picked; pick Claude then Codex's gem to make a two-agent line.
+    // Switch from auto-selected codex-gem to Claude first, then Codex's gem for a two-agent line.
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
-    await _chooseModel(tester, 'claude', 'Sonnet');
-    await _chooseModel(tester, 'codex-gem', 'GPT-6');
     await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('YOLO').last);
@@ -2462,11 +2460,11 @@ void main() {
       tester.widget<NewChatSheet>(find.byType(NewChatSheet)).quick,
       isTrue,
     );
-    final agent = find.byKey(const ValueKey('new-chat-agent-codex-gem'));
-    await tester.ensureVisible(agent);
-    await tester.tap(agent);
-    await tester.pumpAndSettle();
-    await _chooseModel(tester, 'codex-gem', 'GPT-6');
+    // Active profile codex-gem is auto-selected with explicit model GPT-6 · high.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
+      findsOneWidget,
+    );
     final start = find.byKey(const ValueKey('new-chat-start'));
     await tester.ensureVisible(start);
     await tester.tap(start);
@@ -2557,7 +2555,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
     Finder tile(String k) => find.byKey(ValueKey('new-chat-agent-$k'));
-    // No agent starts picked by default; tap adds agents in line.
+    // Active profile codex-gem starts picked; clear it and add agents in a custom line.
+    await tester.tap(tile('codex-gem'));
+    await tester.pump();
     expect(
       find.byKey(const ValueKey('new-chat-agent-claude-badge')),
       findsNothing,
@@ -3912,6 +3912,11 @@ void _agentsDevicesMain() {
       await tester.ensureVisible(hubSeat);
       await tester.pumpAndSettle();
       expect(client.calls, contains('GET dubai/accounts'));
+      // Deselect auto-selected local codex-gem so only the Hub seat is borrowed & used.
+      await tester.tap(
+        find.byKey(const ValueKey('new-chat-agent-codex-gem')),
+      );
+      await tester.pump();
       await tester.tap(hubSeat);
       await tester.pumpAndSettle();
       await _chooseModel(tester, 'codex-hub:spare', 'GPT-6');
@@ -3971,6 +3976,10 @@ void _agentsDevicesMain() {
         find.byKey(const ValueKey('new-chat-agent-codex-hub:work')),
         findsNothing,
       );
+      await tester.tap(
+        find.byKey(const ValueKey('new-chat-agent-codex-gem')),
+      );
+      await tester.pump();
       final held = find.byKey(
         const ValueKey('new-chat-agent-codex-borrower-work'),
       );
@@ -4259,6 +4268,95 @@ void _composerBreathingMain() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'agents tab: shows profile groups, uses multi-column desktop grid, and enables + Seat on Claude',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final client = _DevicesClient()
+        ..localExtra = [
+          {
+            'provider': 'claude',
+            'account': 'ch',
+            'name': 'Claude Code · ch',
+            'covey': false,
+            'group': 'Paid Profiles',
+            'seat_account': 'ch',
+            'seat': 1,
+            'seats': 1,
+          },
+          {
+            'provider': 'agy',
+            'account': 'free-acct',
+            'name': 'Antigravity · free-acct',
+            'covey': true,
+            'group': 'Free Profiles',
+            'seat_account': 'free-acct',
+            'seat': 1,
+            'seats': 1,
+          },
+        ];
+      await tester.pumpWidget(_agentsApp(client));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Wide desktop layout puts Agent Hub and Seat Hub side-by-side (same top Y) and avoids
+      // full-width stretched account tiles.
+      final agentHubTop = tester
+          .getTopLeft(find.byKey(const ValueKey('agents-hub')))
+          .dy;
+      final seatHubCard = find.byKey(const ValueKey('hub-card'));
+      expect(seatHubCard, findsOneWidget);
+      expect(
+        (tester.getTopLeft(seatHubCard).dy - agentHubTop).abs(),
+        lessThan(24),
+      );
+
+      final claudeCard = find.byKey(const ValueKey('account-claude-ch'));
+      expect(claudeCard, findsOneWidget);
+      expect(tester.getSize(claudeCard).width, lessThan(600));
+
+      // + Seat is shown for Claude external logins too and sends canonical seat_of.
+      final claudeAdd = find.byKey(const ValueKey('add-seat-claude-ch'));
+      expect(claudeAdd, findsOneWidget);
+
+      // Profile group filter chips appear on the Agents tab and filter accounts cleanly.
+      expect(
+        find.byKey(const ValueKey('agents-profile-group-all')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-profile-group-Paid Profiles')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-profile-group-Free Profiles')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-profile-group-add')),
+        findsOneWidget,
+      );
+
+      // Filter to Free Profiles hides Paid Profiles (claude-ch) and shows agy-free-acct.
+      await tester.tap(
+        find.byKey(const ValueKey('agents-profile-group-Free Profiles')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('account-agy-free-acct')), findsOneWidget);
+      expect(find.byKey(const ValueKey('account-claude-ch')), findsNothing);
+
+      // Back to All shows both again without overflow.
+      await tester.tap(find.byKey(const ValueKey('agents-profile-group-all')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('account-claude-ch')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

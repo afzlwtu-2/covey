@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:covey/features/chat/agent_tiles.dart'
     show knownModelsForTarget, mergeKnownModels;
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_controls.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_new.dart';
 import 'package:covey/features/chat/folder_chat_tile.dart';
@@ -416,7 +417,7 @@ void main() {
   );
 
   testWidgets(
-    'NewChatSheet leaves agents unselected by default; Shift+Enter adds newline and Enter starts',
+    'NewChatSheet auto-selects initial profile and explicit model; Shift+Enter adds newline and Enter starts',
     (tester) async {
       final client = _FakeNewChatClient(
         overviewBody: {
@@ -467,22 +468,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // No agent profile is pre-selected by default.
+      // The sole usable profile is pre-selected automatically.
       expect(
         find.byKey(const ValueKey('new-chat-agent-claude-hsaan-badge')),
-        findsNothing,
+        findsOneWidget,
       );
-      final startBtn = tester.widget<FilledButton>(
-        find.byKey(const ValueKey('new-chat-start')),
-      );
-      expect(startBtn.onPressed, isNull);
 
-      // Select Claude · hsaan, then test Shift+Enter (newline) and Enter (submit).
-      await tester.tap(
-        find.byKey(const ValueKey('new-chat-agent-claude-hsaan')),
-      );
-      await tester.pumpAndSettle();
-
+      // Pick a custom model (no known_models in this mock), then test Shift+Enter (newline) and Enter (submit).
       await _chooseCustomModel(tester, 'claude-hsaan', 'sonnet');
       final promptFinder = find.byKey(const ValueKey('new-chat-prompt'));
       await tester.ensureVisible(promptFinder);
@@ -628,26 +620,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey('new-chat-agent-codex-borrower-1234')),
+      // Borrowed profile is auto-selected with an explicit model & effort (never "Default").
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-borrower-1234-badge')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
+      expect(find.textContaining('Default'), findsNothing);
 
       final modelChip = find.byKey(
         const ValueKey('new-chat-model-codex-borrower-1234'),
       );
       expect(modelChip, findsOneWidget);
+      expect(find.text('gpt-5.4 · high'), findsOneWidget);
       await tester.ensureVisible(modelChip);
       await tester.tap(modelChip);
       await tester.pumpAndSettle();
 
-      // The borrowed sign-in's known model list is offered without a default selection.
+      // The borrowed sign-in's known model list is offered with no Default option.
       expect(find.byKey(const ValueKey('model-default')), findsNothing);
       expect(find.text('gpt-5.4'), findsOneWidget);
       expect(find.text('gpt-5.4-mini'), findsOneWidget);
-      expect(find.byKey(const ValueKey('effort-high')), findsNothing);
-      await tester.tap(find.text('gpt-5.4'));
-      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('effort-low')), findsOneWidget);
       expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('effort-xhigh')));
@@ -741,23 +733,23 @@ void main() {
 
       expect(find.textContaining('On POCO X6 Pro 5G'), findsOneWidget);
 
-      // Tapping the lent-out profile must NOT select it or enable Start.
+      // Lent-out profile is skipped; available sibling is auto-selected instead.
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-hrm-badge')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-osama-badge')),
+        findsOneWidget,
+      );
+
+      // Tapping the lent-out profile must NOT select it.
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-hrm')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('new-chat-agent-codex-hrm-badge')),
         findsNothing,
       );
-      final startBtn = tester.widget<FilledButton>(
-        find.byKey(const ValueKey('new-chat-start')),
-      );
-      expect(startBtn.onPressed, isNull);
-
-      // Available sibling profile still selects normally.
-      await tester.tap(
-        find.byKey(const ValueKey('new-chat-agent-codex-osama')),
-      );
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('new-chat-agent-codex-osama-badge')),
         findsOneWidget,
@@ -984,8 +976,10 @@ void main() {
 
       expect(find.text('Quick Chat'), findsOneWidget);
       expect(find.text('/home/afzl'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('new-chat-agent-agy')));
-      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-agy-badge')),
+        findsOneWidget,
+      );
       await _chooseCustomModel(tester, 'agy', 'gemini-3-pro');
       await tester.tap(find.byKey(const ValueKey('new-chat-start')));
       await tester.pumpAndSettle();
@@ -1192,6 +1186,169 @@ void main() {
         find.ancestor(of: fresh, matching: find.byType(Opacity)),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'NewChatSheet auto-selects last_profile with model, effort and permission mode and never shows Default',
+    (tester) async {
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/home/afzl',
+          'recent': ['/home/afzl/@Projects/mine/covey'],
+          'providers': [
+            {'id': 'claude', 'name': 'Claude Code', 'available': true},
+            {'id': 'codex', 'name': 'Codex', 'available': true},
+          ],
+          'accounts': [
+            {
+              'provider': 'codex',
+              'account': '',
+              'name': 'Codex · Default',
+              'group': 'Paid Profiles',
+              'active': true,
+            },
+            {
+              'provider': 'claude',
+              'account': 'hsaan',
+              'name': 'Claude Code · hsaan',
+              'group': 'Paid Profiles',
+            },
+          ],
+          'last_profile': {
+            'provider': 'claude',
+            'account': 'hsaan',
+            'model': 'opus',
+            'effort': 'high',
+            'mode': 'acceptEdits',
+          },
+          'last_choices': {
+            'claude/hsaan': {
+              'model': 'opus',
+              'effort': 'high',
+              'mode': 'acceptEdits',
+            },
+          },
+          'modes': {
+            'claude': [
+              {'id': 'default', 'name': 'Ask'},
+              {'id': 'acceptEdits', 'name': 'Accept edits'},
+              {'id': 'bypassPermissions', 'name': 'YOLO'},
+            ],
+          },
+          'known_models': {
+            'claude/hsaan': {
+              'models': [
+                {
+                  'id': 'opus',
+                  'name': 'Opus',
+                  'efforts': ['low', 'high'],
+                },
+                {
+                  'id': 'sonnet',
+                  'name': 'Sonnet',
+                  'efforts': ['low', 'high'],
+                },
+              ],
+            },
+            'codex': {
+              'models': [
+                {
+                  'id': 'gpt-5.4',
+                  'name': 'gpt-5.4',
+                  'efforts': ['low', 'high'],
+                },
+              ],
+            },
+          },
+          'quotas': const [],
+          'profile_groups': const ['Paid Profiles', 'Free Profiles'],
+        },
+        quotaFuture: Future.value(const {'quotas': []}),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              host: const ChatHost(null, 'Laptop'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // last_profile wins over active: true, restoring profile, model, effort and permission mode.
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-claude-hsaan-badge')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-badge')),
+        findsNothing,
+      );
+      expect(find.text('Opus · high'), findsOneWidget);
+      expect(find.text('Accept edits'), findsOneWidget);
+      // Never shows the word Default anywhere (not on profiles, models, or permission mode).
+      expect(find.textContaining('Default'), findsNothing);
+      expect(find.textContaining('default model'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SigninsSheet shows explicit profile and model labels without Default',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SigninsSheet(
+              info: const {
+                'provider': 'codex',
+                'account': '',
+                'model': '',
+                'effort': '',
+              },
+              targets: const [
+                {
+                  'provider': 'codex',
+                  'account': '',
+                  'name': 'Codex · Default',
+                  'group': 'Paid Profiles',
+                },
+                {
+                  'provider': 'claude',
+                  'account': 'ch',
+                  'name': 'Claude Code · ch',
+                  'group': 'Paid Profiles',
+                },
+              ],
+              knownModels: const {
+                'codex': {
+                  'models': [
+                    {
+                      'id': 'gpt-5.4',
+                      'name': 'gpt-5.4',
+                      'efforts': ['low', 'high'],
+                    },
+                  ],
+                },
+              },
+              lastChoices: const {
+                'codex': {'model': 'gpt-5.4', 'effort': 'high'},
+              },
+              profileGroups: const ['Paid Profiles', 'Free Profiles'],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('gpt-5.4 · high'), findsOneWidget);
+      expect(find.textContaining('Default'), findsNothing);
+      expect(find.textContaining('default model'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

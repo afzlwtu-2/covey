@@ -11,7 +11,9 @@ import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agent_tiles.dart'
     show
         TargetModelChips,
+        explicitProfileParts,
         isTargetLentOut,
+        resolveExplicitModelAndEffort,
         showTargetModelPicker,
         targetChoiceKey,
         targetLentTo,
@@ -839,6 +841,7 @@ class SigninsSheet extends StatefulWidget {
     required this.targets,
     this.quotas = const [],
     this.knownModels = const {},
+    this.lastChoices = const {},
     this.profileGroups = kDefaultProfileGroups,
     this.onSignIn,
     this.onAddGroup,
@@ -855,6 +858,9 @@ class SigninsSheet extends StatefulWidget {
 
   /// Known models per sign-in (`overview['known_models']`), used by [TargetModelChips].
   final Map knownModels;
+
+  /// Remembered last used model and effort per sign-in (`overview['last_choices']`).
+  final Map lastChoices;
 
   /// Named profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, custom).
   final List<String> profileGroups;
@@ -898,14 +904,17 @@ class _SigninsSheetState extends State<SigninsSheet> {
   String? _selectedGroup;
 
   /// Per-sign-in model and effort overrides (keyed by [targetChoiceKey]), seeded from the
-  /// chat's existing plan targets and the running chat's active model/effort.
+  /// chat's existing plan targets, the running chat's active model/effort, and last used choices.
   late final Map<String, Map<String, String>> _choices = () {
     final map = <String, Map<String, String>>{};
     void seed(Map t) {
       final m = '${t['model'] ?? ''}'.trim();
       final e = '${t['effort'] ?? ''}'.trim();
-      if (m.isNotEmpty || e.isNotEmpty) {
-        map[targetChoiceKey(t)] = {'model': m, 'effort': e};
+      if ((m.isNotEmpty && m.toLowerCase() != 'default') || e.isNotEmpty) {
+        map[targetChoiceKey(t)] = {
+          'model': m.toLowerCase() == 'default' ? '' : m,
+          'effort': e.toLowerCase() == 'default' ? '' : e,
+        };
       }
     }
 
@@ -916,11 +925,32 @@ class _SigninsSheetState extends State<SigninsSheet> {
     if (fallback != null) seed(fallback!);
     final curModel = '${widget.info['model'] ?? ''}'.trim();
     final curEffort = '${widget.info['effort'] ?? ''}'.trim();
-    if (curModel.isNotEmpty || curEffort.isNotEmpty) {
+    if ((curModel.isNotEmpty && curModel.toLowerCase() != 'default') ||
+        curEffort.isNotEmpty) {
       map.putIfAbsent(
         targetChoiceKey(widget.info),
-        () => {'model': curModel, 'effort': curEffort},
+        () => {
+          'model': curModel.toLowerCase() == 'default' ? '' : curModel,
+          'effort': curEffort.toLowerCase() == 'default' ? '' : curEffort,
+        },
       );
+    }
+    for (final t in _targets) {
+      final k = targetChoiceKey(t);
+      if ((map[k]?['model'] ?? '').isNotEmpty) continue;
+      final resolved = resolveExplicitModelAndEffort(
+        t,
+        knownModels: widget.knownModels,
+        lastChoices: widget.lastChoices,
+        choices: map,
+        defaultHigh: true,
+      );
+      if (resolved.model.isNotEmpty) {
+        map[k] = {
+          'model': resolved.model,
+          if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
+        };
+      }
     }
     return map;
   }();
@@ -950,8 +980,9 @@ class _SigninsSheetState extends State<SigninsSheet> {
       targetWithModelPayload(
         t,
         knownModels: widget.knownModels,
+        lastChoices: widget.lastChoices,
         choices: _choices,
-        defaultHigh: false,
+        defaultHigh: true,
         includeContinue: includeContinue,
       );
 
@@ -971,17 +1002,15 @@ class _SigninsSheetState extends State<SigninsSheet> {
       context,
       t: t,
       knownModels: widget.knownModels,
+      lastChoices: widget.lastChoices,
       choices: _choices,
-      defaultHigh: false,
+      defaultHigh: true,
+      requireModel: true,
     );
     if (r == null || !mounted) return;
     final k = targetChoiceKey(t);
     setState(() {
-      if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
-        _choices.remove(k);
-      } else {
-        _choices[k] = {'model': r['model'] ?? '', 'effort': r['effort'] ?? ''};
-      }
+      _choices[k] = {'model': r['model'] ?? '', 'effort': r['effort'] ?? ''};
     });
   }
 
@@ -1157,10 +1186,9 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 final quota = findProfileQuota(_quotas, t);
                 final id = '${t['provider']}';
                 final acct = '${t['account'] ?? ''}';
-                final rawName = '${t['name'] ?? id}';
-                final dot = rawName.indexOf(' · ');
-                final title = dot < 0 ? rawName : rawName.substring(dot + 3);
-                final providerLabel = dot < 0 ? '' : rawName.substring(0, dot);
+                final parts = explicitProfileParts(t);
+                final title = parts.title;
+                final providerLabel = parts.providerLabel;
                 final lentOut = isTargetLentOut(t, quota);
                 final lentTo = targetLentTo(t, quota);
                 final statusParts = [
@@ -1173,12 +1201,13 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   // unticked profiles customized via ⋮ show their chosen model here without clipping.
                   if (!lentOut &&
                       i < 0 &&
-                      _choices.containsKey(targetChoiceKey(t)))
+                      (_choices[targetChoiceKey(t)]?['model'] ?? '').isNotEmpty)
                     targetModelChoiceLabel(
                       t,
                       knownModels: widget.knownModels,
+                      lastChoices: widget.lastChoices,
                       choices: _choices,
-                      defaultHigh: false,
+                      defaultHigh: true,
                     ),
                 ];
                 return ProfileLimitTile(
@@ -1317,7 +1346,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
           knownModels: widget.knownModels,
           choices: _choices,
           keyPrefix: 'signin-model-',
-          defaultHigh: false,
+          defaultHigh: true,
+          requireModel: true,
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           onPick: (t) => unawaited(_pickModel(t)),
         ),

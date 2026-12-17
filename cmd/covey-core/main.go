@@ -60,6 +60,15 @@ type command struct {
 	verifiedDevice      protocol.Device
 	skipCachedEndpoints bool
 	skipSavedLAN        bool
+	// wakeFallback hands unreachable direct connects over to the Unified Network Gateway
+	// (relay push wake + reconnect) for interactive peer commands (files, streaming, pull).
+	wakeFallback  bool
+	ifaceName     string
+	cidrVal       string
+	controlSocket string
+	tailnetMode   string
+	wgBackend     string
+	wgTunnelOnly  bool
 	// stateDir finds the Android app's gateway report for LAN guesses.
 	stateDir string
 }
@@ -133,8 +142,16 @@ func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode strin
 }
 
 // connect reaches a peer's agent and records the route it used for the app's link badge.
+// When wakeFallback is enabled and the initial direct route fails with a transient/unreachable
+// error (e.g. a phone entered deep Doze), it hands off to the Unified Network Gateway to wake
+// the sleeping peer in the background and continue seamlessly.
 func (c *command) connect(id string, authenticate bool) (*client.Client, transport.Candidate, error) {
 	cl, v, err := c.connectRoute(id, authenticate)
+	if err != nil && c.wakeFallback && netgw.IsTransientLinkError(err) && !netgw.IsNoPushWake(c.ctx) && c.ctx.Err() == nil {
+		if gcl, gv, gerr := c.connectViaGateway(id, authenticate); gerr == nil {
+			cl, v, err = gcl, gv, nil
+		}
+	}
 	if err == nil {
 		c.recordConnectLink(id, v)
 		if authenticate && c.verifiedDevice.ID == id {
@@ -147,6 +164,60 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 		}
 	}
 	return cl, v, err
+}
+
+// connectViaGateway wakes a sleeping peer through the unified network gateway (relay FCM push
+// when direct routes are unreachable), preferring direct LAN again once awake if on the same LAN.
+func (c *command) connectViaGateway(id string, authenticate bool) (*client.Client, transport.Candidate, error) {
+	gwCtx := netgw.WithFeature(c.ctx, "files")
+	if err := netgw.CheckDial(gwCtx, c.state, id); err != nil {
+		return nil, transport.Candidate{}, err
+	}
+	rp, ok := relayProvider(c.state, c.identity)
+	if !ok {
+		return nil, transport.Candidate{}, errors.New("covey-relay unavailable for wake")
+	}
+	policy, err := c.state.NetworkPolicy(gwCtx, nil)
+	if err != nil || !netgw.AllowsTransport(policy, relay.ID) {
+		return nil, transport.Candidate{}, errors.New("covey-relay disabled in Network settings")
+	}
+	cand := transport.Candidate{
+		DeviceID:  id,
+		Endpoint:  relay.EndpointHost,
+		Transport: relay.ID,
+		PathKind:  "relay",
+		Cost:      rp.NetworkCost(transport.Candidate{}),
+	}
+	rcl := client.New(c.identity, c.state, rp, cand)
+	var device protocol.Device
+	start := time.Now()
+	if err := rcl.JSON(gwCtx, "/v1/device", nil, &device); err != nil {
+		rcl.Close()
+		return nil, transport.Candidate{}, err
+	}
+	if device.ID != id || device.Version != 1 {
+		rcl.Close()
+		return nil, transport.Candidate{}, errors.New("authenticated identity mismatch")
+	}
+	cand.RTT = time.Since(start)
+	c.verifiedDevice = device
+	// Peer is now awake! If we have a local LAN interface, give its freshly woken LAN listener
+	// a brief chance to answer so heavy file browsing/transfers run directly on LAN.
+	if c.provider != nil && c.selectedTransport == "lan" {
+		lanProbe := *c
+		lanProbe.endpoint = ""
+		pctx, pcancel := context.WithTimeout(c.ctx, 1800*time.Millisecond)
+		lanProbe.ctx = pctx
+		lcl, lv, lerr := lanProbe.raceRoute(id, c.provider.Interface+":"+c.provider.Address.String()+":"+c.provider.Prefix.String())
+		pcancel()
+		if lerr == nil {
+			rcl.Close()
+			c.verifiedDevice = lanProbe.verifiedDevice
+			noteDirectWorks(c.stateDir, id)
+			return lcl, lv, nil
+		}
+	}
+	return rcl, cand, nil
 }
 
 func (c *command) connectRoute(id string, authenticate bool) (*client.Client, transport.Candidate, error) {
@@ -2198,7 +2269,12 @@ func run() error {
 	}
 	// Peers reached directly learn where this device's agent listens now.
 	client.SetAnnounce(agentEndpoint(*state))
-	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID, stateDir: *state}
+	c := &command{
+		state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx,
+		selectedTransport: *transportID, stateDir: *state,
+		ifaceName: *iface, cidrVal: *cidr, controlSocket: *controlSocket,
+		tailnetMode: *tailnetMode, wgBackend: *wgBackend, wgTunnelOnly: *wgTunnelOnly,
+	}
 	if *transportID == "tailnet" {
 		c.overlay, err = openOverlay(ctx, *state, *controlSocket, *tailnetMode)
 		if err != nil {
@@ -2327,6 +2403,7 @@ func run() error {
 		}
 	}
 	if a[0] == "pull" || a[0] == "pull-tar" {
+		c.wakeFallback = true
 		snapshot := os.Getenv("COVEY_PULL_LAN")
 		if *requirePullPolicy && snapshot == "" {
 			return errors.New("Android download network policy is unavailable")
@@ -2337,6 +2414,9 @@ func run() error {
 			manualLAN: *manualLANContext || isManualLAN(*iface), wgTunnelOnly: *wgTunnelOnly,
 			policy: pullPolicy{snapshot: snapshot},
 		})
+	}
+	if a[0] == "stream-serve" {
+		return c.runStreamServe(ctx, *state, peer.ID, a)
 	}
 	if a[0] == "finish" {
 		conn, err := s.Connection(peer.ID, nil)
@@ -2376,6 +2456,10 @@ func run() error {
 			return err
 		}
 		return output(map[string]string{"status": "paired", "id": peer.ID})
+	}
+	switch a[0] {
+	case "roots", "list", "stat", "preview", "terminal-files", "send-file", "send-folder", "speedtest", "update-offer", "update-pull":
+		c.wakeFallback = true
 	}
 	cl, candidate, err := c.connect(peer.ID, true)
 	if err != nil {
@@ -2661,8 +2745,6 @@ func run() error {
 		default:
 			return errors.New("terminal-files PEER [ROOT PATH]")
 		}
-	case "stream-serve":
-		return streamServeCommand(ctx, *state, cl, peer.ID, a)
 	case "preview":
 		if len(a) != 4 {
 			return errors.New("preview PEER ROOT PATH")

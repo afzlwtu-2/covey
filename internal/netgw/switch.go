@@ -18,14 +18,25 @@ import (
 // DefaultSwitchHold is the maximum time requests pause while the gateway re-establishes a link.
 const DefaultSwitchHold = 8 * time.Second
 
-// LinkSwitcher coordinates transport/link recovery per peer so requests pause briefly instead
-// of failing immediately during a Wi-Fi, hotspot, Tailscale, WireGuard, or relay switchover.
+// DefaultWakeHold is the maximum time requests pause while the gateway wakes a sleeping peer
+// (for example via covey-relay FCM push) and waits for it to come back online.
+const DefaultWakeHold = 35 * time.Second
+
+type recoverySlot struct {
+	done chan struct{}
+	hold time.Duration
+}
+
+// LinkSwitcher coordinates transport/link recovery and background peer wakeups per peer so
+// requests pause briefly instead of failing immediately during a Wi-Fi, hotspot, Tailscale,
+// WireGuard, relay switchover, or when a sleeping phone needs to be woken up.
 type LinkSwitcher struct {
-	Hold time.Duration
+	Hold     time.Duration
+	WakeHold time.Duration
 
 	mu        sync.Mutex
 	epoch     uint64
-	switching map[string]chan struct{}
+	switching map[string]*recoverySlot
 	lastRoute map[string]string
 }
 
@@ -36,7 +47,8 @@ func NewLinkSwitcher(hold time.Duration) *LinkSwitcher {
 	}
 	return &LinkSwitcher{
 		Hold:      hold,
-		switching: map[string]chan struct{}{},
+		WakeHold:  DefaultWakeHold,
+		switching: map[string]*recoverySlot{},
 		lastRoute: map[string]string{},
 	}
 }
@@ -60,22 +72,26 @@ func (sw *LinkSwitcher) Epoch() uint64 {
 	return sw.epoch
 }
 
-// WaitIfSwitching pauses until any in-progress link recovery for peer completes, ctx ends,
-// or Hold expires. Returns nil when ready to proceed.
+// WaitIfSwitching pauses until any in-progress link recovery or peer wake for peer completes,
+// ctx ends, or the active slot's hold expires. Returns nil when ready to proceed.
 func (sw *LinkSwitcher) WaitIfSwitching(ctx context.Context, peer string) error {
 	if peer == "" {
 		return nil
 	}
 	sw.mu.Lock()
-	ch := sw.switching[peer]
+	slot := sw.switching[peer]
 	sw.mu.Unlock()
-	if ch == nil {
+	if slot == nil {
 		return nil
 	}
-	timer := time.NewTimer(sw.Hold)
+	hold := slot.hold
+	if hold <= 0 {
+		hold = sw.Hold
+	}
+	timer := time.NewTimer(hold)
 	defer timer.Stop()
 	select {
-	case <-ch:
+	case <-slot.done:
 		return nil
 	case <-timer.C:
 		return nil
@@ -84,18 +100,26 @@ func (sw *LinkSwitcher) WaitIfSwitching(ctx context.Context, peer string) error 
 	}
 }
 
-// BeginRecovery enters singleflight recovery for peer. If another caller is already recovering
-// peer, it waits for that recovery to finish and returns (nil, true, err). Otherwise it returns
-// a finish callback that the caller must defer.
+// BeginRecovery enters singleflight recovery for peer using sw.Hold.
 func (sw *LinkSwitcher) BeginRecovery(ctx context.Context, peer string) (finish func(route string), waited bool, err error) {
+	return sw.BeginRecoveryWithHold(ctx, peer, sw.Hold)
+}
+
+// BeginRecoveryWithHold enters singleflight recovery/wake for peer with the given hold window.
+// If another caller is already recovering or waking peer, it waits for that recovery to finish
+// and returns (nil, true, err). Otherwise it returns a finish callback the caller must defer.
+func (sw *LinkSwitcher) BeginRecoveryWithHold(ctx context.Context, peer string, hold time.Duration) (finish func(route string), waited bool, err error) {
+	if hold <= 0 {
+		hold = sw.Hold
+	}
 	sw.mu.Lock()
-	if ch := sw.switching[peer]; ch != nil {
+	if slot := sw.switching[peer]; slot != nil {
 		sw.mu.Unlock()
 		err := sw.WaitIfSwitching(ctx, peer)
 		return nil, true, err
 	}
-	ch := make(chan struct{})
-	sw.switching[peer] = ch
+	slot := &recoverySlot{done: make(chan struct{}), hold: hold}
+	sw.switching[peer] = slot
 	sw.mu.Unlock()
 	var once sync.Once
 	return func(route string) {
@@ -105,10 +129,42 @@ func (sw *LinkSwitcher) BeginRecovery(ctx context.Context, peer string) (finish 
 				sw.lastRoute[peer] = route
 			}
 			delete(sw.switching, peer)
-			close(ch)
+			close(slot.done)
 			sw.mu.Unlock()
 		})
 	}, false, nil
+}
+
+// RecoverPeer coordinates a peer dial/wake via singleflight so concurrent callers (file
+// browsing, video range reads, chats) coalesce behind one wake instead of failing or sending
+// duplicate push wakes. When dial succeeds, concurrent waiters wake immediately and reuse the
+// now-awake peer. Respects IsNoPushWake and non-transient errors.
+func (sw *LinkSwitcher) RecoverPeer(
+	ctx context.Context,
+	peer string,
+	dial func(context.Context) (net.Conn, string, error),
+) (net.Conn, string, error) {
+	if peer == "" || IsNoPushWake(ctx) {
+		return dial(ctx)
+	}
+	hold := sw.WakeHold
+	if hold <= 0 {
+		hold = DefaultWakeHold
+	}
+	finish, waited, werr := sw.BeginRecoveryWithHold(ctx, peer, hold)
+	if werr != nil {
+		return nil, "", werr
+	}
+	if waited {
+		return dial(ctx)
+	}
+	conn, route, err := dial(ctx)
+	if err == nil {
+		finish(route)
+		return conn, route, nil
+	}
+	finish("")
+	return nil, "", err
 }
 
 // DialWithSwitch dials peer across ordered candidates through netgw.Dial, pausing concurrent
@@ -210,6 +266,8 @@ func IsTransientLinkError(err error) bool {
 		"connection reset", "broken pipe", "network is unreachable",
 		"no route to host", "connection refused", "i/o timeout",
 		"use of closed network connection", "eof",
+		"device not found on this lan", "no reachable covey endpoint",
+		"unreachable", "peer offline", "peer is offline",
 	} {
 		if strings.Contains(msg, needle) {
 			return true

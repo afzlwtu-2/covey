@@ -368,7 +368,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_main.go` — agentMain runs the background agent (`covey agent …`). · resolveInterfaceCIDR, runAgent, agentMain
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
-- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +10
+- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, rawPeerDial +11
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +10
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
@@ -443,7 +443,7 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_bench.go` — relayBench measures each relay from the owner: ping round trips to the relay and echo round trips through it (owner → relay → throwaway echo identity on this machine → r… · latencyStats, summarize, relayBench
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, retainUnsentRelayPeers, refreshRelayCache +10
 - `relay_dns.go` — Keeps each relay host's last resolved addresses in the state database, so a short-lived command (every `ssh NAME`) on a network whose DNS fails still reaches a relay by… · relayDNSEntry, storeDNSCache, readRelayDNS
-- `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
+- `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · holdDurationForPath, pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
 - `relay_embed.go` — The relay inside the agent: `covey-core agent --relay-name NAME --relay-fleet OWNER …` serves a Covey relay from the same process and service as the Server Agent, restar… · embeddedRelay, runEmbeddedRelay
 - `relay_serve.go` — `covey-core relay-serve`: runs a Covey relay inside covey-core with the Rust covey-relay's flags, state files and wire protocol, so a Server Agent can relay without a se… · relayServeMain
 - `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
@@ -540,7 +540,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `instructions.go` — Instruction files per chat: which AGENTS.md, CLAUDE.md, GEMINI.md or QWEN.md files the chat's agent reads for its folder (by each agent's own lookup rules) and their tex… · InstructionFile, Instructions
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
 - `knownmodels.go` — Remembers each sign-in's models and efforts as its agent last reported them (STATE/agentchat/models.json), so New chat can offer a model and an effort before the agent s… · KnownModels
-- `last_choices.go` — The model and effort last picked for each sign-in (provider or provider/account), kept so a new chat starts with them already chosen instead of asking again. · LastChoice
+- `last_choices.go` — The profile, model, effort and permission mode last picked for each sign-in (provider or provider/account), kept so a new chat starts with them already chosen instead of… · LastChoice, LastProfile
 - `lend.go` — Lending a sign-in between the owner's devices (any signed-in seat, to any paired device whose access allows agents): the lender hands a Claude Code or Codex sign-in to o… · Borrow, Lease, LendRequest, LendReply, Lendable
 - `limits_format.go` — Shared agent rate-limit window filtering, reset duration formatting, and terminal summary rendering. · LimitAppliesToModel, CodexWindowName, FormatResetDuration, FormatLimits
 - `logins.go` — Extra agent sign-ins: a wrapper command (Claude through the owner's `ch run --`) or a separate configuration folder per login (CLAUDE_CONFIG_DIR, CODEX_HOME), so several… · Login
@@ -679,11 +679,11 @@ Command gen writes Covey's alert chime into the Android app's raw resources (run
 
 Package client uses an injected byte-stream transport, never feature-specific sockets.
 
-- `client.go` — SetAnnounce sets the agent endpoint this process sends with every request ("" for none). · Client, SetAnnounce, New, SpeedTestResult
+- `client.go` — SetAnnounce sets the agent endpoint this process sends with every request ("" for none). · Client, SetAnnounce, New, NewGateway, SpeedTestResult
 - `download.go` — openDownload uses an idle timeout rather than a total request timeout so that large transfers can run as long as the stream continues to deliver bytes. · downloadBody, watchDownload
 - `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialOperateTunnel, DialDesktop
 - `sync.go` — (no header)
-- tests: `download_test.go`
+- tests: `download_test.go`, `gateway_test.go`
 
 ### `internal/devmode/`
 
@@ -954,7 +954,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `ring.go` — Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
-- `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · LiveSessions, LastSessionEnded, HoldSession
+- `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · SetOnSessionEnded, LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
 - `share_text.go` — (no header) · shareText
 - `ssh.go` — sshHostKey is this device's SSH host key in authorized_keys form, read once (every Covey SSH server presents it); empty when no state directory holds one. · hijackedSSHConn
@@ -1226,4 +1226,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_992 files indexed, 101 without a descriptive header._
+_993 files indexed, 101 without a descriptive header._

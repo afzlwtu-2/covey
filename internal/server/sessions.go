@@ -10,7 +10,17 @@ import (
 var (
 	liveSessions     atomic.Int64
 	lastSessionEnded atomic.Int64
+	onSessionEnded   atomic.Pointer[func()]
 )
+
+// SetOnSessionEnded registers a callback run whenever an SSH or desktop session closes.
+func SetOnSessionEnded(fn func()) {
+	if fn == nil {
+		onSessionEnded.Store(nil)
+		return
+	}
+	onSessionEnded.Store(&fn)
+}
 
 // LiveSessions is the number of open Agent SSH and remote desktop sessions.
 func LiveSessions() int64 { return liveSessions.Load() }
@@ -29,5 +39,8 @@ func HoldSession() func() {
 	return func() {
 		lastSessionEnded.Store(time.Now().UnixNano())
 		liveSessions.Add(-1)
+		if fn := onSessionEnded.Load(); fn != nil {
+			(*fn)()
+		}
 	}
 }

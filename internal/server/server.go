@@ -136,7 +136,11 @@ type Server struct {
 	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
 	Ring func(context.Context, ring.Event) error
 	// Operate serves agents of chats this device operates on other devices (operate.go).
-	Operate        *OperateHooks
+	Operate *OperateHooks
+	// OnActivity notifies the agent's wake-on-demand tracker whenever an authenticated peer
+	// request arrives, so active file browsing, video streaming, terminal or chat sessions
+	// extend the device's awake window.
+	OnActivity     func(path string)
 	slots          chan struct{}
 	inboundMu      sync.Mutex
 	inboundContact map[string]time.Time
@@ -265,6 +269,9 @@ func (s *Server) Handler() http.Handler {
 			m.SetService(netstats.ServiceForPath(r.URL.Path))
 		}
 		s.noteInboundContact(r)
+		if s.OnActivity != nil {
+			s.OnActivity(r.URL.Path)
+		}
 		if strings.HasPrefix(r.URL.Path, "/v1/chat/") {
 			stopBeat := make(chan struct{})
 			defer close(stopBeat)
@@ -279,6 +286,9 @@ func (s *Server) Handler() http.Handler {
 						return
 					case <-t.C:
 						s.noteInboundContact(r)
+						if s.OnActivity != nil {
+							s.OnActivity(r.URL.Path)
+						}
 					}
 				}
 			}()

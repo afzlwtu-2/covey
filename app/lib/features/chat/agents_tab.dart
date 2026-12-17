@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/bridge.dart';
 import 'accounts_screen.dart';
 import 'agent_hub.dart' show openAgentHub;
+import 'agents_style.dart';
 import 'chat_client.dart';
 import 'hub_card.dart';
 import 'hub_seats.dart';
@@ -108,6 +109,19 @@ class _AgentsTabState extends State<AgentsTab> {
     final hub = owner != null && _hosts.any((h) => h.id == owner.id)
         ? owner
         : null;
+    final hubTile = ListTile(
+      key: const ValueKey('agents-hub'),
+      leading: const Icon(Icons.hub_outlined),
+      title: const Text('Agent Hub'),
+      subtitle: const Text(
+        'Rules, memories, MCP and credentials',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () =>
+          unawaited(openAgentHub(context, client: client, hosts: hosts)),
+    );
     return AccountsScreen(
       key: const ValueKey('agents-tab'),
       client: client,
@@ -117,44 +131,82 @@ class _AgentsTabState extends State<AgentsTab> {
       hub: hub,
       embedded: true,
       header: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: QuickAgentChats(
-            key: const ValueKey('agents-quick-chats'),
-            core: widget.core,
-            peers: widget.peers,
-            selfId: widget.selfId,
-            client: client,
-            quickOnly: true,
-            count: 5,
-          ),
-        ),
-        ListTile(
-          key: const ValueKey('agents-hub'),
-          leading: const Icon(Icons.hub_outlined),
-          title: const Text('Agent Hub'),
-          subtitle: const Text(
-            'Rules, memories, MCP and credentials',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () =>
-              unawaited(openAgentHub(context, client: client, hosts: hosts)),
-        ),
-        if (seatHub != null)
-          HubCard(
-            hub: seatHub,
-            onChange: () => unawaited(
-              showHubSheet(
-                context,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 700;
+            final quick = Padding(
+              padding: EdgeInsets.fromLTRB(wide ? 24 : 12, 8, wide ? 24 : 12, 0),
+              child: QuickAgentChats(
+                key: const ValueKey('agents-quick-chats'),
+                core: widget.core,
+                peers: widget.peers,
+                selfId: widget.selfId,
                 client: client,
-                hub: seatHub,
-                onChanged: _loadHub,
+                quickOnly: true,
+                count: 5,
               ),
-            ),
-            onUseOffer: () => unawaited(_useOffer(client)),
-          ),
+            );
+            if (!wide) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  quick,
+                  hubTile,
+                  if (seatHub != null)
+                    HubCard(
+                      hub: seatHub,
+                      onChange: () => unawaited(
+                        showHubSheet(
+                          context,
+                          client: client,
+                          hub: seatHub,
+                          onChanged: _loadHub,
+                        ),
+                      ),
+                      onUseOffer: () => unawaited(_useOffer(client)),
+                    ),
+                ],
+              );
+            }
+            final agentHubCard = AgentsCard(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Material(type: MaterialType.transparency, child: hubTile),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                quick,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: agentHubCard),
+                      if (seatHub != null) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: HubCard(
+                            hub: seatHub,
+                            card: true,
+                            onChange: () => unawaited(
+                              showHubSheet(
+                                context,
+                                client: client,
+                                hub: seatHub,
+                                onChanged: _loadHub,
+                              ),
+                            ),
+                            onUseOffer: () => unawaited(_useOffer(client)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ],
     );
   }

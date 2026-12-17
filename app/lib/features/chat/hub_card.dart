@@ -44,18 +44,23 @@ class HubCard extends StatelessWidget {
     required this.hub,
     required this.onChange,
     required this.onUseOffer,
+    this.card = false,
   });
 
   final SeatHub hub;
   final VoidCallback onChange;
   final VoidCallback onUseOffer;
 
+  /// Wraps the tile in an [AgentsCard] (for the desktop two-column top row).
+  final bool card;
+
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final offer = hub.offer;
+    Widget tile;
     if (hub.hub == null && offer != null) {
-      return ListTile(
+      tile = ListTile(
         key: const ValueKey('hub-offer'),
         leading: const Icon(Icons.cloud_outlined),
         title: Text('Use ${offer['name']} as your seat Hub'),
@@ -71,34 +76,40 @@ class HubCard extends StatelessWidget {
         ),
         onTap: onChange,
       );
+    } else {
+      final serving = hub.serving;
+      final title = hub.hub == null
+          ? 'No seat Hub'
+          : hub.down && serving != null
+          ? '${serving['name']} is serving'
+          : '${hub.hub!['name']}';
+      final subtitle = hub.hub == null
+          ? 'Each device keeps its own seats. Choose a Hub to sync them across devices.'
+          : hub.down
+          ? '${hub.hub!['name']} is not answering'
+          : hub.backup == null
+          ? 'Seat Hub · no backup'
+          : 'Seat Hub · backup ${hub.backup!['name']}';
+      tile = ListTile(
+        key: const ValueKey('hub-card'),
+        leading: Icon(
+          hub.down
+              ? Icons.cloud_off
+              : hub.hub?['server'] == true
+              ? Icons.cloud_outlined
+              : Icons.event_seat_outlined,
+          color: hub.down ? p.warning : null,
+        ),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onChange,
+      );
     }
-    final serving = hub.serving;
-    final title = hub.hub == null
-        ? 'No seat Hub'
-        : hub.down && serving != null
-        ? '${serving['name']} is serving'
-        : '${hub.hub!['name']}';
-    final subtitle = hub.hub == null
-        ? 'Each device keeps its own seats. Choose a Hub to sync them across devices.'
-        : hub.down
-        ? '${hub.hub!['name']} is not answering'
-        : hub.backup == null
-        ? 'Seat Hub · no backup'
-        : 'Seat Hub · backup ${hub.backup!['name']}';
-    return ListTile(
-      key: const ValueKey('hub-card'),
-      leading: Icon(
-        hub.down
-            ? Icons.cloud_off
-            : hub.hub?['server'] == true
-            ? Icons.cloud_outlined
-            : Icons.event_seat_outlined,
-        color: hub.down ? p.warning : null,
-      ),
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onChange,
+    if (!card) return tile;
+    return AgentsCard(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(type: MaterialType.transparency, child: tile),
     );
   }
 }

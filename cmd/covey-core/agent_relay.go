@@ -257,6 +257,15 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		case <-busyTimer.C:
 			reportBusy()
 		case <-activity.kick:
+			if cfg, err := s.RelaySettings(ctx); err == nil {
+				if busy := activity.busyUntil(dozeIdle(cfg)); busy.After(awakeUntil) {
+					awakeUntil = busy
+					if wantDoze && !dozing {
+						dozeTimer.Stop()
+						dozeTimer.Reset(time.Until(awakeUntil) + 100*time.Millisecond)
+					}
+				}
+			}
 			reportBusy()
 			if dozing {
 				check()

@@ -71,6 +71,39 @@ func New(id *auth.Identity, s *storage.Store, p streamDialer, c transport.Candid
 	}
 }
 
+// NewGateway creates a peer client whose connections are opened through the unified network
+// gateway (dynamic route selection, automatic wake-on-demand when a peer sleeps, and seamless
+// reconnect on link/transport drops). dial must return an unencrypted net.Conn obtained via
+// netgw.Dial; http.Transport applies pinned mTLS via id.ClientTLS(peerID).
+func NewGateway(id *auth.Identity, s *storage.Store, peerID string, dial func(context.Context) (net.Conn, error)) *Client {
+	const gatewayHost = "covey-gateway.local"
+	h := &http.Transport{
+		Proxy:                 nil,
+		TLSClientConfig:       id.ClientTLS(peerID),
+		ForceAttemptHTTP2:     false,
+		MaxIdleConnsPerHost:   2,
+		IdleConnTimeout:       15 * time.Second,
+		ResponseHeaderTimeout: 45 * time.Second,
+		ExpectContinueTimeout: 2 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if addr != gatewayHost+":443" && addr != gatewayHost {
+				return nil, errors.New("endpoint redirect denied")
+			}
+			return dial(ctx)
+		},
+	}
+	guarded := &peerHTTPTransport{Transport: h, store: s, peer: peerID}
+	noRedirect := func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }
+	return &Client{
+		HTTP:       &http.Client{Transport: guarded, Timeout: 3 * time.Minute, CheckRedirect: noRedirect},
+		StreamHTTP: &http.Client{Transport: guarded, CheckRedirect: noRedirect},
+		Endpoint:   gatewayHost,
+		PeerID:     peerID,
+		SelfID:     id.ID,
+		Store:      s,
+	}
+}
+
 type peerHTTPTransport struct {
 	*http.Transport
 	store *storage.Store

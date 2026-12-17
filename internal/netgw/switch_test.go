@@ -82,4 +82,102 @@ func TestLinkSwitcherNeverPausesPolicyBlocks(t *testing.T) {
 	if IsTransientLinkError(context.Canceled) {
 		t.Fatal("context cancellation must not be treated as transient")
 	}
+	if !IsTransientLinkError(errors.New("device not found on this LAN")) {
+		t.Fatal("LAN not found must be treated as transient so wake fallback can run")
+	}
+	if !IsTransientLinkError(errors.New("peer is offline")) {
+		t.Fatal("peer offline must be treated as transient")
+	}
+}
+
+func TestRecoverPeerCoalescesConcurrentWakesAndRespectsNoPushWake(t *testing.T) {
+	sw := NewLinkSwitcher(2 * time.Second)
+	sw.WakeHold = 5 * time.Second
+
+	var awake atomic.Bool
+	var leaderDials atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	dial := func(ctx context.Context) (net.Conn, string, error) {
+		if !awake.Load() {
+			n := leaderDials.Add(1)
+			if n == 1 {
+				close(started)
+				<-release
+				awake.Store(true)
+			}
+		}
+		a, b := net.Pipe()
+		_ = b.Close()
+		return a, "relay", nil
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+
+	// Start leader wake.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c, route, err := sw.RecoverPeer(context.Background(), "poco-1", dial)
+		if err != nil {
+			errs <- err
+			return
+		}
+		_ = c.Close()
+		if route != "relay" {
+			errs <- errors.New("unexpected route: " + route)
+		}
+	}()
+
+	<-started
+
+	// Concurrent callers wait for the leader's wake instead of triggering parallel wakes.
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, _, err := sw.RecoverPeer(context.Background(), "poco-1", dial)
+			if err != nil {
+				errs <- err
+				return
+			}
+			_ = c.Close()
+		}()
+	}
+
+	// A NoPushWake caller bypasses RecoverPeer immediately without waiting on release.
+	noWakeDone := make(chan struct{})
+	go func() {
+		defer close(noWakeDone)
+		c, route, err := sw.RecoverPeer(NoPushWake(context.Background()), "poco-1", func(context.Context) (net.Conn, string, error) {
+			a, b := net.Pipe()
+			_ = b.Close()
+			return a, "lan", nil
+		})
+		if err != nil {
+			errs <- err
+			return
+		}
+		_ = c.Close()
+		if route != "lan" {
+			errs <- errors.New("expected lan bypass, got " + route)
+		}
+	}()
+	select {
+	case <-noWakeDone:
+	case <-time.After(time.Second):
+		t.Fatal("WithNoPushWake caller blocked on active RecoverPeer slot")
+	}
+
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if got := leaderDials.Load(); got != 1 {
+		t.Fatalf("expected 1 wake dial before peer became awake, got %d", got)
+	}
 }

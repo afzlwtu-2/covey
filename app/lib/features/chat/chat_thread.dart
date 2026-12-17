@@ -24,7 +24,8 @@ import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
-import 'agent_tiles.dart' show knownModelsForTarget, mergeKnownModels;
+import 'agent_tiles.dart'
+    show explicitModeLabel, knownModelsForTarget, mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
@@ -684,21 +685,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final info = t.info;
     String named(String key, String id) {
       for (final m in (info[key] as List?) ?? const []) {
-        if (m is Map && m['id'] == id) return '${m['name'] ?? id}';
+        if (m is Map && m['id'] == id) {
+          return key == 'modes' ? explicitModeLabel(m) : '${m['name'] ?? id}';
+        }
       }
-      return id;
+      return key == 'modes' ? explicitModeLabel({'id': id}) : id;
     }
 
     final configuredMode = '${info['mode'] ?? ''}';
     final activeMode = '${info['active_mode'] ?? ''}';
     final effectiveMode = activeMode.isEmpty ? configuredMode : activeMode;
     final account = '${info['account_label'] ?? info['account'] ?? ''}';
+    final providerName = '${info['provider_name'] ?? info['provider'] ?? ''}';
     final rows = <(String, String)>[
-      ('Agent', '${info['provider_name'] ?? info['provider'] ?? ''}'),
+      ('Agent', providerName),
       if (account.isNotEmpty)
         (
           'Sign-in',
-          account == 'default' ? 'Default (the agent\'s own login)' : account,
+          account.toLowerCase() == 'default' ? '$providerName login' : account,
         ),
       if ('${info['model'] ?? ''}'.isNotEmpty)
         ('Model', named('models', '${info['model']}')),
@@ -1914,6 +1918,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           (ov['known_models'] as Map?) ?? const {},
           widget.fallbackKnownModels,
         ),
+        lastChoices: (ov['last_choices'] as Map?) ?? const {},
         profileGroups: _profileGroups.isNotEmpty
             ? _profileGroups
             : kDefaultProfileGroups,
@@ -4865,7 +4870,10 @@ class _ModelSheetState extends State<ModelSheet> {
                     if (!widget.requireModel ||
                         (m['id'] is String &&
                             (m['id'] as String).trim().isNotEmpty &&
-                            m['id'] != 'default'))
+                            (m['id'] as String).trim().toLowerCase() !=
+                                'default' &&
+                            '${m['name'] ?? ''}'.trim().toLowerCase() !=
+                                'default'))
                       ListTile(
                         dense: true,
                         selected: m['id'] == model,
@@ -4874,7 +4882,7 @@ class _ModelSheetState extends State<ModelSheet> {
                               ? Icons.radio_button_checked
                               : Icons.radio_button_unchecked,
                         ),
-                        title: Text('${m['name'] ?? m['id']}'),
+                        title: Text(explicitModeLabel(m)),
                         subtitle: '${m['description'] ?? ''}'.isEmpty
                             ? null
                             : Text(
@@ -4992,7 +5000,7 @@ class ModeSheet extends StatelessWidget {
                     : Icons.shield_outlined,
                 color: isYolo('${m['id']}', '${m['name']}') ? p.danger : null,
               ),
-              title: Text('${m['name'] ?? m['id']}'),
+              title: Text(explicitModeLabel(m)),
               subtitle: '${m['description'] ?? ''}'.isEmpty
                   ? null
                   : Text('${m['description']}'),

@@ -89,57 +89,165 @@ Map<String, dynamic> knownModelsForTarget(Map knownModels, Map t) {
   return const {};
 }
 
-/// The picked effort for [t], else `'high'` when the model offers it (if [defaultHigh]),
-/// else empty (the agent's default).
-String effectiveEffortForTarget(
+bool _isDefaultWord(String raw) {
+  final t = raw.trim().toLowerCase();
+  return t.isEmpty || t == 'default' || t == 'default permissions';
+}
+
+/// Explicit title and provider subtitle for a profile target without ever using "Default".
+({String title, String providerLabel}) explicitProfileParts(Map t) {
+  final id = '${t['provider'] ?? ''}';
+  final providerName = agentDisplayName(id);
+  final rawName = '${t['name'] ?? providerName}'.trim();
+  final seatAcct = '${t['seat_account'] ?? ''}'.trim();
+  final acct = '${t['account'] ?? ''}'.trim();
+  final dot = rawName.indexOf(' · ');
+  var title = dot < 0 ? rawName : rawName.substring(dot + 3).trim();
+  var providerLabel = dot < 0 ? '' : rawName.substring(0, dot).trim();
+  final defaultMatch = RegExp(
+    r'^default(?:\s+(.*))?$',
+    caseSensitive: false,
+  ).firstMatch(title);
+  if (_isDefaultWord(title) || defaultMatch != null) {
+    final suffix = (defaultMatch?.group(1) ?? '').trim();
+    String withSuffix(String base) => suffix.isEmpty ? base : '$base $suffix';
+    if (!_isDefaultWord(seatAcct)) {
+      title = withSuffix(seatAcct);
+      if (providerLabel.isEmpty) providerLabel = providerName;
+    } else if (!_isDefaultWord(acct) && !acct.startsWith('borrower-')) {
+      title = withSuffix(acct);
+      if (providerLabel.isEmpty) providerLabel = providerName;
+    } else {
+      title = withSuffix(providerName);
+      providerLabel = '';
+    }
+  }
+  return (title: title, providerLabel: providerLabel);
+}
+
+/// Explicit display label for a permission mode (never shows "Default" / "Default permissions").
+String explicitModeLabel(Map m, {String fallback = 'Ask'}) {
+  final name = '${m['name'] ?? ''}'.trim();
+  if (!_isDefaultWord(name)) return name;
+  final id = '${m['id'] ?? ''}'.trim();
+  if (!_isDefaultWord(id)) return id;
+  return fallback;
+}
+
+/// Resolves an explicit (non-default) model and effort for [t], preferring [choices],
+/// then [lastChoices] (sign-in first, then provider), then [knownModels].
+({String model, String effort}) resolveExplicitModelAndEffort(
   Map t, {
   required Map knownModels,
-  required Map<String, Map<String, String>> choices,
+  Map lastChoices = const {},
+  Map<String, Map<String, String>> choices = const {},
   bool defaultHigh = true,
 }) {
-  final c = choices[targetChoiceKey(t)] ?? const {};
-  if ((c['effort'] ?? '').isNotEmpty) return c['effort']!;
-  if (!defaultHigh) return '';
+  final key = targetChoiceKey(t);
+  final provider = '${t['provider'] ?? ''}';
   final k = knownModelsForTarget(knownModels, t);
-  final model = (c['model'] ?? '').isNotEmpty
-      ? c['model']!
-      : '${k['model'] ?? ''}';
   final models = [
     for (final m in (k['models'] as List?) ?? const [])
       if (m is Map) m,
   ];
-  final m = models.firstWhere(
-    (m) => m['id'] == model,
-    orElse: () => model.isEmpty && models.isNotEmpty ? models.first : const {},
+  final explicitModels = [
+    for (final m in models)
+      if (!_isDefaultWord('${m['id'] ?? ''}')) m,
+  ];
+  final cur = choices[key] ?? const {};
+  final lastExact = lastChoices[key] is Map ? lastChoices[key] as Map : const {};
+  final lastProv = lastChoices[provider] is Map
+      ? lastChoices[provider] as Map
+      : const {};
+
+  String pickModel() {
+    for (final cand in [
+      cur['model'] ?? '',
+      '${lastExact['model'] ?? ''}',
+      '${lastProv['model'] ?? ''}',
+      '${k['model'] ?? ''}',
+    ]) {
+      final v = cand.trim();
+      if (!_isDefaultWord(v)) return v;
+    }
+    if (explicitModels.isNotEmpty) {
+      return '${explicitModels.first['id'] ?? ''}'.trim();
+    }
+    return '';
+  }
+
+  final model = pickModel();
+  final meta = models.firstWhere(
+    (m) => '${m['id'] ?? ''}' == model,
+    orElse: () => const {},
   );
-  final efforts = [for (final e in (m['efforts'] as List?) ?? const []) '$e'];
-  return efforts.contains('high') ? 'high' : '';
+  final efforts = [
+    for (final e in (meta['efforts'] as List?) ?? const [])
+      if (!_isDefaultWord('$e')) '$e',
+  ];
+
+  String pickEffort() {
+    for (final cand in [
+      cur['effort'] ?? '',
+      '${lastExact['effort'] ?? ''}',
+      '${lastProv['effort'] ?? ''}',
+      '${k['effort'] ?? ''}',
+    ]) {
+      final v = cand.trim();
+      if (!_isDefaultWord(v) && (efforts.isEmpty || efforts.contains(v))) {
+        return v;
+      }
+    }
+    if (defaultHigh && efforts.contains('high')) return 'high';
+    if (efforts.isNotEmpty) return efforts.first;
+    return '';
+  }
+
+  return (model: model, effort: pickEffort());
 }
+
+/// The picked effort for [t], else `'high'` when the model offers it (if [defaultHigh]),
+/// else the model's first explicit effort.
+String effectiveEffortForTarget(
+  Map t, {
+  required Map knownModels,
+  required Map<String, Map<String, String>> choices,
+  Map lastChoices = const {},
+  bool defaultHigh = true,
+}) => resolveExplicitModelAndEffort(
+  t,
+  knownModels: knownModels,
+  lastChoices: lastChoices,
+  choices: choices,
+  defaultHigh: defaultHigh,
+).effort;
 
 /// Short human label for a target's chosen model & effort (e.g. `Sonnet · high`).
 String targetModelChoiceLabel(
   Map t, {
   required Map knownModels,
   required Map<String, Map<String, String>> choices,
+  Map lastChoices = const {},
   bool defaultHigh = true,
 }) {
-  final c = choices[targetChoiceKey(t)] ?? const {};
-  final model = c['model'] ?? '';
-  final models =
-      (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
-  var name = model.isEmpty ? 'default model' : model;
-  for (final m in models) {
-    if (m is Map && m['id'] == model && '${m['name'] ?? ''}'.isNotEmpty) {
-      name = '${m['name']}';
-    }
-  }
-  final effort = effectiveEffortForTarget(
+  final resolved = resolveExplicitModelAndEffort(
     t,
     knownModels: knownModels,
+    lastChoices: lastChoices,
     choices: choices,
     defaultHigh: defaultHigh,
   );
-  return effort.isEmpty ? name : '$name · $effort';
+  final model = resolved.model;
+  final models =
+      (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
+  var name = model.isEmpty ? 'Choose model' : model;
+  for (final m in models) {
+    if (m is Map && m['id'] == model && !_isDefaultWord('${m['name'] ?? ''}')) {
+      name = '${m['name']}';
+    }
+  }
+  final effort = resolved.effort;
+  return (model.isEmpty || effort.isEmpty) ? name : '$name · $effort';
 }
 
 /// Builds the API `Target` payload for [t], carrying its chosen `model` and `effort`.
@@ -147,21 +255,22 @@ Map<String, dynamic> targetWithModelPayload(
   Map t, {
   required Map knownModels,
   required Map<String, Map<String, String>> choices,
+  Map lastChoices = const {},
   bool defaultHigh = true,
   bool includeContinue = false,
 }) {
-  final c = choices[targetChoiceKey(t)] ?? const {};
-  final effort = effectiveEffortForTarget(
+  final resolved = resolveExplicitModelAndEffort(
     t,
     knownModels: knownModels,
+    lastChoices: lastChoices,
     choices: choices,
     defaultHigh: defaultHigh,
   );
   return {
     'provider': t['provider'],
     if ('${t['account'] ?? ''}'.isNotEmpty) 'account': t['account'],
-    if ((c['model'] ?? '').isNotEmpty) 'model': c['model'],
-    if (effort.isNotEmpty) 'effort': effort,
+    if (resolved.model.isNotEmpty) 'model': resolved.model,
+    if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
     if (includeContinue) 'continue': true,
   };
 }
@@ -172,28 +281,34 @@ Future<Map<String, String>?> showTargetModelPicker(
   required Map t,
   required Map knownModels,
   required Map<String, Map<String, String>> choices,
+  Map lastChoices = const {},
   bool defaultHigh = true,
-  bool requireModel = false,
+  bool requireModel = true,
 }) {
   final k = knownModelsForTarget(knownModels, t);
-  final c = choices[targetChoiceKey(t)] ?? const {};
+  final resolved = resolveExplicitModelAndEffort(
+    t,
+    knownModels: knownModels,
+    lastChoices: lastChoices,
+    choices: choices,
+    defaultHigh: defaultHigh,
+  );
+  final parts = explicitProfileParts(t);
+  final titleLabel = parts.providerLabel.isEmpty
+      ? parts.title
+      : '${parts.providerLabel} · ${parts.title}';
   return showModalBottomSheet<Map<String, String>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (_) => ModelSheet(
-      title: 'Model · ${t['name'] ?? t['provider']}',
+      title: 'Model · $titleLabel',
       models: [
         for (final m in (k['models'] as List?) ?? const [])
           if (m is Map) m,
       ],
-      model: c['model'] ?? '',
-      effort: effectiveEffortForTarget(
-        t,
-        knownModels: knownModels,
-        choices: choices,
-        defaultHigh: defaultHigh,
-      ),
+      model: resolved.model,
+      effort: resolved.effort,
       offerDefault: !requireModel,
       defaultModel: requireModel ? '' : '${k['model'] ?? ''}',
       requireModel: requireModel,
@@ -567,7 +682,12 @@ class _AgentTilesState extends State<AgentTiles> {
   }
 
   String _summary() {
-    String name(AgentTarget t) => '${t['name']}';
+    String name(AgentTarget t) {
+      final parts = explicitProfileParts(t);
+      return parts.providerLabel.isEmpty
+          ? parts.title
+          : '${parts.providerLabel} · ${parts.title}';
+    }
     if (widget.order.isEmpty && widget.fallback == null) {
       return 'Tap the agents to use, in order. Long press, right click or ⋮ for first in line or fallback.';
     }
@@ -602,10 +722,9 @@ class _AgentTilesState extends State<AgentTiles> {
     final key = acct.isEmpty
         ? 'new-chat-agent-$id'
         : 'new-chat-agent-$id-$acct';
-    final name = '${t['name']}';
-    final dot = name.indexOf(' · ');
-    final title = dot < 0 ? name : name.substring(dot + 3);
-    final baseSubtitle = dot < 0 ? '' : name.substring(0, dot);
+    final parts = explicitProfileParts(t);
+    final title = parts.title;
+    final baseSubtitle = parts.providerLabel;
     final lentOut = isTargetLentOut(t, quota);
     final lentTo = targetLentTo(t, quota);
     final ownerName = '${t['owner_name'] ?? ''}'.trim();

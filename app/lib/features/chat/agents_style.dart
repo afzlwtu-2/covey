@@ -194,33 +194,40 @@ class AgentsSectionHeader extends StatelessWidget {
         kAgentsPagePadding,
         6,
       ),
-      child: Row(
-        children: [
-          Flexible(
-            flex: 4,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: p.tertiary,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxLabel = constraints.maxWidth.isFinite
+              ? (constraints.maxWidth * 0.65).clamp(80.0, 480.0)
+              : 480.0;
+          return Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxLabel),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: p.tertiary,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: Container(height: 1, color: p.border)),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-          if (expanded != null) ...[
-            const SizedBox(width: 8),
-            AnimatedRotation(
-              turns: expanded! ? 0.5 : 0,
-              duration: const Duration(milliseconds: 150),
-              child: Icon(Icons.expand_more, size: 16, color: p.muted),
-            ),
-          ],
-        ],
+              const SizedBox(width: 10),
+              Expanded(child: Container(height: 1, color: p.border)),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+              if (expanded != null) ...[
+                const SizedBox(width: 8),
+                AnimatedRotation(
+                  turns: expanded! ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Icon(Icons.expand_more, size: 16, color: p.muted),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
     if (onToggle == null) return row;

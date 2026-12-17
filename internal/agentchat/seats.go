@@ -118,7 +118,16 @@ func (m *Manager) numberSeats(out []Account) {
 
 // nextSeatName picks the name for another seat of account: "gymfi-2", "gymfi-3"…
 func (m *Manager) nextSeatName(provider, account string) (string, error) {
-	base := strings.TrimSpace(account)
+	raw := strings.TrimSpace(account)
+	var clean strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '@' || r == '-' {
+			clean.WriteRune(r)
+		} else {
+			clean.WriteByte('-')
+		}
+	}
+	base := strings.Trim(clean.String(), "-")
 	if base == "" || strings.EqualFold(base, "Default") {
 		base = loginFamily(provider)
 	}

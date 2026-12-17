@@ -1272,9 +1272,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'you turned on Stay reachable offline. Standard, Shizuku and Root behave identically here.',
                       ),
                       (
+                        'Unified gateway wake & activity holds',
+                        'Covey’s Unified Network Gateway detects when a paired phone has gone to sleep during file browsing, video streaming, transfers, terminal sessions or agent chats, wakes it in the background through the relay (and upgrades back to direct LAN once reachable), and continues the request transparently. '
+                            'While active features run, the phone extends its awake hold automatically: 10 minutes after file-manager browsing, and 15 minutes after video/audio range reads, terminal/SSH sessions, or agent chats. Passive status checks do not extend wake time so idle devices return to deep Doze promptly. '
+                            'Standard, Shizuku and Root achieve identical wake reliability, speed and battery efficiency here.',
+                      ),
+                      (
                         'Staying awake for work',
                         'While Wake on demand has the phone awake, Covey holds a CPU wake lock, so Doze cannot freeze '
-                            'a transfer or session half-way. The lock ends when the phone dozes again.',
+                            'a transfer, buffered video stream or session half-way. The lock ends when the activity hold and idle window finish.',
                       ),
                       (
                         'What the push carries',
