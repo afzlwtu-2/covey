@@ -56,6 +56,9 @@ type Account struct {
 	// SignedOut is set for a device's own default sign-in that holds no credentials at all: it
 	// stays listed so it can be signed in, but it is no seat (never counted or numbered).
 	SignedOut bool `json:"signed_out,omitempty"`
+	// Empty marks that default sign-in when it holds no credentials at all (not one that
+	// expired): the app hides it and offers Add profile instead (owner, 2026-12-17).
+	Empty bool `json:"empty,omitempty"`
 	// Seatless is a sign-in that is an API key or token plan (Qwen's OpenAI-compatible
 	// endpoint): its limits cannot be read and it cannot move, so it is no seat.
 	Seatless bool `json:"seatless,omitempty"`
@@ -613,6 +616,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Covey: slices.Contains(covey, n),
 				CanWarmup: warmable(p.ID) && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
 			a.SignedOut = n == "" && m.defaultSignin(p.ID).signedOut
+			a.Empty = a.SignedOut
 			a.Seatless = n == "" && p.ID == "qwen" && !a.SignedOut && qwenLoanFile(m.defaultLoanDir("qwen")) == ""
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")

@@ -330,6 +330,7 @@ func (m *Manager) watchHub(ctx context.Context) {
 	}
 	// Hub is reachable: reconcile ownership (retiring any seat taken while offline) and
 	// flush any dirty tokens whose earlier sync failed while offline.
+	m.flushProfileDeletes(ctx)
 	m.reconcileOwnedSeats(ctx)
 	m.syncDirtySeats(ctx)
 	m.syncHubProfileGroups(ctx)
@@ -351,7 +352,8 @@ func (m *Manager) handoverSeats(ctx context.Context) {
 	hub := m.hubID()
 	for _, provider := range movableProviders {
 		for _, name := range m.coveySignins(provider) {
-			if m.signedOut(provider, name) || !m.isCoveySignin(provider, name) {
+			if m.signedOut(provider, name) || !m.isCoveySignin(provider, name) ||
+				m.seatDeleted(m.seatMetas()[leaseKey(provider, name)].ID) {
 				continue
 			}
 			if _, moving := m.pendingMoves()[leaseKey(provider, name)]; moving {
@@ -632,7 +634,7 @@ func (m *Manager) promoteMirror() int {
 	defer m.borrowActionMu.Unlock()
 	n := 0
 	for _, t := range in.Seats {
-		if m.seatNameTaken(t.Provider, t.Name) {
+		if m.seatNameTaken(t.Provider, t.Name) || m.seatDeleted(t.SeatID) {
 			continue
 		}
 		path := m.agyKeyringFile(t.Name)

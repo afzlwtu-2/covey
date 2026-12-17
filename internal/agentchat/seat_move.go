@@ -306,6 +306,10 @@ func (m *Manager) ReceiveSeat(peer string, t SeatTransfer) (SeatReceipt, error) 
 	if file == "" || !validLoanCredential(t.Provider, file, t.Credentials) {
 		return SeatReceipt{}, fmt.Errorf("%w: the seat holds no valid sign-in", ErrBadRequest)
 	}
+	if m.seatDeleted(t.SeatID) {
+		// Its profile was deleted: a copy from a device that was away must not bring it back.
+		return SeatReceipt{}, fmt.Errorf("%w: this seat's profile was deleted", ErrBadRequest)
+	}
 	name := t.Name
 	if m.seatNameTaken(t.Provider, name) {
 		var err error

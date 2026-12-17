@@ -2284,6 +2284,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('accounts: delete a profile everywhere after confirming', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_agentsApp(client));
+    await tester.pumpAndSettle();
+    final options = find.byKey(const ValueKey('account-options-codex/gem'));
+    await tester.ensureVisible(options);
+    await tester.pumpAndSettle();
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    final delete = find.byKey(const ValueKey('profile-delete-codex/gem'));
+    await tester.ensureVisible(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    // The confirmation says exactly what goes, and nothing is sent before it.
+    expect(find.textContaining('every other device'), findsOneWidget);
+    expect(client.bodies.containsKey('POST /profiles/delete'), isFalse);
+    await tester.tap(find.byKey(const ValueKey('profile-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /profiles/delete'], {
+      'provider': 'codex',
+      'account': 'gem',
+    });
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('accounts: sign an Antigravity account in and out', (
     tester,
   ) async {
@@ -2295,7 +2329,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(_agentsApp(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+    await tester.tap(find.byKey(const ValueKey('agents-add-profile')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agy-login')));
     await tester.pumpAndSettle();
@@ -2357,7 +2391,7 @@ void main() {
       }
 
       // Codex: the page and a one-time code; nothing to paste back.
-      await tester.tap(find.byKey(const ValueKey('agents-overflow')));
+      await tester.tap(find.byKey(const ValueKey('agents-add-profile')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('signin-codex')));
       await tester.pumpAndSettle();
@@ -4061,7 +4095,7 @@ void _agentsDevicesMain() {
   });
 
   testWidgets(
-    'agents tab: hides signed-out local defaults the Hub already serves and signs in new seats by name',
+    'agents tab: hides empty local defaults and Add profile signs in new seats by name',
     (tester) async {
       HubSeatsCache.clear();
       final client = _DevicesClient()
@@ -4094,15 +4128,17 @@ void _agentsDevicesMain() {
       await open(tester, client);
       // Codex is already served by dubai, so the empty local Codex default card stays hidden.
       expect(find.byKey(const ValueKey('account-codex-default')), findsNothing);
-      // Antigravity has no Hub seat yet, so its sign-in prompt shows and opens a named sign-in.
-      final agySignin = await reveal(
+      // An empty default is no profile, even with no Hub seat for it (owner, 2026-12-17):
+      // Antigravity's stays hidden and Add profile signs a named one in.
+      expect(find.byKey(const ValueKey('account-signin-agy/')), findsNothing);
+      expect(find.byKey(const ValueKey('account-agy-default')), findsNothing);
+      final add = await reveal(
         tester,
-        find.byKey(const ValueKey('account-signin-agy/')),
+        find.byKey(const ValueKey('agents-add-profile')),
       );
-      expect(agySignin, findsOneWidget);
-      await tester.tap(
-        find.descendant(of: agySignin, matching: find.text('Sign in')),
-      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agy-login')));
       await tester.pumpAndSettle();
       // Named sign-in asks for an account name (not an unnamed local default sign-in).
       expect(find.byType(TextField), findsOneWidget);

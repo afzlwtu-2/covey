@@ -160,6 +160,37 @@ func TestServerAgentListsSeatsWithoutProgram(t *testing.T) {
 	}
 }
 
+// A Hub keeps listing (and lending) an Antigravity seat while it is lent: its keyring is then
+// parked as an encrypted recovery copy, which must still count as a seat the Hub holds, as a
+// parked Claude Code or Codex sign-in does (owner report 2026-12-17: probook's agy seats were
+// missing from the POCO's list because the Hub dropped them while probook held them).
+func TestServerAgentListsLentAgySeats(t *testing.T) {
+	state, home := t.TempDir(), t.TempDir()
+	m := NewManager(state, &Launcher{Env: func() []string { return []string{"PATH=/nonexistent", "HOME=" + home} }})
+	m.NoKeeper = true
+	makeServerAgent(t, m)
+	keyring := `{"items":[{"label":"x","attributes":{"service":"gemini","username":"antigravity"},"value":"c2VjcmV0"}]}`
+	writeFile(t, m.agyKeyringFile("idle"), keyring)
+	if err := os.MkdirAll(filepath.Dir(m.agyKeyringFile("gymfi")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.writeRecovery(m.agyKeyringFile("gymfi")+"."+parkedSignin, []byte(keyring)); err != nil {
+		t.Fatal(err)
+	}
+	if !m.isCoveyAgy("gymfi") {
+		t.Fatal("a lent (parked, sealed) agy seat is not held by the Hub")
+	}
+	seen := map[string]bool{}
+	for _, a := range m.Accounts(false) {
+		if a.Provider == "agy" {
+			seen[a.Account] = true
+		}
+	}
+	if !seen["gymfi"] || !seen["idle"] {
+		t.Fatalf("agy seats listed by the Hub: %v", seen)
+	}
+}
+
 // hubPairCloud is hubPair with the Hub as a Server Agent whose own launcher fails the test if
 // it is ever used, and a device ("poco") whose fake agent program can read limits.
 func hubPairCloud(t *testing.T) (hub, poco *Manager) {

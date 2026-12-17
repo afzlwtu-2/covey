@@ -1394,6 +1394,28 @@ class ChatClient {
   Future<void> removeAgyAccount(String? host, String account) =>
       removeSignin(host, 'agy', account);
 
+  /// Deletes a profile (every seat of [provider]/[account]) on this device, the Hub and every
+  /// other device; devices that are offline remove it when they next reach the Hub. Answers
+  /// whether the Hub still has to be told (it did not answer).
+  Future<({int removed, bool hubPending, String hub})> deleteProfile(
+    String? host,
+    String provider,
+    String account,
+  ) async {
+    final r = await request(
+      'POST',
+      host,
+      '/profiles/delete',
+      body: {'provider': provider, 'account': account},
+    );
+    final m = r is Map ? r : const {};
+    return (
+      removed: (m['removed'] as num?)?.toInt() ?? 0,
+      hubPending: m['hub_pending'] == true,
+      hub: '${m['hub'] ?? ''}',
+    );
+  }
+
   /// Signs out of a sign-in Covey holds.
   Future<void> removeSignin(String? host, String provider, String account) =>
       request(

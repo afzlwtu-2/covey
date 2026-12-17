@@ -87,6 +87,18 @@ List<Map<String, dynamic>> hubOnlySeats({
   ];
 }
 
+/// Whether [a] is a device's default slot that holds no sign-in at all (not one whose sign-in
+/// expired): it is no profile, so lists leave it out and Add profile signs one in. Agents older
+/// than 0.2.73 send no `empty`; their wording for that slot is matched instead.
+bool isEmptySignin(Map a) {
+  if ('${a['account'] ?? ''}'.isNotEmpty || a['signed_out'] != true) {
+    return false;
+  }
+  if (a['empty'] == true) return true;
+  final q = a['quota'];
+  return q is Map && '${q['error'] ?? ''}'.startsWith('not signed in to ');
+}
+
 /// Whether another device holds this Hub seat now (it cannot be borrowed until it returns).
 bool hubSeatTaken(Map seat) =>
     '${seat['lent_to'] ?? ''}'.isNotEmpty || '${seat['hold_state']}' == 'lent';

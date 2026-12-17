@@ -251,7 +251,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
   /// Local signed-out default slots for a provider the Hub already serves stay hidden.
   List<Map> get _accounts {
     final hub = widget.hub;
-    final local = _localAccounts;
+    // A default slot with no sign-in at all is no profile: Add profile signs one in.
+    final local = [
+      for (final a in _localAccounts)
+        if (!isEmptySignin(a)) a,
+    ];
     if (hub == null) return local;
     final fromHub = hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub);
     final hubNumbers = {
@@ -568,7 +572,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         Padding(
                           key: const ValueKey('agents-error'),
                           padding: EdgeInsets.all(columns > 1 ? 24 : 16),
-                          child: Text(error!, style: TextStyle(color: p.danger)),
+                          child: Text(
+                            error!,
+                            style: TextStyle(color: p.danger),
+                          ),
                         ),
                       ),
                     if (!widget.settingsOnly)
@@ -646,9 +653,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                               final list = [...failover];
                               final item = list.removeAt(from);
                               list.insert(to, item);
-                              unawaited(
-                                _save(_settings..['failover'] = list),
-                              );
+                              unawaited(_save(_settings..['failover'] = list));
                             },
                             children: [
                               for (final (i, t) in failover.indexed)
@@ -1280,16 +1285,63 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
-  /// The overflow menu: sign in, borrow a seat, projects and the agent settings.
-  Widget _overflow() {
+  /// The agents this device can sign a profile in to: those it lists (installed here).
+  List<String> get _signinAgents {
     final installed = {for (final a in _localAccounts) '${a['provider']}'};
+    return [
+      for (final id in kSigninAgentIds)
+        if (installed.contains(id)) id,
+    ];
+  }
+
+  /// Add profile, at the end of the list: pick an agent and sign a new profile in to it (on a
+  /// device that follows a Hub, the Hub then owns it and every device can use it).
+  Widget _addProfileButton(double hPad) {
+    final agents = _signinAgents;
+    if (agents.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 16),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<String>(
+          key: const ValueKey('agents-add-profile'),
+          tooltip: 'Add profile',
+          onSelected: (id) => unawaited(_agyLogin(provider: id)),
+          itemBuilder: (_) => [
+            for (final id in agents)
+              PopupMenuItem(
+                key: ValueKey(id == 'agy' ? 'agy-login' : 'signin-$id'),
+                value: id,
+                child: Row(
+                  children: [
+                    ProviderMark(providerId: id, size: 20),
+                    const SizedBox(width: 12),
+                    Text(agentDisplayName(id)),
+                  ],
+                ),
+              ),
+          ],
+          child: IgnorePointer(
+            child: OutlinedButton.icon(
+              onPressed: _noop,
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+              label: const Text('Add profile'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static void _noop() {}
+
+  /// The overflow menu: borrow a seat, projects and the agent settings.
+  Widget _overflow() {
     return PopupMenuButton<String>(
       key: const ValueKey('agents-overflow'),
       tooltip: 'More',
       onSelected: (v) async {
-        if (v.startsWith('signin:')) {
-          await _agyLogin(provider: v.substring(7));
-        } else if (v == 'borrow') {
+        if (v == 'borrow') {
           await _borrow();
         } else if (v == 'projects') {
           final directory = await Navigator.of(context).push<String>(
@@ -1318,13 +1370,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
         }
       },
       itemBuilder: (_) => [
-        for (final id in kSigninAgentIds)
-          if (installed.contains(id))
-            PopupMenuItem(
-              key: ValueKey(id == 'agy' ? 'agy-login' : 'signin-$id'),
-              value: 'signin:$id',
-              child: Text('Sign in to ${agentDisplayName(id)}'),
-            ),
         if (widget.host == null &&
             widget.hub == null &&
             widget.peers.isNotEmpty)
@@ -1397,10 +1442,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       for (final g in (data?['profile_groups'] as List?) ?? const [])
         if ('$g'.trim().isNotEmpty) '$g'.trim(),
     ];
-    return normalizeProfileGroups(
-      [..._hubProfileGroups, ...local],
-      _accounts,
-    );
+    return normalizeProfileGroups([..._hubProfileGroups, ...local], _accounts);
   }
 
   String _profileGroupOf(List<Map> seats) {
@@ -1417,7 +1459,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
       }
     }
     final best =
-        _latestLimits(seats) ?? seats.firstWhere(_here, orElse: () => seats.first);
+        _latestLimits(seats) ??
+        seats.firstWhere(_here, orElse: () => seats.first);
     return resolveProfileGroup(
       best,
       quota: best['quota'] as Map?,
@@ -1570,11 +1613,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ];
   }
 
-  List<Widget> _accountsBody(
-    AgentsPalette p,
-    DateTime now, {
-    int columns = 1,
-  }) {
+  List<Widget> _accountsBody(AgentsPalette p, DateTime now, {int columns = 1}) {
     final groups = _groups;
     final profileGroups = _profileGroups;
     final bucketed = groupProfiles<List<Map>>(
@@ -1667,7 +1706,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
       else ...[
         if (_accounts.length > 1)
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, widget.embedded ? 0 : 8, hPad, 6),
+            padding: EdgeInsets.fromLTRB(
+              hPad,
+              widget.embedded ? 0 : 8,
+              hPad,
+              6,
+            ),
             child: AgentsSearchField(
               key: const ValueKey('agents-search'),
               hint: 'Search agents and seats',
@@ -1755,11 +1799,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
         Padding(
           padding: EdgeInsets.all(hPad),
           child: Text(
-            'No agent with usage limits is installed on '
-            '${widget.host == null ? 'this device' : widget.hostName}.',
+            _signinAgents.isEmpty
+                ? 'No agent with usage limits is installed on '
+                      '${widget.host == null ? 'this device' : widget.hostName}.'
+                : 'No profile is signed in yet. Tap Add profile to sign one in.',
             style: TextStyle(color: p.muted),
           ),
         ),
+      if (data != null && !widget.settingsOnly) _addProfileButton(hPad),
     ];
   }
 
@@ -1865,10 +1912,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final refreshKey = '$provider/${label.toLowerCase()}';
     // Only an account with a 5-hour window and a signed-in seat can be warmed up.
     final usedUp = _usedUp(seats);
-    final has5h =
-        limits.isEmpty
-            ? isHubWarmProfile
-            : limits.any((l) => '${l['window']}'.startsWith('5h'));
+    final has5h = limits.isEmpty
+        ? isHubWarmProfile
+        : limits.any((l) => '${l['window']}'.startsWith('5h'));
     final canWarm =
         (warmable.any((a) => (a['quota'] as Map?)?['signin'] != true) ||
             isHubWarmProfile) &&
@@ -2103,8 +2149,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                           ),
                           avatar: const Icon(Icons.add, size: 16),
                           label: const Text('Seat'),
-                          tooltip:
-                              'Sign in to this account again: another seat with the same limits',
+                          tooltip: 'Sign in to this account again: another seat with the same limits',
                           onPressed: () => unawaited(_addSeat(best)),
                         ),
                     ],
@@ -2469,7 +2514,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
           setSheet(() {});
         }
 
-        final hubWarmOn = seats.any((a) => fresh(a)['hub_warmup'] == true) ||
+        final hubWarmOn =
+            seats.any((a) => fresh(a)['hub_warmup'] == true) ||
             (!seats.any((a) => fresh(a).containsKey('hub_warmup')) &&
                 isHubWarmProfile);
 
@@ -2489,7 +2535,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 key: ValueKey('profile-group-$k'),
                 leading: const Icon(Icons.workspaces_outlined),
                 title: const Text('Profile group'),
-                subtitle: Text(_profileGroupOf([for (final a in seats) fresh(a)])),
+                subtitle: Text(
+                  _profileGroupOf([for (final a in seats) fresh(a)]),
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
                   final chosen = await showMoveProfileGroupSheet(
@@ -2544,12 +2592,75 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     'Including early or free resets of the 5-hour and weekly limits.',
                   ),
                 ),
+              if (profileAccount != 'Default' &&
+                  const {'claude', 'codex', 'agy', 'qwen'}.contains(provider))
+                ListTile(
+                  key: ValueKey('profile-delete-$k'),
+                  leading: Icon(
+                    Icons.delete_outline,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  title: Text(
+                    'Delete profile everywhere',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(context);
+                    await _deleteProfile(provider, profileAccount, title);
+                  },
+                ),
             ],
           ),
         );
       },
     ),
   );
+
+  /// Deletes a profile on every device after the owner confirms exactly what goes.
+  Future<void> _deleteProfile(
+    String provider,
+    String account,
+    String title,
+  ) async {
+    final hub = widget.hub;
+    final ok = await showCoveyConfirm(
+      context,
+      title: 'Delete $title?',
+      message:
+          'This signs $title out and removes all its seats from this device'
+          '${hub == null ? '' : ', ${hub.name}'} and every other device. Devices '
+          'that are offline remove it when they next connect. Its chats stay. '
+          'Signing in again adds it back as a new profile.',
+      confirmLabel: 'Delete everywhere',
+      destructive: true,
+      confirmKey: const ValueKey('profile-delete-confirm'),
+    );
+    if (!ok || !mounted) return;
+    try {
+      final r = await widget.client.deleteProfile(
+        widget.host,
+        provider,
+        account,
+      );
+      if (!mounted) return;
+      if (r.hubPending) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              'Deleted here. ${r.hub.isEmpty ? 'The Hub' : r.hub} removes it '
+              'everywhere when it can be reached.',
+            ),
+          ),
+        );
+      }
+      await Future.wait([_load(refresh: true), _loadHub()]);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
 }
 
 /// What failed when another device's agents could not be read, and what to do, in plain

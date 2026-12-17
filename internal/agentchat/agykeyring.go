@@ -637,7 +637,9 @@ func (m *Manager) isCoveyAgy(account string) bool {
 	file := m.agyKeyringFile(account)
 	raw, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
-		raw, err = os.ReadFile(file + "." + parkedSignin)
+		// A lent seat is parked, on a Hub as an encrypted recovery copy: it is still held here
+		// (as a parked Claude Code or Codex sign-in is), so the Hub keeps listing and lending it.
+		raw, _, err = m.readRecovery(file + "." + parkedSignin)
 	}
 	if err != nil {
 		return false

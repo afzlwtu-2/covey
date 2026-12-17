@@ -196,21 +196,23 @@ class AgentsSectionHeader extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final maxLabel = constraints.maxWidth.isFinite
-              ? (constraints.maxWidth * 0.65).clamp(80.0, 480.0)
-              : 480.0;
           return Row(
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxLabel),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: p.tertiary,
+              // The label shares what the trailing buttons leave (never pushing them off the
+              // row at 360 dp) and keeps most of it before the rule line.
+              Flexible(
+                flex: 4,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: p.tertiary,
+                    ),
                   ),
                 ),
               ),

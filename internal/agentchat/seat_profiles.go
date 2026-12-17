@@ -30,6 +30,8 @@ type HubProfile struct {
 type HubProfilesStore struct {
 	Groups   []string              `json:"groups,omitempty"`
 	Profiles map[string]HubProfile `json:"profiles,omitempty"`
+	// Deleted are the tombstones of deleted profiles' seats, by seat ID (profile_delete.go).
+	Deleted map[string]DeletedSeat `json:"deleted,omitempty"`
 }
 
 // HubProfileUpdate modifies a profile's shared group or warm-up setting (or adds a custom
@@ -585,6 +587,8 @@ func (m *Manager) syncHubProfileGroups(ctx context.Context) {
 	m.seatHub.profiles = st
 	m.seatHub.profilesSynced = time.Now()
 	m.seatHub.pmu.Unlock()
+	// A profile deleted on any device while this one was away goes here too.
+	m.applyTombstones(st.Deleted)
 	// Persist canonical group names locally without echoing back to the Hub.
 	cur := m.ProfileGroups()
 	if !slices.Equal(cur, st.Groups) {
@@ -620,6 +624,7 @@ func (m *Manager) pushHubProfile(ctx context.Context, upd HubProfileUpdate) {
 }
 
 func (m *Manager) profileRoutes(mux *http.ServeMux) {
+	m.profileDeleteRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/seat-hub/profiles", func(w http.ResponseWriter, r *http.Request) {
 		m.seatHub.pmu.Lock()
 		st := m.loadHubProfiles()

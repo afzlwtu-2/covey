@@ -349,7 +349,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
     bool usable(Map t) =>
         !isTargetLentOut(t, findProfileQuota(_allQuotas, t)) &&
         available.any((p) => p['id'] == t['provider']);
-    final usableTargets = [for (final t in targets) if (usable(t)) t];
+    final usableTargets = [
+      for (final t in targets)
+        if (usable(t)) t,
+    ];
     if (usableTargets.isEmpty) {
       if (provider != null && !available.any((p) => p['id'] == provider)) {
         provider = null;
@@ -361,8 +364,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
     Map<String, dynamic>? picked;
     final lastProfile = overview?['last_profile'];
-    final lastProv = lastProfile is Map ? '${lastProfile['provider'] ?? ''}' : '';
-    final lastAcct = lastProfile is Map ? '${lastProfile['account'] ?? ''}' : '';
+    final lastProv = lastProfile is Map
+        ? '${lastProfile['provider'] ?? ''}'
+        : '';
+    final lastAcct = lastProfile is Map
+        ? '${lastProfile['account'] ?? ''}'
+        : '';
 
     if (widget.provider != null &&
         available.any((p) => p['id'] == widget.provider)) {
@@ -583,9 +590,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
           _hubRaw = list;
           _hubError = null;
           if (overview != null && plan.isEmpty && fallback == null) {
-            final available = _providers(
-              overview!,
-            ).where((p) => p['available'] == true);
+            final available = _providers(overview!)
+                .where((p) => p['available'] == true);
             _selectInitialTarget(available);
             _seedChoices();
             _seedMode();
@@ -742,10 +748,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
         color: yolo ? p.danger : null,
       ),
       tooltip: 'What the agent may do without asking',
-      label: Text(
-        label,
-        style: yolo ? TextStyle(color: p.danger) : null,
-      ),
+      label: Text(label, style: yolo ? TextStyle(color: p.danger) : null),
       onPressed: () => unawaited(_pickMode()),
     );
   }
@@ -1748,11 +1751,16 @@ List<Map<String, dynamic>> signinTargets(Map? overview) {
     // The Claude ACP adapter runs Claude Code's own sign-ins; with Claude Code installed it
     // would only repeat them.
     if (pr['id'] == 'claude-acp' && installed.contains('claude')) continue;
-    final accts = [
+    final all = [
       for (final a in (overview?['accounts'] as List?) ?? const [])
         if (a is Map && a['provider'] == pr['id']) a,
     ];
-    if (accts.isEmpty) {
+    // A default slot with no sign-in is no profile to chat on (Add profile signs one in).
+    final accts = [
+      for (final a in all)
+        if (a['empty'] != true) a,
+    ];
+    if (all.isEmpty) {
       out.add({
         'provider': '${pr['id']}',
         'account': '',

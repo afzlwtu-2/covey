@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Antigravity seats lent from the Hub can be borrowed everywhere again**: a Server Agent Hub stopped listing an Antigravity seat while another device held it (its keyring is kept as an encrypted copy then), so the phone saw none of the laptop's Antigravity profiles. The Hub now lists and lends them like Claude Code and Codex seats.
+- **Delete a profile everywhere**: Profile options → Delete profile everywhere signs the profile out and removes all its seats from this device, the Hub and every other device. Devices that are offline remove it the next time they reach the Hub, and an old copy can never bring it back. Signing in again adds it as a new profile.
+- **Add profile on the Agents tab**: an Add profile button under the profiles signs a new Claude Code, Codex or Antigravity profile in.
+- **No more "Not signed in" placeholders**: an agent with nothing signed in on a device no longer shows an empty profile card or New chat target; use Add profile instead. The Agents section line no longer overflows at 360 dp.
+
 ## 0.2.72
 
 - **Agents tab profile groups & desktop grid**: Agents now shows Profile Groups (`Paid Profiles`, `Free Profiles`, and custom groups) with filtering, section headers, `+ Add`, and Move to group; on laptops/wide screens, Agent Hub and Seat Hub sit side-by-side and account cards flow in a responsive 2–3 column grid instead of full-width stretched rows.

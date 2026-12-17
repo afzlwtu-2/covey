@@ -632,6 +632,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		SourceAccount string `json:"source_account,omitempty"`
 		SeatID        string `json:"seat_id,omitempty"`
 		Assigned      bool   `json:"assigned,omitempty"`
+		Empty         bool   `json:"empty,omitempty"`
 	}
 	var accts []acct
 	fullAccts := m.accountList(ctx)
@@ -651,6 +652,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 			Provider: a.Provider, Account: a.Account, Name: a.Name, Active: a.Active, Group: grp,
 			BorrowedFrom: a.BorrowedFrom, LentTo: a.LentTo, HoldState: a.HoldState,
 			Peer: a.Peer, SourceAccount: a.SourceAccount, SeatID: a.SeatID, Assigned: a.Assigned,
+			Empty: a.Empty,
 		})
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
