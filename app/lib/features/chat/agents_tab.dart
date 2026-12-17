@@ -1,4 +1,4 @@
-/// The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), and the agent accounts of this device or a paired one (picked in a device strip) with their seats, limits and warm-up; project chats live in the Projects tab.
+/// The Agents tab: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), the seat Hub card, and the accounts of the device that owns the seats (the Hub, or its backup while it is down; this device when there is no Hub) with their seats, limits and warm-up; project chats live in the Projects tab.
 library;
 
 import 'dart:async';
@@ -9,8 +9,8 @@ import '../../core/bridge.dart';
 import 'accounts_screen.dart';
 import 'agent_hub.dart' show openAgentHub;
 import 'chat_client.dart';
-import 'chat_limits_panel.dart' show HostChipStrip;
 import 'chat_list.dart' show ChatNewRequest, chatNewRequests;
+import 'hub_card.dart';
 import 'quick_chats.dart';
 
 class AgentsTab extends StatefulWidget {
@@ -42,8 +42,9 @@ class _AgentsTabState extends State<AgentsTab> {
   ChatClient? _client;
   bool _own = false;
 
-  /// The device whose accounts are shown (null: this one).
-  String? _host;
+  /// The Hub as this device last read it; the accounts shown are the serving device's.
+  SeatHub? _seatHub;
+  Timer? _hubPoll;
 
   /// What failed on each device the last time its accounts were read.
   final _errors = <String?, String>{};
@@ -60,10 +61,25 @@ class _AgentsTabState extends State<AgentsTab> {
       _client = ChatClient('${(widget.core as LocalCore).stateDir}/chat.sock');
       _own = true;
     }
+    unawaited(_loadHub());
+    _hubPoll = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(_loadHub()),
+    );
+  }
+
+  Future<void> _loadHub() async {
+    try {
+      final h = SeatHub(await _client!.seatHub());
+      if (mounted) setState(() => _seatHub = h);
+    } catch (_) {
+      // An older agent has no Hub: the tab shows this device's accounts.
+    }
   }
 
   @override
   void dispose() {
+    _hubPoll?.cancel();
     if (_own) _client?.close();
     super.dispose();
   }
@@ -73,13 +89,25 @@ class _AgentsTabState extends State<AgentsTab> {
       if (p['status'] == 'paired' && p['id'] != widget.selfId) ChatHost.peer(p),
   ];
 
+  /// Makes the offered Server Agent the Hub, with no backup, in one tap.
+  Future<void> _useOffer(ChatClient client) async {
+    final offer = _seatHub?.offer;
+    if (offer == null) return;
+    try {
+      await client.setSeatHub('${offer['id']}', '');
+    } catch (_) {}
+    await _loadHub();
+  }
+
   @override
   Widget build(BuildContext context) {
     final client = _client;
     final hosts = [const ChatHost(null, 'This device'), ..._hosts];
-    // A device that was unpaired meanwhile falls back to this one.
+    // The device that owns the seats now; this one when there is no Hub, or when the Hub was
+    // unpaired meanwhile.
+    final hubHost = _seatHub?.shownHost;
     final shown = hosts.firstWhere(
-      (h) => h.id == _host,
+      (h) => h.id == hubHost,
       orElse: () => hosts.first,
     );
     if (client == null) {
@@ -139,20 +167,19 @@ class _AgentsTabState extends State<AgentsTab> {
           onTap: () =>
               unawaited(openAgentHub(context, client: client, hosts: hosts)),
         ),
-        // Whose agents: this device first, then the paired ones.
-        HostChipStrip(
-          key: const ValueKey('agents-hosts'),
-          hosts: hosts,
-          selectedHostId: shown.id,
-          errors: _errors,
-          keyPrefix: 'agents-host',
-          horizontalPadding: 16,
-          height: 46,
-          tooltipFor: (h, err) => err != null
-              ? '${h.name}: $err'
-              : '${h.name}: agent accounts and seats',
-          onSelect: (h) => setState(() => _host = h.id),
-        ),
+        if (_seatHub != null)
+          HubCard(
+            hub: _seatHub!,
+            onChange: () => unawaited(
+              showHubSheet(
+                context,
+                client: client,
+                hub: _seatHub!,
+                onChanged: _loadHub,
+              ),
+            ),
+            onUseOffer: () => unawaited(_useOffer(client)),
+          ),
       ],
     );
   }

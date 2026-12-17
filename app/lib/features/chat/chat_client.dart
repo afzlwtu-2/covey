@@ -1129,6 +1129,22 @@ class ChatClient {
     ) as Map,
   );
 
+  /// The seat Hub as this device sees it: `{hub, backup, serving, down, is_hub, offer, devices}`.
+  Future<Map<String, dynamic>> seatHub() async =>
+      Map<String, dynamic>.from(await request('GET', null, '/seat-hub') as Map);
+
+  /// Names the Hub (a device ID, `self`, or empty for none) and its backup; this device tells
+  /// the other paired devices.
+  Future<Map<String, dynamic>> setSeatHub(String hub, String backup) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'POST',
+          null,
+          '/seat-hub',
+          body: {'hub': hub, 'backup': backup},
+        ) as Map,
+      );
+
   /// Agent CLI and Termux updates on that device: `{tools, plan, free, why, settings, …}`.
   Future<Map<String, dynamic>> updates(String? host) async =>
       Map<String, dynamic>.from(await request('GET', host, '/updates') as Map);
