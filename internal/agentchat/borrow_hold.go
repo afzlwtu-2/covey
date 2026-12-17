@@ -270,6 +270,11 @@ func (m *Manager) returnSignin(ctx context.Context, provider, name string) error
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if len(data) != 0 {
+		if cleaned, ok := cleanLoanCredential(b.Provider, b.credential(), data); ok {
+			data = cleaned
+		}
+	}
 	if sha256.Sum256(data) == b.Original {
 		data = nil
 	}
@@ -391,6 +396,11 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, err
 		}
 		data, err := readLoanCredential(parked)
+		if err == nil {
+			if cleaned, ok := cleanLoanCredential(provider, file, data); ok {
+				data = cleaned
+			}
+		}
 		meta := m.seatMetas()[key]
 		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name),
 			Known: m.knownForAccount(provider, name), Account: firstNonEmpty(meta.Account, name), SeatID: meta.ID}, err

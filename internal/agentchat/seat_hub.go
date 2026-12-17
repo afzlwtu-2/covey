@@ -5,8 +5,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -328,7 +331,10 @@ func (m *Manager) handoverSeats(ctx context.Context) {
 				continue
 			}
 			c, cancel := context.WithTimeout(ctx, lendTakeWait)
-			_, _ = m.MoveSeat(c, provider, name, hub)
+			if _, err := m.MoveSeat(c, provider, name, hub); err != nil && !errors.Is(err, ErrBusy) {
+				line, _ := json.Marshal(map[string]any{"seat_handover_error": err.Error(), "provider": provider, "account": name})
+				fmt.Fprintln(os.Stderr, string(line))
+			}
 			cancel()
 		}
 	}
@@ -354,6 +360,9 @@ func (m *Manager) tendHeld(ctx context.Context, b heldBorrow) {
 	data, err := readLoanCredential(filepath.Join(dir, b.credential()))
 	if err != nil || len(data) == 0 {
 		return
+	}
+	if cleaned, ok := cleanLoanCredential(b.Provider, b.credential(), data); ok {
+		data = cleaned
 	}
 	key := leaseKey(b.Provider, b.Local)
 	sum := sha256.Sum256(data)
@@ -465,9 +474,11 @@ func (m *Manager) mirrorSeats(ctx context.Context) {
 					continue
 				}
 			}
-			if !validLoanCredential(provider, file, data) {
+			cleaned, ok := cleanLoanCredential(provider, file, data)
+			if !ok {
 				continue
 			}
+			data = cleaned
 			meta := m.seatMetas()[leaseKey(provider, name)]
 			t := SeatTransfer{Provider: provider, Name: name, Account: firstNonEmpty(meta.Account, name),
 				SeatID: meta.ID, Credential: file, Credentials: data}

@@ -2,12 +2,17 @@
 package agentchat
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -194,14 +199,23 @@ func loanNativeToken(provider, file string, raw []byte) nativeLoanToken {
 
 func agyLoanItem(raw []byte) (ssStored, bool) {
 	var record ssFile
-	if json.Unmarshal(raw, &record) == nil {
-		for _, item := range record.Items {
-			if item.Attributes["service"] != "" && len(item.Value) != 0 {
-				return item, true
-			}
+	if json.Unmarshal(raw, &record) != nil {
+		return ssStored{}, false
+	}
+	var fallback ssStored
+	hasFallback := false
+	for _, item := range record.Items {
+		if item.Attributes["service"] == "" || len(item.Value) == 0 {
+			continue
+		}
+		if token := agyLoanToken(item.Value); token.Access != "" && token.Refresh != "" {
+			return item, true
+		}
+		if !hasFallback {
+			fallback, hasFallback = item, true
 		}
 	}
-	return ssStored{}, false
+	return fallback, hasFallback
 }
 
 func validLoanCredential(provider, file string, raw []byte) bool {
@@ -210,13 +224,33 @@ func validLoanCredential(provider, file string, raw []byte) bool {
 		t := loanNativeToken(provider, file, raw)
 		return t.Access != "" && t.Refresh != ""
 	case "agy":
-		var data ssFile
 		item, ok := agyLoanItem(raw)
 		token := agyLoanToken(item.Value)
-		return ok && json.Unmarshal(raw, &data) == nil && len(data.Items) == 1 && token.Access != "" && token.Refresh != ""
+		return ok && token.Access != "" && token.Refresh != ""
 	default:
 		return validBorrowOAuth(provider, raw)
 	}
+}
+
+// cleanLoanCredential validates a sign-in credential before it crosses devices and, for
+// Antigravity, keeps only the OAuth sign-in item so unrelated private-bus items (such as
+// Chromium Safe Storage) never block handover or travel across devices.
+func cleanLoanCredential(provider, file string, raw []byte) ([]byte, bool) {
+	if !validLoanCredential(provider, file, raw) {
+		return nil, false
+	}
+	if provider != "agy" {
+		return raw, true
+	}
+	item, ok := agyLoanItem(raw)
+	if !ok {
+		return nil, false
+	}
+	out, err := json.Marshal(ssFile{Items: []ssStored{item}})
+	if err != nil {
+		return nil, false
+	}
+	return out, true
 }
 
 func (m *Manager) retireAgyLoanKeyring(name string) error {
@@ -243,6 +277,10 @@ func (m *Manager) agyLoanOnDesktop(name string) bool {
 	if m.terminalChoice()["agy"] == name {
 		return true
 	}
+	return m.agyKeyringMatchesDesktop(name)
+}
+
+func (m *Manager) agyKeyringMatchesDesktop(name string) bool {
 	item, ok := m.agySecret(name)
 	tool := m.Launcher.lookPath("secret-tool")
 	if !ok || tool == "" {
@@ -256,6 +294,98 @@ func (m *Manager) agyLoanOnDesktop(name string) bool {
 	email := agyEmail(item.Value)
 	return profile.Refresh != "" && profile.Refresh == desktop.Refresh ||
 		email != "" && email == agyEmail(raw)
+}
+
+// desktopAgyRunning reports whether an Antigravity process owned by this user is running
+// against the desktop keyring (not one of Covey's isolated private keyring buses).
+func (m *Manager) desktopAgyRunning() bool {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false
+	}
+	self := os.Getpid()
+	uid := os.Getuid()
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == self {
+			continue
+		}
+		base := filepath.Join("/proc", e.Name())
+		if st, err := os.Stat(base); err != nil || statUID(st) != uid {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(base, "cmdline"))
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+		if filepath.Base(argv[0]) != "agy" {
+			continue
+		}
+		env, err := os.ReadFile(filepath.Join(base, "environ"))
+		if err != nil {
+			return true
+		}
+		privateBus := false
+		for kv := range bytes.SplitSeq(env, []byte{0}) {
+			if addr, ok := strings.CutPrefix(string(kv), "DBUS_SESSION_BUS_ADDRESS="); ok && strings.Contains(addr, "covey-kr-") {
+				privateBus = true
+				break
+			}
+		}
+		if !privateBus {
+			return true
+		}
+	}
+	return false
+}
+
+// clearDesktopAgyLoan removes an idle duplicate copy of an Antigravity seat from the desktop
+// keyring before moving custody to another device (such as the Hub), so the single-holder rule
+// holds without blocking handover on stale desktop credentials.
+func (m *Manager) clearDesktopAgyLoan(name string) error {
+	if !m.agyLoanOnDesktop(name) {
+		return nil
+	}
+	if m.desktopAgyRunning() {
+		return fmt.Errorf("%w: close terminal Antigravity processes using the desktop keyring first", ErrBusy)
+	}
+	if m.agyKeyringMatchesDesktop(name) {
+		item, ok := m.agySecret(name)
+		tool := m.Launcher.lookPath("secret-tool")
+		if ok && tool != "" {
+			keys := make([]string, 0, len(item.Attributes))
+			for k := range item.Attributes {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			args := []string{"clear"}
+			for _, k := range keys {
+				args = append(args, k, item.Attributes[k])
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			cmd := exec.CommandContext(ctx, tool, args...)
+			cmd.Env = m.Launcher.environ()
+			err := cmd.Run()
+			cancel()
+			if err != nil {
+				return fmt.Errorf("%w: could not clear this Antigravity sign-in from the desktop keyring: %v", ErrBusy, err)
+			}
+		}
+	}
+	if selection := m.terminalChoice(); selection["agy"] == name {
+		delete(selection, "agy")
+		if err := storeBorrowRecord(m.terminalFile(), selection); err != nil {
+			return err
+		}
+	}
+	defaultSigninMu.Lock()
+	delete(defaultSigninCache, m.State+"\x00agy")
+	defaultSigninMu.Unlock()
+	if m.agyLoanOnDesktop(name) {
+		return fmt.Errorf("%w: the desktop keyring still holds this Antigravity sign-in; switch it to another account first", ErrBusy)
+	}
+	return nil
 }
 
 func (m *Manager) loginDirectory(dir string) string {

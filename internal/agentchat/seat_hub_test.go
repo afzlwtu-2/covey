@@ -3,8 +3,11 @@ package agentchat
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -262,5 +265,126 @@ func TestAnAPIKeySigninIsNoSeat(t *testing.T) {
 	signedInSeats(out)
 	if out[0].Seat != 0 || out[0].Seats != 0 || out[0].SignedOut {
 		t.Fatalf("an API-key sign-in showed a seat: %+v", out[0])
+	}
+}
+
+func TestAgySeatWithExtraKeyringItemsHandsOverCleaned(t *testing.T) {
+	hub, poco := hubPair(t)
+	tok := `{"token":{"access_token":"a","refresh_token":"r"},"id_token_email":"gemsharing666@gmail.com"}`
+	raw, _ := json.Marshal(ssFile{Items: []ssStored{
+		{Label: "Chromium Safe Storage", Attributes: map[string]string{"application": "chromium"}, Value: []byte("chrome-secret")},
+		{Label: "Password for 'antigravity' on 'gemini'", Attributes: map[string]string{"service": "gemini", "username": "antigravity"}, Value: []byte(tok)},
+	}})
+	writeFile(t, poco.agyKeyringFile("gemsharing"), string(raw))
+	poco.handoverSeats(context.Background())
+	if poco.isCoveySignin("agy", "gemsharing") {
+		t.Fatal("the device kept the Antigravity seat instead of handing it to the Hub")
+	}
+	gotRaw, err := os.ReadFile(hub.agyKeyringFile("gemsharing"))
+	if err != nil {
+		t.Fatalf("the Hub did not receive gemsharing: %v", err)
+	}
+	var got ssFile
+	if err := json.Unmarshal(gotRaw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].Attributes["service"] != "gemini" || string(got.Items[0].Value) != tok {
+		t.Fatalf("the Hub received unexpected keyring items: %+v", got.Items)
+	}
+}
+
+func TestAgySeatClearsIdleDesktopKeyringDuplicateOnHandover(t *testing.T) {
+	hub, laptop := hubPair(t)
+	bin := t.TempDir()
+	deskFile := filepath.Join(bin, "desktop-secret")
+	tok := `{"token":{"access_token":"a","refresh_token":"r-same"},"id_token_email":"gymfiapp@gmail.com"}`
+	writeFile(t, deskFile, tok)
+	script := `#!/bin/sh
+case "$1" in
+  lookup)
+    [ -f "` + deskFile + `" ] && cat "` + deskFile + `" && exit 0
+    exit 1
+    ;;
+  clear)
+    rm -f "` + deskFile + `"
+    exit 0
+    ;;
+esac
+exit 1
+`
+	tool := filepath.Join(bin, "secret-tool")
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prevEnv := laptop.Launcher.Env
+	laptop.Launcher = &Launcher{Env: func() []string {
+		return append(prevEnv(), "PATH="+bin+":"+os.Getenv("PATH"))
+	}}
+	raw, _ := json.Marshal(ssFile{Items: []ssStored{
+		{Label: "Password for 'antigravity' on 'gemini'", Attributes: map[string]string{"service": "gemini", "username": "antigravity"}, Value: []byte(tok)},
+	}})
+	writeFile(t, laptop.agyKeyringFile("gymfi"), string(raw))
+	if !laptop.agyLoanOnDesktop("gymfi") {
+		t.Fatal("expected duplicate desktop keyring item to be detected")
+	}
+	laptop.handoverSeats(context.Background())
+	if laptop.isCoveySignin("agy", "gymfi") {
+		t.Fatal("the Antigravity seat stayed on the laptop instead of moving to the Hub")
+	}
+	if _, err := os.Stat(deskFile); !os.IsNotExist(err) {
+		t.Fatal("stale desktop keyring copy was not cleared before handover")
+	}
+	if !hub.isCoveySignin("agy", "gymfi") {
+		t.Fatal("the Hub did not receive gymfi")
+	}
+}
+
+func TestFinishSigninUnderHubHandsOverSynchronously(t *testing.T) {
+	ctx := context.Background()
+	hub, poco := hubPair(t)
+	bin := t.TempDir()
+	fakeCodex := filepath.Join(bin, "codex")
+	script := `#!/bin/sh
+echo "Open https://auth.openai.com/activate and enter ABCD-1234"
+mkdir -p "$CODEX_HOME"
+cat > "$CODEX_HOME/auth.json" <<'EOF'
+{"tokens":{"access_token":"acc","refresh_token":"ref"}}
+EOF
+`
+	if err := os.WriteFile(fakeCodex, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prevEnv := poco.Launcher.Env
+	poco.Launcher = &Launcher{Env: func() []string {
+		return append(prevEnv(), "PATH="+bin+":"+os.Getenv("PATH"))
+	}}
+	prov, _ := json.Marshal([]Provider{
+		{ID: "codex", Name: "Codex", Protocol: ProtoCodex, Command: []string{fakeCodex}},
+	})
+	writeFile(t, CustomProvidersFile(poco.State), string(prov))
+	if _, err := poco.StartSignin(ctx, "codex", "", true); err == nil || !strings.Contains(err.Error(), "Hub") {
+		t.Fatalf("expected Hub policy to refuse unnamed default sign-in, got: %v", err)
+	}
+	l, err := poco.StartSignin(ctx, "codex", "newseat", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := poco.FinishAgyLogin(ctx, l.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Immediately after FinishAgyLogin returns (without any background wait), the Hub owns it.
+	if poco.isCoveySignin("codex", "newseat") {
+		t.Fatal("the signing device kept ownership of the new seat instead of handing it to the Hub")
+	}
+	if !hub.isCoveySignin("codex", "newseat") {
+		t.Fatal("the Hub does not own the newly signed-in seat")
+	}
+	// The signing device must borrow it from the Hub to use it.
+	loan, err := poco.acquireSignin(ctx, Borrow{Provider: "codex", Name: "newseat", Peer: "dubai"})
+	if err != nil {
+		t.Fatalf("the signing device could not borrow the seat back from the Hub: %v", err)
+	}
+	if poco.heldBorrow("codex", loan.Local) == nil {
+		t.Fatal("expected borrowed seat on the signing device")
 	}
 }

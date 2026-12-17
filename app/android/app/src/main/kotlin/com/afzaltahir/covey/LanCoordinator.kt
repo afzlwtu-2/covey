@@ -643,35 +643,42 @@ class LanCoordinator(
 
     private fun agentEnabled(): Boolean = DeviceSettings.prefs(context).getBoolean("agent_enabled", true)
 
-    // A replaced debug APK can leave its native child alive. Recover only the
-    // recorded main Agent with this app UID and exact state argument. No root.
+    // A replaced APK can leave its native child alive. Recover the recorded main
+    // Agent first, then scan /proc for any remaining own-UID main agent orphan. No root.
     private fun stopOrphanedMainAgent() {
         val state = File(context.filesDir, "covey")
         val record = File(state, "agent-status.json")
         val pid = try { JSONObject(record.readText()).optInt("pid", -1) } catch (_: Exception) { -1 }
-        if (pid <= 1 || pid == android.os.Process.myPid()) return
-        val proc = File("/proc/$pid")
-        val args = try { File(proc, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() } } catch (_: Exception) { return }
-        val index = args.indexOf("--state")
-        if (index < 0 || args.getOrNull(index + 1) != state.path || !isCoveyCoreBinaryName(File(args.firstOrNull() ?: "").name)) return
-        val uid = try { File(proc, "status").readLines().firstOrNull { it.startsWith("Uid:") }?.trim()?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() } catch (_: Exception) { null }
-        if (uid != android.os.Process.myUid()) return
-        android.os.Process.sendSignal(pid, 15)
-        fun gone(): Boolean = !File(proc, "cmdline").exists() ||
-            try { File(proc, "cmdline").length() == 0L && File(proc, "cmdline").readBytes().isEmpty() } catch (_: Exception) { true }
-        val until = android.os.SystemClock.elapsedRealtime() + 2000
-        while (android.os.SystemClock.elapsedRealtime() < until) {
-            if (gone()) return
-            Thread.sleep(25)
+        if (pid > 1 && pid != android.os.Process.myPid()) {
+            val proc = File("/proc/$pid")
+            val args = try { File(proc, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() } } catch (_: Exception) { emptyList() }
+            val index = args.indexOf("--state")
+            val uid = try { File(proc, "status").readLines().firstOrNull { it.startsWith("Uid:") }?.trim()?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() } catch (_: Exception) { null }
+            if (index >= 0 && args.getOrNull(index + 1) == state.path &&
+                isCoveyCoreBinaryName(File(args.firstOrNull() ?: "").name) &&
+                uid == android.os.Process.myUid()
+            ) {
+                android.os.Process.sendSignal(pid, 15)
+                fun gone(): Boolean = !File(proc, "cmdline").exists() ||
+                    try { File(proc, "cmdline").length() == 0L && File(proc, "cmdline").readBytes().isEmpty() } catch (_: Exception) { true }
+                val until = android.os.SystemClock.elapsedRealtime() + 2000
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    if (gone()) break
+                    Thread.sleep(25)
+                }
+                if (!gone()) {
+                    // Escalate to SIGKILL if a previous agent got wedged during shutdown.
+                    runCatching { android.os.Process.sendSignal(pid, 9) }
+                    val killUntil = android.os.SystemClock.elapsedRealtime() + 1000
+                    while (android.os.SystemClock.elapsedRealtime() < killUntil) {
+                        if (gone()) break
+                        Thread.sleep(25)
+                    }
+                    if (!gone()) error("Previous Covey agent is still stopping")
+                }
+            }
         }
-        // Escalate to SIGKILL if a previous agent got wedged during shutdown.
-        runCatching { android.os.Process.sendSignal(pid, 9) }
-        val killUntil = android.os.SystemClock.elapsedRealtime() + 1000
-        while (android.os.SystemClock.elapsedRealtime() < killUntil) {
-            if (gone()) return
-            Thread.sleep(25)
-        }
-        error("Previous Covey agent is still stopping")
+        StaleAgents.stopOwnUid()
     }
 
     /**
@@ -854,7 +861,10 @@ class LanCoordinator(
                     busyChanged?.invoke(false)
                     KeepAwake.relayAwake(false)
                     val stale = StaleAgents.portInUse(error)
-                    val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
+                    val stopped = if (stale && staleRetries++ < 1) {
+                        val own = StaleAgents.stopOwnUid()
+                        if (own > 0) own else StaleAgents.stopWithRoot(context)
+                    } else 0
                     main.post {
                         if (owner != generation) return@post
                         signature = ""

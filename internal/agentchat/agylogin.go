@@ -4,6 +4,7 @@ package agentchat
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,6 +66,9 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code and Codex accounts", ErrBadRequest)
 	}
 	own := account == "" && again && (provider == "claude" || provider == "codex") // the device's own sign-in
+	if own && m.onHubPolicy() {
+		return AgyLogin{}, fmt.Errorf("%w: this device uses the Hub for seats; give the sign-in a name so it moves to the Hub", ErrBadRequest)
+	}
 	if !own && !loginNameRE.MatchString(account) {
 		return AgyLogin{}, fmt.Errorf("%w: an account name is up to 48 letters, digits and . _ @ -", ErrBadRequest)
 	}
@@ -266,7 +270,22 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 	}
 	m.forgetQuota(r.Provider, r.Account)
 	if r.Account != "" && m.onHubPolicy() {
-		go m.handoverSeats(context.Background()) // a new seat goes to the Hub (seat_hub.go)
+		// Hand the new seat to the Hub right away so the Hub owns it and this device borrows it.
+		hctx, cancel := context.WithTimeout(ctx, lendTakeWait)
+		rc, moveErr := m.MoveSeat(hctx, r.Provider, r.Account, m.hubID())
+		cancel()
+		if moveErr == nil {
+			name := firstNonEmpty(rc.Name, r.Account)
+			return Account{
+				Provider: r.Provider,
+				Account:  name,
+				Name:     r.Provider + " · " + name,
+				Covey:    true,
+				LentTo:   m.deviceName(m.hubID()),
+			}, nil
+		}
+		line, _ := json.Marshal(map[string]any{"seat_handover_error": moveErr.Error(), "provider": r.Provider, "account": r.Account})
+		fmt.Fprintln(os.Stderr, string(line))
 	}
 	for _, a := range m.accountList(ctx) {
 		if a.Provider == r.Provider && a.Account == r.Account {

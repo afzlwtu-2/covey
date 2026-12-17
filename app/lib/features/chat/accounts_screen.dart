@@ -226,13 +226,30 @@ class _AccountsScreenState extends State<AccountsScreen> {
   ];
 
   /// What is listed: this device's accounts, then the Hub's seats it does not hold yet.
+  /// Local signed-out default slots for a provider the Hub already serves stay hidden.
   List<Map> get _accounts {
     final hub = widget.hub;
     final local = _localAccounts;
     if (hub == null) return local;
+    final fromHub = hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub);
+    final hubProviders = {
+      for (final a in fromHub) '${a['provider']}',
+      for (final a in local)
+        if ('${a['peer'] ?? ''}' == hub.id &&
+            const [
+              'pending',
+              'borrowed',
+              'returning',
+            ].contains('${a['hold_state'] ?? ''}'))
+          '${a['provider']}',
+    };
     return [
-      ...local,
-      ...hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub),
+      for (final a in local)
+        if (!(a['signed_out'] == true &&
+            '${a['account'] ?? ''}'.isEmpty &&
+            hubProviders.contains('${a['provider']}')))
+          a,
+      ...fromHub,
     ];
   }
 
@@ -875,10 +892,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
       again: again,
     );
     if (added == null || !mounted) return;
+    final hub = widget.hub;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 3),
         content: Text(
-          '${agentDisplayName(provider)}${added.isEmpty ? '' : ' · $added'} signed in',
+          '${agentDisplayName(provider)}${added.isEmpty ? '' : ' · $added'} signed in'
+          '${hub != null && again == null ? ' and owned by ${hub.name}' : ''}',
         ),
       ),
     );
@@ -1531,7 +1551,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     onSignIn: () => unawaited(
                       _agyLogin(
                         provider: provider,
-                        again: '${best['account'] ?? ''}',
+                        again:
+                            widget.hub != null &&
+                                '${best['account'] ?? ''}'.isEmpty
+                            ? null
+                            : '${best['account'] ?? ''}',
                       ),
                     ),
                   )

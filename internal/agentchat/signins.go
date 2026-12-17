@@ -421,14 +421,11 @@ func (m *Manager) agyToDesktop(name string) error {
 
 // agySecret is the sign-in item of an Antigravity account's private keyring.
 func (m *Manager) agySecret(name string) (ssStored, bool) {
-	var f ssFile
-	readJSON(filepath.Join(m.State, "agentchat", "agy-keyrings", name+".json"), &f)
-	for _, it := range f.Items {
-		if len(it.Value) > 0 && it.Attributes["service"] != "" {
-			return it, true
-		}
+	raw, err := os.ReadFile(m.agyKeyringFile(name))
+	if err != nil {
+		return ssStored{}, false
 	}
-	return ssStored{}, false
+	return agyLoanItem(raw)
 }
 
 // ---- importing aisw ----

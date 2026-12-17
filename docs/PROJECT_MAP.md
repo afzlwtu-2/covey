@@ -184,7 +184,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ShareFiles.kt` — A share target hands Flutter a URI, then stages its content only after Send. · ShareFiles
 - `ShellUserServer.kt` — Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant, root or Local ADB, over a private Unix socket. · ShellUserServer
 - `SpeechTyping.kt` — Voice typing for the Terminal keyboard through Android's speech recognizer. · SpeechTyping
-- `StaleAgents.kt` — Agents of an uninstalled Covey install can survive the uninstall on some devices and keep the agent port. · StaleAgents
+- `StaleAgents.kt` — Agents of an updated or uninstalled Covey install can survive an app stop or uninstall on some devices and keep the agent port. · StaleAgents
 - `StartReceiver.kt` — Brings the agent back after the phone restarts or Covey is updated. · StartReceiver
 - `TailnetCoordinator.kt` — Own app node only. · TailnetCoordinator
 - `TerminalBrowser.kt` — The terminal's browser: WebView tabs that the user can watch, hide or use in the pane above a local terminal tab (one tab, or two side by side or stacked), and that CLI… · TerminalBrowser, BrowserPane, BrowserError, BrowserTabs, BrowserHttp, BrowserPlatformView, CdpBridge
@@ -202,7 +202,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `MulticastWindowTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `MulticastWindowTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `StaleAgentsTest.kt`, `TermuxPathsTest.kt`
 
 ### `app/android/app/src/test/kotlin/com/termux/app/`
 
@@ -521,7 +521,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
 - `borrow_hold.go` — Holds a Claude or Codex sign-in on one device until the borrower returns it. · heldBorrow, storeBorrowRecord, storeBorrowFile, syncBorrowDir, moveBorrowFile, lendNameOK, borrowLabel, loanID, readLoanCredential, signinProcessPIDsForProvider +8
-- `borrow_providers.go` — Selects the native credential file and runtime for each supported loan provider. · loanFilename, qwenLoanKind, qwenAuthSetting, qwenLoanFile, ownerLoanPaths, nativeLoanToken, loanNativeToken, agyLoanItem, validLoanCredential, agyLoanToken +1
+- `borrow_providers.go` — Selects the native credential file and runtime for each supported loan provider. · loanFilename, qwenLoanKind, qwenAuthSetting, qwenLoanFile, ownerLoanPaths, nativeLoanToken, loanNativeToken, agyLoanItem, validLoanCredential, cleanLoanCredential +2
 - `chat_alerts.go` — Per-chat alert subscriptions: the device that started a chat gets its alerts, other devices only after they subscribe to that chat, and any device can remove one. · ChatAlertDevice
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeCompactPoint, claudeNotice, claudeRetryWhy, claudeContent, shortCount +13
 - `cli_sessions.go` — CLI sessions: agent CLIs (Claude Code, Codex, Qwen, Antigravity…) running in a terminal outside a Covey chat, started from `covey agents` or by hand, which the Covey MCP… · CLISession, CLIRegister, CLIStatus, CLIID
@@ -1221,4 +1221,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_983 files indexed, 100 without a descriptive header._
+_984 files indexed, 100 without a descriptive header._

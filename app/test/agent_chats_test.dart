@@ -3934,6 +3934,56 @@ void _agentsDevicesMain() {
     expect(client.bodies['POST /seat-hub'], {'hub': 'dubai', 'backup': 'self'});
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'agents tab: hides signed-out local defaults the Hub already serves and signs in new seats by name',
+    (tester) async {
+      HubSeatsCache.clear();
+      final client = _DevicesClient()
+        ..localExtra = const [
+          {
+            'provider': 'codex',
+            'account': '',
+            'name': 'Codex',
+            'seat_account': 'Default',
+            'signed_out': true,
+            'quota': {
+              'provider': 'codex',
+              'error': 'not signed in to Codex here: sign in to add a seat',
+              'signin': true,
+            },
+          },
+          {
+            'provider': 'agy',
+            'account': '',
+            'name': 'Antigravity',
+            'seat_account': 'Default',
+            'signed_out': true,
+            'quota': {
+              'provider': 'agy',
+              'error': 'not signed in to Antigravity here',
+              'signin': true,
+            },
+          },
+        ];
+      await open(tester, client);
+      // Codex is already served by dubai, so the empty local Codex default card stays hidden.
+      expect(find.byKey(const ValueKey('account-codex-default')), findsNothing);
+      // Antigravity has no Hub seat yet, so its sign-in prompt shows and opens a named sign-in.
+      final agySignin = await reveal(
+        tester,
+        find.byKey(const ValueKey('account-signin-agy/')),
+      );
+      expect(agySignin, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: agySignin, matching: find.text('Sign in')),
+      );
+      await tester.pumpAndSettle();
+      // Named sign-in asks for an account name (not an unnamed local default sign-in).
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 void _composerBreathingMain() {

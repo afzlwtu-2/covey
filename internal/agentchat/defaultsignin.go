@@ -218,6 +218,13 @@ func (m *Manager) agyDefault() defaultSignin {
 	}
 	names := m.coveyAgyAccounts()
 	sort.Strings(names)
+	if len(names) == 0 {
+		out, err := m.lookupDesktopAgyItem(tool, ssStored{Attributes: map[string]string{"service": "gemini", "username": "antigravity"}})
+		if err != nil || len(bytes.TrimSpace(out)) == 0 {
+			return defaultSignin{signedOut: true}
+		}
+		return defaultSignin{}
+	}
 	for i, n := range names {
 		item, ok := m.agySecret(n)
 		if !ok {

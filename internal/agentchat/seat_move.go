@@ -133,8 +133,8 @@ func (m *Manager) parkForMove(provider, name, to string) (pendingMove, error) {
 		return pendingMove{}, fmt.Errorf("%w: close chats and terminal agents using this seat first", ErrBusy)
 	}
 	if provider == "agy" {
-		if m.agyLoanOnDesktop(name) {
-			return pendingMove{}, fmt.Errorf("%w: the desktop keyring also uses this Antigravity sign-in; switch it to another account first", ErrBusy)
+		if err := m.clearDesktopAgyLoan(name); err != nil {
+			return pendingMove{}, err
 		}
 		if err := m.retireAgyLoanKeyring(name); err != nil {
 			return pendingMove{}, err
@@ -172,10 +172,13 @@ func (m *Manager) parkForMove(provider, name, to string) (pendingMove, error) {
 
 // sendMove offers a parked seat to its receiver and settles the move by the answer.
 func (m *Manager) sendMove(ctx context.Context, key string, p pendingMove) (SeatReceipt, error) {
-	cred, parked, _ := m.seatPaths(p.Provider, p.Name)
+	cred, parked, file := m.seatPaths(p.Provider, p.Name)
 	data, err := readLoanCredential(parked)
 	if err != nil {
 		return SeatReceipt{}, fmt.Errorf("the parked seat is missing: %w", err)
+	}
+	if cleaned, ok := cleanLoanCredential(p.Provider, file, data); ok {
+		data = cleaned
 	}
 	req := p.SeatTransfer
 	req.Credentials = data
