@@ -807,7 +807,7 @@ void main() {
     );
   });
 
-  testWidgets('spider web and broken glass are drawn across the keycaps', (
+  testWidgets('spider web, broken glass and spill are drawn on the keycaps', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -874,6 +874,7 @@ void main() {
     for (final texture in [
       KeyboardKeyTexture.spiderWeb,
       KeyboardKeyTexture.brokenGlass,
+      KeyboardKeyTexture.spill,
     ]) {
       final drawn = await shot(texture);
       var changed = 0;
@@ -885,7 +886,7 @@ void main() {
     }
   });
 
-  test('wing flap mirrors around the middle keys and flaps up and down', () {
+  test('wing flap mirrors around Space and sweeps up and out as in the reference video', () {
     final wing = const KeyboardDecor(enabled: true)
         .withEffect(KeyboardLightEffect.wingFlap);
     expect(wing.effect.usesColor, isTrue);
@@ -898,25 +899,29 @@ void main() {
         expect(at(x, y, t), closeTo(at(1 - x, y, t), 1e-9));
       }
     }
-    // A wing tip is lit high when the wings are up and low when they are down.
-    double tipRow(double t) {
-      var best = 0.0, row = 0.0;
-      for (var y = 0.0; y <= 1.0; y += 0.05) {
-        final l = at(0.95, y, t);
-        if (l > best) (best, row) = (l, y);
+    // As in the owner's reference video: a Λ-shaped front leaves Space, reaches the bottom
+    // corners and the middle of the top row together half a beat later, and the top corners
+    // last. Find top each key peaks within one 0.92 s beat.
+    double peak(double x, double y) {
+      var best = -1.0, top = 0.0;
+      for (var t = 0.0; t < 0.92; t += 0.005) {
+        final l = at(x, y, t);
+        if (l > best) (best, top) = (l, t);
       }
-      return row;
+      return top;
     }
 
-    expect(
-      tipRow(0.45),
-      lessThan(tipRow(1.35)),
-    ); // a quarter beat up, then down
-    // Light reaches the middle keys, so the hinge stays lit.
-    expect(
-      [0.0, 0.3, 0.6, 0.9, 1.2, 1.5].any((t) => at(0.5, 0.65, t) > 0.5),
-      isTrue,
-    );
+    double after(double a, double b) => ((b - a) / 0.92) % 1.0;
+    final space = peak(0.5, 0.95);
+    expect(after(space, peak(0.25, 0.95)), closeTo(0.24, 0.02));
+    expect(after(space, peak(0.02, 0.95)), closeTo(0.46, 0.02));
+    expect(after(space, peak(0.5, 0.05)), closeTo(0.45, 0.02));
+    expect(after(space, peak(0.02, 0.05)), closeTo(0.91, 0.02));
+    // Keys stay softly lit between beats and reach full light on a beat.
+    for (final t in [0.0, 0.2, 0.5, 0.8]) {
+      expect(at(0.3, 0.5, t), greaterThanOrEqualTo(0.27));
+    }
+    expect(at(0.5, 0.95, space), closeTo(1, 0.01));
   });
 
   testWidgets('the decoration screen applies at once and saves', (

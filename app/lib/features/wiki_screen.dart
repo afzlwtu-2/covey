@@ -2514,7 +2514,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'shine, radar, marquee, spread, ambient ripple, wing flap, waterfall, starlight, '
                             'reactive keys or key-press ripple. Effects that move across the keys share one '
                             'direction, and single-color effects use one light color (the theme color unless '
-                            'you pick another). A key texture (spider web or broken glass) can sit under any '
+                            'you pick another). Wing flap lights each key from its front edge like a clear keycap. A key texture (spider web, broken glass, or spill drips lit by the key light) can sit under any '
                             'effect. Adjust animation speed and brightness for '
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '

@@ -1,4 +1,4 @@
-// Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web and broken-glass key textures), the terminal window border, the agent chat composer, and text boxes across every screen on one shared clock.
+// Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web, broken-glass and spill key textures), the terminal window border, the agent chat composer, and text boxes across every screen on one shared clock.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -72,7 +72,7 @@ enum KeyboardLightPattern {
   marquee('Marquee', 'A short glowing segment runs along the key rows'),
   wingFlap(
     'Wing flap',
-    'Two mirrored wings of light flap out from the middle keys',
+    'Wings of light sweep up and out from Space, lighting keys from below',
   );
 
   const KeyboardLightPattern(this.label, this.description);
@@ -120,7 +120,7 @@ enum KeyboardLightEffect {
   ),
   wingFlap(
     'Wing flap',
-    'Two mirrored wings of light flap out from the middle keys',
+    'Wings of light sweep up and out from Space, lighting keys from below',
   ),
   waterfall('Waterfall', 'Streaks fall down the key columns'),
   starlight('Starlight', 'Random keys twinkle and fade'),
@@ -153,13 +153,18 @@ enum KeyboardLightEffect {
   bool get reactsToKeys => this == reactive || this == ripple;
 }
 
-/// A pattern drawn across the keycaps as one piece (like the spider-web keycaps of a GravaStar
-/// board): each key paints its own slice, so the lines run on from key to key. It does not
-/// move; any light effect and pattern still play on the key borders around it.
+/// A pattern drawn on the keycaps. Spider web and broken glass are one piece across the keys
+/// (like the spider-web keycaps of a GravaStar board): each key paints its own slice, so the
+/// lines run on from key to key, and they do not move. Spill gives each key its own drips, lit
+/// by the key's light. Any light effect still plays on the key borders around it.
 enum KeyboardKeyTexture {
   none('None', 'Plain keycaps'),
   spiderWeb('Spider web', 'One web spun across the keys from the middle'),
-  brokenGlass('Broken glass', 'Cracks spread across the keys from one impact');
+  brokenGlass('Broken glass', 'Cracks spread across the keys from one impact'),
+  spill(
+    'Spill',
+    'Clear keycaps with liquid dripping down their fronts, lit by the keys',
+  );
 
   const KeyboardKeyTexture(this.label, this.description);
 
@@ -1388,11 +1393,21 @@ void _paintDecorBorder({
       presses: presses,
     );
     if (light != null && light.level > 0.004) {
+      final alpha = (light.level * decor.brightness).clamp(0.0, 1.0);
       paint
         ..shader = null
-        ..color = light.color.withValues(
-          alpha: (light.level * decor.brightness).clamp(0.0, 1.0),
-        );
+        ..color = light.color.withValues(alpha: alpha);
+      if (decor.pattern == KeyboardLightPattern.wingFlap) {
+        // Lit from below like a clear keycap: the front edge glows, the back edge less.
+        paint.shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            light.color.withValues(alpha: alpha * 0.45),
+            light.color.withValues(alpha: alpha),
+          ],
+        ).createShader(rect);
+      }
       canvas.drawRRect(border, paint);
     }
   }
@@ -1571,25 +1586,70 @@ double keyboardPatternLevel(KeyboardDecor decor, Offset center, double t) =>
       if (behind < 0 || behind > 0.09) return null;
       return (color: one, level: 1 - behind / 0.09);
     case KeyboardLightPattern.wingFlap:
-      // Two mirrored wings hinge at the middle columns (G-H, B-N, Space). Each wing's leading
-      // edge is a line from the hinge out to the side, tilting up and down as the wings flap;
-      // light trails behind the edge as it moves and thins toward the wing tips.
-      final out = ((center.dx - _keyboardMiddle.dx).abs() * 2).clamp(0.0, 1.0);
-      final beat = 2 * math.pi * t / 1.8;
-      final tilt = 0.75 * math.sin(beat);
-      final rising = math.cos(beat) > 0; // the edge moves up (toward smaller y)
-      final edge = _keyboardMiddle.dy + 0.1 - tilt * out;
-      final behind = rising ? center.dy - edge : edge - center.dy;
-      // A keyboard has about four rows, so the edge is soft and the trail long enough to
-      // light a row or two behind it.
-      if (behind < -0.14 || behind > 0.6) return null;
-      final lead = behind < 0 ? 1 + behind / 0.14 : 1.0;
-      final trail = behind > 0
-          ? math.pow(1 - behind / 0.6, 1.6).toDouble()
-          : 1.0;
-      final feather = 1 - 0.3 * out;
-      return (color: one, level: lead * trail * feather);
+      return (color: one, level: _wingFlapLevel(center, t));
   }
+}
+
+/// One beat of Wing flap, measured from the owner's reference keyboard video (2026-12-17):
+/// a Λ-shaped front of light leaves Space and sweeps out to both sides and up to the top row,
+/// so the side keys of the bottom row and the middle of the top row light together, half a
+/// beat after Space, and the top corners last. A beat takes 0.92 s at normal speed; it rises
+/// quickly, fades slowly, and keys never go fully dark between beats.
+double _wingFlapLevel(Offset center, double t) {
+  final out = ((center.dx - 0.5).abs() * 2).clamp(0.0, 1.0);
+  // Borders above the keyboard (y < 0) sit with the top row.
+  final up = (1 - center.dy).clamp(0.0, 1.0);
+  final phase = (t / 0.92 - 0.48 * out - 0.5 * up) % 1.0;
+  final double beat;
+  if (phase < 0.22) {
+    final s = math.sin(math.pi / 2 * phase / 0.22);
+    beat = s * s;
+  } else {
+    final c = math.cos(math.pi / 2 * math.min(1.0, (phase - 0.22) / 0.68));
+    beat = c * c;
+  }
+  return 0.28 + 0.72 * beat;
+}
+
+/// The color and strength (0–1) the keys' light has on the key at [center] now, for the
+/// light that falls through a key texture (the Spill drips). Effects without a pattern give
+/// their steady color.
+({Color color, double level}) _keyLight({
+  required KeyboardDecor decor,
+  required Color accent,
+  required double t,
+  required Offset center,
+  required int index,
+  required double? path,
+  required List<({Offset center, double at})> presses,
+}) {
+  final one = decor.staticColor == 0 ? accent : Color(decor.staticColor);
+  if (decor.pattern != KeyboardLightPattern.none) {
+    final light = _patternLight(
+      decor: decor,
+      accent: accent,
+      t: t,
+      center: center,
+      index: index,
+      path: path,
+      presses: presses,
+    );
+    return light ?? (color: one, level: 0.0);
+  }
+  if (decor.rgbBorders) {
+    final direction = decor.rgbDirection;
+    final delay = direction == KeyboardLightDirection.keyOrder
+        ? index / 24
+        : direction.position(center);
+    return (color: _rainbow(t / 5 - delay), level: 0.8);
+  }
+  if (decor.breathing) {
+    final base = decor.breathingColor == 0
+        ? accent
+        : Color(decor.breathingColor);
+    return (color: base, level: 0.5 - 0.5 * math.cos(2 * math.pi * t / 4));
+  }
+  return (color: one, level: 0.7);
 }
 
 class _KeyBorderPainter extends CustomPainter {
@@ -1620,7 +1680,28 @@ class _KeyBorderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final span = this.span;
-    if (span != null && decor.texture != KeyboardKeyTexture.none) {
+    final isKey = span != null;
+    final backlit = isKey && decor.pattern == KeyboardLightPattern.wingFlap;
+    final textured = isKey && decor.texture != KeyboardKeyTexture.none;
+    final spill = textured && decor.texture == KeyboardKeyTexture.spill;
+    if (backlit || spill) {
+      final light = _keyLight(
+        decor: decor,
+        accent: accent,
+        t: clock.seconds,
+        center: center,
+        index: index,
+        path: path,
+        presses: clock.presses,
+      );
+      if (backlit) {
+        _paintBacklight(canvas, size, light, decor.brightness, radius);
+      }
+      if (spill) {
+        _paintSpill(canvas, size, light, decor.brightness, center, radius);
+      }
+    }
+    if (textured && !spill) {
       _paintKeyTexture(
         canvas,
         size,
@@ -1697,6 +1778,167 @@ void _paintKeyTexture(
   canvas.drawPath(lines, paint);
   canvas.restore();
 }
+
+/// A backlit clear keycap (Wing flap): the light enters at the key's front (bottom) edge,
+/// glows up through the cap and shines a narrow beam up from the middle of that edge.
+void _paintBacklight(
+  Canvas canvas,
+  Size size,
+  ({Color color, double level}) light,
+  double brightness,
+  double radius,
+) {
+  if (size.isEmpty || light.level <= 0.004) return;
+  final a = (light.level * brightness).clamp(0.0, 1.0);
+  final c = light.color;
+  final rect = Offset.zero & size;
+  canvas.save();
+  canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          c.withValues(alpha: 0.30 * a),
+          c.withValues(alpha: 0.08 * a),
+          c.withValues(alpha: 0),
+        ],
+        stops: const [0, 0.3, 0.65],
+      ).createShader(rect),
+  );
+  // The beam: wide and bright at the edge, narrowing to a point below the legend.
+  final w = math.min(size.width * 0.34, 12.0);
+  final beam = Path()
+    ..moveTo(size.width / 2 - w / 2, size.height)
+    ..lineTo(size.width / 2, size.height * 0.5)
+    ..lineTo(size.width / 2 + w / 2, size.height)
+    ..close();
+  canvas.drawPath(
+    beam,
+    Paint()
+      ..shader =
+          LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [
+              c.withValues(alpha: 0.55 * a),
+              c.withValues(alpha: 0),
+            ],
+          ).createShader(
+            Rect.fromLTRB(0, size.height * 0.5, size.width, size.height),
+          ),
+  );
+  canvas.restore();
+}
+
+/// The Spill texture on one key: the edge of a liquid layer waving across the cap, with drips
+/// running down its front. The wave is faint white like the clear cap; the drips carry the
+/// key's light, brightest at their rounded ends.
+void _paintSpill(
+  Canvas canvas,
+  Size size,
+  ({Color color, double level}) light,
+  double brightness,
+  Offset center,
+  double radius,
+) {
+  if (size.isEmpty) return;
+  final seed =
+      (center.dx * 1000).round() * 7919 + (center.dy * 1000).round() * 131;
+  final shape = _spillPath(size, seed);
+  final a = (0.35 + 0.65 * light.level) * brightness;
+  final rect = Offset.zero & size;
+  final top = shape.top / size.height;
+  final shader = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Colors.white.withValues(alpha: (0.22 + 0.3 * brightness).clamp(0.0, 1.0)),
+      Color.lerp(
+        Colors.white,
+        light.color,
+        0.6,
+      )!.withValues(alpha: (0.6 * a).clamp(0.0, 1.0)),
+      light.color.withValues(alpha: a.clamp(0.0, 1.0)),
+    ],
+    stops: [top, (top + 0.2).clamp(top, 1.0), 1],
+  ).createShader(rect);
+  canvas.save();
+  canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+  // A soft glow under the line, then the line itself.
+  canvas.drawPath(
+    shape.path,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeJoin = StrokeJoin.round
+      ..color = light.color.withValues(alpha: (0.18 * a).clamp(0.0, 1.0)),
+  );
+  canvas.drawPath(
+    shape.path,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true
+      ..shader = shader,
+  );
+  canvas.restore();
+}
+
+/// One key's spill outline in its own pixels (built once per key size and position): a wave
+/// across the upper part of the cap that dips into one drip per 30 px of key width.
+({Path path, double top}) _spillPath(Size size, int seed) {
+  final key = '${size.width.round()}x${size.height.round()}:$seed';
+  final cached = _spillCache[key];
+  if (cached != null) return cached;
+  final rnd = math.Random(seed);
+  final w = size.width, h = size.height;
+  final top = h * (0.26 + rnd.nextDouble() * 0.12);
+  double level() => top + (rnd.nextDouble() - 0.5) * h * 0.1;
+  final drips = math.max(1, (w / 30).round());
+  final path = Path();
+  var x = -2.0, y = level();
+  path.moveTo(x, y);
+  void waveTo(double nx, double ny) {
+    final bulge = (rnd.nextDouble() - 0.5) * h * 0.22;
+    path.cubicTo(
+      x + (nx - x) / 3,
+      y + bulge,
+      x + (nx - x) * 2 / 3,
+      ny - bulge,
+      nx,
+      ny,
+    );
+    x = nx;
+    y = ny;
+  }
+
+  for (var i = 0; i < drips; i++) {
+    final r = (w * 0.06).clamp(1.8, 3.4);
+    final cx = w * (i + 0.3 + rnd.nextDouble() * 0.4) / drips;
+    final bottom = y + (h - y) * (0.5 + rnd.nextDouble() * 0.6);
+    waveTo(cx - r, level());
+    path
+      ..lineTo(cx - r, math.max(y, bottom - r))
+      ..arcToPoint(
+        Offset(cx + r, math.max(y, bottom - r)),
+        radius: Radius.circular(r),
+        clockwise: false,
+      );
+    x = cx + r;
+    y = level();
+    path.lineTo(x, y);
+  }
+  waveTo(w + 2, level());
+  if (_spillCache.length >= 160) _spillCache.remove(_spillCache.keys.first);
+  return _spillCache[key] = (path: path, top: top);
+}
+
+final _spillCache = <String, ({Path path, double top})>{};
 
 /// The texture's lines over a whole keyboard of [board] pixels, built once per size.
 Path _textureLines(KeyboardKeyTexture texture, Size board) {
@@ -2452,7 +2694,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             ),
             subtitle: Text(
               d.texture == KeyboardKeyTexture.none
-                  ? 'Spider web or broken glass across the keycaps'
+                  ? 'Spider web, broken glass or spill drips on the keycaps'
                   : d.texture.description,
             ),
             trailing: const Icon(Icons.chevron_right),
