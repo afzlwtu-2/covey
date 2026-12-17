@@ -548,7 +548,6 @@ func runAgent() error {
 		tools = newToolUpdater(*state, chatMgr)
 		chatHandler = tools.Mount(chatMgr.Handler())
 		onLANChange(func(liveLAN) { tools.TriggerLANSync() })
-		go chatMgr.Run(ctx)
 		go func() {
 			// Agent CLIs started in a terminal show Covey's status line and register with it.
 			env := chatMgr.Launcher.Environ()
@@ -688,6 +687,20 @@ func runAgent() error {
 			}
 			return ids
 		}
+		chatDone := make(chan struct{})
+		go func() {
+			defer close(chatDone)
+			chatMgr.Run(ctx)
+		}()
+		defer func() {
+			cancel()
+			// Let the manager finish parking idle assignments before closing
+			// the device store and transport. A stuck process cannot delay exit indefinitely.
+			select {
+			case <-chatDone:
+			case <-time.After(8 * time.Second):
+			}
+		}()
 		chatUpgrade := func(ctx context.Context, peer string, keep func() bool) bool {
 			return waitForDirect(ctx, s, id, peer, *state, agentRoute, keep)
 		}

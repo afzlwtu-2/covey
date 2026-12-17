@@ -92,6 +92,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - A device keeps a seat until another device requests it. Agents shows shared profile limits and coordinates one five-hour warm-up across the profile's seats.
 - Quick chats stay in Agents, and New chat can use a seat this device already holds.
+- On mobile, older messages from another device load in batches as you scroll up.
 
 ## What's new in 0.2.69
 

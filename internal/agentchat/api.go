@@ -469,7 +469,8 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		items, more := s.BeforeFocus(r.URL.Query().Get("before"), limit, r.URL.Query().Get("focus") == "1")
+		messages, _ := strconv.Atoi(r.URL.Query().Get("messages"))
+		items, more := s.BeforePage(r.URL.Query().Get("before"), limit, r.URL.Query().Get("focus") == "1", messages)
 		send(w, map[string]any{"items": items, "more": more})
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {

@@ -645,6 +645,8 @@ class ChatClient {
 
   /// How many items a chat on another device loads at once.
   static const kRemoteChatPage = 30;
+  static const _mobileRecentItems = 48;
+  static const _mobilePreviousMessages = 16;
 
   Future<Map<String, dynamic>> events(
     String? host,
@@ -652,6 +654,7 @@ class ChatClient {
     int after, {
     int wait = 25,
     bool focus = false,
+    bool mobileHistory = false,
   }) async => Map<String, dynamic>.from(
     await request(
       'GET',
@@ -664,7 +667,8 @@ class ChatClient {
         if (focus) 'focus': '1',
         // Another device's chat opens with its recent part only (saves its data); the
         // rest loads with "Load earlier messages".
-        if (host != null) 'keep': '$kRemoteChatPage',
+        if (host != null)
+          'keep': '${mobileHistory ? _mobileRecentItems : kRemoteChatPage}',
       },
       timeout: Duration(seconds: wait + 20),
     ) as Map,
@@ -675,6 +679,7 @@ class ChatClient {
     String id,
     String before, {
     bool focus = false,
+    bool mobileHistory = false,
   }) async => Map<String, dynamic>.from(
     await request(
       'GET',
@@ -682,7 +687,11 @@ class ChatClient {
       '/sessions/$id/items',
       query: {
         'before': before,
-        'limit': host == null ? '100' : '$kRemoteChatPage',
+        'limit': host == null
+            ? '100'
+            : (mobileHistory ? '96' : '$kRemoteChatPage'),
+        if (host != null && mobileHistory)
+          'messages': '$_mobilePreviousMessages',
         if (focus) 'focus': '1',
       },
     ) as Map,
@@ -1520,16 +1529,22 @@ class ChatClient {
 
 /// One chat kept in sync with its agent: description, timeline and connection state.
 class ChatThread extends ChangeNotifier {
-  ChatThread(this.client, this.host, this.id);
+  ChatThread(this.client, this.host, this.id, {bool? mobileHistory})
+    : mobileHistory = mobileHistory ?? (Platform.isAndroid || Platform.isIOS);
 
   final ChatClient client;
   final String? host;
   final String id;
+  final bool mobileHistory;
+  bool get mobileRemote => host != null && mobileHistory;
 
   Map<String, dynamic> info = {};
   final List<Map<String, dynamic>> items = [];
   final Map<String, Map<String, dynamic>> _index = {};
   bool more = false;
+  bool loadingOlder = false;
+  bool showOlderLoading = false;
+  int _timelineGeneration = 0;
 
   /// The item with [id], if loaded.
   Map<String, dynamic>? byId(String id) => _index[id];
@@ -1554,6 +1569,7 @@ class ChatThread extends ChangeNotifier {
   set focus(bool on) {
     if (on == _focus) return;
     _focus = on;
+    _timelineGeneration++;
     _seq = 0;
     client.interruptPolls();
     notifyListeners();
@@ -1607,6 +1623,7 @@ class ChatThread extends ChangeNotifier {
           _seq,
           wait: _seq == 0 ? 0 : 25,
           focus: _focus,
+          mobileHistory: mobileRemote,
         );
         if (_disposed) return;
         _apply(ev);
@@ -1635,6 +1652,7 @@ class ChatThread extends ChangeNotifier {
     final seq = (ev['seq'] as num?)?.toInt() ?? _seq;
     var changed = false;
     if (ev['reset'] == true) {
+      _timelineGeneration++;
       items.clear();
       _index.clear();
       more = ev['more'] == true;
@@ -1689,24 +1707,43 @@ class ChatThread extends ChangeNotifier {
   }
 
   Future<void> loadOlder() async {
-    if (!more || items.isEmpty) return;
-    final r = await client.older(
-      host,
-      id,
-      '${items.first['id']}',
-      focus: _focus,
-    );
-    final older = [
-      for (final it in (r['items'] as List?) ?? const [])
-        if (it is Map) Map<String, dynamic>.from(it),
-    ];
-    for (final it in older.reversed) {
-      if (_index.containsKey('${it['id']}')) continue;
-      items.insert(0, it);
-      _index['${it['id']}'] = it;
-    }
-    more = r['more'] == true;
+    if (_disposed || loadingOlder || !more || items.isEmpty) return;
+    final generation = _timelineGeneration;
+    loadingOlder = true;
     notifyListeners();
+    final spinner = Timer(const Duration(milliseconds: 300), () {
+      if (_disposed || generation != _timelineGeneration) return;
+      showOlderLoading = true;
+      notifyListeners();
+    });
+    try {
+      final r = await client.older(
+        host,
+        id,
+        '${items.first['id']}',
+        focus: _focus,
+        mobileHistory: mobileRemote,
+      );
+      if (_disposed || generation != _timelineGeneration) return;
+      final older = [
+        for (final it in (r['items'] as List?) ?? const [])
+          if (it is Map) Map<String, dynamic>.from(it),
+      ];
+      final unseen = <Map<String, dynamic>>[];
+      for (final it in older) {
+        final id = '${it['id']}';
+        if (_index.containsKey(id)) continue;
+        _index[id] = it;
+        unseen.add(it);
+      }
+      items.insertAll(0, unseen);
+      more = r['more'] == true;
+    } finally {
+      spinner.cancel();
+      loadingOlder = false;
+      showOlderLoading = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   /// Re-reads everything (after the agent restarted or the link came back).

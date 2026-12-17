@@ -663,6 +663,12 @@ func (s *Session) Before(before string, limit int) ([]Item, bool) {
 
 // BeforeFocus is Before; focus counts and returns only the items focus mode shows.
 func (s *Session) BeforeFocus(before string, limit int, focus bool) ([]Item, bool) {
+	return s.BeforePage(before, limit, focus, 0)
+}
+
+// BeforePage can count conversation messages instead of raw events. Mobile
+// scrolls get useful context even when each message has many tool events.
+func (s *Session) BeforePage(before string, limit int, focus bool, messages int) ([]Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	end := len(s.items)
@@ -676,6 +682,9 @@ func (s *Session) BeforeFocus(before string, limit int, focus bool) ([]Item, boo
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	if messages > 0 {
+		return s.historyPageLocked(end, focus, min(messages, 24))
 	}
 	if focus {
 		var out []Item
@@ -701,6 +710,37 @@ func (s *Session) BeforeFocus(before string, limit int, focus bool) ([]Item, boo
 		out = append(out, *it)
 	}
 	return out, start > 0
+}
+
+func (s *Session) historyPageLocked(end int, focus bool, target int) ([]Item, bool) {
+	const maxItems = 240
+	const byteBudget = 160 << 10
+	i, messages, size := end-1, 0, 0
+	var page []Item
+	for i >= 0 && len(page) < maxItems && messages < target {
+		it := s.items[i]
+		if focus && !focusItem(it) {
+			i--
+			continue
+		}
+		raw, _ := json.Marshal(it)
+		if len(page) > 0 && size+len(raw)+1 > byteBudget {
+			break
+		}
+		page = append(page, *it)
+		size += len(raw) + 1
+		if it.Parent == "" && (it.Kind == KindUser || it.Kind == KindText) {
+			messages++
+		}
+		i--
+	}
+	if focus {
+		for i >= 0 && !focusItem(s.items[i]) {
+			i--
+		}
+	}
+	slices.Reverse(page)
+	return page, i >= 0
 }
 
 // --- journal ---

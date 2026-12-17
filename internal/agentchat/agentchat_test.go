@@ -1049,6 +1049,32 @@ func TestNotedLimitsBelongToTheChatsSignIn(t *testing.T) {
 	}
 }
 
+func TestMobileHistoryCountsMessagesAmongToolEventsAndCapsBytes(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "history"})
+	for i := 0; i < 24; i++ {
+		id := strconv.Itoa(i)
+		s.upsert(Item{ID: "u-" + id, Kind: KindUser, Text: "Question " + id})
+		for n := 0; n < 8; n++ {
+			s.upsert(Item{ID: "tool-" + id + "-" + strconv.Itoa(n), Kind: KindTool, Tool: &Tool{Name: "read"}})
+		}
+		s.upsert(Item{ID: "a-" + id, Kind: KindText, Text: "Answer " + id})
+	}
+	s.upsert(Item{ID: "later", Kind: KindUser, Text: "Recent question"})
+	page, more := s.BeforePage("later", 96, false, 16)
+	if len(page) != 80 || page[0].ID != "u-16" || page[len(page)-1].ID != "a-23" || !more {
+		t.Fatalf("expected eight conversations with their activity, got %d items (more=%t)", len(page), more)
+	}
+	for i := 0; i < 32; i++ {
+		s.upsert(Item{ID: "large-" + strconv.Itoa(i), Kind: KindTool, Tool: &Tool{Name: "read", Output: strings.Repeat("x", maxOutput)}})
+	}
+	page, more = s.BeforePage("", 96, false, 16)
+	raw, _ := json.Marshal(page)
+	if len(page) < 2 || len(raw) > 160<<10 || !more {
+		t.Fatalf("expected a bounded page for larger tool output, got %d items and %d bytes (more=%t)", len(page), len(raw), more)
+	}
+}
+
 func TestRemotePageKeepsOnlyRecentItems(t *testing.T) {
 	m, _ := newTestManager(t)
 	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Mode: CoveyYOLO, Prompt: "edit please"})

@@ -130,6 +130,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   // The timeline's scroll: it holds still while the newest turn grows and the owner reads above.
   final _reading = ReadingAnchor();
   ScrollController get _scroll => _reading.controller;
+  bool _earlierAutoPaused = false;
   final _expanded = <String>{};
   final _selected = <String, Set<String>>{};
   final _other = <String, TextEditingController>{};
@@ -369,6 +370,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void didUpdateWidget(ChatThreadView old) {
     super.didUpdateWidget(old);
     if (old.thread != widget.thread) {
+      _earlierAutoPaused = false;
       unawaited(_endLive());
       _reader?.stop();
       _reader = null;
@@ -2525,6 +2527,29 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ? coveyKeyboardKeyInset
       : defaultInset;
 
+  Future<void> _showEarlier() async {
+    await _run(() async {
+      try {
+        await t.loadOlder();
+        _earlierAutoPaused = false;
+      } catch (_) {
+        _earlierAutoPaused = true;
+        rethrow;
+      }
+    });
+  }
+
+  Widget _earlierButton() => Center(
+    child: TextButton(
+      onPressed: t.loadingOlder ? null : () => unawaited(_showEarlier()),
+      child: Text(
+        t.showOlderLoading
+            ? 'Loading earlier messages…'
+            : 'Show earlier messages',
+      ),
+    ),
+  );
+
   Widget _timeline(AgentsPalette p) {
     if (!t.loaded) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
@@ -2532,6 +2557,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final blocks = _blocks();
     final extra = t.more ? 1 : 0;
     if (blocks.isEmpty) {
+      if (t.more && t.items.isNotEmpty) return _earlierButton();
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -2546,39 +2572,53 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
     final turns = _turns(blocks);
     return SelectionArea(
-      child: ListView.builder(
-        controller: _scroll,
-        physics: _reading.physics,
-        reverse: true,
-        padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
-        itemCount: turns.length + extra,
-        itemBuilder: (context, i) {
-          if (i == turns.length) {
-            return Center(
-              child: TextButton(
-                onPressed: () => unawaited(_run(t.loadOlder)),
-                child: const Text('Show earlier messages'),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (scroll) {
+          // In the reversed list, moving toward older messages increases the offset.
+          if (t.mobileRemote &&
+              !_earlierAutoPaused &&
+              t.more &&
+              !t.loadingOlder &&
+              scroll.depth == 0 &&
+              (scroll.scrollDelta ?? 0) > 0 &&
+              scroll.metrics.extentAfter < 144) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && !_earlierAutoPaused && t.more && !t.loadingOlder) {
+                unawaited(_showEarlier());
+              }
+            });
+          }
+          return false;
+        },
+        child: ListView.builder(
+          controller: _scroll,
+          physics: _reading.physics,
+          reverse: true,
+          padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
+          itemCount: turns.length + extra,
+          itemBuilder: (context, i) {
+            if (i == turns.length) {
+              return _earlierButton();
+            }
+            final turn = turns[turns.length - 1 - i];
+            // The newest turn grows as the agent writes; while the owner reads further up,
+            // the list holds still instead of shifting with every line.
+            return KeepReadingPlace(
+              key: ValueKey('chat-turn-${turn.first.first['id']}'),
+              anchor: _reading,
+              enabled: i == 0,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: _chatInset(14),
+                  vertical: 5,
+                ),
+                child: turn.first.first['kind'] == 'user'
+                    ? _item(p, turn.first.first)
+                    : _turn(p, turn, last: i == 0),
               ),
             );
-          }
-          final turn = turns[turns.length - 1 - i];
-          // The newest turn grows as the agent writes; while the owner reads further up,
-          // the list holds still instead of shifting with every line.
-          return KeepReadingPlace(
-            key: ValueKey('chat-turn-${turn.first.first['id']}'),
-            anchor: _reading,
-            enabled: i == 0,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: _chatInset(14),
-                vertical: 5,
-              ),
-              child: turn.first.first['kind'] == 'user'
-                  ? _item(p, turn.first.first)
-                  : _turn(p, turn, last: i == 0),
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }

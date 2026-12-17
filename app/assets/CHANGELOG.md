@@ -8,6 +8,7 @@ these notes after an update and when a newer release is offered.
 - An idle seat can move to the device that needs it. The Hub keeps an encrypted recovery copy, and a device that goes offline keeps its assignment until it can safely release it.
 - Agents shows the newest limits reading across a profile's seats. Refresh asks the current holder when a seat is in use. The five-hour warm-up starts once per profile window.
 - Quick chats open and return to Agents. New chat lists the local copy of a seat you already hold.
+- On mobile, scroll up in a chat running on another device to load a batch of earlier messages. The chat keeps your place while the batch arrives.
 
 ## 0.2.69
 
