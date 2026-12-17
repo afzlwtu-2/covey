@@ -88,6 +88,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.68
+
+- **Immediate Hub ownership and Antigravity handover**: Antigravity seats strip stray local keyring entries and clear idle desktop duplicates on move; new sign-ins hand over to the Hub right away so the Hub owns them and the signing device borrows them; redundant local signed-out defaults stay hidden when the Hub already serves that agent.
+- **Android APK updates recover own-UID orphaned agents** without Root or a phone restart.
+
 ## What's new in 0.2.67
 
 - **One Agents Hub**: no device pickers in Projects, New chat or New project; the Agents tab lists the Hub's seats with their limits and a "Use here" button to borrow any of them. The Hub never runs an agent program, so providers never see its address.

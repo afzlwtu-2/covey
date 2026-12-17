@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.68
+
+- **Antigravity and new seats hand over cleanly to the Hub.** Antigravity keyrings with extra local items (such as Chromium Safe Storage) now strip down to the sign-in item when handed over, stale desktop keyring duplicates are cleared when no desktop Antigravity process is running, and every newly signed-in seat moves to the Hub immediately so the Hub owns it and the signing device borrows it.
+- **Agents Hub stays clean.** Empty local signed-out defaults are hidden when the Hub already holds seats for that agent, and signing in from the Agents tab always creates a named Hub seat.
+- **Cleaner Android agent recovery after APK updates.** Covey now stops orphaned main agents running under its own app UID automatically without needing Root or a reboot.
+
 ## 0.2.67
 
 - **One Agents Hub, no device pickers.** The Projects tab, New chat and New project no longer ask which device to use: a new chat starts on this device with any seat. The Agents tab is the Hub: it lists the Hub's seats with their last-read limits and how old they are, and every free seat has a "Use here" button that borrows it (Claude, Codex, Antigravity and Qwen); a borrowed seat has "Return". New chat lists the Hub's seats too and borrows the one you pick.
