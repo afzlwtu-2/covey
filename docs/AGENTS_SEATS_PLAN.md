@@ -118,3 +118,33 @@ The owner asked for one owner of all seats. Code: `internal/agentchat/seat_hub.g
 - **Relay.** `covey-core agent --relay-name …` runs the relay inside the agent (`relay_embed.go`);
   `server setup --relay` writes one `covey-agent.service` and keeps the old relay unit as
   `covey-relay.service.pre-embedded-<UTC>`.
+
+## The `ch` Claude login (owner, 2026-12-17) — plan, not built
+
+**What `ch` is today.** `~/.local/bin/ch` (2.9 k-line Python, config in `~/.config/claude-handoff/`) keeps one Claude login (gen N, a gpg-encrypted checkpoint) moving between two laptops: *main* (probook) and the *spare*. A Singapore mailbox relays generations, a day gateway lets main run prompts through the spare, and automatic mode syncs on VS Code open or close. Covey sees it only as the detected login `claude/ch` (`ch run --`, usage `ch usage --json`).
+
+**What protects it now (verified in code).**
+- `canOfferLoan` refuses a login whose directory `ch` controls (`chControlsLoanDir`), so nobody can borrow it.
+- `handoverSeats` and `MoveSeat` only touch Covey's own sign-ins under `STATE/agentchat/signins/`. `ch`'s profile lives in `~/.local/state/claude-handoff/profile`, so the Hub never moves, refreshes or returns it.
+- Command logins (`ch run --`) are never lendable (`canOfferLoan`).
+So the Hub cannot break `ch` or the spare today. Nothing in Covey writes the `ch` profile.
+
+**Goal.** Replace `ch` with Covey modules: one Claude login that the spare always owns, that Covey can lend to other devices through the Hub, and that keeps the Singapore relay as the checkpoint store, with `ch` kept until parity.
+
+**Rules (all existing seat rules apply).**
+1. The spare is the master of this login: only it refreshes the token and writes a new generation. Every other device, main included, is a borrower. A borrower never refreshes; it asks the master (a refreshed token is pushed to the master at once, the same `sync-hold` as other seats).
+2. A borrowed copy returns by the Hub rule: idle, with access > 15 min and refresh > 1 day left.
+3. If the spare is off, the Singapore checkpoint is the fallback master. Main may only take over with an explicit owner "recover" (as `ch recover-spare --confirm-off`), never automatically.
+4. One generation counter; a stale generation is never written over a newer one (same no-overwrite rule as files).
+
+**Phases.**
+- **H0 (now, no code):** keep `ch`; the guards above stay. Add tests that `handoverSeats` skips a login whose directory `ch` controls, and that the `ch` seat shows "managed by ch" with its own limits (`ch usage --json`) in the Agents tab.
+- **H1, Covey generation store:** a `claude-handoff` module in Go (`internal/agentchat/handoff`): reads and writes the same gpg generations and config so `ch` and Covey can run side by side; read-only first (status, expiry, usage), no writes.
+- **H2, Covey master/borrow:** the spare's Server-Agent-style role "master" owns the generation; main and other devices borrow through the Hub rule; Singapore keeps the checkpoint (reuse the relay mailbox, no new service).
+- **H3, scripts:** modular, owner-editable Covey scripts (per-agent launch wrapper, proxy choice for Singapore, pre/post hooks) replace `ch run`/`ch launch`; `ch` retired after one release of parity.
+
+**Open points for the owner.** (1) "Spare is master": today `ch` calls the probook *main* and the spare the remote follower (`ch status`: "Main owns login (gen 40)"); confirm the spare should now own refreshes instead. (2) The spare gateway is currently unreachable from main (TLS EOF via the private relay, 2026-12-17), so H2 cannot be tested until it is back. (3) Does the VS Code hook on the spare stay?
+
+### Limits on every device (owner, 2026-12-17)
+
+Limits are read by running the agent's own program (`claude` usage request, `codex`, `qwen`) on the device that holds the seat, so the Hub must have those programs: `scripts/deploy_covey_server.sh` now installs them at user level (done on dubai 2026-12-17; `antigravity` has no arm64 Linux build to install yet). The Agents tab shows the Hub's accounts with every seat's limits, whether or not any device is borrowing it. The Projects "Usage limits" strip stays per device and shows what that device can use now: its own sign-ins and the seats it has borrowed. A borrower never needs the limits of seats it does not hold; it reads them from the Hub's card, and picks a seat in a new chat from the Hub's list (borrowing is then on demand).

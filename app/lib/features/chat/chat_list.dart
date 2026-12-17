@@ -1358,6 +1358,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       isWorking: (k) =>
           (groups[k] ?? const []).any((c) => isChatActive(c.info)),
       currentFolderKey: _currentFolderKey,
+      lastWorkedMs: (k) => [
+        for (final c in groups[k] ?? const <_Chat>[]) chatLastWorkedMs(c.info),
+      ].fold(0, (a, b) => b > a ? b : a),
     );
     return (groups: groups, order: order);
   }

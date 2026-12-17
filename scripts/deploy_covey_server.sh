@@ -87,6 +87,14 @@ install -m 755 covey-core.built "$bin.new" && mv "$bin.new" "$bin"
 state=~/.local/share/covey
 mkdir -p "$state" && chmod 700 "$state"
 "$bin" --state "$state" init "$(hostname -s)" >/dev/null
+# The Hub reads each seat's limits and runs its chats with the agents' own programs, so a Server
+# Agent needs them (user level, no root). Skipped when already there; refresh them with npm.
+if command -v npm >/dev/null; then
+  npm config set prefix ~/.local >/dev/null
+  for pkg in @anthropic-ai/claude-code:claude @openai/codex:codex @qwen-code/qwen-code:qwen; do
+    command -v "${pkg##*:}" >/dev/null || npm install -g --allow-scripts="${pkg%%:*}" "${pkg%%:*}" >/dev/null 2>&1 || echo "could not install ${pkg%%:*}" >&2
+  done
+fi
 # An install over SSH looks for the agent here first, so pairing from the app reuses this build.
 mkdir -p "$state/bin"
 [[ -e "$state/bin/covey-core" ]] || ln -s "$bin" "$state/bin/covey-core"

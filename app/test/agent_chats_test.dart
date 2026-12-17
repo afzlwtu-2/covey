@@ -47,6 +47,7 @@ Future<void> _chooseModel(
 }
 
 class _FakeClient extends ChatClient {
+  Map<String, dynamic> lastChoices = const {};
   _FakeClient() : super('/nonexistent/chat.sock');
 
   final calls = <String>[];
@@ -370,6 +371,7 @@ class _FakeClient extends ChatClient {
               {'id': 'bypassPermissions', 'name': 'YOLO'},
             ],
           },
+          'last_choices': lastChoices,
           'known_models': {
             'claude': {
               'models': [
@@ -1292,6 +1294,36 @@ void main() {
       'model': 'sonnet',
       'effort': 'high',
     });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new chat: starts on the model and effort used last', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()
+      ..lastChoices = {
+        'claude': {'model': 'sonnet', 'effort': 'high'},
+      };
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+    await tester.pumpAndSettle();
+    final chip = find.byKey(const ValueKey('new-chat-model-claude'));
+    expect(
+      find.descendant(of: chip, matching: find.text('Sonnet · high')),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const ValueKey('new-chat-prompt')), 'Go');
+    await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    final body = client.bodies['POST /sessions'] as Map;
+    expect(body['model'], 'sonnet');
+    expect(body['effort'], 'high');
     await tester.pumpWidget(const SizedBox());
   });
 

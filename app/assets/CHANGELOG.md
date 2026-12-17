@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Projects stay where you worked.** A project you worked in recently stays near the top after its chats finish, newest first, instead of falling back to its old place.
+- **New chats start on the last model and effort.** Each agent (and each account of it) opens with the model and effort you used last; change it only when you want something else.
+- **Server Agents come with the agents' programs.** The deploy script installs Claude Code, Codex and Qwen for the server, so the Hub can read every seat's limits.
+
 ## 0.2.65
 
 - **Seat Hub.** One device owns and lends your agent seats: a Server Agent such as dubai, or any device you choose. The Agents tab shows the Hub's accounts and seats, with a Hub card (Hub, backup, and one tap to use a paired Server Agent); the device strip is gone. Other devices only borrow: a seat they sign in with "+ Seat" goes to the Hub, a borrowed seat goes back when it has been idle for 3 minutes, and a refreshed token reaches the Hub within seconds. A seat goes back at once when its access token has more than 15 minutes and its refresh token more than a day left, otherwise after an hour idle.

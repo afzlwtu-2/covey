@@ -228,7 +228,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
           if (plan.isEmpty && fallback == null && provider != null) {
             plan.add(
               _targets.firstWhere(
-                (t) => t['provider'] == provider && '${t['account']}' == account,
+                (t) =>
+                    t['provider'] == provider && '${t['account']}' == account,
                 orElse: () => _targets.firstWhere(
                   (t) => t['provider'] == provider,
                   orElse: () => _targets.first,
@@ -242,6 +243,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
           provider = null;
           account = '';
         }
+        _seedChoices();
         final home = '${o['home'] ?? ''}';
         final recent = [
           for (final r in (o['recent'] as List?) ?? const [])
@@ -340,6 +342,25 @@ class _NewChatSheetState extends State<NewChatSheet> {
     final first = plan.isNotEmpty ? plan.first : fallback;
     provider = first == null ? null : '${first['provider']}';
     account = first == null ? '' : '${first['account']}';
+    _seedChoices();
+  }
+
+  /// Starts each picked agent on the model and effort last used with that sign-in, so a new
+  /// chat needs no picking unless the owner wants something else.
+  void _seedChoices() {
+    final last = overview?['last_choices'];
+    if (last is! Map) return;
+    for (final t in [...plan, ?fallback]) {
+      final k = targetChoiceKey(t);
+      if ((choices[k]?['model'] ?? '').isNotEmpty) continue;
+      final c = last[k];
+      if (c is Map && '${c['model'] ?? ''}'.isNotEmpty) {
+        choices[k] = {
+          'model': '${c['model']}',
+          if ('${c['effort'] ?? ''}'.isNotEmpty) 'effort': '${c['effort']}',
+        };
+      }
+    }
   }
 
   static List<Map> _providers(Map o) => [
@@ -368,11 +389,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
     widget.fallbackKnownModels,
   );
 
-  Map<String, dynamic> _target(Map t) => targetWithModelPayload(
-    t,
-    knownModels: _knownModels,
-    choices: choices,
-  );
+  Map<String, dynamic> _target(Map t) =>
+      targetWithModelPayload(t, knownModels: _knownModels, choices: choices);
 
   Future<void> _pickModel(Map t) async {
     final r = await showTargetModelPicker(

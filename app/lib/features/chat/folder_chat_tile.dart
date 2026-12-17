@@ -48,7 +48,9 @@ bool isQuickChatPath(String path) {
   if (!base.startsWith('chat-id-') || base.length <= 'chat-id-'.length) {
     return false;
   }
-  return parent == '/tmp' || parent.endsWith('/usr/tmp') || parent.endsWith('/tmp');
+  return parent == '/tmp' ||
+      parent.endsWith('/usr/tmp') ||
+      parent.endsWith('/tmp');
 }
 
 /// Formats a worked duration in milliseconds compactly (e.g. `42s`, `4m 12s`, `2h 15m`, `1d 3h`).
@@ -123,16 +125,30 @@ bool isChatActive(Map info) {
 /// their original creation position:
 ///   1. Quick Chat (always pinned at the very top)
 ///   2. Explicitly pinned folders (in owner's pinned order)
-///   3. Working / waiting folders (any folder with an active chat, in stable start order)
+///   3. Working / waiting folders (any folder with an active chat, most recently worked first)
 ///   4. Current / last opened folder (if not already placed)
-///   5. Remaining folders (in stable start order)
+///   5. Remaining folders, most recently worked first (a project you just finished stays near
+///      the top; folders never worked in keep their stable order below)
 List<String> orderFolderKeys({
   required Iterable<String> allKeys,
   required String primaryQuickKey,
   required Iterable<String> pinnedKeys,
   required bool Function(String key) isWorking,
   String? currentFolderKey,
+  int Function(String key)? lastWorkedMs,
 }) {
+  // Most recently worked first; equal times (and folders never worked in) keep their order.
+  List<String> recentFirst(List<String> keys) {
+    if (lastWorkedMs == null) return keys;
+    final at = {for (final k in keys) k: lastWorkedMs(k)};
+    final indexed = [for (var i = 0; i < keys.length; i++) (i, keys[i])];
+    indexed.sort((a, b) {
+      final c = at[b.$2]!.compareTo(at[a.$2]!);
+      return c != 0 ? c : a.$1.compareTo(b.$1);
+    });
+    return [for (final e in indexed) e.$2];
+  }
+
   final keyList = allKeys.toList(growable: false);
   final keySet = keyList.toSet();
   final quickKeys = [
@@ -145,10 +161,10 @@ List<String> orderFolderKeys({
     for (final k in pinnedKeys)
       if (keySet.contains(k) && placed.add(k)) k,
   ];
-  final workingKeys = <String>[
+  final workingKeys = recentFirst(<String>[
     for (final k in keyList)
       if (!placed.contains(k) && isWorking(k) && placed.add(k)) k,
-  ];
+  ]);
   return [
     ...quickKeys,
     ...orderedPinned,
@@ -157,17 +173,16 @@ List<String> orderFolderKeys({
         keySet.contains(currentFolderKey) &&
         placed.add(currentFolderKey))
       currentFolderKey,
-    for (final k in keyList)
-      if (placed.add(k)) k,
+    ...recentFirst([
+      for (final k in keyList)
+        if (placed.add(k)) k,
+    ]),
   ];
 }
 
 /// Orders chats inside a folder so active (working/starting/waiting) chats stay above idle
 /// chats while preserving each group's stable creation order.
-List<T> orderFolderChats<T>(
-  List<T> chats,
-  Map Function(T chat) infoOf,
-) {
+List<T> orderFolderChats<T>(List<T> chats, Map Function(T chat) infoOf) {
   final active = <T>[];
   final rest = <T>[];
   for (final c in chats) {
@@ -376,7 +391,8 @@ class FolderChatTile extends StatelessWidget {
         : summary.chatCount == 0
         ? 'No chats yet · tap + to start'
         : summary.lastChatTitle;
-    final hasMenu = onTogglePin != null ||
+    final hasMenu =
+        onTogglePin != null ||
         onInspect != null ||
         onBorrow != null ||
         onReturnProject != null ||
@@ -386,7 +402,9 @@ class FolderChatTile extends StatelessWidget {
     final stats = <Widget>[
       if (summary.lastRunMs > 0)
         _StatItem(
-          icon: summary.lastChatWorking ? Icons.play_arrow : Icons.timer_outlined,
+          icon: summary.lastChatWorking
+              ? Icons.play_arrow
+              : Icons.timer_outlined,
           label: 'Run ${formatWorkedDuration(summary.lastRunMs)}',
           tooltip: 'Last running time',
           color: summary.lastChatWorking ? p.working : p.muted,
@@ -424,7 +442,9 @@ class FolderChatTile extends StatelessWidget {
           icon: Icons.workspaces_outlined,
           label: workspaceName(workspaceLabel!),
           tooltip: 'Workspace',
-          color: (workspaceLabel!.startsWith('@') || workspaceLabel!.contains('/@'))
+          color:
+              (workspaceLabel!.startsWith('@') ||
+                  workspaceLabel!.contains('/@'))
               ? p.primary
               : p.muted,
         ),
@@ -600,7 +620,11 @@ class FolderChatTile extends StatelessWidget {
                             tooltip: 'Manage $folderName',
                             padding: EdgeInsets.zero,
                             iconSize: 16,
-                            icon: Icon(Icons.more_vert, size: 16, color: p.muted),
+                            icon: Icon(
+                              Icons.more_vert,
+                              size: 16,
+                              color: p.muted,
+                            ),
                             onSelected: (v) {
                               if (v == 'inspect') onInspect?.call();
                               if (v == 'borrow') onBorrow?.call();
@@ -615,7 +639,10 @@ class FolderChatTile extends StatelessWidget {
                                   value: 'inspect',
                                   child: Text('Project docs & dependencies…'),
                                 ),
-                              if (onBorrow != null && !isQuickChat && !isLent && !isBorrowed)
+                              if (onBorrow != null &&
+                                  !isQuickChat &&
+                                  !isLent &&
+                                  !isBorrowed)
                                 const PopupMenuItem(
                                   value: 'borrow',
                                   child: Text('Borrow folder…'),
@@ -643,7 +670,8 @@ class FolderChatTile extends StatelessWidget {
                                     isPinned ? 'Unpin folder' : 'Pin folder',
                                   ),
                                 ),
-                              if (onDeleteFolder != null && summary.chatCount > 0)
+                              if (onDeleteFolder != null &&
+                                  summary.chatCount > 0)
                                 PopupMenuItem(
                                   value: 'delete',
                                   child: Text(
@@ -902,11 +930,7 @@ class _CountPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }

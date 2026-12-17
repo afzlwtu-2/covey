@@ -1006,6 +1006,35 @@ void main() {
     },
   );
 
+  test('a project you just finished working in stays on top; never-worked folders keep their order', () {
+    const quick = 'null|__quick__';
+    const waydroid = 'null|/home/afzl/@Projects/mine/waydroid-manager';
+    const covey = 'null|/home/afzl/@Projects/mine/covey';
+    const old = 'null|/home/afzl/@Projects/old';
+    const never1 = 'null|/home/afzl/@Projects/never-a';
+    const never2 = 'null|/home/afzl/@Projects/never-b';
+    const times = {covey: 900, waydroid: 800, old: 100};
+    // Nothing is working any more: the two projects worked in today lead, newest first, and
+    // waydroid-manager does not fall back to where it started.
+    final order = orderFolderKeys(
+      allKeys: const [quick, never1, old, never2, waydroid, covey],
+      primaryQuickKey: quick,
+      pinnedKeys: const [],
+      isWorking: (_) => false,
+      lastWorkedMs: (k) => times[k] ?? 0,
+    );
+    expect(order, const [quick, covey, waydroid, old, never1, never2]);
+    // A working folder leads the others, most recent first among working ones.
+    final working = orderFolderKeys(
+      allKeys: const [quick, covey, waydroid, old],
+      primaryQuickKey: quick,
+      pinnedKeys: const [],
+      isWorking: (k) => k == old || k == waydroid,
+      lastWorkedMs: (k) => times[k] ?? 0,
+    );
+    expect(working, const [quick, waydroid, old, covey]);
+  });
+
   test('working folder stays promoted above idle folders even when not currently open, and active chats stay on top inside a folder', () {
     const quick = 'null|__quick__';
     const pinned = 'null|/home/afzl/@Projects/pinned';
