@@ -425,10 +425,51 @@ class _NewChatSheetState extends State<NewChatSheet> {
   }
 
   /// This device's limits and the Hub seats' last readings.
-  List<Map<String, dynamic>> get _allQuotas => [
-    ...quotas,
-    for (final h in _hubSeats) ?hubSeatQuota(h.seat, h.target),
-  ];
+  List<Map<String, dynamic>> get _allQuotas {
+    final result = [
+      ...quotas,
+      for (final h in _hubSeats) ?hubSeatQuota(h.seat, h.target),
+    ];
+    for (final a in (overview?['accounts'] as List?) ?? const []) {
+      if (a is! Map || a['assigned'] != true) continue;
+      final local = result.indexWhere((q) => sameTarget(q, a));
+      Map? best = local < 0 ? null : result[local];
+      for (final seat in _hubRaw) {
+        final sameSeat =
+            '${a['seat_id'] ?? ''}'.isNotEmpty &&
+            a['seat_id'] == seat['seat_id'];
+        if (seat['provider'] != a['provider'] ||
+            (!sameSeat &&
+                (a['peer'] != _hub?.id ||
+                    a['source_account'] != hubSeatName(seat)))) {
+          continue;
+        }
+        final q = seat['quota'];
+        if (q is Map &&
+            (best == null ||
+                ((q['updated'] as num?) ?? 0) >
+                    ((best['updated'] as num?) ?? 0))) {
+          best = q;
+        }
+      }
+      if (best == null) continue;
+      final visible = {
+        ...Map<String, dynamic>.from(best),
+        'provider': a['provider'],
+        'account': a['account'],
+        'borrowed_from': '',
+        'lent_to': '',
+        'hold_state': '',
+        if ('${a['group'] ?? ''}'.isNotEmpty) 'group': a['group'],
+      };
+      if (local < 0) {
+        result.add(visible);
+      } else {
+        result[local] = visible;
+      }
+    }
+    return result;
+  }
 
   /// Reads the Hub's seats; a Hub that does not answer only leaves its seats out.
   Future<void> _loadHub() async {
@@ -853,16 +894,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         ? 'Quick Chat'
                         : (cwd ?? '').isEmpty
                         ? 'Choose a folder'
-                        : cwd!,
+                        : tailPath(cwd!, 48),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: isQuick
-                      ? const Text(
-                          'Creates isolated /tmp/chat-id-… folder',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
+                      ? const Text('Start without a project folder')
                       : null,
                   trailing: const Icon(Icons.chevron_right),
                   shape: RoundedRectangleBorder(
@@ -1627,7 +1664,7 @@ List<Map<String, dynamic>> signinTargets(Map? overview) {
         else if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
           'borrowed_from': '${a['borrowed_from']}',
         if ('${a['lent_to'] ?? ''}'.isNotEmpty) 'lent_to': '${a['lent_to']}',
-        if ('${a['hold_state'] ?? ''}'.isNotEmpty)
+        if (a['assigned'] != true && '${a['hold_state'] ?? ''}'.isNotEmpty)
           'hold_state': '${a['hold_state']}',
       });
     }

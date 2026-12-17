@@ -120,7 +120,7 @@ AgentTarget hubSeatTarget(Map seat, {required String name}) => {
   'account': 'hub:${hubSeatName(seat)}',
   'name': name,
   if ('${seat['group'] ?? ''}'.isNotEmpty) 'group': '${seat['group']}',
-  'borrowed_from': '${seat['hub_name']}',
+  if (seat['assignable'] != true) 'borrowed_from': '${seat['hub_name']}',
   if (seat['assignable'] == true) 'assignable': true,
   if (hubSeatTaken(seat) && seat['assignable'] != true)
     'lent_to': '${seat['lent_to']}'.isEmpty
