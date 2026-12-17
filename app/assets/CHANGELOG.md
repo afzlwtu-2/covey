@@ -10,6 +10,7 @@ these notes after an update and when a newer release is offered.
 - Quick chats open and return to Agents. New chat lists the local copy of a seat you already hold.
 - On mobile, scroll up in a chat running on another device to load a batch of earlier messages. The chat keeps your place while the batch arrives.
 - Relay pairing keeps approvals that arrive while the relay is receiving an older policy.
+- Borrowing, returning, and moving seats over Tailscale no longer time out waiting on LAN discovery or a short handshake limit, and Server Agents learn each paired device's Tailscale address automatically.
 
 ## 0.2.69
 

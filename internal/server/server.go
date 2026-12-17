@@ -27,6 +27,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
@@ -166,6 +167,29 @@ func (s *Server) noteInboundContact(r *http.Request) {
 	s.inboundContact[id] = now
 	s.inboundMu.Unlock()
 	s.Store.RecordPeerContact(id, transport, "", now)
+	if transport == "tailnet" {
+		if ep := inboundTailnetEndpoint(r.RemoteAddr); ep != "" {
+			_ = s.Store.RecordVerifiedEndpoint(id, "tailnet", ep)
+		}
+	}
+}
+
+var tailnetCGNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+func inboundTailnetEndpoint(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return ""
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return ""
+	}
+	addr = addr.Unmap()
+	if !addr.Is4() || !tailnetCGNAT.Contains(addr) {
+		return ""
+	}
+	return net.JoinHostPort(addr.String(), "8731")
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {

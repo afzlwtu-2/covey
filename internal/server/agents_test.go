@@ -3,6 +3,8 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/filesproviders"
+	"covey/internal/netstats"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
@@ -191,5 +194,52 @@ func TestAgentsCacheTheCallersOwnEndpointOnly(t *testing.T) {
 	recs, err := store.EndpointRecords("peer")
 	if err != nil || len(recs) != 1 || recs[0].Endpoint != "192.168.1.20:40001" {
 		t.Fatalf("%+v %v", recs, err)
+	}
+}
+
+func TestNoteInboundContactRecordsTailnetEndpoint(t *testing.T) {
+	t.Parallel()
+	store, err := storage.Open(filepath.Join(t.TempDir(), "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	peerStore, err := storage.Open(filepath.Join(t.TempDir(), "peer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peerStore.Close()
+	peerIDObj, err := auth.Load(peerStore, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.TrustOutbound(peerIDObj.ID, "phone", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(peerIDObj.Certificate.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, nil, &filesproviders.Registry{})
+	r, _ := http.NewRequest(http.MethodGet, "/v1/device", nil)
+	r.RemoteAddr = "100.100.78.84:54321"
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}
+	meter := netstats.NewMeter(netstats.Key{Transport: netstats.TransportTailnet})
+	r = r.WithContext(context.WithValue(r.Context(), meterKey{}, meter))
+
+	srv.noteInboundContact(r)
+
+	conn, err := store.Connection(peerIDObj.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conn.TailnetEndpoint != "100.100.78.84:8731" {
+		t.Fatalf("expected learned tailnet endpoint 100.100.78.84:8731, got %q", conn.TailnetEndpoint)
+	}
+	if ep := inboundTailnetEndpoint("127.0.0.1:54321"); ep != "" {
+		t.Fatalf("loopback must not be recorded as tailnet: %q", ep)
+	}
+	if ep := inboundTailnetEndpoint("192.168.1.10:54321"); ep != "" {
+		t.Fatalf("LAN address must not be recorded as tailnet: %q", ep)
 	}
 }

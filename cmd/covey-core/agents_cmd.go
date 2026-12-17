@@ -63,34 +63,64 @@ func (e *peerAPIError) Error() string {
 // requests so the other device can deliver alerts here directly.
 var peerEndpoint string
 
-// peerJSON makes one mTLS request to a paired device over its best route.
+// peerJSON makes one mTLS request to a paired device over its best route. If dialing fails
+// before any request bytes are sent and the caller still has budget, it retries once to
+// absorb a cold Tailscale/DERP wake without ever duplicating a transmitted request.
 func peerJSON(ctx context.Context, dial alertPeerDialer, peerID, method, path string, in, out any) error {
-	var body io.Reader
+	var payload []byte
 	if in != nil {
-		b, err := json.Marshal(in)
+		var err error
+		payload, err = json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(b)
 	}
-	hc := &http.Client{Transport: &http.Transport{
-		DisableKeepAlives: true,
-		DialTLSContext:    func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, peerID) },
-	}}
-	req, err := http.NewRequestWithContext(netgw.WithFeature(ctx, netgw.Feature(path)), method, "https://covey.peer"+path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-Covey-Version", "1")
-	if peerEndpoint != "" {
-		req.Header.Set(server.EndpointHeader, peerEndpoint)
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := hc.Do(req)
-	if err != nil {
-		return fmt.Errorf("cannot reach the device: %w", err)
+	var res *http.Response
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		var body io.Reader
+		if payload != nil {
+			body = bytes.NewReader(payload)
+		}
+		dialed := false
+		hc := &http.Client{Transport: &http.Transport{
+			DisableKeepAlives: true,
+			DialTLSContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
+				conn, derr := dial(dctx, peerID)
+				if derr == nil {
+					dialed = true
+				}
+				return conn, derr
+			},
+		}}
+		req, rerr := http.NewRequestWithContext(netgw.WithFeature(ctx, netgw.Feature(path)), method, "https://covey.peer"+path, body)
+		if rerr != nil {
+			return rerr
+		}
+		req.Header.Set("X-Covey-Version", "1")
+		if peerEndpoint != "" {
+			req.Header.Set(server.EndpointHeader, peerEndpoint)
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err = hc.Do(req)
+		if err == nil {
+			break
+		}
+		if dialed || attempt == 1 || ctx.Err() != nil {
+			return fmt.Errorf("cannot reach the device: %w", err)
+		}
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < 2*time.Second {
+			return fmt.Errorf("cannot reach the device: %w", err)
+		}
+		timer := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("cannot reach the device: %w", err)
+		case <-timer.C:
+		}
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))

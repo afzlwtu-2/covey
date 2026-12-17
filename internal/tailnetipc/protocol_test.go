@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,4 +52,37 @@ func TestGuardedStreamRejectsChangedOrLegacyBinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExchangeReportsTimeoutInsteadOfInvalidResponse(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "control")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var req Request
+		_ = json.NewDecoder(conn).Decode(&req)
+		time.Sleep(300 * time.Millisecond)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	_, conn, err := (Client{Socket: socket}).Exchange(ctx, Request{Operation: "stream", Target: "100.100.1.2:8731"})
+	if conn != nil {
+		conn.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected timeout error, got %v", err)
+	}
+	<-done
 }

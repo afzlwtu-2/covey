@@ -8,6 +8,7 @@ import (
 	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"time"
@@ -123,7 +124,15 @@ func (c Client) Exchange(ctx context.Context, req Request) (Response, net.Conn, 
 	}
 	reader := bufio.NewReaderSize(conn, 16<<10)
 	line, err := reader.ReadBytes('\n')
-	if err != nil || len(line) > 2<<20 {
+	if err != nil {
+		conn.Close()
+		var ne net.Error
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+			return out, nil, fmt.Errorf("tailnet control timed out: %w", err)
+		}
+		return out, nil, errors.New("invalid tailnet control response")
+	}
+	if len(line) > 2<<20 {
 		conn.Close()
 		return out, nil, errors.New("invalid tailnet control response")
 	}

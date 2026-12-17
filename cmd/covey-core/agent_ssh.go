@@ -218,9 +218,13 @@ func dialPeerRoute(
 	if preferred != relay.ID {
 		dctx := ctx
 		if preferred == "" {
-			directTimeout := 6 * time.Second
+			directTimeout := 8 * time.Second
 			if netgw.IsNoPushWake(ctx) {
-				directTimeout = 2500 * time.Millisecond
+				if peerHasSavedOverlay(store, peerID) {
+					directTimeout = 6 * time.Second
+				} else {
+					directTimeout = 2500 * time.Millisecond
+				}
 			}
 			var cancel context.CancelFunc
 			dctx, cancel = context.WithTimeout(ctx, directTimeout)
@@ -283,7 +287,31 @@ func relayPeerOnline(ctx context.Context, c *relay.Client, peerID string) bool {
 
 // dialAgentStreamDirect races the peer's LAN candidates (saved endpoints on this subnet, the
 // same hosts and the gateway on the well-known port, mDNS answers), then tries the other
-// direct transports in order, and upgrades the first reachable one with dial.
+// direct transports in order, and upgrades the first reachable one with dial. When the peer
+// has no saved LAN address on this subnet and was not last seen on LAN, saved overlays
+// (Tailscale/WireGuard) race alongside LAN after a brief headstart instead of waiting for
+// mDNS to time out first.
+var (
+	overlayDialTimeout      = 6 * time.Second
+	loopbackDialTimeout     = 2 * time.Second
+	overlayRaceLANHeadstart = 150 * time.Millisecond
+)
+
+func peerHasSavedOverlay(store *storage.Store, peerID string) bool {
+	if store == nil {
+		return false
+	}
+	conn, err := store.Connection(peerID, nil)
+	if err != nil {
+		return false
+	}
+	tr := normalizeAgentSSHTransport(conn.Transport)
+	if strings.TrimSpace(conn.Endpoint) != "" && (tr == "tailnet" || tr == "wireguard") {
+		return true
+	}
+	return strings.TrimSpace(conn.TailnetEndpoint) != "" || strings.TrimSpace(conn.WireGuardEndpoint) != ""
+}
+
 func dialAgentStreamDirect(
 	ctx context.Context,
 	dial agentStreamDialer,
@@ -401,74 +429,234 @@ func dialAgentStreamDirect(
 		}
 	}
 
+	type directOutcome struct {
+		conn net.Conn
+		ep   string
+		use  linkUse
+		err  error
+	}
+
+	tryLAN := func(lctx context.Context) directOutcome {
+		start := time.Now()
+		lanCtx := lctx
+		cancelLAN := func() {}
+		if preferredTransport == "" {
+			budget := 2500 * time.Millisecond
+			if directRecentlyWorked(stateDir, peerID, time.Now()) {
+				budget = 4 * time.Second
+			}
+			lanCtx, cancelLAN = context.WithTimeout(lctx, budget)
+		}
+		conn, ep, err := raceLAN(lanCtx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
+			return dial(ctx, id, store, lanProv, cand)
+		})
+		cancelLAN()
+		if err == nil {
+			u := linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true, Cost: lanProv.NetworkCost(transport.Candidate{})}}
+			u.cand.RTT = time.Since(start)
+			return directOutcome{conn: conn, ep: ep, use: u}
+		}
+		return directOutcome{err: err}
+	}
+
+	tryOverlays := func(octx context.Context) directOutcome {
+		var lastErr error
+		for _, a := range attempts {
+			prov, err := providerFor(a.tr)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			cand := transport.Candidate{
+				DeviceID:  peerID,
+				Endpoint:  a.ep,
+				Transport: a.tr,
+				Direct:    a.tr == "adb",
+			}
+			timeout := 6 * time.Second
+			if preferredTransport == "" {
+				if a.tr == "tailnet" || a.tr == "wireguard" {
+					timeout = overlayDialTimeout
+				} else {
+					timeout = loopbackDialTimeout
+				}
+			}
+			dctx, dcancel := context.WithTimeout(octx, timeout)
+			start := time.Now()
+			conn, err := dial(dctx, id, store, prov, cand)
+			dcancel()
+			if err == nil {
+				cand.RTT = time.Since(start)
+				u := linkUse{cand: cand}
+				if a.tr == "tailnet" {
+					u.refresh = prov.Probe
+				}
+				return directOutcome{conn: conn, ep: a.ep, use: u}
+			}
+			lastErr = fmt.Errorf("%s %s: %w", a.tr, a.ep, err)
+			var rejection *client.AgentSSHError
+			if errors.As(err, &rejection) {
+				return directOutcome{err: err}
+			}
+		}
+		return directOutcome{err: lastErr}
+	}
+
+	lanLikely := func() bool {
+		if lanProv == nil {
+			return false
+		}
+		if directRecentlyWorked(stateDir, peerID, time.Now()) {
+			return true
+		}
+		if store != nil && store.LastPeerContact(peerID).Transport == "lan" {
+			return true
+		}
+		for _, ep := range lanExplicit {
+			if ep = strings.TrimSpace(ep); ep != "" && lanProv.Check(ep) == nil {
+				return true
+			}
+		}
+		if store != nil {
+			if recs, err := store.EndpointRecords(peerID); err == nil {
+				for _, r := range recs {
+					if r.Endpoint != "" && lanProv.Check(r.Endpoint) == nil {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+
 	var won linkUse
 	var lanErr error
-	if wantLAN {
+	var lastErr error
+
+	// When the peer has saved overlays and no reason to expect it on this LAN (for example a
+	// remote Server Agent or an off-LAN device), give LAN a short headstart so a peer on the
+	// same LAN still wins, then race overlays concurrently instead of blocking 2.5s on mDNS.
+	if wantLAN && len(attempts) > 0 && preferredTransport == "" && !lanLikely() {
 		if _, err := providerFor("lan"); err != nil {
 			lanErr = err
 		} else {
-			start := time.Now()
-			lanCtx := ctx
-			cancelLAN := func() {}
-			if preferredTransport == "" {
-				budget := 2500 * time.Millisecond
-				if directRecentlyWorked(stateDir, peerID, time.Now()) {
-					budget = 4 * time.Second
-				}
-				lanCtx, cancelLAN = context.WithTimeout(ctx, budget)
+			raceCtx, raceCancel := context.WithCancel(ctx)
+			defer raceCancel()
+			lanCh := make(chan directOutcome, 1)
+			go func() { lanCh <- tryLAN(raceCtx) }()
+
+			timer := time.NewTimer(overlayRaceLANHeadstart)
+			lanDone := false
+			var lanRes directOutcome
+			select {
+			case lanRes = <-lanCh:
+				timer.Stop()
+				lanDone = true
+			case <-timer.C:
+			case <-raceCtx.Done():
+				timer.Stop()
 			}
-			conn, ep, err := raceLAN(lanCtx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
-				return dial(ctx, id, store, lanProv, cand)
-			})
-			cancelLAN()
-			if err == nil {
-				won = linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true, Cost: lanProv.NetworkCost(transport.Candidate{})}}
-				won.cand.RTT = time.Since(start)
-				return conn, ep, won, nil
+			if lanDone {
+				if lanRes.err == nil {
+					return lanRes.conn, lanRes.ep, lanRes.use, nil
+				}
+				var rejection *client.AgentSSHError
+				if errors.As(lanRes.err, &rejection) {
+					return nil, "", won, lanRes.err
+				}
+				lanErr = lanRes.err
+			} else {
+				ovCh := make(chan directOutcome, 1)
+				go func() { ovCh <- tryOverlays(raceCtx) }()
+				ovDone := false
+				for !lanDone || !ovDone {
+					select {
+					case res := <-lanCh:
+						lanDone = true
+						if res.err == nil {
+							raceCancel()
+							if !ovDone {
+								go func() {
+									if late := <-ovCh; late.conn != nil {
+										_ = late.conn.Close()
+									}
+								}()
+							}
+							return res.conn, res.ep, res.use, nil
+						}
+						var rejection *client.AgentSSHError
+						if errors.As(res.err, &rejection) {
+							raceCancel()
+							if !ovDone {
+								go func() {
+									if late := <-ovCh; late.conn != nil {
+										_ = late.conn.Close()
+									}
+								}()
+							}
+							return nil, "", won, res.err
+						}
+						lanErr = res.err
+					case res := <-ovCh:
+						ovDone = true
+						if res.err == nil {
+							raceCancel()
+							if !lanDone {
+								go func() {
+									if late := <-lanCh; late.conn != nil {
+										_ = late.conn.Close()
+									}
+								}()
+							}
+							return res.conn, res.ep, res.use, nil
+						}
+						var rejection *client.AgentSSHError
+						if errors.As(res.err, &rejection) {
+							raceCancel()
+							if !lanDone {
+								go func() {
+									if late := <-lanCh; late.conn != nil {
+										_ = late.conn.Close()
+									}
+								}()
+							}
+							return nil, "", won, res.err
+						}
+						lastErr = res.err
+					}
+				}
+				goto done
+			}
+		}
+	} else if wantLAN {
+		if _, err := providerFor("lan"); err != nil {
+			lanErr = err
+		} else {
+			res := tryLAN(ctx)
+			if res.err == nil {
+				return res.conn, res.ep, res.use, nil
 			}
 			var rejection *client.AgentSSHError
-			if errors.As(err, &rejection) {
-				return nil, "", won, err
+			if errors.As(res.err, &rejection) {
+				return nil, "", won, res.err
 			}
-			lanErr = err
+			lanErr = res.err
 		}
 	}
 
-	var lastErr error
-	for _, a := range attempts {
-		prov, err := providerFor(a.tr)
-		if err != nil {
-			lastErr = err
-			continue
+	if len(attempts) > 0 {
+		res := tryOverlays(ctx)
+		if res.err == nil {
+			return res.conn, res.ep, res.use, nil
 		}
-		cand := transport.Candidate{
-			DeviceID:  peerID,
-			Endpoint:  a.ep,
-			Transport: a.tr,
-			Direct:    a.tr == "adb",
-		}
-		timeout := 6 * time.Second
-		if preferredTransport == "" {
-			timeout = 1200 * time.Millisecond
-		}
-		dctx, dcancel := context.WithTimeout(ctx, timeout)
-		start := time.Now()
-		conn, err := dial(dctx, id, store, prov, cand)
-		dcancel()
-		if err == nil {
-			cand.RTT = time.Since(start)
-			won = linkUse{cand: cand}
-			if a.tr == "tailnet" {
-				won.refresh = prov.Probe
-			}
-			return conn, a.ep, won, nil
-		}
-		lastErr = fmt.Errorf("%s %s: %w", a.tr, a.ep, err)
 		var rejection *client.AgentSSHError
-		if errors.As(err, &rejection) {
-			return nil, "", won, err
+		if errors.As(res.err, &rejection) {
+			return nil, "", won, res.err
 		}
+		lastErr = res.err
 	}
+
+done:
 	switch {
 	case lanErr != nil && lastErr != nil:
 		return nil, "", won, fmt.Errorf("%w; %w", lanErr, lastErr)
