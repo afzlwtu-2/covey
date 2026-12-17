@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.70
+
+- An idle seat can move to the device that needs it. The Hub keeps an encrypted recovery copy, and a device that goes offline keeps its assignment until it can safely release it.
+- Agents shows the newest limits reading across a profile's seats. Refresh asks the current holder when a seat is in use. The five-hour warm-up starts once per profile window.
+- Quick chats open and return to Agents. New chat lists the local copy of a seat you already hold.
+
 ## 0.2.69
 
 - Covey keeps your full first message in the chat if the selected sign-in or agent fails to start. You can copy it and try again.

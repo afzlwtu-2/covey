@@ -88,6 +88,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.70
+
+- A device keeps a seat until another device requests it. Agents shows shared profile limits and coordinates one five-hour warm-up across the profile's seats.
+- Quick chats stay in Agents, and New chat can use a seat this device already holds.
+
 ## What's new in 0.2.69
 
 - Covey saves the first message before starting the agent, so you can recover the full text if startup fails.
