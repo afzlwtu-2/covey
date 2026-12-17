@@ -830,6 +830,9 @@ func mine(list []Info, peer string) []Info {
 func (m *Manager) accountLabel(i Info) string {
 	if i.Account != "" {
 		if b := m.heldBorrow(i.Provider, i.Account); b != nil {
+			if b.Assigned {
+				return borrowLabel(b.Name)
+			}
 			return "Borrower · " + borrowLabel(b.Name)
 		}
 		return i.Account

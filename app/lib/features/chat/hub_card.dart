@@ -60,7 +60,7 @@ class HubCard extends StatelessWidget {
         leading: const Icon(Icons.cloud_outlined),
         title: Text('Use ${offer['name']} as your seat Hub'),
         subtitle: const Text(
-          'It owns your seats; your devices borrow them',
+          'Coordinates seat ownership and backs up updated tokens across your devices',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -79,7 +79,7 @@ class HubCard extends StatelessWidget {
         ? '${serving['name']} is serving'
         : '${hub.hub!['name']}';
     final subtitle = hub.hub == null
-        ? 'Each device keeps its own seats. Choose one to own and lend them.'
+        ? 'Each device keeps its own seats. Choose a Hub to sync them across devices.'
         : hub.down
         ? '${hub.hub!['name']} is not answering'
         : hub.backup == null
@@ -140,8 +140,9 @@ Future<void> showHubSheet(
                 Text('Seat Hub', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(
-                  'Owns and lends your agent seats. Other devices borrow them, '
-                  'give them back when idle and hand new seats to it.',
+                  'Coordinates seat ownership across your devices and keeps encrypted '
+                  'token backups. Devices own seats locally, sync updated tokens here, '
+                  'and can claim any idle or offline device\'s seat.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 RadioGroup<String>(
@@ -156,7 +157,7 @@ Future<void> showHubSheet(
                         key: ValueKey('hub-none'),
                         value: '',
                         title: Text('No seat Hub'),
-                        subtitle: Text('Each device keeps and lends its own'),
+                        subtitle: Text('Each device keeps its own seats'),
                         dense: true,
                       ),
                       for (final d in hub.devices)
@@ -183,7 +184,7 @@ Future<void> showHubSheet(
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Takes over lending while the Hub is down.',
+                    'Keeps encrypted recovery snapshots of your seats.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   RadioGroup<String>(

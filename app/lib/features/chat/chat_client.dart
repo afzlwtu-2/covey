@@ -1317,6 +1317,44 @@ class ChatClient {
     timeout: const Duration(minutes: 7),
   );
 
+  /// Asks the seat Hub to pick an owning device and start this profile's 5-hour window.
+  Future<void> warmupHubProfile(
+    String provider,
+    String name, {
+    String? account,
+  }) => request(
+    'POST',
+    null,
+    '/seat-hub/warmup-profile',
+    body: {
+      'provider': provider,
+      'name': name,
+      if (account != null && account.isNotEmpty) 'account': account,
+    },
+    timeout: const Duration(minutes: 7),
+  );
+
+  /// Updates a profile's shared settings (group or warm-up toggle) on the seat Hub.
+  Future<void> setHubProfile(
+    String? hubHost, {
+    String? provider,
+    String? account,
+    String? group,
+    bool? warmup,
+    List<String>? groups,
+  }) => request(
+    'POST',
+    hubHost,
+    '/seat-hub/profile',
+    body: {
+      if (provider != null && provider.isNotEmpty) 'provider': provider,
+      if (account != null && account.isNotEmpty) 'account': account,
+      'group': ?group,
+      'warmup': ?warmup,
+      'groups': ?groups,
+    },
+  );
+
   /// Starts signing an account in through Covey (provider `agy`, `claude` or `codex`);
   /// returns `{id, provider, account, url, code?, needs_code}`.
   Future<Map<String, dynamic>> startAgyLogin(

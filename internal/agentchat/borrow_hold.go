@@ -232,6 +232,7 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow, force bool) 
 	if err := storeBorrowRecord(filepath.Join(dir, "borrow.json"), b); err != nil {
 		return err
 	}
+	m.notifyTokenWatch()
 	m.wakeKeeper()
 	return nil
 }
@@ -315,7 +316,9 @@ func (m *Manager) releaseSignin(ctx context.Context, provider, name, expected st
 		return err
 	}
 	_ = m.setSeat(provider, name, seatMeta{})
-	return os.Remove(filepath.Join(dir, "borrow.json"))
+	err = os.Remove(filepath.Join(dir, "borrow.json"))
+	m.notifyTokenWatch()
+	return err
 }
 
 func (m *Manager) holdLend(provider, name, peer, peerName string, req LendRequest) (LendReply, error) {

@@ -526,11 +526,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Projects'), findsOneWidget);
-      // One Project button opens New project and Borrow.
+      expect(find.text('New project'), findsOneWidget);
+      // One overflow menu button opens Create project folder and Borrow.
       expect(find.byKey(const ValueKey('project-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('project-button')));
       await tester.pumpAndSettle();
-      expect(find.text('New project'), findsOneWidget);
+      expect(find.byKey(const ValueKey('project-menu-new')), findsOneWidget);
+      expect(find.text('Create project folder'), findsOneWidget);
       expect(find.text('Borrow from a device'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();

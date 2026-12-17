@@ -276,15 +276,27 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
-  Future<void> _warmup(Map a) async {
+  Future<void> _warmup(
+    Map a, {
+    bool viaHub = false,
+    String? profileAccount,
+  }) async {
     final k = '${a['provider']}/${a['account']}';
     setState(() => warming.add(k));
     try {
-      await widget.client.warmup(
-        widget.host,
-        '${a['provider']}',
-        '${a['account']}',
-      );
+      if (viaHub) {
+        await widget.client.warmupHubProfile(
+          '${a['provider']}',
+          hubSeatName(a),
+          account: profileAccount,
+        );
+      } else {
+        await widget.client.warmup(
+          widget.host,
+          '${a['provider']}',
+          '${a['account']}',
+        );
+      }
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text('${a['name']}: 5-hour window started')),
@@ -1252,7 +1264,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
           const PopupMenuItem(
             key: ValueKey('borrow-signin'),
             value: 'borrow',
-            child: Text('Borrow a seat from another device'),
+            child: Text('Use a seat from another device'),
           ),
         if (widget.openProject != null)
           const PopupMenuItem(
@@ -1353,9 +1365,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (matches(g) &&
             switch (_filter) {
               'here' => g.any(_here),
-              'lent' => g.any((a) => '${a['lent_to'] ?? ''}'.isNotEmpty),
-              'borrowed' => g.any(
-                (a) => '${a['borrowed_from'] ?? ''}'.isNotEmpty,
+              'other' => g.any(
+                (a) =>
+                    '${a['lent_to'] ?? ''}'.isNotEmpty ||
+                    '${a['hold_state'] ?? ''}' == 'moving',
               ),
               'hub' => g.any((a) => a['hub_seat'] == true),
               _ => true,
@@ -1415,8 +1428,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     for (final (id, label) in [
                       ('all', 'All'),
                       ('here', 'Here'),
-                      ('lent', 'Lent'),
-                      ('borrowed', 'Borrowed'),
+                      ('other', 'Other devices'),
                       if (widget.hub != null) ('hub', 'On the Hub'),
                     ])
                       Padding(
@@ -1448,9 +1460,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
           child: Text(switch (_filter) {
             _ when _query.trim().isNotEmpty =>
               'No agent matches "${_query.trim()}".',
-            'lent' => 'No seat is lent to another device.',
-            'borrowed' => 'No seat is borrowed from another device.',
-            'hub' => 'The Hub has no seat this device can borrow.',
+            'other' => 'No seat is on another device.',
+            'hub' => 'No seat is waiting on the Hub.',
             _ =>
               'No seat is on ${widget.host == null ? 'this device' : widget.hostName}.',
           }, style: TextStyle(color: p.muted)),
@@ -1531,9 +1542,24 @@ class _AccountsScreenState extends State<AccountsScreen> {
       for (final a in seats)
         if (a['can_warmup'] == true) a,
     ];
+    final isHubWarmProfile =
+        widget.hub != null &&
+        const {'claude', 'codex', 'agy'}.contains(provider) &&
+        seats.any(
+          (a) =>
+              (a['hub_seat'] == true || a['assigned'] == true) &&
+              a['signed_out'] != true &&
+              (a['quota'] as Map?)?['signin'] != true,
+        );
     final warmSeat = warmable.firstWhere(
       (a) => (a['quota'] as Map?)?['signin'] != true,
-      orElse: () => best,
+      orElse: () => seats.firstWhere(
+        (a) =>
+            (a['hub_seat'] == true || a['assigned'] == true) &&
+            a['signed_out'] != true &&
+            (a['quota'] as Map?)?['signin'] != true,
+        orElse: () => best,
+      ),
     );
     final warmKey = '${warmSeat['provider']}/${warmSeat['account']}';
     final refreshable = [
@@ -1550,9 +1576,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final refreshKey = '$provider/${label.toLowerCase()}';
     // Only an account with a 5-hour window and a signed-in seat can be warmed up.
     final usedUp = _usedUp(seats);
+    final has5h =
+        limits.isEmpty
+            ? isHubWarmProfile
+            : limits.any((l) => '${l['window']}'.startsWith('5h'));
     final canWarm =
-        warmable.any((a) => (a['quota'] as Map?)?['signin'] != true) &&
-        limits.any((l) => '${l['window']}'.startsWith('5h'));
+        (warmable.any((a) => (a['quota'] as Map?)?['signin'] != true) ||
+            isHubWarmProfile) &&
+        has5h;
     int most(String key) => seats.fold(
       0,
       (m, a) =>
@@ -1560,6 +1591,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
     final warmUntil = most('warmup_until');
     final lastWarm = most('last_warmup');
+    final warmBy = seats
+        .map((a) => '${a['warmup_by'] ?? ''}')
+        .firstWhere((e) => e.isNotEmpty, orElse: () => '');
     final warmError = seats
         .map((a) => '${a['warmup_error'] ?? ''}')
         .firstWhere((e) => e.isNotEmpty, orElse: () => '');
@@ -1632,7 +1666,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
                               ),
                         onPressed: warming.contains(warmKey)
                             ? null
-                            : () => unawaited(_warmup(warmSeat)),
+                            : () => unawaited(
+                                _warmup(
+                                  warmSeat,
+                                  viaHub: isHubWarmProfile,
+                                  profileAccount: label,
+                                ),
+                              ),
                       ),
                     if (canWarm || provider != 'qwen')
                       IconButton(
@@ -1646,10 +1686,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
                             seats: seats,
                             warmable: warmable,
                             canWarm: canWarm,
+                            isHubWarmProfile: isHubWarmProfile,
+                            profileAccount: label,
                             provider: provider,
                             title: title,
                             lastWarm: lastWarm,
                             warmUntil: warmUntil,
+                            warmBy: warmBy,
                             warmError: warmError,
                           ),
                         ),
@@ -1663,18 +1706,35 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 if (best['hub_seat'] == true || q['reported_by_name'] != null)
                   Builder(
                     builder: (_) {
-                      final line = quotaReadLine(
+                      final readLine = quotaReadLine(
                         best['quota'] as Map?,
                         now,
                         always: true,
                       );
-                      return line == null
+                      final accessExp =
+                          (best['access_expires_at'] as num?)?.toInt() ?? 0;
+                      final refreshExp =
+                          (best['refresh_expires_at'] as num?)?.toInt() ?? 0;
+                      final tokenExp = !seats.any(_here)
+                          ? (accessExp > 0
+                                ? 'token expires ${_expiry(accessExp)}'
+                                : refreshExp > 0
+                                ? 'refresh expires ${_expiry(refreshExp)}'
+                                : null)
+                          : null;
+                      final line = [
+                        ?readLine,
+                        ?tokenExp,
+                      ].join(' · ');
+                      return line.isEmpty
                           ? const SizedBox.shrink()
                           : Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(
                                 key: ValueKey('hub-read-$k'),
                                 line,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: q['stale'] == true
@@ -1800,7 +1860,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
       label: Text(
         '${many ? '#${a['seat'] ?? 1} ' : ''}${borrowing
-            ? (assign ? 'Moving…' : 'Borrowing…')
+            ? (assign ? 'Taking…' : 'Moving…')
             : free
             ? 'Use here'
             : taken}',
@@ -1808,9 +1868,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
         overflow: TextOverflow.ellipsis,
       ),
       tooltip: free && assign
-          ? 'Use this seat here when it is idle'
+          ? 'Take ownership of this seat on this device (when idle or offline)'
           : free
-          ? 'Borrow this seat from ${a['hub_name']} for this device'
+          ? 'Use this seat from ${a['hub_name']} on this device'
           : 'On ${a['hub_name']}, $taken',
       onPressed: borrowing
           ? null
@@ -1877,6 +1937,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final movable = const [
       'claude',
       'codex',
+      'qwen',
       'agy',
     ].contains('${a['provider']}');
     final hold = '${a['hold_state'] ?? ''}';
@@ -1900,14 +1961,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
             a['active'] != true &&
             !isTargetLentOut(a))
           ('terminal', Icons.terminal, 'Use in new terminals'),
-        // Every signed-in seat on another device can be borrowed here (no lend switch).
+        // Every signed-in seat on another device can be claimed here.
         if (widget.host != null &&
             a['lendable'] == true &&
             !broken &&
             hold.isEmpty &&
             lentTo.isEmpty &&
             '${a['borrowed_from'] ?? ''}'.isEmpty)
-          ('borrow-here', Icons.download_outlined, 'Borrow to this device'),
+          ('borrow-here', Icons.download_outlined, 'Use on this device'),
         if (_canMove &&
             movable &&
             a['covey'] == true &&
@@ -1955,18 +2016,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if (hubSeat) ...[
         'On ${a['hub_name']}',
         if (hubSeatTaken(a))
-          'With ${lentTo.isEmpty ? 'another device' : lentTo} now; free when it comes back',
+          assignable
+              ? 'Owned by ${lentTo.isEmpty ? 'another device' : lentTo}; can move here when idle or offline'
+              : 'With ${lentTo.isEmpty ? 'another device' : lentTo}',
         ?quotaReadLine(a['quota'] as Map?, DateTime.now(), always: true),
       ],
-      if (hold == 'lent') 'Lent to $lentTo until it comes back',
+      if (hold == 'lent') 'Owned by $lentTo',
       if (hold == 'moving') 'Moving to $lentTo; not used here meanwhile',
       if (hold == 'borrowed')
         assigned
-            ? 'Available here until another device asks for it'
-            : 'Borrowed from ${a['borrowed_from']}',
-      if (hold == 'pending') 'Checkout pending from ${a['borrowed_from']}',
-      if (hold == 'returning') 'Return pending to ${a['borrowed_from']}',
-      if (['borrowed', 'returning', 'lent'].contains(hold)) ...[
+            ? 'Owned here (syncs updated tokens to ${a['borrowed_from'] ?? 'Hub'})'
+            : 'Using seat from ${a['borrowed_from']}',
+      if (hold == 'pending') 'Transferring from ${a['borrowed_from']}',
+      if (hold == 'returning') 'Releasing to ${a['borrowed_from']}',
+      if (hubSeat || ['borrowed', 'returning', 'lent'].contains(hold)) ...[
         if ((a['access_expires_at'] as num? ?? 0) > 0)
           'Access token expires ${_expiry(a['access_expires_at'])}',
         if ((a['refresh_expires_at'] as num? ?? 0) > 0)
@@ -2068,10 +2131,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
     required List<Map> seats,
     required List<Map> warmable,
     required bool canWarm,
+    required bool isHubWarmProfile,
+    required String profileAccount,
     required String provider,
     required String title,
     required int lastWarm,
     required int warmUntil,
+    required String warmBy,
     required String warmError,
   }) => showModalBottomSheet<void>(
     context: context,
@@ -2088,6 +2154,25 @@ class _AccountsScreenState extends State<AccountsScreen> {
           setSheet(() {});
         }
 
+        Future<void> setHubWarmup(bool v) async {
+          try {
+            await widget.client.setHubProfile(
+              widget.hub?.id,
+              provider: provider,
+              account: profileAccount,
+              warmup: v,
+            );
+            await Future.wait([_load(), _loadHub()]);
+          } catch (e) {
+            if (mounted) setState(() => error = agentsErrorText(e));
+          }
+          setSheet(() {});
+        }
+
+        final hubWarmOn = seats.any((a) => fresh(a)['hub_warmup'] == true) ||
+            (!seats.any((a) => fresh(a).containsKey('hub_warmup')) &&
+                isHubWarmProfile);
+
         return SafeArea(
           child: ListView(
             shrinkWrap: true,
@@ -2103,17 +2188,24 @@ class _AccountsScreenState extends State<AccountsScreen> {
               if (canWarm)
                 SwitchListTile(
                   key: ValueKey('warmup-$k'),
-                  value:
-                      warmable.any((a) => fresh(a)['warmup'] == true) &&
-                      data?['warmups_enabled'] == true,
-                  onChanged: data?['warmups_enabled'] == true
+                  value: isHubWarmProfile
+                      ? hubWarmOn
+                      : warmable.any((a) => fresh(a)['warmup'] == true) &&
+                            data?['warmups_enabled'] == true,
+                  onChanged: isHubWarmProfile
+                      ? (v) => unawaited(setHubWarmup(v))
+                      : data?['warmups_enabled'] == true
                       ? (v) => unawaited(set(warmable, 'warmup', v))
                       : null,
                   title: const Text('Start the 5-hour window when it is free'),
                   subtitle: Text(
                     [
-                      'One tiny prompt for the whole account, from one of your own devices',
-                      if (lastWarm > 0) 'last ping ${_hm(lastWarm)}',
+                      if (isHubWarmProfile)
+                        'Hub picks one online device to send a single ping for this whole profile'
+                      else
+                        'One tiny prompt for the whole account, from one of your own devices',
+                      if (lastWarm > 0)
+                        'last ping ${_hm(lastWarm)}${warmBy.isNotEmpty ? ' by $warmBy' : ''}',
                       if (warmUntil * 1000 > now.millisecondsSinceEpoch)
                         'window until ${_hm(warmUntil)}',
                       if (warmError.isNotEmpty) 'failed: $warmError',

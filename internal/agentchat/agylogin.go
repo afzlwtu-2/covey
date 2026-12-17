@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -62,7 +61,7 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	if provider == "" {
 		provider = "agy"
 	}
-	if provider != "agy" && !slices.Contains(signinAgents, provider) {
+	if provider != "agy" && provider != "claude" && provider != "codex" {
 		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code and Codex accounts", ErrBadRequest)
 	}
 	own := account == "" && again && (provider == "claude" || provider == "codex") // the device's own sign-in

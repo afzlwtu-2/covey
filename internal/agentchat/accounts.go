@@ -28,7 +28,9 @@ type Account struct {
 	// Warmup is whether Covey starts this account's 5-hour window as soon as it is free.
 	Warmup        bool   `json:"warmup"`
 	CanWarmup     bool   `json:"can_warmup"`
-	Alerts        bool   `json:"alerts"` // notify when a 5-hour or weekly window is full again
+	HubWarmup     bool   `json:"hub_warmup,omitempty"` // Hub coordinates 5-hour warm-up across all seats of this profile
+	WarmupBy      string `json:"warmup_by,omitempty"`  // device that last warmed this profile
+	Alerts        bool   `json:"alerts"`               // notify when a 5-hour or weekly window is full again
 	Quota         *Quota `json:"quota,omitempty"`
 	LastWarmup    int64  `json:"last_warmup,omitempty"`   // unix seconds
 	WarmupUntil   int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
@@ -44,7 +46,7 @@ type Account struct {
 	SourceAccount string `json:"source_account,omitempty"`
 	Assigned      bool   `json:"assigned,omitempty"`   // locally held until another device needs it
 	Assignable    bool   `json:"assignable,omitempty"` // the Hub can move an idle seat on request
-	Group         string `json:"group,omitempty"`      // profile workspace (Paid Profiles, Free Profiles, Borrowed Profiles…)
+	Group         string `json:"group,omitempty"`      // profile workspace (Paid Profiles, Free Profiles, custom…)
 	// SeatAccount is the account this sign-in is a seat of (seats share its limits); Seat is
 	// its number among Seats seats on this device; SeatID names it across devices (seats.go).
 	SeatAccount string `json:"seat_account,omitempty"`
@@ -80,14 +82,14 @@ type Target struct {
 var DefaultWorkspaces = []string{"Personal", "Teresol", "Gymfi", "Faisal"}
 
 // DefaultProfileGroups are the initial profile workspaces that keep agent sign-ins organized.
-var DefaultProfileGroups = []string{"Paid Profiles", "Free Profiles", "Borrowed Profiles"}
+var DefaultProfileGroups = []string{"Paid Profiles", "Free Profiles"}
 
 // Settings are this device's agent-chat settings.
 type Settings struct {
 	Accounts map[string]AccountPrefs `json:"accounts,omitempty"` // key provider/account
 	// Workspaces are the owner's named chat workspaces (default: Personal, Teresol, Gymfi, Faisal).
 	Workspaces []string `json:"workspaces,omitempty"`
-	// ProfileGroups are the owner's named profile workspaces (default: Paid Profiles, Free Profiles, Borrowed Profiles).
+	// ProfileGroups are the owner's named profile workspaces (default: Paid Profiles, Free Profiles).
 	ProfileGroups []string `json:"profile_groups,omitempty"`
 	// PinnedFolders are project folder paths the owner pinned near the top of the Agents list.
 	PinnedFolders []string `json:"pinned_folders,omitempty"`
@@ -249,37 +251,60 @@ func InferWorkspace(cwd string, workspaces []string) string {
 
 // ProfileGroups returns the device's configured profile workspaces (defaulting to DefaultProfileGroups).
 func (m *Manager) ProfileGroups() []string {
-	gs := normalizeWorkspaces(m.Settings().ProfileGroups)
-	if len(gs) == 0 {
-		return slices.Clone(DefaultProfileGroups)
+	if m.assignmentHub() {
+		m.seatHub.pmu.Lock()
+		gs := m.loadHubProfiles().Groups
+		m.seatHub.pmu.Unlock()
+		return gs
 	}
-	return gs
+	return cleanProfileGroups(m.Settings().ProfileGroups)
 }
 
-// SaveProfileGroups persists the device's profile workspaces list.
+// SaveProfileGroups persists the device's profile workspaces list (and updates the Hub).
 func (m *Manager) SaveProfileGroups(list []string) ([]string, error) {
-	gs := normalizeWorkspaces(list)
-	if len(gs) == 0 {
-		gs = slices.Clone(DefaultProfileGroups)
+	gs := cleanProfileGroups(list)
+	if m.assignmentHub() {
+		st, err := m.saveHubProfileUpdate(HubProfileUpdate{Groups: gs})
+		if err != nil {
+			return nil, err
+		}
+		return st.Groups, nil
 	}
 	s := m.Settings()
 	s.ProfileGroups = gs
 	if err := m.SaveSettings(s); err != nil {
 		return nil, err
 	}
+	if m.onHubPolicy() {
+		go m.pushHubProfile(context.Background(), HubProfileUpdate{Groups: gs})
+	}
 	return gs, nil
 }
 
 // SetAccountGroup assigns a profile workspace to provider/account (empty clears the override so
-// automatic grouping applies) and adds custom group names to ProfileGroups.
+// automatic grouping applies), adds custom group names to ProfileGroups, and syncs to the Hub
+// so every seat of that profile shares the same group across all linked devices.
 func (m *Manager) SetAccountGroup(provider, account, group string) (string, []string, error) {
 	provider = strings.TrimSpace(provider)
 	if provider == "" {
 		return "", nil, fmt.Errorf("%w: provider is required", ErrBadRequest)
 	}
 	group = strings.TrimSpace(group)
+	if strings.EqualFold(group, "Borrowed Profiles") {
+		group = ""
+	}
 	if len(group) > 40 {
 		return "", nil, fmt.Errorf("%w: group name is too long", ErrBadRequest)
+	}
+	meta := m.seatMetas()[leaseKey(provider, account)]
+	profileAccount := firstNonEmpty(meta.Account, account)
+	if m.assignmentHub() {
+		g := group
+		st, err := m.saveHubProfileUpdate(HubProfileUpdate{Provider: provider, Account: profileAccount, Group: &g})
+		if err != nil {
+			return "", nil, err
+		}
+		return st.Profiles[profileKey(provider, profileAccount)].Group, st.Groups, nil
 	}
 	s := m.Settings()
 	if s.Accounts == nil {
@@ -289,10 +314,7 @@ func (m *Manager) SetAccountGroup(provider, account, group string) (string, []st
 	pref := s.Accounts[key]
 	pref.Group = group
 	s.Accounts[key] = pref
-	gs := normalizeWorkspaces(s.ProfileGroups)
-	if len(gs) == 0 {
-		gs = slices.Clone(DefaultProfileGroups)
-	}
+	gs := cleanProfileGroups(s.ProfileGroups)
 	if group != "" {
 		found := false
 		for _, g := range gs {
@@ -312,14 +334,16 @@ func (m *Manager) SetAccountGroup(provider, account, group string) (string, []st
 	if err := m.SaveSettings(s); err != nil {
 		return "", nil, err
 	}
+	if m.onHubPolicy() {
+		g := group
+		go m.pushHubProfile(context.Background(), HubProfileUpdate{Provider: provider, Account: profileAccount, Group: &g})
+	}
 	return group, m.ProfileGroups(), nil
 }
 
 // InferProfileGroup picks the default profile workspace for an account with no explicit group.
 func InferProfileGroup(provider, plan, borrowedFrom, holdState string, groups []string) string {
-	if len(groups) == 0 {
-		groups = DefaultProfileGroups
-	}
+	groups = cleanProfileGroups(groups)
 	pick := func(want string) string {
 		for _, g := range groups {
 			if strings.EqualFold(g, want) {
@@ -327,9 +351,6 @@ func InferProfileGroup(provider, plan, borrowedFrom, holdState string, groups []
 			}
 		}
 		return want
-	}
-	if borrowedFrom != "" || holdState == "borrowed" || holdState == "pending" || holdState == "returning" {
-		return pick("Borrowed Profiles")
 	}
 	p := strings.ToLower(strings.TrimSpace(plan))
 	if p == "free" {
@@ -459,7 +480,12 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 			}
 			q.SignIn = signInError(q.Error) && m.canSignInAgain(out[i])
 			explicit := strings.TrimSpace(set.Accounts[accountKey(out[i].Provider, out[i].Account)].Group)
-			if explicit != "" {
+			if m.assignmentHub() || (out[i].Assigned && m.onHubPolicy()) {
+				if hp, ok := m.cachedHubProfile(out[i].Provider, out[i].SeatAccount); ok && hp.Group != "" {
+					explicit = hp.Group
+				}
+			}
+			if explicit != "" && !strings.EqualFold(explicit, "Borrowed Profiles") {
 				out[i].Group = explicit
 			} else {
 				out[i].Group = InferProfileGroup(out[i].Provider, q.Plan, out[i].BorrowedFrom, out[i].HoldState, groups)
@@ -598,7 +624,10 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 					a.HoldState = "lent"
 					lease := m.leases()[leaseKey(p.ID, n)]
 					_, parked := ownerLoanPaths(p.ID, firstNonEmpty(lease.OwnerDir, m.loanDir(p.ID, n)), lease.Credential)
-					a.tokenExpiry = m.signinExpiry(p.ID, filepath.Dir(parked), filepath.Base(parked))
+					a.tokenExpiry = m.recoveryExpiry(p.ID, parked)
+				} else if custody {
+					cred, _, _ := m.seatPaths(p.ID, n)
+					a.tokenExpiry = m.recoveryExpiry(p.ID, cred)
 				}
 				if a.LentTo != "" {
 					a.CanWarmup, a.CanTerminal = false, false
@@ -638,8 +667,44 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, set.accountWarmupDefault())
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
 			a.Alerts = boolOr(pref.Alerts, false)
-			if g := strings.TrimSpace(pref.Group); g != "" {
-				a.Group = g
+			explicitGroup := strings.TrimSpace(pref.Group)
+			if custody && m.assignmentHub() {
+				label := seatLabel(a, m.seatMetas()[leaseKey(p.ID, n)])
+				hp := m.hubProfileOf(p.ID, label)
+				if hp.Group != "" {
+					explicitGroup = hp.Group
+				}
+				a.HubWarmup = warmable(p.ID) && boolOr(hp.Warmup, true)
+				a.LastWarmup = max(a.LastWarmup, hp.LastWarmup)
+				a.WarmupBy = hp.WarmupBy
+				if hp.WarmupError != "" {
+					a.WarmupError = hp.WarmupError
+				}
+				if _, receipts, err := m.hubWarmups(p.ID, n); err == nil {
+					for _, until := range receipts {
+						a.WarmupUntil = max(a.WarmupUntil, until)
+					}
+				}
+			} else if !custody && a.Assigned && m.onHubPolicy() {
+				label := seatLabel(a, m.seatMetas()[leaseKey(p.ID, n)])
+				if hp, ok := m.cachedHubProfile(p.ID, label); ok {
+					if hp.Group != "" {
+						explicitGroup = hp.Group
+					}
+					a.HubWarmup = warmable(p.ID) && boolOr(hp.Warmup, true)
+					a.LastWarmup = max(a.LastWarmup, hp.LastWarmup)
+					if hp.WarmupBy != "" {
+						a.WarmupBy = hp.WarmupBy
+					}
+					if hp.WarmupError != "" && a.WarmupError == "" {
+						a.WarmupError = hp.WarmupError
+					}
+				} else if warmable(p.ID) {
+					a.HubWarmup = boolOr(pref.Warmup, true)
+				}
+			}
+			if explicitGroup != "" && !strings.EqualFold(explicitGroup, "Borrowed Profiles") {
+				a.Group = explicitGroup
 			} else {
 				from, hold := a.BorrowedFrom, a.HoldState
 				if a.Assigned && hold == "borrowed" {
@@ -683,7 +748,19 @@ func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string,
 		if err != nil {
 			return Quota{Provider: provider, Account: account, Error: err.Error(), Updated: time.Now().Unix()}
 		}
-		return m.readAccountQuota(ctx, p, account)
+		q := m.readAccountQuota(ctx, p, account)
+		if b := m.heldBorrow(provider, account); b != nil && b.Ready && m.PeerJSON != nil {
+			hb := *b
+			if q.Error == "" {
+				go func() {
+					c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					m.syncHeldSeat(c, hb)
+					_ = m.reportHeldQuota(c, hb, false)
+				}()
+			}
+		}
+		return q
 	})
 }
 

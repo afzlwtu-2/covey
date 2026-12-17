@@ -812,7 +812,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'New chat',
+                      widget.cwd == null && !widget.quick
+                          ? 'New project'
+                          : 'New chat',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),

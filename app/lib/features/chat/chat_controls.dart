@@ -1166,7 +1166,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 final statusParts = [
                   if (providerLabel.isNotEmpty) providerLabel,
                   if (lentOut)
-                    (lentTo.isNotEmpty ? 'Lent to $lentTo' : 'Lent out'),
+                    (lentTo.isNotEmpty ? 'On $lentTo' : 'On another device'),
                   if (!lentOut && i >= 0) 'turn ${i + 1}',
                   if (isCurrent) 'running now',
                   // Ticked profiles already show their model & effort chip in MODEL & EFFORT below;
@@ -1214,8 +1214,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   signinButtonKey: ValueKey('signin-reauth-$id-$acct'),
                   tooltipMessage: lentOut
                       ? (lentTo.isNotEmpty
-                            ? 'Lent to $lentTo · return it from $lentTo to use it here'
-                            : 'Lent out to another device')
+                            ? 'Currently on $lentTo'
+                            : 'Currently on another device')
                       : profileQuotaTooltip(t, quota, nowTime),
                   onTap: lentOut ? null : () => _toggle(k),
                   onLongPress: lentOut || widget.onMoveGroup == null

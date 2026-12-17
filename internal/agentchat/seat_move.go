@@ -14,8 +14,8 @@ import (
 )
 
 // movableProviders are the agents whose Covey-held sign-ins can move: their whole sign-in is
-// one portable file (Claude Code, Codex: credentials; Antigravity: its private keyring).
-var movableProviders = []string{"claude", "codex", "agy"}
+// one portable file (Claude Code, Codex, Qwen: credentials; Antigravity: its private keyring).
+var movableProviders = []string{"claude", "codex", "qwen", "agy"}
 
 // SeatTransfer carries one seat to a device that becomes its holder and home.
 type SeatTransfer struct {
@@ -86,8 +86,12 @@ func refused(err error) bool {
 
 // seatPaths are the live and parked files of a Covey-held sign-in, and its credential format.
 func (m *Manager) seatPaths(provider, name string) (cred, parked, file string) {
-	file = loanFilename(provider, "")
-	cred, parked = ownerLoanPaths(provider, m.loanDir(provider, name), file)
+	dir := m.loanDir(provider, name)
+	file = m.selectedLoanFile(provider, dir)
+	if file == "" && provider == "qwen" {
+		file = qwenOAuthFile
+	}
+	cred, parked = ownerLoanPaths(provider, dir, file)
 	return cred, parked, file
 }
 
@@ -102,7 +106,7 @@ func (m *Manager) MoveSeat(ctx context.Context, provider, name, to string) (Seat
 		return SeatReceipt{}, fmt.Errorf("%w: the seat is already on this device", ErrBadRequest)
 	}
 	if !slices.Contains(movableProviders, provider) || name == "" || !m.isCoveySignin(provider, name) {
-		return SeatReceipt{}, fmt.Errorf("%w: only Claude Code, Codex and Antigravity sign-ins Covey holds can move", ErrBadRequest)
+		return SeatReceipt{}, fmt.Errorf("%w: only Claude Code, Codex, Qwen and Antigravity sign-ins Covey holds can move", ErrBadRequest)
 	}
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
@@ -316,6 +320,11 @@ func (m *Manager) ReceiveSeat(peer string, t SeatTransfer) (SeatReceipt, error) 
 	if err := storeBorrowFile(path, t.Credentials); err != nil {
 		return SeatReceipt{}, err
 	}
+	if t.Provider == "qwen" {
+		if err := m.initializeQwenLoan(m.signinDir("qwen", name), file); err != nil {
+			return SeatReceipt{}, err
+		}
+	}
 	meta := seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID}
 	if m.assignsSeats(t.Provider) {
 		meta.Home = peer
@@ -362,7 +371,7 @@ func (m *Manager) keepSeatLocked(ctx context.Context, provider, local string) (s
 		return "", fmt.Errorf("%w: no such borrowed seat", ErrBadRequest)
 	}
 	if !slices.Contains(movableProviders, provider) {
-		return "", fmt.Errorf("%w: return this sign-in instead; Covey keeps only Claude Code, Codex and Antigravity seats", ErrBadRequest)
+		return "", fmt.Errorf("%w: return this sign-in instead; Covey keeps only Claude Code, Codex, Qwen and Antigravity seats", ErrBadRequest)
 	}
 	dir := m.heldBorrowDir(*b)
 	held := filepath.Join(dir, b.credential())
@@ -393,9 +402,14 @@ func (m *Manager) keepSeatLocked(ctx context.Context, provider, local string) (s
 	}
 	target := m.agyKeyringFile(name)
 	if provider != "agy" {
-		target = filepath.Join(m.signinDir(provider, name), signinCredential(provider))
+		target = filepath.Join(m.signinDir(provider, name), b.credential())
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return "", err
+		}
+		if provider == "qwen" {
+			if err := m.initializeQwenLoan(m.signinDir("qwen", name), b.credential()); err != nil {
+				return "", err
+			}
 		}
 	} else if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return "", err

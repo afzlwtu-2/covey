@@ -608,10 +608,16 @@ class _AgentTilesState extends State<AgentTiles> {
     final baseSubtitle = dot < 0 ? '' : name.substring(0, dot);
     final lentOut = isTargetLentOut(t, quota);
     final lentTo = targetLentTo(t, quota);
+    final ownerName = '${t['owner_name'] ?? ''}'.trim();
     final subtitle = lentOut
         ? [
             if (baseSubtitle.isNotEmpty) baseSubtitle,
-            lentTo.isNotEmpty ? 'Lent to $lentTo' : 'Lent out',
+            lentTo.isNotEmpty ? 'On $lentTo' : 'On another device',
+          ].join(' · ')
+        : ownerName.isNotEmpty
+        ? [
+            if (baseSubtitle.isNotEmpty) baseSubtitle,
+            'On $ownerName',
           ].join(' · ')
         : baseSubtitle;
     return ProfileLimitTile(
@@ -638,8 +644,8 @@ class _AgentTilesState extends State<AgentTiles> {
       signinButtonKey: ValueKey('tile-signin-$id-$acct'),
       tooltipMessage: lentOut
           ? (lentTo.isNotEmpty
-                ? 'Lent to $lentTo · return it from $lentTo to use it here'
-                : 'Lent out to another device')
+                ? 'Currently on $lentTo'
+                : 'Currently on another device')
           : profileQuotaTooltip(t, quota, now),
       onTap: lentOut ? null : () => _tap(t),
       onLongPress: lentOut

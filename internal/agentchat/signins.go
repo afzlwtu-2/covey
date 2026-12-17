@@ -22,7 +22,7 @@ import (
 
 // signinAgents are the agents whose sign-ins Covey keeps in its own folders (Antigravity's
 // live in private keyrings, agykeyring.go).
-var signinAgents = []string{"claude", "codex"}
+var signinAgents = []string{"claude", "codex", "qwen"}
 
 func (m *Manager) home() string { return envValue(m.Launcher.environ(), "HOME") }
 
@@ -68,7 +68,11 @@ func (m *Manager) isCoveySignin(provider, name string) bool {
 		return false
 	}
 	dir := m.signinDir(provider, name)
-	for _, file := range []string{signinCredential(provider), parkedSignin} {
+	files := []string{signinCredential(provider), parkedSignin}
+	if loginFamily(provider) == "qwen" {
+		files = []string{qwenOAuthFile, qwenSubscriptionFile, parkedSignin}
+	}
+	for _, file := range files {
 		if st, err := os.Stat(filepath.Join(dir, file)); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
 			return true
 		}
@@ -100,6 +104,11 @@ func (m *Manager) signinEnv(provider, name string) (map[string]string, error) {
 			return nil, fmt.Errorf("could not share %s with Codex sign-in %q: %w", shared, name, err)
 		}
 		return map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": shared}, nil
+	case "qwen":
+		if file := qwenLoanFile(dir); file != "" {
+			_ = m.initializeQwenLoan(dir, file)
+		}
+		return map[string]string{"QWEN_HOME": dir}, nil
 	}
 	return nil, fmt.Errorf("%w: Covey holds no sign-ins for %s", ErrBadRequest, provider)
 }
@@ -278,7 +287,7 @@ func (m *Manager) UseInTerminal(provider, name string) error {
 // terminalEnv is what new shells export for the chosen sign-ins.
 func (m *Manager) terminalEnv(t map[string]string) []string {
 	var env []string
-	for _, fam := range append(slices.Clone(signinAgents), "qwen") {
+	for _, fam := range signinAgents {
 		name := t[fam]
 		if name == "" || m.lentTo(fam, name) != "" {
 			continue

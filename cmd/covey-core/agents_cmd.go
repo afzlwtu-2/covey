@@ -41,6 +41,9 @@ type peerAPIError struct {
 // HTTPStatus lets internal/agentchat tell a device's refusal from a lost connection.
 func (e *peerAPIError) HTTPStatus() int { return e.Status }
 
+// APICode lets internal/agentchat distinguish signin_busy from lease_ended across mTLS.
+func (e *peerAPIError) APICode() string { return e.Code }
+
 func (e *peerAPIError) Error() string {
 	switch e.Code {
 	case "ssh_approval_required":

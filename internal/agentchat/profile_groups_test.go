@@ -19,9 +19,9 @@ func TestInferProfileGroup(t *testing.T) {
 		hold     string
 		want     string
 	}{
-		{"borrowed_from", "codex", "plus", "POCO", "", "Borrowed Profiles"},
-		{"hold_borrowed", "claude", "pro", "", "borrowed", "Borrowed Profiles"},
-		{"hold_pending", "agy", "", "", "pending", "Borrowed Profiles"},
+		{"borrowed_from", "codex", "plus", "POCO", "", "Paid Profiles"},
+		{"hold_borrowed", "claude", "pro", "", "borrowed", "Paid Profiles"},
+		{"hold_pending", "agy", "", "", "pending", "Free Profiles"},
 		{"codex_free", "codex", "free", "", "", "Free Profiles"},
 		{"codex_plus", "codex", "plus", "", "", "Paid Profiles"},
 		{"claude_pro", "claude", "pro", "", "", "Paid Profiles"},
@@ -44,13 +44,14 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 	m := NewManager(t.TempDir(), nil)
 	h := m.Handler()
 
-	// Defaults when nothing is saved.
+	// Defaults when nothing is saved (no Borrowed Profiles).
 	got := m.ProfileGroups()
-	if len(got) != 3 || got[0] != "Paid Profiles" || got[1] != "Free Profiles" || got[2] != "Borrowed Profiles" {
+	if len(got) != 2 || got[0] != "Paid Profiles" || got[1] != "Free Profiles" {
 		t.Fatalf("default ProfileGroups = %v", got)
 	}
 
-	// PUT /v1/chat/profile-groups saves custom groups and deduplicates case-insensitively.
+	// PUT /v1/chat/profile-groups saves custom groups, strips legacy "Borrowed Profiles",
+	// and deduplicates case-insensitively.
 	body, _ := json.Marshal(map[string]any{
 		"groups": []string{"Paid Profiles", "Free Profiles", "Borrowed Profiles", "Team Backup", "paid profiles"},
 	})
@@ -66,7 +67,7 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &putResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(putResp.ProfileGroups) != 4 || putResp.ProfileGroups[3] != "Team Backup" {
+	if len(putResp.ProfileGroups) != 3 || putResp.ProfileGroups[2] != "Team Backup" {
 		t.Fatalf("PUT profile_groups = %v", putResp.ProfileGroups)
 	}
 
@@ -92,7 +93,7 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 	if postResp.Group != "Shared Pool" {
 		t.Fatalf("group = %q, want Shared Pool", postResp.Group)
 	}
-	if len(postResp.ProfileGroups) != 5 || postResp.ProfileGroups[4] != "Shared Pool" {
+	if len(postResp.ProfileGroups) != 4 || postResp.ProfileGroups[3] != "Shared Pool" {
 		t.Fatalf("profile_groups after move = %v", postResp.ProfileGroups)
 	}
 	if pref := m.Settings().Accounts["agy/gemsharing"]; pref.Group != "Shared Pool" {
@@ -128,7 +129,7 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &ov); err != nil {
 		t.Fatal(err)
 	}
-	if len(ov.ProfileGroups) != 5 || ov.ProfileGroups[4] != "Shared Pool" {
+	if len(ov.ProfileGroups) != 4 || ov.ProfileGroups[3] != "Shared Pool" {
 		t.Fatalf("overview profile_groups = %v", ov.ProfileGroups)
 	}
 }

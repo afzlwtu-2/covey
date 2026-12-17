@@ -266,6 +266,47 @@ void main() {
   });
 
   testWidgets(
+    'MarkdownView inline code uses translucent background so text selection remains visible',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SelectionArea(
+              child: MarkdownViewerScreen(
+                title: 'note.md',
+                load: () async => (
+                  text:
+                      '`dubai` is configured as a Hub (`role: "cloud"`, `backup: probook`).',
+                  truncated: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final richTexts = tester.widgetList<RichText>(find.byType(RichText));
+      var foundInlineCode = false;
+      void walk(InlineSpan span) {
+        if (span is TextSpan) {
+          if (span.text == 'dubai' && span.style?.backgroundColor != null) {
+            foundInlineCode = true;
+            expect(span.style!.backgroundColor!.a, lessThan(1.0));
+          }
+          for (final c in span.children ?? const <InlineSpan>[]) {
+            walk(c);
+          }
+        }
+      }
+
+      for (final rt in richTexts) {
+        walk(rt.text);
+      }
+      expect(foundInlineCode, isTrue);
+    },
+  );
+
+  testWidgets(
     'phone: sections with counts, warnings, credentials and a guide',
     (tester) async {
       tester.view.physicalSize = const Size(393, 800);

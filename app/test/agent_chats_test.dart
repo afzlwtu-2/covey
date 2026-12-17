@@ -2497,8 +2497,10 @@ void main() {
     expect(find.text('Codex · gem-2'), findsNothing);
     expect(find.text('#2 → POCO'), findsOneWidget);
 
-    // Lent filter keeps only accounts with a seat away.
-    await tester.tap(find.byKey(const ValueKey('agents-filter-lent')));
+    // Other devices filter keeps only accounts with a seat away.
+    expect(find.byKey(const ValueKey('agents-filter-lent')), findsNothing);
+    expect(find.byKey(const ValueKey('agents-filter-borrowed')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('agents-filter-other')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('account-agy-work')), findsNothing);
     expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
@@ -3161,15 +3163,15 @@ void _signinsSheetMain() {
       expect(find.text('95%'), findsOneWidget);
       expect(find.text('60%'), findsOneWidget);
       expect(find.text('Paid Profiles · 1'), findsOneWidget);
-      expect(find.text('Free Profiles · 1'), findsOneWidget);
-      expect(find.text('Borrowed Profiles · 1'), findsOneWidget);
-      // Filtering by Borrowed Profiles shows only the borrowed profile, then All restores all.
-      final borrowedChip = find.byKey(
-        const ValueKey('signins-profile-group-Borrowed Profiles'),
+      expect(find.text('Free Profiles · 2'), findsOneWidget);
+      expect(find.text('Borrowed Profiles · 1'), findsNothing);
+      // Filtering by Paid Profiles shows only the paid profile, then All restores all.
+      final paidChip = find.byKey(
+        const ValueKey('signins-profile-group-Paid Profiles'),
       );
-      await tester.ensureVisible(borrowedChip);
+      await tester.ensureVisible(paidChip);
       await tester.pumpAndSettle();
-      await tester.tap(borrowedChip);
+      await tester.tap(paidChip);
       await tester.pumpAndSettle();
       expect(find.byType(ProfileLimitTile), findsOneWidget);
       final allChip = find.byKey(const ValueKey('signins-profile-group-all'));
@@ -3187,6 +3189,8 @@ void _signinsSheetMain() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(saveBtn);
+      await tester.pumpAndSettle();
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -3426,7 +3430,7 @@ void _signinsSheetMain() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Lent to POCO'), findsOneWidget);
+      expect(find.textContaining('On POCO'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('signin-switch-codex/hrm')),
         findsNothing,

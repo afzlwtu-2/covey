@@ -75,19 +75,26 @@ type seatHubRuntime struct {
 	mu    sync.Mutex
 	fails int
 	down  bool
-	// heldPushed is the hash of the credentials last sent to the Hub per borrowed seat;
-	// heldIdle is when each borrowed seat was last seen in use.
+	// heldPushed is the hash of the credentials last sent to the Hub per owned seat;
+	// heldIdle is when each legacy non-assigned borrowed seat was last seen in use;
+	// dirtySeats tracks seats whose token sync failed while the Hub was unreachable.
 	heldPushed map[string][32]byte
 	heldIdle   map[string]time.Time
+	dirtySeats map[string]bool
+	watchWake  chan struct{}
 	adoptTick  int
 	// mirrored is what the Hub last copied to its backup; promoted that this backup has
 	// installed the copies for the current outage.
 	mirrored string
 	promoted bool
-	// quotaSent is what this device last reported to a lender per borrowed seat; qmu guards the
-	// Hub's file of reported readings (hub_custody.go).
-	quotaSent map[string]quotaMark
-	qmu       sync.Mutex
+	// quotaSent is what this device last reported to a lender per owned seat; qmu guards the
+	// Hub's file of reported readings (hub_custody.go); pmu guards hub-profiles.json and
+	// cached client-side Hub profile state.
+	quotaSent      map[string]quotaMark
+	qmu            sync.Mutex
+	pmu            sync.Mutex
+	profiles       HubProfilesStore
+	profilesSynced time.Time
 }
 
 func (m *Manager) selfID() string {
@@ -225,13 +232,14 @@ func (m *Manager) SetHub(ctx context.Context, req HubSet) (HubState, error) {
 	return m.HubState(), nil
 }
 
-// runHub keeps the Hub's rules going until ctx ends: it watches the Hub, hands new seats to
-// it, gives idle borrowed seats back and pushes refreshed tokens to it.
+// runHub keeps the Hub's rules going until ctx ends: watches Hub reachability, hands newly
+// signed-in seats to the Hub, mirrors recovery snapshots to the backup, and runs the
+// event-driven token watcher (syncing credentials only when a token file changes, never
+// polling every 5 seconds).
 func (m *Manager) runHub(ctx context.Context) {
+	go m.runTokenWatch(ctx)
 	slow := time.NewTicker(hubEvery)
-	fast := time.NewTicker(heldEvery)
 	defer slow.Stop()
-	defer fast.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -242,10 +250,26 @@ func (m *Manager) runHub(ctx context.Context) {
 				m.handoverSeats(ctx)
 				m.mirrorSeats(ctx)
 				m.promoteWhileServing()
+				m.tendLegacyBorrows(ctx)
 			}
-		case <-fast.C:
-			if m.PeerJSON != nil {
-				m.tendHeldBorrows(ctx)
+		}
+	}
+}
+
+// hubDown reports whether the configured Hub currently appears unreachable.
+func (m *Manager) hubDown() bool {
+	m.seatHub.mu.Lock()
+	defer m.seatHub.mu.Unlock()
+	return m.seatHub.down
+}
+
+// tendLegacyBorrows only ticks non-assigned borrows from older peers that do not support
+// Option 3 persistent seat ownership.
+func (m *Manager) tendLegacyBorrows(ctx context.Context) {
+	for _, provider := range loanProviders {
+		for _, b := range m.heldBorrows(provider) {
+			if !b.Assigned {
+				m.tendHeld(ctx, b)
 			}
 		}
 	}
@@ -304,6 +328,11 @@ func (m *Manager) watchHub(ctx context.Context) {
 		set.HubBackup = want
 		_ = m.SaveSettings(set)
 	}
+	// Hub is reachable: reconcile ownership (retiring any seat taken while offline) and
+	// flush any dirty tokens whose earlier sync failed while offline.
+	m.reconcileOwnedSeats(ctx)
+	m.syncDirtySeats(ctx)
+	m.syncHubProfileGroups(ctx)
 }
 
 func backupID(st HubState) string {
@@ -345,10 +374,11 @@ func (m *Manager) handoverSeats(ctx context.Context) {
 }
 
 // Register the recovery copy through the existing parked transfer. On a Hub
-// that supports assignments the signing device then takes the active copy.
+// that supports assignments the signing device immediately owns the active copy
+// for all four providers (Claude Code, Codex, Qwen, Antigravity).
 func (m *Manager) handoverToHub(ctx context.Context, provider, name, hub string) (SeatReceipt, Borrow, error) {
 	var st HubState
-	if provider != "agy" && hub == m.hubSetting() && m.PeerJSON != nil {
+	if hub == m.hubSetting() && m.PeerJSON != nil {
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 		_ = m.PeerJSON(probe, hub, http.MethodGet, Prefix+"/seat-hub", nil, &st)
 		cancel()
@@ -359,6 +389,15 @@ func (m *Manager) handoverToHub(ctx context.Context, provider, name, hub string)
 	}
 	b, err := m.acquireSignin(ctx, Borrow{Provider: provider, Name: rc.Name, Peer: hub, Assign: true})
 	return rc, b, err
+}
+
+// flushOwnedSeats pushes any updated owned-seat tokens to the Hub on orderly shutdown
+// while preserving local ownership across quick restarts (an offline device's seats can
+// still be claimed from the Hub's synced recovery copy if another device needs them).
+func (m *Manager) flushOwnedSeats() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m.syncChangedSeats(ctx)
 }
 
 // An orderly agent shutdown can prove that its seat is idle and give the Hub
@@ -398,49 +437,32 @@ func (m *Manager) tendHeld(ctx context.Context, b heldBorrow) {
 	if !b.Ready {
 		return
 	}
-	data, err := readLoanCredential(filepath.Join(dir, b.credential()))
-	if err != nil || len(data) == 0 {
-		return
-	}
-	if cleaned, ok := cleanLoanCredential(b.Provider, b.credential(), data); ok {
-		data = cleaned
-	}
-	key := leaseKey(b.Provider, b.Local)
-	sum := sha256.Sum256(data)
-	m.seatHub.mu.Lock()
-	if m.seatHub.heldPushed == nil {
-		m.seatHub.heldPushed, m.seatHub.heldIdle = map[string][32]byte{}, map[string]time.Time{}
-	}
-	pushed, ok := m.seatHub.heldPushed[key]
-	if !ok {
-		pushed = b.Original
-	}
-	m.seatHub.mu.Unlock()
-	if sum != pushed {
-		path := Prefix + "/signins/" + b.Provider + "/" + b.Name + "/lend"
-		c, cancel := context.WithTimeout(ctx, lendTakeWait)
-		err := m.PeerJSON(c, b.Peer, http.MethodPost, path, LendRequest{Action: "sync-hold", Lease: b.ID, Credentials: data}, &LendReply{})
-		cancel()
-		if err == nil {
-			m.seatHub.mu.Lock()
-			m.seatHub.heldPushed[key] = sum
-			m.seatHub.mu.Unlock()
-		}
-	}
+	m.syncHeldSeat(ctx, b)
 	// The lender cannot read this seat's limits itself (a Server Agent runs no agent program):
 	// tell it what this device read.
 	_ = m.reportHeldQuota(ctx, b, false)
 	if b.Assigned || !m.onHubPolicy() || b.Peer != m.hubID() {
 		return
 	}
+	data, err := readLoanCredential(filepath.Join(dir, b.credential()))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	key := leaseKey(b.Provider, b.Local)
 	now := time.Now()
 	if m.signinBusy(b.Provider, b.Local, dir) {
 		m.seatHub.mu.Lock()
+		if m.seatHub.heldIdle == nil {
+			m.seatHub.heldIdle = map[string]time.Time{}
+		}
 		m.seatHub.heldIdle[key] = now
 		m.seatHub.mu.Unlock()
 		return
 	}
 	m.seatHub.mu.Lock()
+	if m.seatHub.heldIdle == nil {
+		m.seatHub.heldIdle = map[string]time.Time{}
+	}
 	since, seen := m.seatHub.heldIdle[key]
 	if !seen {
 		since = now

@@ -607,7 +607,9 @@ class _MarkdownViewState extends State<MarkdownView> {
       style = style.copyWith(
         fontFamily: kAgentsMono,
         fontSize: (base.fontSize ?? 15) * 0.86,
-        backgroundColor: p.subtle,
+        // Keep inline code background translucent so SelectionArea's selection
+        // highlight (painted behind TextSpan backgrounds) remains visible.
+        backgroundColor: p.foreground.withValues(alpha: p.dark ? 0.12 : 0.08),
       );
     }
     TapGestureRecognizer? recognizer;

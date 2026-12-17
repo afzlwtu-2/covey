@@ -220,7 +220,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           value: 'new',
           child: ListTile(
             leading: Icon(Icons.create_new_folder_outlined),
-            title: Text('New project'),
+            title: Text('Create project folder'),
           ),
         ),
         PopupMenuItem(
@@ -2177,12 +2177,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   ),
                 ),
                 Tooltip(
-                  message: 'New chat (Ctrl+N)',
+                  message: 'New project (Ctrl+N)',
                   child: FilledButton.tonalIcon(
                     key: const ValueKey('agent-new-chat'),
                     onPressed: _client == null ? null : _compose,
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New chat'),
+                    label: const Text('New project'),
                   ),
                 ),
               ],
@@ -2733,14 +2733,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                               ),
                             ),
                           ),
-                          IconButton(
-                            key: const ValueKey('agent-history'),
-                            tooltip: 'Resume a session',
-                            icon: const Icon(Icons.history),
-                            onPressed: _client == null
-                                ? null
-                                : () => unawaited(_history(wide: wide)),
-                          ),
                           _modeChip(p),
                           _updatesButton(),
                           IconButton(
@@ -2748,6 +2740,49 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                             tooltip: 'Chats from devices',
                             icon: const Icon(Icons.devices_outlined),
                             onPressed: _deviceAlerts,
+                          ),
+                          PopupMenuButton<String>(
+                            key: const ValueKey('project-button'),
+                            tooltip: 'More project actions',
+                            icon: const Icon(Icons.more_vert),
+                            onSelected: (v) {
+                              if (v == 'new') {
+                                unawaited(_newProject(wide: wide));
+                              } else if (v == 'borrow') {
+                                unawaited(_openBorrowProjects());
+                              } else if (v == 'history') {
+                                unawaited(_history(wide: wide));
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                key: ValueKey('project-menu-new'),
+                                value: 'new',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.create_new_folder_outlined),
+                                  title: Text('Create project folder'),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                key: ValueKey('project-menu-borrow'),
+                                value: 'borrow',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.folder_copy_outlined),
+                                  title: Text('Borrow from a device'),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                key: ValueKey('agent-history'),
+                                value: 'history',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.history),
+                                  title: Text('Resume a session'),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -2839,37 +2874,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             Positioned(
               right: 16,
               bottom: 16,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Builder(
-                    builder: (anchor) => FloatingActionButton.extended(
-                      key: const ValueKey('project-button'),
-                      heroTag: 'project-borrow',
-                      backgroundColor: Theme.of(context)
-                          .colorScheme
-                          .secondaryContainer,
-                      foregroundColor: Theme.of(context)
-                          .colorScheme
-                          .onSecondaryContainer,
-                      onPressed: _client == null
-                          ? null
-                          : () => unawaited(_projectMenu(anchor, wide: wide)),
-                      icon: const Icon(Icons.create_new_folder_outlined),
-                      label: const Text('Project'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FloatingActionButton.extended(
-                    key: const ValueKey('agent-new-chat'),
-                    heroTag: 'agent-new-chat',
-                    onPressed: _client == null
-                        ? null
-                        : () => unawaited(_newChat(wide: wide)),
-                    icon: const Icon(Icons.add),
-                    label: const Text('New chat'),
-                  ),
-                ],
+              child: FloatingActionButton.extended(
+                key: const ValueKey('agent-new-chat'),
+                heroTag: 'agent-new-chat',
+                onPressed: _client == null
+                    ? null
+                    : () => unawaited(_newChat(wide: wide)),
+                icon: const Icon(Icons.add),
+                label: const Text('New project'),
               ),
             ),
           ],

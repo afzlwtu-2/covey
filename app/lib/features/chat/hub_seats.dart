@@ -113,15 +113,19 @@ String? quotaReadLine(Map? quota, DateTime now, {bool always = false}) {
   return 'Read ${age == 'just now' ? 'just now' : age}${by.isEmpty ? '' : ' by $by'}';
 }
 
-/// A Hub seat as a New chat target: the sign-in is borrowed when the chat starts, then the
-/// chat runs on the borrowed copy. [account] is a stand-in until then.
+/// A Hub seat as a New chat target: ownership is claimed automatically when the chat starts
+/// (if idle or its current owner is offline). [account] is a stand-in until then.
 AgentTarget hubSeatTarget(Map seat, {required String name}) => {
   'provider': '${seat['provider']}',
   'account': 'hub:${hubSeatName(seat)}',
   'name': name,
+  if ('${seat['seat_account'] ?? ''}'.isNotEmpty)
+    'seat_account': '${seat['seat_account']}',
   if ('${seat['group'] ?? ''}'.isNotEmpty) 'group': '${seat['group']}',
   if (seat['assignable'] != true) 'borrowed_from': '${seat['hub_name']}',
   if (seat['assignable'] == true) 'assignable': true,
+  if (seat['assignable'] == true && '${seat['lent_to'] ?? ''}'.isNotEmpty)
+    'owner_name': '${seat['lent_to']}',
   if (hubSeatTaken(seat) && seat['assignable'] != true)
     'lent_to': '${seat['lent_to']}'.isEmpty
         ? 'another device'

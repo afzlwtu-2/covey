@@ -258,8 +258,16 @@ func (m *Manager) refreshSeatQuota(ctx context.Context, provider, name, peer str
 			var reading hubSeatReading
 			err := m.PeerJSON(ctx, peer, http.MethodPost, Prefix+"/seat-hub/read-holder",
 				hubSeatRequest{Provider: provider, Name: name}, &reading)
-			if err != nil || reading.Held {
+			if err != nil {
 				return reading.Quota, err
+			}
+			if reading.Held {
+				// Either an online owning device refreshed limits, or all owners are offline
+				// and the Hub returned the last reported limits cleanly without disturbing them.
+				return reading.Quota, nil
+			}
+			if reading.FreeSeat != "" {
+				name = reading.FreeSeat
 			}
 		}
 		loan, err := m.acquireSignin(ctx, Borrow{Provider: provider, Name: name, Peer: peer})

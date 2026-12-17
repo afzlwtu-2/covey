@@ -243,7 +243,7 @@ func (m *Manager) Run(ctx context.Context) {
 				}()
 			}
 			wg.Wait()
-			m.parkAssignedSeats()
+			m.flushOwnedSeats()
 			m.stopKeyrings()
 			m.flush()
 			return

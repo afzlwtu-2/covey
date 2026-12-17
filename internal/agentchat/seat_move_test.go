@@ -14,12 +14,14 @@ import (
 )
 
 type statusErr struct {
-	code int
-	msg  string
+	code    int
+	apiCode string
+	msg     string
 }
 
 func (e statusErr) Error() string   { return e.msg }
 func (e statusErr) HTTPStatus() int { return e.code }
+func (e statusErr) APICode() string { return e.apiCode }
 
 // seatPeers routes a device's peer requests to the other test managers by device ID, with
 // their HTTP status, the way the agent's peer client reports a refusal.
@@ -38,9 +40,12 @@ func seatPeers(from string, peers map[string]*Manager, down *bool) func(context.
 		rec := httptest.NewRecorder()
 		to.Handler().ServeHTTP(rec, req)
 		if rec.Code >= 300 {
-			var e struct{ Message string }
+			var e struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			}
 			_ = json.Unmarshal(rec.Body.Bytes(), &e)
-			return statusErr{rec.Code, e.Message}
+			return statusErr{code: rec.Code, apiCode: e.Code, msg: e.Message}
 		}
 		return json.Unmarshal(rec.Body.Bytes(), out)
 	}

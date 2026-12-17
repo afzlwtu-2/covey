@@ -249,10 +249,10 @@ void main() {
         find.byKey(const ValueKey('sidebar-limit-codex-osama')),
         findsOneWidget,
       );
-      // Profiles are grouped into Paid Profiles, Free Profiles, and Borrowed Profiles.
+      // Profiles are grouped into Paid Profiles and Free Profiles (no Borrowed Profiles).
       expect(find.text('Paid Profiles · 3'), findsOneWidget);
-      expect(find.text('Free Profiles · 1'), findsOneWidget);
-      expect(find.text('Borrowed Profiles · 1'), findsOneWidget);
+      expect(find.text('Free Profiles · 2'), findsOneWidget);
+      expect(find.text('Borrowed Profiles · 1'), findsNothing);
       // Inside Paid Profiles, active/in-use (osama/work) sit above untouched (idle).
       final workY = tester
           .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-work')))
@@ -261,13 +261,13 @@ void main() {
           .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-idle')))
           .dy;
       expect(workY, lessThan(idleY));
-      // Filtering by Borrowed Profiles shows only borrowed profiles.
-      final borrowedChip = find.byKey(
-        const ValueKey('limits-group-Borrowed Profiles'),
+      // Filtering by Free Profiles shows only free profiles (including owned seats).
+      final freeChip = find.byKey(
+        const ValueKey('limits-group-Free Profiles'),
       );
-      await tester.ensureVisible(borrowedChip);
+      await tester.ensureVisible(freeChip);
       await tester.pumpAndSettle();
-      await tester.tap(borrowedChip);
+      await tester.tap(freeChip);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('sidebar-limit-codex-poco-share')),
@@ -739,7 +739,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Lent to POCO X6 Pro 5G'), findsOneWidget);
+      expect(find.textContaining('On POCO X6 Pro 5G'), findsOneWidget);
 
       // Tapping the lent-out profile must NOT select it or enable Start.
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-hrm')));

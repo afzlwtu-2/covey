@@ -18,7 +18,6 @@ import 'provider_mark.dart';
 const kDefaultProfileGroups = [
   'Paid Profiles',
   'Free Profiles',
-  'Borrowed Profiles',
 ];
 
 /// Canonical key for a profile/sign-in map (`provider/account`).
@@ -192,7 +191,7 @@ List<String> normalizeProfileGroups(
   final out = <String>[];
   void add(String raw) {
     final g = raw.trim();
-    if (g.isEmpty) return;
+    if (g.isEmpty || g.toLowerCase() == 'borrowed profiles') return;
     if (seen.add(g.toLowerCase())) out.add(g);
   }
 
@@ -207,13 +206,13 @@ List<String> normalizeProfileGroups(
 }
 
 /// Resolves which profile workspace a profile belongs to: explicit group first, else inferred
-/// from borrowed status, subscription plan, or provider.
+/// from subscription plan or provider (no legacy Borrowed Profiles bucket).
 String resolveProfileGroup(
   Map profile, {
   Map? quota,
   List<String> groups = kDefaultProfileGroups,
 }) {
-  final list = groups.isEmpty ? kDefaultProfileGroups : groups;
+  final list = normalizeProfileGroups(groups);
   String canonical(String want) {
     for (final g in list) {
       if (g.toLowerCase() == want.toLowerCase()) return g;
@@ -222,17 +221,12 @@ String resolveProfileGroup(
   }
 
   final explicit = '${profile['group'] ?? ''}'.trim();
-  if (explicit.isNotEmpty) return canonical(explicit);
+  if (explicit.isNotEmpty && explicit.toLowerCase() != 'borrowed profiles') {
+    return canonical(explicit);
+  }
   final quotaGroup = '${quota?['group'] ?? ''}'.trim();
-  if (quotaGroup.isNotEmpty) return canonical(quotaGroup);
-
-  final borrowedFrom =
-      '${profile['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}'.trim();
-  final holdState = '${profile['hold_state'] ?? quota?['hold_state'] ?? ''}'
-      .trim();
-  if (borrowedFrom.isNotEmpty ||
-      const {'borrowed', 'pending', 'returning'}.contains(holdState)) {
-    return canonical('Borrowed Profiles');
+  if (quotaGroup.isNotEmpty && quotaGroup.toLowerCase() != 'borrowed profiles') {
+    return canonical(quotaGroup);
   }
 
   final plan = '${profile['plan'] ?? quota?['plan'] ?? ''}'
@@ -302,11 +296,13 @@ String profileQuotaTooltip(Map profile, Map? quota, DateTime now) {
   final text = '${quota?['text'] ?? ''}'.trim();
   final error = '${quota?['error'] ?? ''}'.trim();
   final active = profile['active'] == true || quota?['active'] == true;
-  final borrowed =
-      '${profile['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}'.trim();
+  final ownerName = '${profile['owner_name'] ?? ''}'.trim();
+  final reportedBy = '${quota?['reported_by_name'] ?? ''}'.trim();
   return [
     '$name${plan.isEmpty ? '' : ' ($plan)'}',
-    if (borrowed.isNotEmpty) 'Borrowed from $borrowed',
+    if (ownerName.isNotEmpty)
+      'Currently on $ownerName (takes over automatically when idle or offline)',
+    if (reportedBy.isNotEmpty) 'Last reported by $reportedBy',
     for (final l in limits) _limitTooltipLine(l, now),
     if (limits.isEmpty && text.isNotEmpty) text,
     if (error.isNotEmpty) error,
@@ -1103,9 +1099,6 @@ class ProfileLimitTile extends StatelessWidget {
     final effectivePlan = plan.isNotEmpty
         ? plan
         : '${quota?['plan'] ?? ''}'.trim();
-    final effectiveBorrowed = borrowedFrom.isNotEmpty
-        ? borrowedFrom
-        : '${quota?['borrowed_from'] ?? ''}'.trim();
     final effectiveLentTo = lentTo.isNotEmpty
         ? lentTo
         : '${quota?['lent_to'] ?? ''}'.trim();
@@ -1154,23 +1147,13 @@ class ProfileLimitTile extends StatelessWidget {
                           fontSize: 10,
                         ),
                       ),
-                    if ((effectiveBorrowed.isNotEmpty ||
-                            effectiveHold == 'borrowed') &&
-                        !title.toLowerCase().contains('borrow') &&
-                        !title.toLowerCase().contains('(from '))
-                      TextSpan(
-                        text: ' borrowed',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          color: p.primary,
-                          fontSize: 10,
-                        ),
-                      ),
-                    if (isLentOut && !subtitle.toLowerCase().contains('lent'))
+                    if (isLentOut &&
+                        !subtitle.toLowerCase().contains('on ') &&
+                        !subtitle.toLowerCase().contains('with '))
                       TextSpan(
                         text: effectiveLentTo.isNotEmpty
-                            ? ' lent to $effectiveLentTo'
-                            : ' lent',
+                            ? ' on $effectiveLentTo'
+                            : ' on another device',
                         style: TextStyle(
                           fontWeight: FontWeight.w500,
                           color: p.warning,

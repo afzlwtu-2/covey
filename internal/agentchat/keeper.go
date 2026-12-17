@@ -134,6 +134,11 @@ func (m *Manager) runKeeper(ctx context.Context) {
 // how long to wait before the next check.
 func (m *Manager) keepTick(ctx context.Context) time.Duration {
 	if m.custodyOnly() {
+		if m.assignmentHub() {
+			// A custody-only assignment Hub never runs provider CLIs itself, but decides which
+			// single seat-owning device sends each profile's 5-hour warm-up ping.
+			return m.hubWarmupTick(ctx)
+		}
 		return 30 * time.Minute // a Server Agent reads no limits and sends no warm-up
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -158,6 +163,11 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 			m.refillAlerts(a, prev, q.Limits, now)
 		}
 		m.editKeeper(key, func(ks *keepState) { ks.Limits = q.Limits })
+		// When a seat Hub is online, the Hub decides which single device sends the 5-hour
+		// warm-up ping for each Hub profile so seats of one profile never race or double-ping.
+		if a.Assigned && m.onHubPolicy() && !m.hubDown() {
+			continue
+		}
 		if a.Warmup && a.CanWarmup && warmups && !m.profileWorking(a) {
 			var due []string
 			for _, l := range q.Limits {
@@ -645,11 +655,25 @@ func (m *Manager) codexCheapModel(ctx context.Context, p Provider) (string, stri
 
 // WarmupNow starts an account's free 5-hour windows at once (the owner asked).
 func (m *Manager) WarmupNow(provider, account string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	if m.assignmentHub() {
+		_, err := m.hubWarmupProfile(ctx, provider, account, "", "", true)
+		return err
+	}
 	if err := m.denyProviderRun(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
-	defer cancel()
+	if b := m.heldBorrow(provider, account); b != nil && b.Assigned && m.onHubPolicy() && !m.hubDown() && m.PeerJSON != nil {
+		meta := m.seatMetas()[leaseKey(provider, account)]
+		var res hubWarmupResult
+		if err := m.PeerJSON(ctx, m.hubID(), http.MethodPost, Prefix+"/seat-hub/warmup-profile",
+			hubSeatRequest{Provider: provider, Name: b.Name, Account: firstNonEmpty(meta.Account, borrowLabel(b.Name))}, &res); err == nil {
+			return nil
+		} else if refused(err) {
+			return err
+		}
+	}
 	for _, a := range m.accountList(ctx) {
 		if a.Provider != provider || a.Account != account {
 			continue
