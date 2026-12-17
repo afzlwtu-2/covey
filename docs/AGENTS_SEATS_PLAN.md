@@ -88,3 +88,33 @@ Agents                                          ↻  ⋮ (Agent settings, Borrow
 A paired device's `/v1/device` answer carries `capabilities.kind: "server"` on a Server Agent;
 the caller keeps it as `peer-kind.<id>` and the `peers` list and `peer-status` return it as
 `kind`.
+
+## Seat Hub (owner, 2026-12-17)
+
+The owner asked for one owner of all seats. Code: `internal/agentchat/seat_hub.go`, Agents tab
+`hub_card.dart`, API `GET/POST /v1/chat/seat-hub` (and `POST /seat-hub/mirror`).
+
+- **Hub.** `Settings.Hub` is the device ID that owns and lends every seat (a Server Agent such as
+  dubai, or any device); empty keeps today's behaviour (each device lends its own). Setting it on
+  one device tells the paired ones; a device with no Hub adopts the one a paired Server Agent
+  declares (checked every 5 minutes).
+- **Only the Hub lends** (`mayLend`). Every other device borrows, gives new seats to the Hub
+  (`handoverSeats`: a finished "+ Seat" and any Covey-held sign-in that was busy; it runs every
+  30 s and moves with `MoveSeat`, so the Hub becomes home) and pushes a refreshed token to the
+  Hub within 5 s (`sync-hold`, which replaces the Hub's parked copy).
+- **Idle return.** A borrowed seat of the Hub goes back after 3 idle minutes when its access
+  token has more than 15 minutes and its refresh token more than a day left (a lifetime a
+  sign-in does not state counts as fine); otherwise after an hour idle (owner's wording: "if
+  refresh expiry is still greater than 15 minutes for access token and 1 day for refresh token").
+- **Backup.** `Settings.HubBackup` (kept on the Hub, learned by the others). The Hub copies every
+  seat to the backup when one changes (`mirrorSeats`, 30 s); the backup keeps the copies aside.
+  After 3 missed checks the Hub counts as down and the backup lends (`hubID`), installing the
+  copies once (`promoteMirror`); when the Hub answers again the backup's seats go home through
+  `handoverSeats`, newest tokens included.
+- **No seat.** A device's own default sign-in with no credentials (`signed_out`) and an API-key or
+  token-plan Qwen (`seatless`) are never counted or numbered.
+- **Agents tab.** The device strip is gone: the tab shows the serving device's accounts (the Hub,
+  its backup while it is down, this device when there is no Hub) under a Hub card.
+- **Relay.** `covey-core agent --relay-name …` runs the relay inside the agent (`relay_embed.go`);
+  `server setup --relay` writes one `covey-agent.service` and keeps the old relay unit as
+  `covey-relay.service.pre-embedded-<UTC>`.

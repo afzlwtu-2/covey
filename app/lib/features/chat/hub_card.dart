@@ -58,7 +58,7 @@ class HubCard extends StatelessWidget {
       return ListTile(
         key: const ValueKey('hub-offer'),
         leading: const Icon(Icons.cloud_outlined),
-        title: Text('Use ${offer['name']} as your Hub'),
+        title: Text('Use ${offer['name']} as your seat Hub'),
         subtitle: const Text(
           'It owns your seats; your devices borrow them',
           maxLines: 2,
@@ -74,17 +74,17 @@ class HubCard extends StatelessWidget {
     }
     final serving = hub.serving;
     final title = hub.hub == null
-        ? 'No Hub: each device keeps its own seats'
+        ? 'No seat Hub'
         : hub.down && serving != null
         ? '${serving['name']} is serving'
         : '${hub.hub!['name']}';
     final subtitle = hub.hub == null
-        ? 'Choose a device to own and lend your seats'
+        ? 'Each device keeps its own seats. Choose one to own and lend them.'
         : hub.down
         ? '${hub.hub!['name']} is not answering'
         : hub.backup == null
-        ? 'Hub · no backup'
-        : 'Hub · backup ${hub.backup!['name']}';
+        ? 'Seat Hub · no backup'
+        : 'Seat Hub · backup ${hub.backup!['name']}';
     return ListTile(
       key: const ValueKey('hub-card'),
       leading: Icon(
@@ -92,7 +92,7 @@ class HubCard extends StatelessWidget {
             ? Icons.cloud_off
             : hub.hub?['server'] == true
             ? Icons.cloud_outlined
-            : Icons.hub_outlined,
+            : Icons.event_seat_outlined,
         color: hub.down ? p.warning : null,
       ),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -137,7 +137,7 @@ Future<void> showHubSheet(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Hub', style: Theme.of(context).textTheme.titleMedium),
+                Text('Seat Hub', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(
                   'Owns and lends your agent seats. Other devices borrow them, '
@@ -155,7 +155,7 @@ Future<void> showHubSheet(
                       const RadioListTile<String>(
                         key: ValueKey('hub-none'),
                         value: '',
-                        title: Text('No Hub'),
+                        title: Text('No seat Hub'),
                         subtitle: Text('Each device keeps and lends its own'),
                         dense: true,
                       ),

@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.65
+
+- **Seat Hub.** One device owns and lends your agent seats: a Server Agent such as dubai, or any device you choose. The Agents tab shows the Hub's accounts and seats, with a Hub card (Hub, backup, and one tap to use a paired Server Agent); the device strip is gone. Other devices only borrow: a seat they sign in with "+ Seat" goes to the Hub, a borrowed seat goes back when it has been idle for 3 minutes, and a refreshed token reaches the Hub within seconds. A seat goes back at once when its access token has more than 15 minutes and its refresh token more than a day left, otherwise after an hour idle.
+- **Backup for the Hub.** Pick a device that takes over lending when the Hub is down; the Hub keeps it supplied with copies of the seats and the backup installs them only while the Hub does not answer.
+- **Signed-out and API-key sign-ins are no seat.** A device that holds no Claude Code, Codex or Antigravity sign-in no longer shows "#1 here", and Qwen run through an API key or token plan shows "API key · no seat".
+- **Server Agent relays from one service.** The relay runs inside the Server Agent's own process, so a server such as dubai needs no separate relay service.
+
 ## 0.2.64
 
 - Workspaces follow your folders exactly: only the @ folders directly in ~/@Projects are workspaces, and only the @ folders directly in a workspace are its subworkspaces (in @Firm/@Abc, Firm is the workspace and Abc its subworkspace). An @ folder anywhere else, such as gymfi/@BE, is a plain folder.

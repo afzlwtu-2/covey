@@ -3614,7 +3614,7 @@ void _agentsDevicesMain() {
       final card = find.byKey(const ValueKey('hub-card'));
       expect(card, findsOneWidget);
       expect(find.text('dubai'), findsWidgets);
-      expect(find.text('Hub · backup Tab'), findsOneWidget);
+      expect(find.text('Seat Hub · backup Tab'), findsOneWidget);
       expect(find.byKey(const ValueKey('agents-host-local')), findsNothing);
       expect(find.byKey(const ValueKey('agents-host-dubai')), findsNothing);
       expect(client.calls, contains('GET dubai/accounts'));
@@ -3697,7 +3697,7 @@ void _agentsDevicesMain() {
         'devices': const [],
       };
     await open(tester, client);
-    expect(find.text('Use dubai as your Hub'), findsOneWidget);
+    expect(find.text('Use dubai as your seat Hub'), findsOneWidget);
     expect(find.byKey(const ValueKey('agents-host-dubai')), findsNothing);
     expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('hub-offer-use')));

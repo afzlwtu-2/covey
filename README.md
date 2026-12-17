@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.65
+
+- **Seat Hub**: one device (a Server Agent such as dubai) owns and lends your agent seats; the Agents tab shows its accounts, other devices borrow, hand new seats to it and return idle ones, and an optional backup device takes over while it is down. Signed-out and API-key sign-ins no longer show as seat #1. The relay now runs inside the Server Agent.
+
 ## What's new in 0.2.64
 
 - Workspaces are only the **@ folders directly in ~/@Projects**, subworkspaces only the @ folders directly in a workspace; other @ folders (gymfi/@BE) are plain folders. Names show without the @ (Firm, Firm/Abc).
