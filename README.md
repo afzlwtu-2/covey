@@ -88,6 +88,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.74
+
+- **Seats have owners, not loans**: any device can take ownership of a seat its owner is not using (Own here), and the old borrow and return actions are gone.
+- **A seat a chat uses stays put**: a seat in an open chat's sign-ins never moves to another device, even while that device is offline.
+
 ## What's new in 0.2.73
 
 - **Antigravity profiles lent through the Hub show up everywhere**, so the phone can borrow the laptop's Antigravity seats again.
