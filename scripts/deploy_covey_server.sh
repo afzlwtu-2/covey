@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys covey-core to a Linux server over SSH and makes it a Server Agent that relays (covey-core server setup).
+# Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
 #
 # A Server Agent is a full Covey agent without a UI (covey-agent.service): SSH, files, projects and
 # agents work on it once it is paired, and its 5-hour warm-ups stay off until the owner turns them on
@@ -28,17 +28,27 @@ if [[ "${1:-}" == "--rollback" ]]; then
   remote <<'EOF'
 set -euo pipefail
 cd ~/.config/systemd/user
+# The relay runs inside covey-agent.service since 2026-12-17 (the separate unit is kept as
+# covey-relay.service.pre-embedded-<UTC>); older deploys kept covey-relay.service.pre-covey-core-<UTC>.
 for unit in covey-relay.service covey-push-gateway.service; do
-  last=$(ls -1 "$unit".pre-covey-core-* 2>/dev/null | sort | tail -1 || true)
+  last=$(ls -1 "$unit".pre-embedded-* "$unit".pre-covey-core-* 2>/dev/null | awk -F- '{print $NF" "$0}' | sort | tail -1 | cut -d" " -f2- || true)
   [[ -n "$last" ]] && cp -p "$last" "$unit" && echo "restored $unit from $last"
 done
+if [[ -f covey-agent.service.created-by-deploy ]] || ls covey-relay.service.pre-embedded-* >/dev/null 2>&1; then
+  # Stop the agent first: it holds the relay port the restored relay unit needs.
+  systemctl --user stop covey-agent.service 2>/dev/null || true
+fi
 if [[ -f covey-agent.service.created-by-deploy ]]; then
   systemctl --user disable --now covey-agent.service 2>/dev/null || true
   rm -f covey-agent.service covey-agent.service.created-by-deploy
   echo "removed the agent service the deploy created"
+else
+  prev=$(ls -1 covey-agent.service.pre-covey-core-* 2>/dev/null | awk -F- '{print $NF" "$0}' | sort | tail -1 | cut -d" " -f2- || true)
+  [[ -n "$prev" ]] && cp -p "$prev" covey-agent.service && echo "restored covey-agent.service from $prev"
 fi
 systemctl --user daemon-reload
 systemctl --user restart covey-relay.service covey-push-gateway.service
+systemctl --user start covey-agent.service 2>/dev/null || true
 systemctl --user is-active covey-relay.service covey-push-gateway.service
 EOF
   exit 0
@@ -91,8 +101,8 @@ else
 fi
 echo
 sleep 3
-systemctl --user is-active covey-agent.service covey-relay.service
-journalctl --user -u covey-relay.service --since "-30s" --no-pager | tail -3
+systemctl --user is-active covey-agent.service
+journalctl --user -u covey-agent.service --since "-30s" --no-pager | grep -i relay | tail -3
 EOF
 
 echo "== check this laptop reconnects to $NAME"

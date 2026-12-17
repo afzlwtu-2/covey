@@ -1429,7 +1429,19 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Widget _seatChip(AgentsPalette p, Map a) {
     final q = a['quota'] is Map ? a['quota'] as Map : const {};
-    final broken = q['signin'] == true;
+    final broken = q['signin'] == true || a['signed_out'] == true;
+    if (a['seatless'] == true) {
+      // An API key or token plan: no limits to read and nothing that can move.
+      return ActionChip(
+        key: ValueKey('seat-${a['provider']}-${a['account']}'),
+        avatar: Icon(Icons.vpn_key_outlined, size: 16, color: p.muted),
+        label: const Text('API key · no seat'),
+        tooltip:
+            'Covey cannot read limits for an API key or token plan, so it '
+            'cannot tell whether the plan is still active',
+        onPressed: null,
+      );
+    }
     return ActionChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
       avatar: Icon(
@@ -1471,7 +1483,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final lentTo = '${a['lent_to'] ?? ''}';
     final peer = '${a['peer'] ?? ''}';
     final q = a['quota'] is Map ? a['quota'] as Map : const {};
-    final broken = q['signin'] == true || a['seat'] == 0;
+    final broken =
+        q['signin'] == true || a['signed_out'] == true || a['seat'] == 0;
     final actions = <(String, IconData, String)>[
       if (a['can_terminal'] == true &&
           a['active'] != true &&

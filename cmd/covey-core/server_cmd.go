@@ -132,54 +132,60 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 		bin = b
 	}
 	// The agent itself: an install over SSH has already written covey-agent.service (kept as
-	// it is); a server set up by hand or by scripts/deploy_covey_server.sh gets the same unit.
-	if !unitInstalled(bootstrap.AgentUnit) {
-		if err := writeUserUnit(bootstrap.AgentUnit, serverAgentUnit(bin, state)); err != nil {
-			return err
-		}
-		steps = append(steps, "Agent service "+bootstrap.AgentUnit+" on port "+fmt.Sprint(serverAgentPort))
-		if !*noStart {
-			if out, err := systemctlUser("daemon-reload"); err != nil {
-				return fmt.Errorf("systemctl --user daemon-reload: %v (%s)", err, out)
-			}
-			if out, err := systemctlUser("enable", "--now", bootstrap.AgentUnit); err != nil {
-				return fmt.Errorf("start %s: %v (%s)", bootstrap.AgentUnit, err, out)
-			}
-			steps = append(steps, "Started the agent; pair it from your laptop or phone")
-		}
-	}
+	// it is unless a relay is asked for); a server set up by hand or by
+	// scripts/deploy_covey_server.sh gets the same unit.
+	var relay *embeddedRelay
+	push := false
 	if *relayName != "" {
-		push := fileExists(*pushKey) && fileExists(*pushClient)
+		push = fileExists(*pushKey) && fileExists(*pushClient)
+		relay = &embeddedRelay{name: *relayName, fleets: fleets, listen: *listen, state: *relayState}
 		if push {
 			if _, err := relayserver.LoadPushClient(*pushClient); err != nil {
 				return fmt.Errorf("--push-client %s: %w", *pushClient, err)
 			}
+			relay.pushGateway, relay.pushClient = pushGatewayListen, *pushClient
 			if err := writeUserUnit(pushGatewayUnitName, pushGatewayUnit(bin, *pushKey)); err != nil {
 				return err
 			}
 			steps = append(steps, "Push gateway for waking dozing phones ("+pushGatewayUnitName+")")
 		}
-		if err := writeUserUnit(relayUnitName, relayUnit(bin, *relayName, fleets, *listen, *relayState, push, *pushClient)); err != nil {
+	}
+	if relay != nil || !unitInstalled(bootstrap.AgentUnit) {
+		if relay != nil && unitInstalled(relayUnitName) && !*noStart {
+			// The relay moves into the agent: stop the separate service first (same port) and
+			// keep its unit beside as covey-relay.service.pre-embedded-<UTC> for a rollback.
+			if out, err := systemctlUser("disable", "--now", relayUnitName); err != nil {
+				return fmt.Errorf("stop %s: %v (%s)", relayUnitName, err, out)
+			}
+			backup := userUnitPath(relayUnitName) + ".pre-embedded-" + time.Now().UTC().Format("20060102T150405Z")
+			if err := os.Rename(userUnitPath(relayUnitName), backup); err != nil {
+				return err
+			}
+			steps = append(steps, "Stopped the separate relay service (kept as "+filepath.Base(backup)+")")
+		}
+		if err := writeUserUnit(bootstrap.AgentUnit, serverAgentUnit(bin, state, relay)); err != nil {
 			return err
 		}
-		steps = append(steps, fmt.Sprintf("Relay %s on %s (%s)", *relayName, *listen, relayUnitName))
+		steps = append(steps, "Agent service "+bootstrap.AgentUnit+" on port "+fmt.Sprint(serverAgentPort))
+		if relay != nil {
+			steps = append(steps, fmt.Sprintf("Relay %s on %s inside the agent", relay.name, relay.listen))
+		}
 		if !*noStart {
 			if out, err := systemctlUser("daemon-reload"); err != nil {
 				return fmt.Errorf("systemctl --user daemon-reload: %v (%s)", err, out)
 			}
-			units := []string{relayUnitName}
 			if push {
-				units = []string{pushGatewayUnitName, relayUnitName}
-			}
-			for _, u := range units {
-				if out, err := systemctlUser("enable", u); err != nil {
-					return fmt.Errorf("enable %s: %v (%s)", u, err, out)
-				}
-				if out, err := systemctlUser("restart", u); err != nil {
-					return fmt.Errorf("start %s: %v (%s)", u, err, out)
+				if out, err := systemctlUser("enable", "--now", pushGatewayUnitName); err != nil {
+					return fmt.Errorf("start %s: %v (%s)", pushGatewayUnitName, err, out)
 				}
 			}
-			steps = append(steps, "Started the relay")
+			if out, err := systemctlUser("enable", bootstrap.AgentUnit); err != nil {
+				return fmt.Errorf("enable %s: %v (%s)", bootstrap.AgentUnit, err, out)
+			}
+			if out, err := systemctlUser("restart", bootstrap.AgentUnit); err != nil {
+				return fmt.Errorf("start %s: %v (%s)", bootstrap.AgentUnit, err, out)
+			}
+			steps = append(steps, "Started the agent; pair it from your laptop or phone")
 		}
 	}
 	st := serverState(state)
@@ -235,9 +241,26 @@ WantedBy=default.target
 }
 
 // serverAgentUnit is covey-agent.service for a Server Agent: the unit an install over SSH
-// writes, on every interface and the system Tailscale address when there is one.
-func serverAgentUnit(bin, state string) string {
-	return bootstrap.SystemdUnit(systemdQuote(bin), systemdQuote(state), "auto", "auto", serverAgentPort, true)
+// writes, on every interface and the system Tailscale address when there is one. With a relay
+// the same process also serves it (relay_embed.go), so one service is the whole server.
+func serverAgentUnit(bin, state string, relay *embeddedRelay) string {
+	unit := bootstrap.SystemdUnit(systemdQuote(bin), systemdQuote(state), "auto", "auto", serverAgentPort, true)
+	if relay == nil {
+		return unit
+	}
+	args := []string{"--relay-name", systemdQuote(relay.name), "--relay-listen", systemdQuote(relay.listen)}
+	for _, f := range relay.fleets {
+		args = append(args, "--relay-fleet", f)
+	}
+	if relay.state != "" {
+		args = append(args, "--relay-state", systemdQuote(relay.state))
+	}
+	if relay.pushGateway != "" && relay.pushClient != "" {
+		args = append(args, "--relay-push-gateway", relay.pushGateway, "--relay-push-client", systemdQuote(relay.pushClient))
+		unit = strings.Replace(unit, "After=network-online.target\n", "After=network-online.target "+pushGatewayUnitName+"\n", 1)
+		unit = strings.Replace(unit, "Wants=network-online.target\n", "Wants=network-online.target "+pushGatewayUnitName+"\n", 1)
+	}
+	return strings.Replace(unit, "\nRestart=always", " "+strings.Join(args, " ")+"\nRestart=always", 1)
 }
 
 func pushGatewayUnit(bin, key string) string {

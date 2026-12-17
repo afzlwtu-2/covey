@@ -296,6 +296,12 @@ func (m *Manager) Handler() http.Handler {
 		st, err := m.SetHub(r.Context(), req)
 		reply(w, st, err)
 	})
+	mux.HandleFunc("POST "+Prefix+"/seat-hub/mirror", func(w http.ResponseWriter, r *http.Request) {
+		var req SeatMirror
+		if decode(w, r, &req) {
+			reply(w, struct{}{}, m.ReceiveMirror(r.Header.Get(PeerHeader), req))
+		}
+	})
 	mux.HandleFunc("GET "+Prefix+"/signins/lendable", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"lendable": m.Lendables()})
 	})

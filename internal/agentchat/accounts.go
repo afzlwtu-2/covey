@@ -52,6 +52,9 @@ type Account struct {
 	// SignedOut is set for a device's own default sign-in that holds no credentials at all: it
 	// stays listed so it can be signed in, but it is no seat (never counted or numbered).
 	SignedOut bool `json:"signed_out,omitempty"`
+	// Seatless is a sign-in that is an API key or token plan (Qwen's OpenAI-compatible
+	// endpoint): its limits cannot be read and it cannot move, so it is no seat.
+	Seatless bool `json:"seatless,omitempty"`
 	tokenExpiry
 }
 
@@ -447,6 +450,10 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 		go func() {
 			defer wg.Done()
 			q := m.accountQuotaAge(ctx, out[i].Provider, out[i].Account, maxAge)
+			if out[i].SignedOut && out[i].Account == "" {
+				// Nothing is signed in on this device: say so instead of the CLI's own wording.
+				q.Error = "not signed in to " + out[i].Name + " here: sign in to add a seat"
+			}
 			q.SignIn = signInError(q.Error) && m.canSignInAgain(out[i])
 			explicit := strings.TrimSpace(set.Accounts[accountKey(out[i].Provider, out[i].Account)].Group)
 			if explicit != "" {
@@ -479,6 +486,11 @@ func signedInSeats(out []Account) {
 		n := 0
 		for _, i := range idx {
 			if q := out[i].Quota; out[i].SignedOut || q != nil && signInError(q.Error) {
+				out[i].SignedOut = true // the app shows "Signed out", never "#1"
+				out[i].Seat = 0
+				continue
+			}
+			if out[i].Seatless {
 				out[i].Seat = 0
 				continue
 			}
@@ -564,6 +576,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Covey: slices.Contains(covey, n),
 				CanWarmup: warmable(p.ID) && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
 			a.SignedOut = n == "" && m.defaultSignin(p.ID).signedOut
+			a.Seatless = n == "" && p.ID == "qwen" && !a.SignedOut && qwenLoanFile(m.defaultLoanDir("qwen")) == ""
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
 			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {

@@ -71,6 +71,10 @@ type seatHubRuntime struct {
 	heldPushed map[string][32]byte
 	heldIdle   map[string]time.Time
 	adoptTick  int
+	// mirrored is what the Hub last copied to its backup; promoted that this backup has
+	// installed the copies for the current outage.
+	mirrored string
+	promoted bool
 }
 
 func (m *Manager) selfID() string {
@@ -220,6 +224,8 @@ func (m *Manager) runHub(ctx context.Context) {
 			if m.PeerJSON != nil {
 				m.watchHub(ctx)
 				m.handoverSeats(ctx)
+				m.mirrorSeats(ctx)
+				m.promoteWhileServing()
 			}
 		case <-fast.C:
 			if m.PeerJSON != nil {
@@ -418,4 +424,118 @@ func (m *Manager) syncHold(provider, name, parked, file string, req LendRequest)
 	}
 	m.wakeKeeper()
 	return nil
+}
+
+// SeatMirror is the Hub's copy of its seats for its backup device.
+type SeatMirror struct {
+	Seats []SeatTransfer `json:"seats"`
+}
+
+func (m *Manager) mirrorFile() string {
+	return filepath.Join(m.State, "agentchat", "hub-mirror.json")
+}
+
+// mirrorSeats sends the backup a copy of every seat the Hub holds (live or parked while lent
+// out), whenever one changed. The copies are kept aside, never used, unless the Hub is down.
+func (m *Manager) mirrorSeats(ctx context.Context) {
+	set := m.Settings()
+	if set.Hub == "" || set.Hub != m.selfID() || set.HubBackup == "" || m.PeerJSON == nil {
+		return
+	}
+	var out SeatMirror
+	h := sha256.New()
+	for _, provider := range movableProviders {
+		for _, name := range m.coveySignins(provider) {
+			cred, parked, file := m.seatPaths(provider, name)
+			data, err := readLoanCredential(cred)
+			if err != nil {
+				if data, err = readLoanCredential(parked); err != nil {
+					continue
+				}
+			}
+			if !validLoanCredential(provider, file, data) {
+				continue
+			}
+			meta := m.seatMetas()[leaseKey(provider, name)]
+			t := SeatTransfer{Provider: provider, Name: name, Account: firstNonEmpty(meta.Account, name),
+				SeatID: meta.ID, Credential: file, Credentials: data}
+			out.Seats = append(out.Seats, t)
+			fmt.Fprintf(h, "%s\x00%s\x00%x\x00", provider, name, sha256.Sum256(data))
+		}
+	}
+	sum := fmt.Sprintf("%s|%x", set.HubBackup, h.Sum(nil))
+	m.seatHub.mu.Lock()
+	same := m.seatHub.mirrored == sum
+	m.seatHub.mu.Unlock()
+	if same {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, lendTakeWait)
+	defer cancel()
+	if err := m.PeerJSON(c, set.HubBackup, http.MethodPost, Prefix+"/seat-hub/mirror", out, &struct{}{}); err == nil {
+		m.seatHub.mu.Lock()
+		m.seatHub.mirrored = sum
+		m.seatHub.mu.Unlock()
+	}
+}
+
+// ReceiveMirror keeps the Hub's copies of its seats aside on the backup (only from the Hub).
+func (m *Manager) ReceiveMirror(peer string, in SeatMirror) error {
+	set := m.Settings()
+	if peer == "" || peer != set.Hub || set.HubBackup != m.selfID() {
+		return fmt.Errorf("%w: only the Hub copies its seats to its backup", ErrBadRequest)
+	}
+	for _, t := range in.Seats {
+		file := loanFilename(t.Provider, t.Credential)
+		if !loginNameRE.MatchString(t.Name) || file == "" || !validLoanCredential(t.Provider, file, t.Credentials) {
+			return fmt.Errorf("%w: invalid seat copy", ErrBadRequest)
+		}
+	}
+	m.borrowActionMu.Lock()
+	defer m.borrowActionMu.Unlock()
+	return storeBorrowRecord(m.mirrorFile(), in)
+}
+
+// promoteMirror installs the Hub's seat copies as sign-ins here while this backup serves, so
+// they can be lent. A seat whose name is already used here is left alone. It reports how many
+// it installed.
+func (m *Manager) promoteMirror() int {
+	var in SeatMirror
+	readJSON(m.mirrorFile(), &in)
+	m.borrowActionMu.Lock()
+	defer m.borrowActionMu.Unlock()
+	n := 0
+	for _, t := range in.Seats {
+		if m.seatNameTaken(t.Provider, t.Name) {
+			continue
+		}
+		path := m.agyKeyringFile(t.Name)
+		if t.Provider != "agy" {
+			path = filepath.Join(m.signinDir(t.Provider, t.Name), loanFilename(t.Provider, t.Credential))
+		}
+		if storeBorrowFile(path, t.Credentials) != nil {
+			continue
+		}
+		_ = m.setSeat(t.Provider, t.Name, seatMeta{Account: firstNonEmpty(t.Account, t.Name), ID: t.SeatID})
+		n++
+	}
+	if n > 0 {
+		m.wakeKeeper()
+	}
+	return n
+}
+
+// promoteWhileServing installs the Hub's seat copies once per outage on the backup that now
+// serves, and forgets that it did when the Hub is back (the seats then go home through
+// handoverSeats, newest tokens included).
+func (m *Manager) promoteWhileServing() {
+	set := m.Settings()
+	serving := set.Hub != "" && set.Hub != m.selfID() && set.HubBackup == m.selfID() && m.hubID() == m.selfID()
+	m.seatHub.mu.Lock()
+	done := m.seatHub.promoted
+	m.seatHub.promoted = serving
+	m.seatHub.mu.Unlock()
+	if serving && !done {
+		m.promoteMirror()
+	}
 }

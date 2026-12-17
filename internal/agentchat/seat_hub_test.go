@@ -211,3 +211,56 @@ func TestSignedOutDefaultIsNoSeat(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestHubMirrorsSeatsToItsBackupWhichInstallsThemWhenTheHubIsDown(t *testing.T) {
+	ctx := context.Background()
+	hub, _ := hubPair(t)
+	backup, _ := newTestManager(t)
+	backup.DeviceID = func() string { return "probook" }
+	backup.PeerName = func(id string) string { return map[string]string{"dubai": "dubai"}[id] }
+	backup.PeerIDs = func() []string { return []string{"dubai"} }
+	hub.PeerName = func(id string) string { return map[string]string{"poco": "POCO", "probook": "probook"}[id] }
+	hub.PeerIDs = func() []string { return []string{"poco", "probook"} }
+	if _, err := hub.SetHub(ctx, HubSet{Hub: "self", Backup: "probook", Announced: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.SetHub(ctx, HubSet{Hub: "dubai", Backup: "self", Announced: true}); err != nil {
+		t.Fatal(err)
+	}
+	hub.PeerJSON = seatPeers("dubai", map[string]*Manager{"probook": backup}, nil)
+	body := `{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}`
+	writeFile(t, filepath.Join(hub.signinDir("claude", "gymfi"), ".credentials.json"), body)
+	_ = hub.setSeat("claude", "gymfi", seatMeta{Account: "gymfi"})
+
+	hub.mirrorSeats(ctx)
+	if backup.isCoveySignin("claude", "gymfi") {
+		t.Fatal("the backup used a copy while the Hub is up")
+	}
+	// Refreshed tokens reach the copy at the next check.
+	body2 := `{"claudeAiOauth":{"accessToken":"a2","refreshToken":"r2"}}`
+	writeFile(t, filepath.Join(hub.signinDir("claude", "gymfi"), ".credentials.json"), body2)
+	hub.mirrorSeats(ctx)
+
+	backup.seatHub.mu.Lock()
+	backup.seatHub.down = true
+	backup.seatHub.mu.Unlock()
+	backup.promoteWhileServing()
+	if got := readFile(t, filepath.Join(backup.signinDir("claude", "gymfi"), ".credentials.json")); got != body2 {
+		t.Fatalf("the backup installed %q", got)
+	}
+	if !backup.canLend("claude", "gymfi") {
+		t.Fatal("the serving backup does not lend the Hub's seat")
+	}
+	// A device other than the Hub cannot fill the backup with seats.
+	if err := backup.ReceiveMirror("poco", SeatMirror{}); err == nil {
+		t.Fatal("a device that is not the Hub wrote the mirror")
+	}
+}
+
+func TestAnAPIKeySigninIsNoSeat(t *testing.T) {
+	out := []Account{{Provider: "qwen", SeatAccount: "Default", Seat: 1, Seatless: true}}
+	signedInSeats(out)
+	if out[0].Seat != 0 || out[0].Seats != 0 || out[0].SignedOut {
+		t.Fatalf("an API-key sign-in showed a seat: %+v", out[0])
+	}
+}

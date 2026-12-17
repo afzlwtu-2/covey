@@ -443,6 +443,7 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +9
 - `relay_dns.go` — Keeps each relay host's last resolved addresses in the state database, so a short-lived command (every `ssh NAME`) on a network whose DNS fails still reaches a relay by… · relayDNSEntry, storeDNSCache, readRelayDNS
 - `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
+- `relay_embed.go` — The relay inside the agent: `covey-core agent --relay-name NAME --relay-fleet OWNER …` serves a Covey relay from the same process and service as the Server Agent, restar… · embeddedRelay, runEmbeddedRelay
 - `relay_serve.go` — `covey-core relay-serve`: runs a Covey relay inside covey-core with the Rust covey-relay's flags, state files and wire protocol, so a Server Agent can relay without a se… · relayServeMain
 - `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
 - `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · stopDesktopRingByNotif, desktopRing, speakDesktop
@@ -560,7 +561,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `quotawait.go` — Loop chats and usage limits: a looping chat whose agents are all at their limits waits and re-checks every two minutes, and one on its plan's fallback moves back to a me… · pollText, nextQuotaCheck, openLimits
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError, retryLimit
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
-- `seat_hub.go` — The Hub: the one device (a Server Agent when there is one) that owns and lends the owner's agent seats; every other device only borrows, hands new seats to it, gives bor… · SeatHubDevice, HubState, HubSet
+- `seat_hub.go` — The Hub: the one device (a Server Agent when there is one) that owns and lends the owner's agent seats; every other device only borrows, hands new seats to it, gives bor… · SeatHubDevice, HubState, HubSet, SeatMirror
 - `seat_move.go` — Moving seats between the owner's devices: the holder parks its copy, the receiver installs the seat as its own sign-in and becomes its home, and only the receiver's answ… · SeatTransfer, SeatReceipt
 - `seats.go` — Seats: several sign-ins of one agent account (each with its own refresh token) are grouped under the account whose limits they share, so one seat can be lent while the o… · seatMeta, seatLabel
 - `secrets.go` — The Agent Hub's credential store in the chat manager: unlocking for the device or one chat (at New chat, from the chat menu, or when an agent asks through the secure PIN… · SecretWait, UnlockRequest, UnlockReply, SecretRead, SecretValue, SecretWrite, HubDevice
@@ -1176,7 +1177,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `check_network_gateway.py` — Keep Covey-owned Go TCP, UDP, TLS and system DNS calls behind the gateway.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
-- `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Server Agent that relays (covey-core server setup).
+- `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
 - `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 - `gen_project_map.py` — Regenerates the file index in docs/PROJECT_MAP.md from the tracked source tree.
 - `go_notices.py` — Collect notices from exact Go module versions linked into packaged binaries.
@@ -1217,4 +1218,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_977 files indexed, 100 without a descriptive header._
+_978 files indexed, 100 without a descriptive header._

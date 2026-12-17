@@ -75,7 +75,7 @@ func TestWriteUserUnitKeepsTheOldUnit(t *testing.T) {
 }
 
 func TestServerAgentUnitRunsTheFullAgent(t *testing.T) {
-	u := serverAgentUnit("/home/u/.local/bin/covey-core", "/home/u/.local/share/covey")
+	u := serverAgentUnit("/home/u/.local/bin/covey-core", "/home/u/.local/share/covey", nil)
 	for _, want := range []string{
 		"ExecStart=/home/u/.local/bin/covey-core agent --state /home/u/.local/share/covey --interface auto --lan-cidr auto --port 8731 --system-tailnet",
 		"Restart=always",
@@ -109,5 +109,28 @@ func TestServerSetupWritesTheAgentUnitOnlyWhenMissing(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(userUnitPath(bootstrap.AgentUnit)); string(b) != "ssh install" {
 		t.Fatalf("the install's agent unit was replaced: %s", b)
+	}
+}
+
+func TestServerAgentUnitCarriesTheRelayInsideTheAgent(t *testing.T) {
+	fleet := strings.Repeat("a", 64)
+	r := &embeddedRelay{name: "dxb", fleets: []string{fleet}, listen: "127.0.0.1:4317", state: "/home/u/.local/state/covey-relay",
+		pushGateway: pushGatewayListen, pushClient: "/home/u/.config/covey-relay/push-client.json"}
+	u := serverAgentUnit("/home/u/.local/bin/covey-core", "/home/u/.local/share/covey", r)
+	for _, want := range []string{
+		"--system-tailnet --relay-name dxb --relay-listen 127.0.0.1:4317 --relay-fleet " + fleet,
+		"--relay-state /home/u/.local/state/covey-relay --relay-push-gateway 127.0.0.1:4318 --relay-push-client /home/u/.config/covey-relay/push-client.json\n",
+		"After=network-online.target covey-push-gateway.service",
+		"Restart=always",
+	} {
+		if !strings.Contains(u, want) {
+			t.Fatalf("agent unit lacks %q:\n%s", want, u)
+		}
+	}
+	if strings.Count(u, "ExecStart=") != 1 || strings.Contains(u, "relay-serve") {
+		t.Fatalf("the relay must run inside the agent:\n%s", u)
+	}
+	if got := r.relayArgs(); !strings.Contains(strings.Join(got, " "), "--name dxb --listen 127.0.0.1:4317 --fleet "+fleet) {
+		t.Fatalf("relay args %v", got)
 	}
 }

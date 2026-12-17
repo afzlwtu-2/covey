@@ -107,6 +107,14 @@ func runAgent() error {
 	disableAgentSSH := flag.Bool("no-agent-ssh", false, "disable mTLS agent SSH stream endpoint")
 	disablePublicShares := flag.Bool("no-public-shares", false, "do not serve owner-selected HTTP/FTP public shares")
 	deferMigrations := flag.Bool("defer-migrations", false, "leave update migrations to the app, which runs them in the foreground (Android)")
+	// A Server Agent that also relays runs the relay inside this process (relay_embed.go).
+	relayName := flag.String("relay-name", "", "also run a Covey relay under this name inside the agent (Server Agent)")
+	var relayFleets stringFlags
+	flag.Var(&relayFleets, "relay-fleet", "owner device ID whose devices may use the embedded relay (repeatable)")
+	relayListen := flag.String("relay-listen", "127.0.0.1:4317", "embedded relay address (loopback behind a reverse proxy)")
+	relayState := flag.String("relay-state", "", "embedded relay state folder (signed policies, push tokens)")
+	relayPushGateway := flag.String("relay-push-gateway", "", "embedded relay: push gateway address")
+	relayPushClient := flag.String("relay-push-client", "", "embedded relay: Firebase client options for devices")
 	followAndroid := flag.Bool("follow-android-network", false, "rebind the primary listener without stopping local chats")
 	flag.Parse()
 	if *showVersion {
@@ -228,6 +236,10 @@ func runAgent() error {
 		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if *relayName != "" {
+		go runEmbeddedRelay(ctx, embeddedRelay{name: *relayName, fleets: relayFleets, listen: *relayListen,
+			state: *relayState, pushGateway: *relayPushGateway, pushClient: *relayPushClient})
+	}
 	defer cancel()
 	defer linkctl.CloseWifiDirect()
 	go func() {
