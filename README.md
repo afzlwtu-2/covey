@@ -88,6 +88,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.73
+
+- **Antigravity profiles lent through the Hub show up everywhere**, so the phone can borrow the laptop's Antigravity seats again.
+- **Delete a profile everywhere** from Profile options: it is removed from this device, the Hub and every other device, including ones that are offline until they reconnect.
+- **Add profile** on the Agents tab; empty "Not signed in" profiles are no longer shown.
+- **12 new keyboard light patterns, spider web and broken glass keycaps**, and text boxes that follow the keyboard's light only while the Covey keyboard is open.
+
 ## What's new in 0.2.72
 
 - **Agents profile groups & responsive laptop layout**: Agents now supports Profile Groups (`Paid Profiles`, `Free Profiles`, custom groups, filtering, and moving accounts) and lays out cards in a 2–3 column desktop grid with Agent Hub and Seat Hub side-by-side instead of full-width stretched rows.

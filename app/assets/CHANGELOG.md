@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.73
 
 - **Antigravity seats lent from the Hub can be borrowed everywhere again**: a Server Agent Hub stopped listing an Antigravity seat while another device held it (its keyring is kept as an encrypted copy then), so the phone saw none of the laptop's Antigravity profiles. The Hub now lists and lends them like Claude Code and Codex seats.
 - **Delete a profile everywhere**: Profile options → Delete profile everywhere signs the profile out and removes all its seats from this device, the Hub and every other device. Devices that are offline remove it the next time they reach the Hub, and an old copy can never bring it back. Signing in again adds it as a new profile.
