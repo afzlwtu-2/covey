@@ -59,6 +59,10 @@ class CoveyKeyboardSettingsScreen extends StatefulWidget {
   final AmoledStyleConfig? amoled;
   final ValueChanged<TerminalKeyboardConfig>? onConfigChanged;
 
+  /// Lets tests show the Android-only settings on the host.
+  @visibleForTesting
+  static bool? debugIsAndroid;
+
   @override
   State<CoveyKeyboardSettingsScreen> createState() =>
       _CoveyKeyboardSettingsScreenState();
@@ -66,8 +70,8 @@ class CoveyKeyboardSettingsScreen extends StatefulWidget {
 
 class _CoveyKeyboardSettingsScreenState
     extends State<CoveyKeyboardSettingsScreen> {
-  TerminalKeyboardConfig _config = CoveyKeyboardService.instance.keyConfig.value;
-  bool _loaded = false;
+  TerminalKeyboardConfig _config =
+      CoveyKeyboardService.instance.keyConfig.value;
 
   @override
   void initState() {
@@ -87,15 +91,10 @@ class _CoveyKeyboardSettingsScreenState
         final parsed = TerminalKeyboardConfig.fromJson(
           Map<String, dynamic>.from(jsonDecode(raw) as Map),
         );
-        setState(() {
-          _config = parsed;
-          _loaded = true;
-        });
+        setState(() => _config = parsed);
         CoveyKeyboardService.instance.configure(parsed);
-        return;
       }
     } catch (_) {}
-    if (mounted) setState(() => _loaded = true);
   }
 
   Future<void> _updateCfg(TerminalKeyboardConfig next) async {
@@ -116,13 +115,12 @@ class _CoveyKeyboardSettingsScreenState
     required ValueChanged<String> onSelected,
   }) {
     return ListTile(
-      dense: true,
       contentPadding: EdgeInsets.zero,
       title: Text(title),
       subtitle: Text(
         '$subtitle · ${kCoveyKeyboardActionLabels[currentValue] ?? currentValue}',
       ),
-      trailing: const Icon(Icons.chevron_right, size: 18),
+      trailing: const Icon(Icons.chevron_right),
       onTap: () async {
         final chosen = await showDialog<String>(
           context: context,
@@ -153,181 +151,220 @@ class _CoveyKeyboardSettingsScreenState
     );
   }
 
+  Widget _header(String text) => Padding(
+    padding: const EdgeInsets.only(top: 20, bottom: 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(color: Theme.of(context).colorScheme.primary),
+    ),
+  );
+
+  /// A labelled slider with its value on the right, so the row never wraps at 360 dp.
+  Widget _slider({
+    required String label,
+    required String value,
+    required double current,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            Expanded(child: Text(label)),
+            Text(value),
+          ],
+        ),
+      ),
+      Slider(
+        value: current,
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: value,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      ),
+    ],
+  );
+
+  Widget _toggle({
+    Key? key,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => SwitchListTile(
+    key: key,
+    contentPadding: EdgeInsets.zero,
+    title: Text(title),
+    subtitle: Text(subtitle),
+    value: value,
+    onChanged: onChanged,
+  );
+
+  /// Resets layout, feedback, voice typing and mappings after the owner confirms; the keyboard
+  /// choice and the terminal's own settings stay.
+  Future<void> _confirmReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset keyboard settings?'),
+        content: const Text(
+          'Layout and sizing, touch feedback, voice typing and the key and gesture '
+          'mappings return to their defaults. The keyboard choice, decoration and the '
+          'terminal\'s font, shell, bell and status band stay as they are.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('keyboard-reset-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _updateCfg(
+      const TerminalKeyboardConfig().copyWith(
+        fontSize: _config.fontSize,
+        shell: _config.shell,
+        bellMode: _config.bellMode,
+        showCpuUsage: _config.showCpuUsage,
+        showRamUsage: _config.showRamUsage,
+        showGpuUsage: _config.showGpuUsage,
+        statusBand: _config.statusBand,
+        statsIntervalMs: _config.statsIntervalMs,
+        fontPresets: _config.fontPresets,
+        useSystemKeyboard: _config.useSystemKeyboard,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final amoled =
         widget.amoled ??
         AmoledStyleConfig.defaults(red: widget.appearance == 'amoled-red');
-    final isAndroid = Platform.isAndroid;
+    final isAndroid =
+        CoveyKeyboardSettingsScreen.debugIsAndroid ?? Platform.isAndroid;
+    void update(TerminalKeyboardConfig next) => unawaited(_updateCfg(next));
     return Scaffold(
       appBar: AppBar(title: const Text('Covey keyboard settings')),
+      // The saved settings are cached, so the screen shows them at once with no loading bar.
       body: ListView(
         key: const ValueKey('covey-keyboard-settings-list'),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          if (!_loaded) const LinearProgressIndicator(),
           if (isAndroid) ...[
-            SwitchListTile(
+            _header('Keyboard'),
+            _toggle(
               key: const ValueKey('keyboard-use-system-keyboard'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Use device keyboard'),
-              subtitle: const Text(
-                'Type with your phone keyboard (Gboard, SwiftKey, …) instead of the '
-                'built-in Covey keyboard across text fields and Termux.',
-              ),
+              title: 'Use device keyboard',
+              subtitle:
+                  'Type with your phone keyboard (Gboard, SwiftKey, …) instead of '
+                  'Covey\'s keyboard in text boxes and the terminal',
               value: _config.useSystemKeyboard,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(useSystemKeyboard: v))),
+              onChanged: (v) => update(_config.copyWith(useSystemKeyboard: v)),
             ),
-            const Divider(height: 24),
           ],
+          _header('Look'),
           KeyboardDecorationTile(
             tileKey: const ValueKey('global-keyboard-decoration'),
             core: widget.core,
             appearance: widget.appearance,
             amoled: amoled,
-            dense: true,
             contentPadding: EdgeInsets.zero,
           ),
           if (isAndroid) ...[
-            const Divider(height: 24),
-            Text(
-              'Layout & Sizing',
-              style: theme.textTheme.titleSmall,
+            _toggle(
+              title: 'Number row',
+              subtitle: 'A 1–0 row above the letters',
+              value: _config.showNumberRow,
+              onChanged: (v) => update(_config.copyWith(showNumberRow: v)),
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                const Expanded(child: Text('Key row height')),
-                Text('${_config.rowHeight.round()} dp'),
-              ],
+            _toggle(
+              title: 'Corner labels',
+              subtitle: 'Show the flick symbols in each key\'s corners',
+              value: _config.showSubLabels,
+              onChanged: (v) => update(_config.copyWith(showSubLabels: v)),
             ),
-            Slider(
-              value: _config.rowHeight,
+            _header('Layout & sizing'),
+            _slider(
+              label: 'Key row height',
+              value: '${_config.rowHeight.round()} dp',
+              current: _config.rowHeight,
               min: 36.0,
               max: 62.0,
               divisions: 26,
-              label: '${_config.rowHeight.round()} dp',
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(rowHeight: v))),
+              onChanged: (v) => update(_config.copyWith(rowHeight: v)),
             ),
-            Row(
-              children: [
-                const Expanded(child: Text('Corner flick threshold')),
-                Text('${_config.flickThreshold.round()} px'),
-              ],
-            ),
-            Slider(
-              value: _config.flickThreshold,
+            _slider(
+              label: 'Corner flick distance',
+              value: '${_config.flickThreshold.round()} px',
+              current: _config.flickThreshold,
               min: 8.0,
               max: 26.0,
               divisions: 18,
-              label: '${_config.flickThreshold.round()} px',
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(flickThreshold: v))),
+              onChanged: (v) => update(_config.copyWith(flickThreshold: v)),
             ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show dedicated number row (1–0)'),
-              subtitle: const Text('Adds a number row above QWERTY keys'),
-              value: _config.showNumberRow,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(showNumberRow: v))),
-            ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Show corner sub-labels'),
-              subtitle: const Text(
-                'Display NW / NE / SW / SE flick symbols on keycaps',
-              ),
-              value: _config.showSubLabels,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(showSubLabels: v))),
-            ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Floating key & swipe preview popup'),
-              subtitle: const Text(
-                'In-app keyboard glyph popup above pressed/swiped key',
-              ),
+            _header('Touch feedback'),
+            _toggle(
+              title: 'Key preview popup',
+              subtitle: 'Shows the key or flick symbol above your finger',
               value: _config.showKeyPopup,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(showKeyPopup: v))),
+              onChanged: (v) => update(_config.copyWith(showKeyPopup: v)),
             ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('TouchFx press & swipe vector animation'),
-              subtitle: const Text(
-                'Keycap press scale, directional swipe vector & trail',
-              ),
+            _toggle(
+              title: 'Press animation',
+              subtitle: 'Keys dip when pressed and draw the swipe direction',
               value: _config.pressAnimation,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(pressAnimation: v))),
+              onChanged: (v) => update(_config.copyWith(pressAnimation: v)),
             ),
-            const Divider(height: 24),
-            Text(
-              'Haptics & Keypress Sound',
-              style: theme.textTheme.titleSmall,
-            ),
-            const SizedBox(height: 6),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Haptic feedback on key & swipe'),
-              subtitle: const Text(
-                'Vibrates on key down and when crossing into a corner flick',
-              ),
+            _toggle(
+              title: 'Vibrate on keys',
+              subtitle: 'On key down and when a flick reaches a corner',
               value: _config.hapticFeedback,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(hapticFeedback: v))),
+              onChanged: (v) => update(_config.copyWith(hapticFeedback: v)),
             ),
-            if (_config.hapticFeedback) ...[
-              Row(
-                children: [
-                  const Expanded(child: Text('Vibration duration')),
-                  Text('${_config.vibrateDurationMs} ms'),
-                ],
-              ),
-              Slider(
-                value: _config.vibrateDurationMs.toDouble(),
+            if (_config.hapticFeedback)
+              _slider(
+                label: 'Vibration length',
+                value: '${_config.vibrateDurationMs} ms',
+                current: _config.vibrateDurationMs.toDouble(),
                 min: 0,
                 max: 60,
                 divisions: 30,
-                label: '${_config.vibrateDurationMs} ms',
-                onChanged: (v) => unawaited(
-                  _updateCfg(_config.copyWith(vibrateDurationMs: v.round())),
-                ),
+                onChanged: (v) =>
+                    update(_config.copyWith(vibrateDurationMs: v.round())),
                 onChangeEnd: (_) =>
                     triggerCoveyKeyFeedback(widget.core, _config, 'space'),
               ),
-            ],
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Keypress sound click'),
-              subtitle: const Text('Play Android system keypress sound on tap'),
+            _toggle(
+              title: 'Key click sound',
+              subtitle: 'Android\'s keypress sound on each tap',
               value: _config.soundFeedback,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(soundFeedback: v))),
+              onChanged: (v) => update(_config.copyWith(soundFeedback: v)),
             ),
-            const Divider(height: 24),
-            Text('Voice typing', style: theme.textTheme.titleSmall),
+            _header('Voice typing'),
             RadioGroup<String>(
               groupValue: _config.voiceEngine,
-              onChanged: (v) => unawaited(
-                _updateCfg(_config.copyWith(voiceEngine: v ?? 'system')),
-              ),
+              onChanged: (v) =>
+                  update(_config.copyWith(voiceEngine: v ?? 'system')),
               child: const Column(
                 children: [
                   RadioListTile<String>(
                     key: ValueKey('terminal-voice-engine-system'),
-                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     value: 'system',
                     title: Text('Android speech service'),
@@ -337,7 +374,6 @@ class _CoveyKeyboardSettingsScreenState
                   ),
                   RadioListTile<String>(
                     key: ValueKey('terminal-voice-engine-parakeet'),
-                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     value: 'parakeet',
                     title: Text('Parakeet on-device AI'),
@@ -353,138 +389,125 @@ class _CoveyKeyboardSettingsScreenState
             if (_config.voiceEngine == 'parakeet') const ParakeetModelTile(),
             ListTile(
               key: const ValueKey('terminal-voice-language'),
-              dense: true,
               contentPadding: EdgeInsets.zero,
               title: const Text('Language'),
               subtitle: Text(voiceLanguageLabel(_config.voiceLanguage)),
-              trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () async {
-                final chosen = await showDialog<String>(
-                  context: context,
-                  builder: (dCtx) => SimpleDialog(
-                    title: const Text('Voice typing language'),
-                    children: [
-                      for (final entry in voiceLanguages.entries)
-                        SimpleDialogOption(
-                          key: ValueKey('voice-language-${entry.key}'),
-                          onPressed: () => Navigator.pop(dCtx, entry.key),
-                          child: Text(entry.value),
-                        ),
-                      SimpleDialogOption(
-                        onPressed: () => Navigator.pop(dCtx, '\u0000custom'),
-                        child: const Text('Other language…'),
-                      ),
-                    ],
-                  ),
-                );
-                if (chosen == null || !context.mounted) return;
-                var language = chosen;
-                if (chosen == '\u0000custom') {
-                  final typed = await showDialog<String>(
-                    context: context,
-                    builder: (_) => TextPromptDialog(
-                      title: 'Voice typing language',
-                      label: 'BCP-47 tag such as de-DE or ar-SA',
-                      initial: voiceLanguages.containsKey(_config.voiceLanguage)
-                          ? ''
-                          : _config.voiceLanguage,
-                      action: 'Save',
-                      allowEmpty: true,
-                    ),
-                  );
-                  if (typed == null) return;
-                  language = typed;
-                }
-                await _updateCfg(_config.copyWith(voiceLanguage: language));
-              },
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _pickVoiceLanguage,
             ),
             RomanVoiceSettings(
               core: widget.core,
               dense: true,
               value: _config.voiceRomanEngine,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(voiceRomanEngine: v))),
+              onChanged: (v) => update(_config.copyWith(voiceRomanEngine: v)),
             ),
-            SwitchListTile(
+            _toggle(
               key: const ValueKey('terminal-voice-offline'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Prefer on-device recognition'),
-              subtitle: const Text(
-                'Keeps speech on the phone when an offline speech model is installed '
-                '(Android 12+). Off allows the speech service to use the network.',
-              ),
+              title: 'Prefer on-device recognition',
+              subtitle:
+                  'Keeps speech on the phone when an offline speech model is installed '
+                  '(Android 12+). Off allows the speech service to use the network.',
               value: _config.voicePreferOffline,
-              onChanged: (v) => unawaited(
-                _updateCfg(_config.copyWith(voicePreferOffline: v)),
-              ),
+              onChanged: (v) => update(_config.copyWith(voicePreferOffline: v)),
             ),
-            SwitchListTile(
+            _toggle(
               key: const ValueKey('terminal-voice-autorun'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Make Insert & Run the main button'),
-              subtitle: const Text(
-                'Off: dictated text is inserted for review and Enter is yours to press.',
-              ),
+              title: 'Make Insert & Run the main button',
+              subtitle: 'Off: dictated text is inserted for review and Enter is yours to press.',
               value: _config.voiceAutoRun,
-              onChanged: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(voiceAutoRun: v))),
-            ),
-            const Divider(height: 24),
-            Text('Key & Gesture Mappings', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
-            _mappingTile(
-              title: 'Settings key (123+ / Alt ↘ gear icon)',
-              subtitle: 'Bottom-right flick on 123+ or Alt key',
-              currentValue: _config.configKeyAction,
-              onSelected: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(configKeyAction: v))),
-            ),
-            _mappingTile(
-              title: 'Spacebar North swipe (Space ↑)',
-              subtitle: 'Upward flick on Spacebar',
-              currentValue: _config.spaceNorthAction,
-              onSelected: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(spaceNorthAction: v))),
-            ),
-            _mappingTile(
-              title: 'Spacebar South swipe (Space ↓)',
-              subtitle: 'Downward flick on Spacebar',
-              currentValue: _config.spaceSouthAction,
-              onSelected: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(spaceSouthAction: v))),
-            ),
-            _mappingTile(
-              title: 'Enter North swipe (Enter ↑)',
-              subtitle: 'Upward flick on Enter key',
-              currentValue: _config.enterNorthAction,
-              onSelected: (v) =>
-                  unawaited(_updateCfg(_config.copyWith(enterNorthAction: v))),
+              onChanged: (v) => update(_config.copyWith(voiceAutoRun: v)),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => unawaited(
-                _updateCfg(
-                  const TerminalKeyboardConfig().copyWith(
-                    fontSize: _config.fontSize,
-                    shell: _config.shell,
-                    bellMode: _config.bellMode,
-                    showCpuUsage: _config.showCpuUsage,
-                    showRamUsage: _config.showRamUsage,
-                    showGpuUsage: _config.showGpuUsage,
-                    statusBand: _config.statusBand,
-                    statsIntervalMs: _config.statsIntervalMs,
-                    fontPresets: _config.fontPresets,
-                  ),
+            // Rare changes stay folded away.
+            ExpansionTile(
+              key: const ValueKey('keyboard-advanced'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              title: const Text('Advanced'),
+              subtitle: const Text('Key and gesture mappings, reset'),
+              children: [
+                _mappingTile(
+                  title: 'Settings key (123+ / Alt ↘ gear)',
+                  subtitle: 'Bottom-right flick on 123+ or Alt',
+                  currentValue: _config.configKeyAction,
+                  onSelected: (v) =>
+                      update(_config.copyWith(configKeyAction: v)),
                 ),
-              ),
-              icon: const Icon(Icons.restore_outlined),
-              label: const Text('Reset keyboard defaults'),
+                _mappingTile(
+                  title: 'Space ↑ swipe',
+                  subtitle: 'Upward flick on Space',
+                  currentValue: _config.spaceNorthAction,
+                  onSelected: (v) =>
+                      update(_config.copyWith(spaceNorthAction: v)),
+                ),
+                _mappingTile(
+                  title: 'Space ↓ swipe',
+                  subtitle: 'Downward flick on Space',
+                  currentValue: _config.spaceSouthAction,
+                  onSelected: (v) =>
+                      update(_config.copyWith(spaceSouthAction: v)),
+                ),
+                _mappingTile(
+                  title: 'Enter ↑ swipe',
+                  subtitle: 'Upward flick on Enter',
+                  currentValue: _config.enterNorthAction,
+                  onSelected: (v) =>
+                      update(_config.copyWith(enterNorthAction: v)),
+                ),
+                ListTile(
+                  key: const ValueKey('keyboard-reset'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.restore_outlined),
+                  title: const Text('Reset keyboard settings'),
+                  onTap: _confirmReset,
+                ),
+              ],
             ),
           ],
         ],
       ),
     );
+  }
+
+  Future<void> _pickVoiceLanguage() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dCtx) => SimpleDialog(
+        title: const Text('Voice typing language'),
+        children: [
+          for (final entry in voiceLanguages.entries)
+            SimpleDialogOption(
+              key: ValueKey('voice-language-${entry.key}'),
+              onPressed: () => Navigator.pop(dCtx, entry.key),
+              child: Text(entry.value),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dCtx, '\u0000custom'),
+            child: const Text('Other language…'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    var language = chosen;
+    if (chosen == '\u0000custom') {
+      final typed = await showDialog<String>(
+        context: context,
+        builder: (_) => TextPromptDialog(
+          title: 'Voice typing language',
+          label: 'BCP-47 tag such as de-DE or ar-SA',
+          initial: voiceLanguages.containsKey(_config.voiceLanguage)
+              ? ''
+              : _config.voiceLanguage,
+          action: 'Save',
+          allowEmpty: true,
+        ),
+      );
+      if (typed == null) return;
+      language = typed;
+    }
+    await _updateCfg(_config.copyWith(voiceLanguage: language));
   }
 }

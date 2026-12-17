@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/appearance.dart';
 import 'package:covey/features/covey_keyboard.dart';
+import 'package:covey/features/covey_keyboard_settings.dart';
 import 'package:covey/features/keyboard_decoration.dart';
 import 'package:covey/features/local_terminal.dart'
     show
@@ -25,6 +26,31 @@ class _Core extends LocalCore {
   }
 }
 
+/// Lets sheets and scrolls finish while the light keeps animating (pumpAndSettle never would).
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Scrolls [list] until [target] is fully on screen, so a tap lands on it.
+Future<void> _reveal(
+  WidgetTester tester,
+  Finder target,
+  Finder list,
+  double delta,
+) async {
+  await tester.scrollUntilVisible(
+    target,
+    delta,
+    scrollable: find
+        .descendant(of: list, matching: find.byType(Scrollable))
+        .first,
+  );
+  await tester.ensureVisible(target);
+  await _settle(tester);
+}
+
 void main() {
   final service = KeyboardDecorService.instance;
   tearDown(() => service.decor.value = const KeyboardDecor());
@@ -41,6 +67,8 @@ void main() {
       breathing: true,
       shine: false,
       shineDirection: KeyboardLightDirection.bottomToTop,
+      pattern: KeyboardLightPattern.waterfall,
+      patternDirection: KeyboardLightDirection.topToBottom,
       speed: 2,
       brightness: 0.4,
       glowWidth: 5,
@@ -51,6 +79,38 @@ void main() {
     expect(KeyboardDecor.decode(custom.encode()).staticBorder, isTrue);
     expect(KeyboardDecor.decode(custom.encode()).staticColor, 0xffff4081);
     expect(KeyboardDecor.decode(custom.encode()).window, isFalse);
+    expect(
+      KeyboardDecor.decode(custom.encode()).pattern,
+      KeyboardLightPattern.waterfall,
+    );
+    // Settings saved before patterns existed, or with a pattern this build does not know, load
+    // with no pattern and the default pattern direction.
+    final old = KeyboardDecor.fromJson({'enabled': true, 'breathing': true});
+    expect(old.pattern, KeyboardLightPattern.none);
+    expect(old.patternDirection, KeyboardLightDirection.leftToRight);
+    expect(
+      KeyboardDecor.fromJson({'pattern': 'visualizer'}).pattern,
+      KeyboardLightPattern.none,
+    );
+    // A pattern alone is an animated effect.
+    const patternOnly = KeyboardDecor(
+      enabled: true,
+      rgbBorders: false,
+      shine: false,
+      pattern: KeyboardLightPattern.starlight,
+    );
+    expect(patternOnly.active, isTrue);
+    expect(patternOnly.needsAnimation, isTrue);
+    expect(patternOnly.replacesBase, isFalse);
+    expect(
+      patternOnly.copyWith(pattern: KeyboardLightPattern.spiral).replacesBase,
+      isTrue,
+    );
+    expect(keyboardDecorSummary(patternOnly), 'Starlight');
+    // Away from the keyboard only the steady static color stays.
+    final resting = custom.resting;
+    expect(resting.staticBorder, isTrue);
+    expect(resting.needsAnimation, isFalse);
     expect(
       const KeyboardDecor(
         enabled: true,
@@ -441,7 +501,7 @@ void main() {
   );
 
   testWidgets(
-    'the agent chat box and standard text boxes follow active decoration even when the keyboard is closed',
+    'the composer and text boxes follow the decoration only while the Covey keyboard is on screen',
     (tester) async {
       bool? plain;
       Widget app({required bool keyboard}) => MaterialApp(
@@ -469,7 +529,7 @@ void main() {
               ),
               if (keyboard)
                 SizedBox(
-                  width: 420,
+                  width: 360,
                   child: UnexpectedTextKeyboard(
                     config: const TerminalKeyboardConfig(
                       rowHeight: 40,
@@ -498,50 +558,292 @@ void main() {
             )
             .first,
       );
+      InputDecorationThemeData fieldTheme() =>
+          Theme.of(tester.element(find.byKey(const ValueKey('regular-field'))))
+              .inputDecorationTheme;
+      Future<void> show({required bool keyboard}) async {
+        await tester.pumpWidget(app(keyboard: keyboard));
+        // The keyboard publishes its light after the frame.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      // An animated decoration without static color.
+      service.decor.value = const KeyboardDecor(
+        enabled: true,
+        rgbBorders: true,
+        shine: false,
+        pattern: KeyboardLightPattern.ripple,
+      );
+      await show(keyboard: true);
+      expect(paint().foregroundPainter, isNotNull);
+      expect(plain, isFalse);
+      expect(fieldTheme().enabledBorder, isA<KeyboardDecorInputBorder>());
+      expect(fieldTheme().focusedBorder, isA<KeyboardDecorInputBorder>());
+
+      // The keyboard closes (or a hardware or system keyboard is used): plain borders again.
+      await show(keyboard: false);
+      expect(paint().foregroundPainter, isNull);
+      expect(plain, isTrue);
+      expect(
+        fieldTheme().enabledBorder,
+        isNot(isA<KeyboardDecorInputBorder>()),
+      );
+
+      // With static color on, the boxes keep that steady color while the keyboard is away, and
+      // none of the animated effects.
       service.decor.value = const KeyboardDecor(
         enabled: true,
         staticBorder: true,
         staticColor: 0xff00e5ff,
-        breathing: false,
         rgbBorders: false,
-        shine: false,
+        shine: true,
+        pattern: KeyboardLightPattern.starlight,
       );
-      await tester.pumpWidget(app(keyboard: true));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+      await show(keyboard: false);
       expect(paint().foregroundPainter, isNotNull);
       expect(plain, isFalse);
-
-      // Even after the on-screen keyboard closes (or on desktop), composer and every
-      // TextField on every screen keep following the active decoration.
-      await tester.pumpWidget(app(keyboard: false));
-      await tester.pump();
-      await tester.pump();
-      expect(paint().foregroundPainter, isNotNull);
-      expect(plain, isFalse);
-      final fieldTheme = Theme.of(
-        tester.element(find.byKey(const ValueKey('regular-field'))),
-      ).inputDecorationTheme;
-      expect(fieldTheme.enabledBorder, isA<KeyboardDecorInputBorder>());
-      expect(fieldTheme.focusedBorder, isA<KeyboardDecorInputBorder>());
+      final away = fieldTheme().enabledBorder! as KeyboardDecorInputBorder;
+      expect(away.decor.staticBorder, isTrue);
+      expect(away.decor.needsAnimation, isFalse);
+      await show(keyboard: true);
+      final shown = fieldTheme().enabledBorder! as KeyboardDecorInputBorder;
+      expect(shown.decor.shine, isTrue);
+      expect(shown.decor.pattern, KeyboardLightPattern.starlight);
 
       // Turning "Text boxes & composer" (chat) off returns both composer and TextFields to plain.
       service.decor.value = service.decor.value.copyWith(chat: false);
-      await tester.pumpWidget(app(keyboard: true));
-      await tester.pump();
-      await tester.pump();
+      await show(keyboard: true);
       expect(paint().foregroundPainter, isNull);
       expect(plain, isTrue);
-      final plainFieldTheme = Theme.of(
-        tester.element(find.byKey(const ValueKey('regular-field'))),
-      ).inputDecorationTheme;
-      expect(plainFieldTheme.enabledBorder, isNot(isA<KeyboardDecorInputBorder>()));
+      expect(
+        fieldTheme().enabledBorder,
+        isNot(isA<KeyboardDecorInputBorder>()),
+      );
       expect(KeyboardDecor.decode(service.decor.value.encode()).chat, isFalse);
       expect(KeyboardDecor.fromJson({'enabled': true}).chat, isTrue);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },
   );
+
+  testWidgets('every light pattern paints a 360 dp keyboard and composer', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final sample = GlobalKey();
+    Widget app(KeyboardDecor decor) => MaterialApp(
+      theme: ThemeData.dark(useMaterial3: true),
+      home: Scaffold(
+        body: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            KeyboardLitBorder(
+              key: const ValueKey('composer'),
+              radius: 20,
+              decor: decor,
+              borderColor: Colors.grey,
+              builder: (context, plain) =>
+                  const SizedBox(height: 48, width: 340),
+            ),
+            RepaintBoundary(
+              key: sample,
+              child: UnexpectedTextKeyboard(
+                key: ValueKey(decor),
+                config: const TerminalKeyboardConfig(
+                  rowHeight: 40,
+                  showKeyPopup: false,
+                ),
+                appearance: 'dark',
+                amoled: AmoledStyleConfig.defaults(),
+                layer: UnexpectedKeyboardLayer.qwerty,
+                shift: false,
+                capsLock: false,
+                ctrl: false,
+                fn: false,
+                previewDecor: decor,
+                onKey: (_, {isRepeat = false}) {},
+                onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final pattern in KeyboardLightPattern.values) {
+      final decor = KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        shine: false,
+        brightness: 1,
+        pattern: pattern,
+        patternDirection: KeyboardLightDirection.topLeftToBottomRight,
+      );
+      await tester.pumpWidget(app(decor));
+      final qKey = find.byKey(const ValueKey('unexpected-key-q'));
+      await tester.tap(qKey);
+      await tester.tap(find.byKey(const ValueKey('unexpected-key-g')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.takeException(), isNull, reason: pattern.name);
+      final borders = find.byType(KeyBorderDecoration);
+      expect(borders, findsAtLeastNWidgets(30), reason: pattern.name);
+    }
+
+    // Reactive: a pressed key's border lights up and then fades back.
+    Future<List<int>> qBorder() async {
+      final box =
+          sample.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final origin = tester.getTopLeft(find.byKey(sample));
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('unexpected-key-q')),
+      );
+      final x = (rect.left - origin.dx).round();
+      final y = (rect.center.dy - origin.dy).round();
+      final image = await box.toImage();
+      try {
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        return [
+          for (var c = 0; c < 3; c++)
+            data.getUint8((y * image.width + x) * 4 + c),
+        ];
+      } finally {
+        image.dispose();
+      }
+    }
+
+    const reactive = KeyboardDecor(
+      enabled: true,
+      rgbBorders: false,
+      shine: false,
+      brightness: 1,
+      staticColor: 0xffff1738,
+      pattern: KeyboardLightPattern.reactive,
+    );
+    await tester.pumpWidget(app(reactive));
+    await tester.pump(const Duration(milliseconds: 100));
+    final rest = (await tester.runAsync(qBorder))!;
+    final press = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('unexpected-key-q'))),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await press.up();
+    await tester.pump(const Duration(milliseconds: 16));
+    final lit = (await tester.runAsync(qBorder))!;
+    expect(lit[0], greaterThan(rest[0] + 60));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect((await tester.runAsync(qBorder))!, rest);
+  });
+
+  test('key textures save, load and are off for older settings', () {
+    for (final texture in KeyboardKeyTexture.values) {
+      final d = KeyboardDecor(enabled: true, texture: texture);
+      expect(KeyboardDecor.fromJson(d.toJson()).texture, texture);
+    }
+    expect(
+      KeyboardDecor.fromJson(const {'enabled': true}).texture,
+      KeyboardKeyTexture.none,
+    );
+    expect(
+      KeyboardDecor.fromJson(const {'texture': 'lace'}).texture,
+      KeyboardKeyTexture.none,
+    );
+    // A texture alone is an effect: the keys get decorated without any light.
+    expect(
+      const KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        shine: false,
+        texture: KeyboardKeyTexture.spiderWeb,
+      ).active,
+      isTrue,
+    );
+  });
+
+  testWidgets('spider web and broken glass are drawn across the keycaps', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final sample = GlobalKey();
+    Future<List<int>> shot(KeyboardKeyTexture texture) async {
+      final decor = KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        shine: false,
+        staticBorder: true,
+        staticColor: 0xff39ff14,
+        texture: texture,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: RepaintBoundary(
+                key: sample,
+                child: UnexpectedTextKeyboard(
+                  key: ValueKey(decor),
+                  config: const TerminalKeyboardConfig(
+                    rowHeight: 40,
+                    showKeyPopup: false,
+                  ),
+                  appearance: 'dark',
+                  amoled: AmoledStyleConfig.defaults(),
+                  layer: UnexpectedKeyboardLayer.qwerty,
+                  shift: false,
+                  capsLock: false,
+                  ctrl: false,
+                  fn: false,
+                  previewDecor: decor,
+                  onKey: (_, {isRepeat = false}) {},
+                  onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull, reason: texture.name);
+      return (await tester.runAsync(() async {
+        final box =
+            sample.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          return data.buffer.asUint8List().toList();
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final plain = await shot(KeyboardKeyTexture.none);
+    for (final texture in [
+      KeyboardKeyTexture.spiderWeb,
+      KeyboardKeyTexture.brokenGlass,
+    ]) {
+      final drawn = await shot(texture);
+      var changed = 0;
+      for (var i = 0; i < plain.length && i < drawn.length; i += 4) {
+        if ((drawn[i] - plain[i]).abs() > 30) changed++;
+      }
+      // Lines cover a visible share of the keyboard, not one stray key.
+      expect(changed, greaterThan(800), reason: texture.name);
+    }
+  });
 
   testWidgets('the decoration screen applies at once and saves', (
     tester,
@@ -611,6 +913,147 @@ void main() {
     expect(finalSaved.staticColor, 0xffff4081);
     expect(finalSaved.rgbBorders, isFalse);
   });
+
+  testWidgets('the decoration screen fits 360 dp and picks a pattern', (
+    tester,
+  ) async {
+    final core = _Core();
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    service.decor.value = const KeyboardDecor(
+      enabled: true,
+      staticBorder: true,
+      rgbBorders: false,
+      breathing: true,
+      pattern: KeyboardLightPattern.colorWave,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: KeyboardDecorationScreen(core: core)),
+    );
+    await tester.pump();
+    final list = find.byKey(const ValueKey('decor-list'));
+    // Sub-options show only for the effects that are on; scrolling the whole screen at 360 dp
+    // finds no overflow.
+    bool shown(String key) => find.byKey(ValueKey(key)).evaluate().isNotEmpty;
+    var sawPatternDirection = false, sawBreathingColor = false;
+    var sawRgbDirection = false;
+    for (var i = 0; i < 30; i++) {
+      sawPatternDirection |= shown('decor-pattern-direction');
+      sawBreathingColor |= shown('decor-breathing-color');
+      sawRgbDirection |= shown('decor-rgb-direction');
+      await tester.drag(list, const Offset(0, -200));
+      await tester.pump();
+    }
+    expect(sawPatternDirection, isTrue);
+    expect(sawBreathingColor, isTrue);
+    expect(sawRgbDirection, isFalse);
+    expect(tester.takeException(), isNull);
+    await _reveal(
+      tester,
+      find.byKey(const ValueKey('decor-pattern')),
+      list,
+      -200,
+    );
+    await tester.tap(find.byKey(const ValueKey('decor-pattern')));
+    await _settle(tester);
+    await _reveal(
+      tester,
+      find.byKey(const ValueKey('decor-pattern-spiral')),
+      find.byKey(const ValueKey('decor-pattern-list')),
+      150,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('decor-pattern-spiral')));
+    await _settle(tester);
+    // Spiral lights every border, so it takes the place of static color and breathing.
+    expect(service.decor.value.pattern, KeyboardLightPattern.spiral);
+    expect(service.decor.value.staticBorder, isFalse);
+    expect(service.decor.value.breathing, isFalse);
+    expect(find.byKey(const ValueKey('decor-pattern-direction')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('decor-pattern')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('decor-pattern')));
+    await _settle(tester);
+    await _reveal(
+      tester,
+      find.byKey(const ValueKey('decor-pattern-ripple')),
+      find.byKey(const ValueKey('decor-pattern-list')),
+      150,
+    );
+    await tester.tap(find.byKey(const ValueKey('decor-pattern-ripple')));
+    await _settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    final saved = KeyboardDecor.decode(
+      core.settings['keyboard_decoration'] as String?,
+    );
+    expect(saved.pattern, KeyboardLightPattern.ripple);
+    // Ripple can be tried on the preview keys.
+    await _reveal(
+      tester,
+      find.byKey(const ValueKey('unexpected-key-g')),
+      list,
+      -200,
+    );
+    await tester.tap(find.byKey(const ValueKey('unexpected-key-g')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'the keyboard settings fit 360 dp and reset only after confirming',
+    (tester) async {
+      final core = _Core();
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      CoveyKeyboardSettingsScreen.debugIsAndroid = true;
+      addTearDown(() => CoveyKeyboardSettingsScreen.debugIsAndroid = null);
+      final kb = CoveyKeyboardService.instance;
+      final before = kb.keyConfig.value;
+      addTearDown(() => kb.keyConfig.value = before);
+      kb.keyConfig.value = before.copyWith(rowHeight: 56);
+      await tester.pumpWidget(
+        MaterialApp(home: CoveyKeyboardSettingsScreen(core: core)),
+      );
+      await tester.pump();
+      // Cached settings show at once, without a loading bar.
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('56 dp'), findsOneWidget);
+      final list = find.byKey(const ValueKey('covey-keyboard-settings-list'));
+      await _reveal(
+        tester,
+        find.byKey(const ValueKey('keyboard-advanced')),
+        list,
+        200,
+      );
+      await tester.tap(find.byKey(const ValueKey('keyboard-advanced')));
+      await tester.pumpAndSettle();
+      await _reveal(
+        tester,
+        find.byKey(const ValueKey('keyboard-reset')),
+        list,
+        200,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('keyboard-reset')));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset keyboard settings?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(kb.keyConfig.value.rowHeight, 56);
+      await tester.tap(find.byKey(const ValueKey('keyboard-reset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('keyboard-reset-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        kb.keyConfig.value.rowHeight,
+        const TerminalKeyboardConfig().rowHeight,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Back closes an open keyboard before leaving the screen', (
     tester,

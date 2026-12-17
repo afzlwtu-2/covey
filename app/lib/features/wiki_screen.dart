@@ -2512,13 +2512,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'border of each key at its normal thickness. Choose an RGB wave, breathing that '
                             'keeps a faint outline at its dimmest and brightens toward the chosen breathing color, '
                             'and a theme-accent shine. Set the RGB wave and shine directions separately. '
-                            'Adjust speed and brightness for '
+                            'Add one pattern on top: rainbow or color wave, spread, ambient ripple, reactive '
+                            'keys, key-press ripple, waterfall, spectrum cycle, spiral, radar, starlight or '
+                            'marquee, in the chosen light color where it uses one. '
+                            'Adjust animation speed and brightness for '
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '
                             'visible and Covey is in front, and stand still when Android’s Remove animations '
-                            'is on. Agent chat box lights an agent chat\'s text box and Send button with the same '
-                            'effect while Covey\'s keyboard is open for it, in step with the keys, like the terminal '
-                            'window above the terminal keyboard. Same speed and battery use in Standard, Shizuku and '
+                            'is on. Text boxes and the agent chat\'s text box and Send button light with the same '
+                            'effect only while Covey\'s keyboard is on screen, in step with the keys, like the '
+                            'terminal window above the terminal keyboard; otherwise they keep the steady static '
+                            'color or their own border. Same speed and battery use in Standard, Shizuku and '
                             'Root.',
                       ),
                     ],

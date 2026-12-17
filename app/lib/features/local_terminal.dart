@@ -4071,15 +4071,20 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
     ];
     final rowH = config.rowHeight;
     final centers = <Offset>[];
+    // Each key's place on a path that snakes along the rows (the Marquee light pattern).
+    final paths = <double>[];
+    // Each key's width and height in the keyboard's 0–1 coordinates (key textures).
+    final spans = <Size>[];
     for (var row = 0; row < rows.length; row++) {
       final specs = rows[row];
       final width = specs.fold(0, (sum, key) => sum + key.flex);
       var left = 0;
       for (final spec in specs) {
         if (!spec.isSpacer) {
-          centers.add(
-            Offset((left + spec.flex / 2) / width, (row + 0.5) / rows.length),
-          );
+          final x = (left + spec.flex / 2) / width;
+          centers.add(Offset(x, (row + 0.5) / rows.length));
+          paths.add((row + (row.isEven ? x : 1 - x)) / rows.length);
+          spans.add(Size(spec.flex / width, 1 / rows.length));
         }
         left += spec.flex;
       }
@@ -4124,6 +4129,8 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
                               config: config,
                               spec: textField ? _textKey(spec) : spec,
                               center: centers[keyIndex],
+                              path: paths[keyIndex],
+                              span: spans[keyIndex],
                               index: keyIndex++,
                               shift: shift || capsLock,
                               capsLock: capsLock,
@@ -4175,6 +4182,8 @@ class _UnexpectedKeyCap extends StatefulWidget {
     required this.config,
     required this.spec,
     required this.center,
+    this.path,
+    this.span,
     required this.index,
     required this.shift,
     required this.capsLock,
@@ -4190,6 +4199,8 @@ class _UnexpectedKeyCap extends StatefulWidget {
   final TerminalKeyboardConfig config;
   final _UnexpectedKeySpec spec;
   final Offset center;
+  final double? path;
+  final Size? span;
   final int index;
   final bool shift;
   final bool capsLock;
@@ -4591,6 +4602,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
         _sliderAccumDx = 0.0;
         _sliderMoved = false;
         setState(() => _pressed = true);
+        KeyboardDecorFrame.press(context, widget.center);
         if (widget.config.pressAnimation) {
           _pressFxController.forward();
         }
@@ -4771,6 +4783,8 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
               child: KeyBorderDecoration(
                 index: widget.index,
                 center: widget.center,
+                path: widget.path,
+                span: widget.span,
                 radius: 5,
                 borderColor: borderColor,
                 borderWidth: keyBorderWidth,

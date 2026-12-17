@@ -9,6 +9,10 @@ these notes after an update and when a newer release is offered.
 - **Delete a profile everywhere**: Profile options → Delete profile everywhere signs the profile out and removes all its seats from this device, the Hub and every other device. Devices that are offline remove it the next time they reach the Hub, and an old copy can never bring it back. Signing in again adds it as a new profile.
 - **Add profile on the Agents tab**: an Add profile button under the profiles signs a new Claude Code, Codex or Antigravity profile in.
 - **No more "Not signed in" placeholders**: an agent with nothing signed in on a device no longer shows an empty profile card or New chat target; use Add profile instead. The Agents section line no longer overflows at 360 dp.
+- **12 new keyboard light patterns**: Rainbow wave, Color wave, Spread, Ambient ripple, Reactive, Ripple, Waterfall, Spectrum cycle, Spiral, Radar, Starlight and Marquee join RGB, Breathing and Shine under Keyboard decoration → Pattern, with their own direction and the shared animation speed.
+- **Spider web and broken glass keycaps**: Keyboard decoration → Key texture draws one web or one set of cracks across the whole keyboard, lit by the light color.
+- **Text boxes follow the keyboard only while it is on screen**: the agent chat composer and text boxes light up with the Covey keyboard while it is open and otherwise keep the static color or their own border.
+- **Clearer keyboard settings**: Covey keyboard settings are grouped into Look, Layout & sizing, Touch feedback and Voice typing, key mappings and reset moved under Advanced, and reset asks first.
 
 ## 0.2.72
 

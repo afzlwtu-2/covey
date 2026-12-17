@@ -1,4 +1,4 @@
-// Light effects for Covey's keyboards (static color, RGB borders, breathing, shine), the terminal window border, the agent chat composer, and text boxes across every screen on one shared clock.
+// Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web and broken-glass key textures), the terminal window border, the agent chat composer, and text boxes across every screen on one shared clock.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -42,6 +42,71 @@ enum KeyboardLightDirection {
   }
 }
 
+/// A lighting pattern painted over the key borders on the shared clock, alongside static color,
+/// RGB, breathing and shine. Saved by [name], so add new values at the end and never rename.
+///
+/// TODO(audio-visualizer): an Audio Visualizer pattern needs a continuous microphone level. The
+/// only level Covey has today is Android's speech recognizer RMS during voice typing
+/// (`SpeechTyping.kt`, `dev.covey/speech`), so it is left out until a scoped mic level helper
+/// exists; it must not add a dependency or hold the microphone while the keyboard is idle.
+enum KeyboardLightPattern {
+  none('None', 'No pattern'),
+  rainbowWave('Rainbow wave', 'Narrow bands of color scroll across the keys'),
+  colorWave(
+    'Color wave',
+    'A brightness wave in one color drifts across the keys',
+  ),
+  spread('Spread', 'Light swells from the middle keys outward'),
+  ambientRipple(
+    'Ambient ripple',
+    'Rings pulse out from the center on their own',
+  ),
+  reactive('Reactive', 'Pressed keys light up and fade'),
+  ripple('Ripple', 'Each key press sends a ring across nearby keys'),
+  waterfall('Waterfall', 'Streaks fall down the key columns'),
+  spectrum('Spectrum cycle', 'Every key shifts through the colors together'),
+  spiral('Spiral', 'Colors turn around the keyboard center'),
+  radar('Radar', 'A beam sweeps back and forth'),
+  starlight('Starlight', 'Random keys twinkle and fade'),
+  marquee('Marquee', 'A short glowing segment runs along the key rows');
+
+  const KeyboardLightPattern(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  /// Lights every border, so it replaces the keys' own border as RGB and breathing do.
+  bool get fills => switch (this) {
+    rainbowWave || colorWave || spread || spectrum || spiral => true,
+    _ => false,
+  };
+
+  /// Painted in the one chosen light color (rainbow patterns choose their own).
+  bool get usesColor =>
+      this != none && this != rainbowWave && this != spectrum && this != spiral;
+
+  /// Follows the pattern direction.
+  bool get usesDirection =>
+      this == rainbowWave || this == colorWave || this == radar;
+
+  /// Lights up from key presses.
+  bool get reactsToKeys => this == reactive || this == ripple;
+}
+
+/// A pattern drawn across the keycaps as one piece (like the spider-web keycaps of a GravaStar
+/// board): each key paints its own slice, so the lines run on from key to key. It does not
+/// move; any light effect and pattern still play on the key borders around it.
+enum KeyboardKeyTexture {
+  none('None', 'Plain keycaps'),
+  spiderWeb('Spider web', 'One web spun across the keys from the middle'),
+  brokenGlass('Broken glass', 'Cracks spread across the keys from one impact');
+
+  const KeyboardKeyTexture(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
 /// Light effects for Covey's keyboards (Termux & Keyboard Settings → Keyboard decoration).
 ///
 /// Everything here is paint only: the effects never change key sizes, touch targets or what a
@@ -58,6 +123,9 @@ class KeyboardDecor {
     this.breathingColor = 0,
     this.shine = true,
     this.shineDirection = KeyboardLightDirection.keyOrder,
+    this.pattern = KeyboardLightPattern.none,
+    this.patternDirection = KeyboardLightDirection.leftToRight,
+    this.texture = KeyboardKeyTexture.none,
     this.speed = 1.0,
     this.brightness = 0.7,
     this.glowWidth = 2.5,
@@ -90,7 +158,14 @@ class KeyboardDecor {
   final bool shine;
   final KeyboardLightDirection shineDirection;
 
-  /// 0.25–3×.
+  /// One lighting pattern on top of the effects above; [KeyboardLightPattern.none] by default.
+  final KeyboardLightPattern pattern;
+  final KeyboardLightDirection patternDirection;
+
+  /// Lines drawn across the keycaps; [KeyboardKeyTexture.none] by default.
+  final KeyboardKeyTexture texture;
+
+  /// Animation speed, 0.25–3×.
   final double speed;
 
   /// 0.1–1.
@@ -115,9 +190,29 @@ class KeyboardDecor {
   static const minBrightness = 0.1, maxBrightness = 1.0;
   static const minGlow = 1.0, maxGlow = 6.0;
 
-  bool get anyEffect => staticBorder || rgbBorders || breathing || shine;
-  bool get needsAnimation => rgbBorders || breathing || shine;
+  bool get anyEffect =>
+      staticBorder ||
+      rgbBorders ||
+      breathing ||
+      shine ||
+      pattern != KeyboardLightPattern.none ||
+      texture != KeyboardKeyTexture.none;
+  bool get needsAnimation =>
+      rgbBorders || breathing || shine || pattern != KeyboardLightPattern.none;
   bool get active => enabled && anyEffect;
+
+  /// The light replaces the plain border (static color, RGB, breathing or a filling pattern).
+  bool get replacesBase =>
+      staticBorder || breathing || rgbBorders || pattern.fills;
+
+  /// What text boxes and the composer keep while Covey's keyboard is not on screen: only the
+  /// steady static color, never an animation.
+  KeyboardDecor get resting => copyWith(
+    rgbBorders: false,
+    breathing: false,
+    shine: false,
+    pattern: KeyboardLightPattern.none,
+  );
 
   /// Whether the effects show on one keyboard.
   bool on({required bool terminalKeyboard}) =>
@@ -133,6 +228,9 @@ class KeyboardDecor {
     int? breathingColor,
     bool? shine,
     KeyboardLightDirection? shineDirection,
+    KeyboardLightPattern? pattern,
+    KeyboardLightDirection? patternDirection,
+    KeyboardKeyTexture? texture,
     double? speed,
     double? brightness,
     double? glowWidth,
@@ -150,6 +248,9 @@ class KeyboardDecor {
     breathingColor: breathingColor ?? this.breathingColor,
     shine: shine ?? this.shine,
     shineDirection: shineDirection ?? this.shineDirection,
+    pattern: pattern ?? this.pattern,
+    patternDirection: patternDirection ?? this.patternDirection,
+    texture: texture ?? this.texture,
     speed: speed ?? this.speed,
     brightness: brightness ?? this.brightness,
     glowWidth: glowWidth ?? this.glowWidth,
@@ -169,6 +270,9 @@ class KeyboardDecor {
     if (breathingColor != 0) 'breathing_color': breathingColor,
     'shine': shine,
     'shine_direction': shineDirection.name,
+    'pattern': pattern.name,
+    'pattern_direction': patternDirection.name,
+    if (texture != KeyboardKeyTexture.none) 'texture': texture.name,
     'speed': speed,
     'brightness': brightness,
     'glow_width': glowWidth,
@@ -187,14 +291,18 @@ class KeyboardDecor {
 
     bool flag(String key, bool fallback) =>
         map[key] is bool ? map[key] as bool : fallback;
-    KeyboardLightDirection direction(String key) =>
+    KeyboardLightDirection direction(
+      String key, [
+      KeyboardLightDirection fallback = KeyboardLightDirection.keyOrder,
+    ]) =>
         KeyboardLightDirection.values
             .where((direction) => direction.name == map[key])
             .firstOrNull ??
-        KeyboardLightDirection.keyOrder;
+        fallback;
     final color = map['breathing_color'];
     final rawStatic = map['static_color'];
-    final parsedStaticColor = rawStatic is int &&
+    final parsedStaticColor =
+        rawStatic is int &&
             (rawStatic == 0 ||
                 (rawStatic >= 0xff000000 && rawStatic <= 0xffffffff))
         ? rawStatic
@@ -214,6 +322,17 @@ class KeyboardDecor {
           : 0,
       shine: flag('shine', base.shine),
       shineDirection: direction('shine_direction'),
+      pattern:
+          KeyboardLightPattern.values
+              .where((pattern) => pattern.name == map['pattern'])
+              .firstOrNull ??
+          KeyboardLightPattern.none,
+      patternDirection: direction('pattern_direction', base.patternDirection),
+      texture:
+          KeyboardKeyTexture.values
+              .where((texture) => texture.name == map['texture'])
+              .firstOrNull ??
+          KeyboardKeyTexture.none,
       speed: num_('speed', base.speed, minSpeed, maxSpeed),
       brightness: num_(
         'brightness',
@@ -282,11 +401,24 @@ Color _rainbow(double turn, {double saturation = 0.9}) =>
 /// pauses with the keyboard (TickerMode, app in background) and keeps its phase on speed changes.
 class _DecorClock extends ChangeNotifier {
   double seconds = 0;
+
+  /// Recent key presses for the Reactive and Ripple patterns, in clock time.
+  final presses = <({Offset center, double at})>[];
+
   void advance(double by) {
     seconds += by;
     notifyListeners();
   }
+
+  void press(Offset center) {
+    presses.removeWhere((p) => seconds - p.at > _pressLife);
+    if (presses.length >= 12) presses.removeAt(0);
+    presses.add((center: center, at: seconds));
+  }
 }
+
+/// How long, in clock seconds, a press lights the Reactive and Ripple patterns.
+const _pressLife = 1.6;
 
 /// The clock shared by the Covey text-box keyboard, agent composer, and text boxes across
 /// every screen so their light runs in step with the keys. Never disposed.
@@ -376,8 +508,16 @@ class KeyboardDecorFrame extends StatefulWidget {
     final decor = context
         .dependOnInheritedWidgetOfExactType<_DecorData>()
         ?.decor;
-    return decor != null &&
-        (decor.staticBorder || decor.breathing || decor.rgbBorders);
+    return decor != null && decor.replacesBase;
+  }
+
+  /// Tells a key-reactive pattern (Reactive, Ripple) that the key at [center] was pressed.
+  /// Nothing happens while no such pattern is on or animations are removed.
+  static void press(BuildContext context, Offset center) {
+    final data = context.getInheritedWidgetOfExactType<_DecorData>();
+    if (data == null || !(data.decor?.pattern.reactsToKeys ?? false)) return;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
+    data.clock.press(center);
   }
 
   static Color keyBorderColor(BuildContext context, Color fallback) =>
@@ -456,7 +596,8 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
     _speed = _decor.speed;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final hosted = _shares && _decorHostCount > 0;
-    final run = (_on || _windowOn) && _decor.needsAnimation && !still && !hosted;
+    final run =
+        (_on || _windowOn) && _decor.needsAnimation && !still && !hosted;
     if (run && !_ticker.isActive) {
       _last = Duration.zero;
       _ticker.start();
@@ -476,7 +617,9 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
   Widget build(BuildContext context) {
     final accent = _decorAccent(Theme.of(context), widget.appearance);
     if (_shares) {
-      final light = _on && _decor.chat ? _TextLight(_decor, accent) : null;
+      // Published whenever the Covey text keyboard is on screen and lit, so text boxes and the
+      // composer follow it only then (and keep their resting border otherwise).
+      final light = _on ? _TextLight(_decor, accent) : null;
       if (light != _textLight.value) _share(light);
     }
     return _DecorData(
@@ -504,6 +647,8 @@ class KeyBorderDecoration extends StatelessWidget {
     required this.child,
     this.borderColor,
     this.borderWidth = 1.0,
+    this.path,
+    this.span,
   });
 
   final int index;
@@ -512,6 +657,13 @@ class KeyBorderDecoration extends StatelessWidget {
   final Widget child;
   final Color? borderColor;
   final double borderWidth;
+
+  /// Where the key sits, 0–1, on a path that snakes along the rows (the Marquee pattern).
+  final double? path;
+
+  /// The key's width and height in the keyboard's 0–1 coordinates, so a key texture can be
+  /// drawn as one piece across all keys (null: no texture on this border).
+  final Size? span;
 
   @override
   Widget build(BuildContext context) {
@@ -529,6 +681,8 @@ class KeyBorderDecoration extends StatelessWidget {
               index: index,
               center: center,
               radius: radius,
+              path: path,
+              span: span,
             ),
       child: child,
     );
@@ -581,18 +735,16 @@ class TerminalWindowDecoration extends StatelessWidget {
             ),
       // The terminal repaints on its own; the light repaints only this layer.
       child: RepaintBoundary(
-        child: builder(
-          context,
-          !(lit &&
-              (decor.staticBorder || decor.breathing || decor.rgbBorders)),
-        ),
+        child: builder(context, !(lit && decor.replacesBase)),
       ),
     );
   }
 }
 
 /// Lights a border outside the keyboard (the agent chat's text box, Send button, or any custom
-/// input container) with the active keyboard decoration on the shared clock.
+/// input container) with the keyboard's decoration on the shared clock, but only while Covey's
+/// keyboard is on screen and lit. Otherwise (hidden, a hardware keyboard or the system keyboard)
+/// the border keeps its resting look: the steady static color when that is on, else plain.
 /// [builder] gets `plainBorder` false while the light replaces the border, as for the keys.
 class KeyboardLitBorder extends StatelessWidget {
   const KeyboardLitBorder({
@@ -623,7 +775,8 @@ class KeyboardLitBorder extends StatelessWidget {
   /// shine runs on from it into the keys.
   final Offset center;
 
-  /// Optional decoration override (used by the settings preview).
+  /// Optional decoration override (used by the settings preview, inside a
+  /// [KeyboardDecorFrame] with the same override, whose clock it then follows).
   final KeyboardDecor? decor;
   final String? appearance;
 
@@ -631,12 +784,17 @@ class KeyboardLitBorder extends StatelessWidget {
   Widget build(BuildContext context) {
     // Breathe from the keys' resting border, so the box fades and brightens as the keys do.
     final resting = _KeyBorderData.of(context) ?? borderColor;
+    // A preview runs on the clock of the preview frame around it, in step with its keys.
+    final clock = decor == null
+        ? _textClock
+        : context.dependOnInheritedWidgetOfExactType<_DecorData>()?.clock ??
+              _textClock;
     return ValueListenableBuilder<KeyboardDecor>(
       valueListenable: KeyboardDecorService.instance.decor,
       builder: (context, saved, _) => ValueListenableBuilder<_TextLight?>(
         valueListenable: _textLight,
         builder: (context, light, _) {
-          final effective = decor ?? light?.decor ?? saved;
+          final effective = decor ?? light?.decor ?? saved.resting;
           final lit = active && effective.active && effective.chat;
           final accent =
               light?.accent ?? _decorAccent(Theme.of(context), appearance);
@@ -644,7 +802,7 @@ class KeyboardLitBorder extends StatelessWidget {
             foregroundPainter: !lit
                 ? null
                 : _KeyBorderPainter(
-                    clock: _textClock,
+                    clock: clock,
                     decor: effective,
                     accent: accent,
                     borderColor: resting,
@@ -654,13 +812,7 @@ class KeyboardLitBorder extends StatelessWidget {
                     radius: radius,
                   ),
             child: RepaintBoundary(
-              child: builder(
-                context,
-                !(lit &&
-                    (effective.staticBorder ||
-                        effective.breathing ||
-                        effective.rgbBorders)),
-              ),
+              child: builder(context, !(lit && effective.replacesBase)),
             ),
           );
         },
@@ -751,9 +903,7 @@ class KeyboardDecorInputBorder extends OutlineInputBorder {
     double gapPercentage = 0.0,
     TextDirection? textDirection,
   }) {
-    final replacesBase =
-        decor.staticBorder || decor.breathing || decor.rgbBorders;
-    if (!replacesBase) {
+    if (!decor.replacesBase) {
       super.paint(
         canvas,
         rect,
@@ -765,7 +915,11 @@ class KeyboardDecorInputBorder extends OutlineInputBorder {
     }
     Rect? gapClipRect;
     if (gapStart != null && gapExtent > 0.0 && gapPercentage > 0.0) {
-      final extent = lerpDouble(0.0, gapExtent + gapPadding * 2.0, gapPercentage)!;
+      final extent = lerpDouble(
+        0.0,
+        gapExtent + gapPadding * 2.0,
+        gapPercentage,
+      )!;
       final start = switch (textDirection) {
         TextDirection.rtl => math.max(
           0.0,
@@ -784,6 +938,7 @@ class KeyboardDecorInputBorder extends OutlineInputBorder {
       canvas: canvas,
       rect: rect,
       t: _textClock.seconds,
+      presses: _textClock.presses,
       decor: decor,
       accent: accent,
       borderColor: baseColor,
@@ -818,8 +973,10 @@ class KeyboardDecorInputBorder extends OutlineInputBorder {
 }
 
 /// App-wide host that applies [KeyboardDecorInputBorder] to every screen's text boxes via
-/// [Theme] and drives the shared [_textClock] ticker only when an animated effect is on and
-/// the app is in the foreground. Static-color-only decorations run zero tickers.
+/// [Theme] and drives the shared [_textClock] ticker only when an animated effect is on, Covey's
+/// text keyboard is on screen and the app is in the foreground. Text boxes follow the keyboard's
+/// decoration only while it is on screen and keep the steady static color (or their plain
+/// border) otherwise. Static-color-only decorations run zero tickers.
 class KeyboardDecorHost extends StatefulWidget {
   const KeyboardDecorHost({
     super.key,
@@ -854,6 +1011,7 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     WidgetsBinding.instance.addObserver(this);
     _service.decor.addListener(_changed);
     _kb.visible.addListener(_changed);
+    _textLight.addListener(_changed);
   }
 
   @override
@@ -861,6 +1019,9 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     super.didChangeDependencies();
     _sync();
   }
+
+  /// Covey's text keyboard is on screen and lit.
+  bool get _keyboardLit => _textLight.value != null;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -874,6 +1035,7 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     WidgetsBinding.instance.removeObserver(this);
     _service.decor.removeListener(_changed);
     _kb.visible.removeListener(_changed);
+    _textLight.removeListener(_changed);
     _ticker.dispose();
     super.dispose();
   }
@@ -893,7 +1055,8 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
         d.needsAnimation &&
         resumed &&
         !still &&
-        (d.chat || (d.covey && _kb.visible.value));
+        d.covey &&
+        (_keyboardLit || _kb.visible.value);
     if (wantAnimate && !_ticker.isActive) {
       _last = Duration.zero;
       _ticker.start();
@@ -907,7 +1070,7 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     _last = elapsed;
     _textClock.advance(dt.clamp(0, 0.1) * _speed);
     final d = _service.decor.value;
-    if (d.active && d.chat && d.needsAnimation) {
+    if (d.active && d.chat && d.needsAnimation && _keyboardLit) {
       _repaintVisibleInputBorders();
     }
   }
@@ -947,7 +1110,11 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
     final accent = _decorAccent(theme, widget.appearance);
     final base = theme.inputDecorationTheme;
     BorderRadius radius = const BorderRadius.all(Radius.circular(14));
-    for (final candidate in [base.enabledBorder, base.focusedBorder, base.border]) {
+    for (final candidate in [
+      base.enabledBorder,
+      base.focusedBorder,
+      base.border,
+    ]) {
       if (candidate is OutlineInputBorder) {
         radius = candidate.borderRadius;
         break;
@@ -992,7 +1159,11 @@ class _KeyboardDecorHostState extends State<KeyboardDecorHost>
       widget.amoled ??
           AmoledStyleConfig.defaults(red: widget.appearance == 'amoled-red'),
     );
-    final decorated = _decorateTheme(baseTheme, d, keyBorder);
+    final decorated = _decorateTheme(
+      baseTheme,
+      _keyboardLit ? d : d.resting,
+      keyBorder,
+    );
     // Always the same widgets, so turning the effects on or off keeps the app's state.
     return Theme(
       data: decorated,
@@ -1005,6 +1176,8 @@ void _paintDecorBorder({
   required Canvas canvas,
   required Rect rect,
   required double t,
+  List<({Offset center, double at})> presses = const [],
+  double? path,
   required KeyboardDecor decor,
   required Color accent,
   required Color? borderColor,
@@ -1079,6 +1252,25 @@ void _paintDecorBorder({
       )!;
     canvas.drawRRect(border, paint);
   }
+  if (decor.pattern != KeyboardLightPattern.none) {
+    final light = _patternLight(
+      decor: decor,
+      accent: accent,
+      t: t,
+      center: center,
+      index: index,
+      path: path,
+      presses: presses,
+    );
+    if (light != null && light.level > 0.004) {
+      paint
+        ..shader = null
+        ..color = light.color.withValues(
+          alpha: (light.level * decor.brightness).clamp(0.0, 1.0),
+        );
+      canvas.drawRRect(border, paint);
+    }
+  }
   if (decor.shine) {
     final direction = decor.shineDirection;
     final delay = direction == KeyboardLightDirection.keyOrder
@@ -1112,6 +1304,136 @@ void _paintDecorBorder({
   }
 }
 
+/// Width to height of a typical keyboard, so distances in its 0–1 coordinates are round.
+const _keyboardAspect = 2.0;
+
+/// The keyboard's middle (around the middle keys, above Space), in 0–1 coordinates.
+const _keyboardMiddle = Offset(0.5, 0.55);
+
+/// Distance from [a] to [b] in keyboard coordinates, about 0–1 across the keyboard.
+double _keyboardDistance(Offset a, Offset b) {
+  final dx = (a.dx - b.dx) * _keyboardAspect;
+  final dy = a.dy - b.dy;
+  return math.sqrt(dx * dx + dy * dy) / _keyboardAspect;
+}
+
+/// A repeatable 0–1 value for [x] (which key twinkles, how fast a column falls).
+double _hash(double x) {
+  final v = math.sin(x * 12.9898 + 78.233) * 43758.5453;
+  return v - v.floorToDouble();
+}
+
+/// The color and strength (0–1, before brightness) of [KeyboardDecor.pattern] for the border at
+/// [center] (keyboard 0–1 coordinates; borders above the keyboard have y < 0) at clock time [t].
+/// Everything derives from the live layout's key centers, so every layout works.
+({Color color, double level})? _patternLight({
+  required KeyboardDecor decor,
+  required Color accent,
+  required double t,
+  required Offset center,
+  required int index,
+  required double? path,
+  required List<({Offset center, double at})> presses,
+}) {
+  final one = decor.staticColor == 0 ? accent : Color(decor.staticColor);
+  final direction = decor.patternDirection;
+  double along() => direction == KeyboardLightDirection.keyOrder
+      ? (index % 48) / 48
+      : direction.position(center);
+  double wave(double x) => 0.5 + 0.5 * math.cos(2 * math.pi * x);
+  switch (decor.pattern) {
+    case KeyboardLightPattern.none:
+      return null;
+    case KeyboardLightPattern.rainbowWave:
+      return (color: _rainbow(t / 3 - along() * 1.5, saturation: 1), level: 1);
+    case KeyboardLightPattern.colorWave:
+      return (color: one, level: 0.22 + 0.78 * wave(along() * 1.2 - t / 2.5));
+    case KeyboardLightPattern.spread:
+      final d = _keyboardDistance(center, _keyboardMiddle);
+      final swell = wave(d * 1.6 - t / 2.4);
+      return (
+        color: one,
+        level: (0.2 + 0.8 * swell * (1 - 0.55 * d.clamp(0.0, 1.0))),
+      );
+    case KeyboardLightPattern.ambientRipple:
+      final d = _keyboardDistance(center, _keyboardMiddle);
+      var level = 0.0;
+      for (final offset in const [0.0, 0.5]) {
+        final r = ((t / 2.6 + offset) % 1.0) * 1.2;
+        final ring = 1 - (d - r).abs() / 0.12;
+        if (ring > 0) level = math.max(level, ring * (1 - r / 1.2));
+      }
+      return (color: one, level: level);
+    case KeyboardLightPattern.reactive:
+      var level = 0.0;
+      for (final p in presses) {
+        if ((p.center - center).distanceSquared > 1e-6) continue;
+        final age = t - p.at;
+        if (age < 0 || age > 0.9) continue;
+        final fade = 1 - age / 0.9;
+        level = math.max(level, fade * fade);
+      }
+      return (color: one, level: level);
+    case KeyboardLightPattern.ripple:
+      var level = 0.0;
+      for (final p in presses) {
+        final age = t - p.at;
+        if (age < 0 || age > _pressLife) continue;
+        final r = age * 0.75;
+        final ring = 1 - (_keyboardDistance(center, p.center) - r).abs() / 0.1;
+        if (ring > 0) level = math.max(level, ring * (1 - age / _pressLife));
+      }
+      return (color: one, level: level);
+    case KeyboardLightPattern.waterfall:
+      final column = (center.dx * 11).floorToDouble();
+      final seed = _hash(column + 1);
+      final head =
+          ((t * (0.3 + 0.35 * _hash(column + 7)) + seed * 1.7) % 1.7) - 0.35;
+      final behind = head - center.dy;
+      if (behind < 0 || behind > 0.5) return null;
+      final level = math.pow(1 - behind / 0.5, 1.5).toDouble();
+      return (
+        color: Color.lerp(one, Colors.white, behind < 0.08 ? 0.45 : 0)!,
+        level: level,
+      );
+    case KeyboardLightPattern.spectrum:
+      return (color: _rainbow(t / 6, saturation: 1), level: 1);
+    case KeyboardLightPattern.spiral:
+      final dx = (center.dx - _keyboardMiddle.dx) * _keyboardAspect;
+      final dy = center.dy - _keyboardMiddle.dy;
+      final turn = math.atan2(dy, dx) / (2 * math.pi);
+      final d = _keyboardDistance(center, _keyboardMiddle);
+      return (color: _rainbow(turn + d * 0.6 - t / 4, saturation: 1), level: 1);
+    case KeyboardLightPattern.radar:
+      final position = direction == KeyboardLightDirection.keyOrder
+          ? KeyboardLightDirection.leftToRight.position(center)
+          : direction.position(center);
+      final phase = (t / 3.2) % 1.0;
+      final sweep = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+      final beam = -0.1 + 1.2 * sweep;
+      final level = 1 - (position - beam).abs() / 0.14;
+      return level > 0 ? (color: one, level: level) : null;
+    case KeyboardLightPattern.starlight:
+      final seed = _hash(center.dx * 97.1 + center.dy * 13.7 + index * 0.31);
+      final period = 2.2 + 1.8 * seed;
+      final cycle = ((t + seed * period) / period).floorToDouble();
+      if (_hash(seed * 31 + cycle) > 0.3) return null;
+      final phase = ((t + seed * period) / period) % 1.0;
+      if (phase > 0.35) return null;
+      return (
+        color: Color.lerp(one, Colors.white, 0.3)!,
+        level: math.sin(math.pi * phase / 0.35),
+      );
+    case KeyboardLightPattern.marquee:
+      // Borders outside the keyboard sit just before its first key.
+      final at = path ?? -0.06;
+      final head = ((t / 5) % 1.0) * 1.25 - 0.12;
+      final behind = head - at;
+      if (behind < 0 || behind > 0.09) return null;
+      return (color: one, level: 1 - behind / 0.09);
+  }
+}
+
 class _KeyBorderPainter extends CustomPainter {
   _KeyBorderPainter({
     required this.clock,
@@ -1122,6 +1444,8 @@ class _KeyBorderPainter extends CustomPainter {
     required this.index,
     required this.center,
     required this.radius,
+    this.path,
+    this.span,
   }) : super(repaint: clock);
 
   final _DecorClock clock;
@@ -1132,13 +1456,29 @@ class _KeyBorderPainter extends CustomPainter {
   final int index;
   final Offset center;
   final double radius;
+  final double? path;
+  final Size? span;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final span = this.span;
+    if (span != null && decor.texture != KeyboardKeyTexture.none) {
+      _paintKeyTexture(
+        canvas,
+        size,
+        texture: decor.texture,
+        center: center,
+        span: span,
+        radius: radius,
+        brightness: decor.brightness,
+      );
+    }
     _paintDecorBorder(
       canvas: canvas,
       rect: Offset.zero & size,
       t: clock.seconds,
+      presses: clock.presses,
+      path: path,
       decor: decor,
       accent: accent,
       borderColor: borderColor,
@@ -1158,7 +1498,159 @@ class _KeyBorderPainter extends CustomPainter {
       old.index != index ||
       old.center != center ||
       old.radius != radius ||
+      old.path != path ||
+      old.span != span ||
       old.clock != clock;
+}
+
+/// Paints [texture] inside one key: the slice of a keyboard-wide web or crack pattern that
+/// falls on this key, so the lines continue from key to key.
+void _paintKeyTexture(
+  Canvas canvas,
+  Size size, {
+  required KeyboardKeyTexture texture,
+  required Offset center,
+  required Size span,
+  required double radius,
+  required double brightness,
+}) {
+  if (size.isEmpty || span.width <= 0 || span.height <= 0) return;
+  // The whole keyboard in this key's pixels, and where this key sits in it.
+  final board = Size(size.width / span.width, size.height / span.height);
+  final origin = Offset(
+    center.dx * board.width - size.width / 2,
+    center.dy * board.height - size.height / 2,
+  );
+  final lines = _textureLines(texture, board);
+  final paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..isAntiAlias = true
+    ..strokeWidth = texture == KeyboardKeyTexture.spiderWeb ? 0.9 : 0.8
+    ..color = Colors.white.withValues(
+      alpha: (0.22 + 0.3 * brightness).clamp(0.0, 1.0),
+    );
+  canvas.save();
+  canvas.clipRRect(
+    RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
+  );
+  canvas.translate(-origin.dx, -origin.dy);
+  canvas.drawPath(lines, paint);
+  canvas.restore();
+}
+
+/// The texture's lines over a whole keyboard of [board] pixels, built once per size.
+Path _textureLines(KeyboardKeyTexture texture, Size board) {
+  final key = '${texture.name}:${board.width.round()}x${board.height.round()}';
+  final cached = _textureCache[key];
+  if (cached != null) return cached;
+  final path = texture == KeyboardKeyTexture.spiderWeb
+      ? _spiderWeb(board)
+      : _brokenGlass(board);
+  if (_textureCache.length >= 8) _textureCache.remove(_textureCache.keys.first);
+  return _textureCache[key] = path;
+}
+
+final _textureCache = <String, Path>{};
+
+/// Spokes from a hub a little off the middle, and rings that sag between them.
+Path _spiderWeb(Size board) {
+  final rnd = math.Random(7);
+  final hub = Offset(board.width * 0.47, board.height * 0.52);
+  final reach = math.sqrt(
+    board.width * board.width + board.height * board.height,
+  );
+  const spokes = 16;
+  final angles = [
+    for (var i = 0; i < spokes; i++)
+      i * 2 * math.pi / spokes + (rnd.nextDouble() - 0.5) * 0.24,
+  ];
+  Offset at(double angle, double r) =>
+      hub + Offset(math.cos(angle), math.sin(angle)) * r;
+  final path = Path();
+  for (final a in angles) {
+    path
+      ..moveTo(hub.dx, hub.dy)
+      ..lineTo(at(a, reach).dx, at(a, reach).dy);
+  }
+  for (var r = 9.0; r < reach; r *= 1.42) {
+    final ring = [
+      for (final a in angles) at(a, r * (1 + (rnd.nextDouble() - 0.5) * 0.16)),
+    ];
+    path.moveTo(ring.first.dx, ring.first.dy);
+    for (var i = 0; i < spokes; i++) {
+      final from = ring[i], to = ring[(i + 1) % spokes];
+      // Silk sags toward the hub between two spokes.
+      final mid = Offset.lerp(from, to, 0.5)!;
+      final sag = Offset.lerp(mid, hub, 0.14)!;
+      path
+        ..moveTo(from.dx, from.dy)
+        ..quadraticBezierTo(sag.dx, sag.dy, to.dx, to.dy);
+    }
+  }
+  return path;
+}
+
+/// Jagged cracks running out from one impact, a few branching, with broken rings near it.
+Path _brokenGlass(Size board) {
+  final rnd = math.Random(11);
+  final impact = Offset(board.width * 0.42, board.height * 0.55);
+  final reach = math.sqrt(
+    board.width * board.width + board.height * board.height,
+  );
+  final path = Path();
+  const cracks = 22;
+  final points = <List<Offset>>[];
+  void crack(Offset from, double angle, double limit, List<Offset>? keep) {
+    var p = from;
+    var a = angle;
+    var gone = 0.0;
+    path.moveTo(p.dx, p.dy);
+    while (gone < limit) {
+      final step = 7 + rnd.nextDouble() * 14;
+      a += (rnd.nextDouble() - 0.5) * 0.5;
+      p += Offset(math.cos(a), math.sin(a)) * step;
+      gone += step;
+      path.lineTo(p.dx, p.dy);
+      keep?.add(p);
+      if (keep != null && rnd.nextDouble() < 0.12) {
+        final side = rnd.nextBool() ? 1 : -1;
+        final back = p;
+        crack(
+          p,
+          a + side * (0.4 + rnd.nextDouble() * 0.5),
+          20 + rnd.nextDouble() * 50,
+          null,
+        );
+        path.moveTo(back.dx, back.dy);
+      }
+    }
+  }
+
+  for (var i = 0; i < cracks; i++) {
+    final along = <Offset>[impact];
+    crack(
+      impact,
+      i * 2 * math.pi / cracks + (rnd.nextDouble() - 0.5) * 0.2,
+      reach,
+      along,
+    );
+    points.add(along);
+  }
+  // Rings of short cracks between neighbouring cracks, close to the impact; some are missing.
+  for (final step in const [1, 2, 4, 7]) {
+    for (var i = 0; i < cracks; i++) {
+      final a = points[i], b = points[(i + 1) % cracks];
+      if (step >= a.length || step >= b.length || rnd.nextDouble() < 0.35) {
+        continue;
+      }
+      path
+        ..moveTo(a[step].dx, a[step].dy)
+        ..lineTo(b[step].dx, b[step].dy);
+    }
+  }
+  return path;
 }
 
 /// Short summary for the Settings row.
@@ -1169,6 +1661,8 @@ String keyboardDecorSummary(KeyboardDecor d) {
     if (d.rgbBorders) 'RGB key borders',
     if (d.breathing) 'breathing',
     if (d.shine) 'shine',
+    if (d.pattern != KeyboardLightPattern.none) d.pattern.label.toLowerCase(),
+    if (d.texture != KeyboardKeyTexture.none) d.texture.label.toLowerCase(),
   ];
   if (parts.isEmpty) return 'On, no effect chosen';
   final s = parts.join(', ');
@@ -1429,14 +1923,8 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     );
     hexController.dispose();
     if (picked != null && mounted) {
-      _set(
-        d.copyWith(
-          staticBorder: true,
-          staticColor: picked,
-          rgbBorders: false,
-          breathing: false,
-        ),
-      );
+      // The light color is shared by static color and one-color patterns.
+      _set(d.copyWith(staticColor: picked));
     }
   }
 
@@ -1475,9 +1963,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
                         width: 28,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: swatch.argb == 0
-                              ? accent
-                              : Color(swatch.argb),
+                          color: swatch.argb == 0 ? accent : Color(swatch.argb),
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: d.staticColor == swatch.argb
@@ -1546,24 +2032,37 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
   Widget _slider({
     required String key,
     required String label,
-    required double value,
+    required String value,
+    required double current,
     required double min,
     required double max,
     required int divisions,
+    required bool enabled,
     required ValueChanged<double> onChanged,
   }) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text(value),
+          ],
+        ),
         Slider(
           key: ValueKey('decor-$key'),
-          value: value,
+          value: current,
           min: min,
           max: max,
           divisions: divisions,
-          onChanged: d.enabled ? onChanged : null,
+          label: value,
+          onChanged: enabled ? onChanged : null,
         ),
       ],
     ),
@@ -1592,7 +2091,14 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
       isExpanded: true,
       items: [
         for (final direction in KeyboardLightDirection.values)
-          DropdownMenuItem(value: direction, child: Text(direction.label)),
+          DropdownMenuItem(
+            value: direction,
+            child: Text(
+              direction.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
       ],
       onChanged: onChanged == null
           ? null
@@ -1602,57 +2108,146 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     ),
   );
 
+  /// A pattern that lights every border takes the place of static color, RGB and breathing,
+  /// which would only show through it.
+  void _setPattern(KeyboardLightPattern pattern) => _set(
+    pattern.fills
+        ? d.copyWith(
+            pattern: pattern,
+            staticBorder: false,
+            rgbBorders: false,
+            breathing: false,
+          )
+        : d.copyWith(pattern: pattern),
+  );
+
+  /// Turning on static color, RGB or breathing ends a pattern that lights every border.
+  KeyboardDecor _withoutFillingPattern(KeyboardDecor next) => next.pattern.fills
+      ? next.copyWith(pattern: KeyboardLightPattern.none)
+      : next;
+
+  Future<void> _pickPattern() async {
+    final picked = await showModalBottomSheet<KeyboardLightPattern>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
+          ),
+          child: RadioGroup<KeyboardLightPattern>(
+            groupValue: d.pattern,
+            onChanged: (value) => Navigator.pop(ctx, value),
+            child: ListView(
+              key: const ValueKey('decor-pattern-list'),
+              shrinkWrap: true,
+              children: [
+                for (final pattern in KeyboardLightPattern.values)
+                  RadioListTile<KeyboardLightPattern>(
+                    key: ValueKey('decor-pattern-${pattern.name}'),
+                    value: pattern,
+                    title: Text(pattern.label),
+                    subtitle: Text(pattern.description),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) _setPattern(picked);
+  }
+
+  Future<void> _pickTexture() async {
+    final picked = await showModalBottomSheet<KeyboardKeyTexture>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: RadioGroup<KeyboardKeyTexture>(
+          groupValue: d.texture,
+          onChanged: (value) => Navigator.pop(ctx, value),
+          child: ListView(
+            key: const ValueKey('decor-texture-list'),
+            shrinkWrap: true,
+            children: [
+              for (final texture in KeyboardKeyTexture.values)
+                RadioListTile<KeyboardKeyTexture>(
+                  key: ValueKey('decor-texture-${texture.name}'),
+                  value: texture,
+                  title: Text(texture.label),
+                  subtitle: Text(texture.description),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) _set(d.copyWith(texture: picked));
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = d.enabled;
     final previewDecor = d.copyWith(covey: true);
     final scheme = Theme.of(context).colorScheme;
+    final pattern = d.pattern;
+    final showColor = d.staticBorder || pattern.usesColor;
     return Scaffold(
       appBar: AppBar(title: const Text('Keyboard decoration')),
       body: ListView(
+        key: const ValueKey('decor-list'),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-            child: KeyboardLitBorder(
-              key: const ValueKey('decor-preview-box'),
-              radius: 14,
-              decor: previewDecor,
+            // Its own clock starts with the preview keys' clock, so both run in step while the
+            // app's text-box clock rests with no keyboard on screen.
+            child: KeyboardDecorFrame(
               appearance: widget.appearance,
-              borderColor: scheme.outline,
-              builder: (context, plain) => Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    width: 1.5,
-                    color: plain ? scheme.outline : Colors.transparent,
+              decor: previewDecor,
+              child: KeyboardLitBorder(
+                key: const ValueKey('decor-preview-box'),
+                radius: 14,
+                decor: previewDecor,
+                appearance: widget.appearance,
+                borderColor: scheme.outline,
+                builder: (context, plain) => Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline,
-                      size: 16,
-                      color: scheme.onSurfaceVariant,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Text box & composer border preview',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: scheme.onSurfaceVariant,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      width: 1.5,
+                      color: plain ? scheme.outline : Colors.transparent,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.chat_bubble_outline,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Text box & composer border preview',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1661,12 +2256,16 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
+              // Keys that react to presses can be tried here; they type nothing.
               child: IgnorePointer(
+                ignoring: !(on && pattern.reactsToKeys),
                 child: UnexpectedTextKeyboard(
                   key: const ValueKey('decor-preview'),
                   config: const TerminalKeyboardConfig(
                     rowHeight: 40,
                     showKeyPopup: false,
+                    hapticFeedback: false,
+                    soundFeedback: false,
                   ),
                   appearance: widget.appearance,
                   amoled:
@@ -1692,114 +2291,173 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'Decorations',
             on
                 ? 'Light effects on keyboards, terminal and text boxes'
-                : 'Off (turn on for static color, RGB, breathing or shine)',
+                : 'Off. Turn on for light effects and patterns',
             on,
             (v) => _set(d.copyWith(enabled: v)),
           ),
-          _header('Effects'),
+          _header('Light'),
           _switch(
             'static-border',
             Icons.color_lens_outlined,
             'Static color',
-            'Light key and text-box borders steadily with one chosen color',
+            'Borders glow steadily in the light color',
             d.staticBorder,
             (v) => _set(
               v
-                  ? d.copyWith(
-                      staticBorder: true,
-                      rgbBorders: false,
-                      breathing: false,
+                  ? _withoutFillingPattern(
+                      d.copyWith(
+                        staticBorder: true,
+                        rgbBorders: false,
+                        breathing: false,
+                      ),
                     )
                   : d.copyWith(staticBorder: false),
             ),
             enabled: on,
           ),
-          _staticColorPicker(context, on && d.staticBorder),
           _switch(
             'rgb-borders',
             Icons.keyboard_outlined,
             'RGB key borders',
-            'A rainbow wave across the key borders',
+            'A slow rainbow across the key borders',
             d.rgbBorders,
             (v) => _set(
               v
-                  ? d.copyWith(rgbBorders: true, staticBorder: false)
+                  ? _withoutFillingPattern(
+                      d.copyWith(rgbBorders: true, staticBorder: false),
+                    )
                   : d.copyWith(rgbBorders: false),
             ),
             enabled: on,
           ),
-          _direction(
-            'rgb-direction',
-            'RGB direction',
-            d.rgbDirection,
-            on && d.rgbBorders
-                ? (v) => _set(d.copyWith(rgbDirection: v))
-                : null,
-          ),
+          if (d.rgbBorders)
+            _direction(
+              'rgb-direction',
+              'RGB direction',
+              d.rgbDirection,
+              on ? (v) => _set(d.copyWith(rgbDirection: v)) : null,
+            ),
           _switch(
             'breathing',
             Icons.air,
             'Breathing',
-            'Key borders pulse while keeping a visible outline',
+            'Borders pulse while keeping a visible outline',
             d.breathing,
             (v) => _set(
               v
-                  ? d.copyWith(breathing: true, staticBorder: false)
+                  ? _withoutFillingPattern(
+                      d.copyWith(breathing: true, staticBorder: false),
+                    )
                   : d.copyWith(breathing: false),
             ),
             enabled: on,
           ),
-          ListTile(
-            leading: const Icon(Icons.palette_outlined),
-            title: const Text('Breathing color'),
-            trailing: DropdownButton<int>(
-              key: const ValueKey('decor-breathing-color'),
-              value: _breathingColors.containsKey(d.breathingColor)
-                  ? d.breathingColor
-                  : null,
-              hint: const Text('Custom'),
-              items: [
-                for (final preset in _breathingColors.entries)
-                  DropdownMenuItem(
-                    value: preset.key,
-                    child: Text(preset.value),
-                  ),
-              ],
-              onChanged: (value) => _set(d.copyWith(breathingColor: value)),
+          if (d.breathing)
+            ListTile(
+              leading: const Icon(Icons.palette_outlined),
+              title: const Text('Breathing color'),
+              enabled: on,
+              trailing: DropdownButton<int>(
+                key: const ValueKey('decor-breathing-color'),
+                value: _breathingColors.containsKey(d.breathingColor)
+                    ? d.breathingColor
+                    : null,
+                hint: const Text('Custom'),
+                items: [
+                  for (final preset in _breathingColors.entries)
+                    DropdownMenuItem(
+                      value: preset.key,
+                      child: Text(preset.value),
+                    ),
+                ],
+                onChanged: on
+                    ? (value) => _set(d.copyWith(breathingColor: value))
+                    : null,
+              ),
             ),
-          ),
           _switch(
             'shine',
             Icons.flare,
             'Shine',
-            'A theme-tinted highlight sweeps across key borders',
+            'A highlight sweeps across the borders',
             d.shine,
             (v) => _set(d.copyWith(shine: v)),
             enabled: on,
           ),
-          _direction(
-            'shine-direction',
-            'Shine direction',
-            d.shineDirection,
-            on && d.shine ? (v) => _set(d.copyWith(shineDirection: v)) : null,
+          if (d.shine)
+            _direction(
+              'shine-direction',
+              'Shine direction',
+              d.shineDirection,
+              on ? (v) => _set(d.copyWith(shineDirection: v)) : null,
+            ),
+          _header('Pattern'),
+          ListTile(
+            key: const ValueKey('decor-pattern'),
+            leading: const Icon(Icons.blur_on),
+            title: Text(
+              pattern == KeyboardLightPattern.none ? 'None' : pattern.label,
+            ),
+            subtitle: Text(
+              pattern == KeyboardLightPattern.none
+                  ? 'Waves, ripples, rain, radar and more'
+                  : pattern.reactsToKeys && on
+                  ? '${pattern.description}. Tap the preview to try it'
+                  : pattern.description,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            enabled: on,
+            onTap: _pickPattern,
           ),
-          _header('Tuning'),
+          if (pattern.usesDirection)
+            _direction(
+              'pattern-direction',
+              'Pattern direction',
+              d.patternDirection,
+              on ? (v) => _set(d.copyWith(patternDirection: v)) : null,
+            ),
+          ListTile(
+            key: const ValueKey('decor-texture'),
+            leading: const Icon(Icons.grid_goldenratio),
+            title: Text(
+              d.texture == KeyboardKeyTexture.none
+                  ? 'Key texture: none'
+                  : 'Key texture: ${d.texture.label}',
+            ),
+            subtitle: Text(
+              d.texture == KeyboardKeyTexture.none
+                  ? 'Spider web or broken glass across the keycaps'
+                  : d.texture.description,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            enabled: on,
+            onTap: _pickTexture,
+          ),
+          if (showColor) ...[
+            _header('Light color'),
+            _staticColorPicker(context, on),
+          ],
+          _header('Motion'),
           _slider(
             key: 'speed',
-            label: 'Speed: ${d.speed.toStringAsFixed(2)}×',
-            value: d.speed,
+            label: 'Animation speed',
+            value: '${d.speed.toStringAsFixed(2)}×',
+            current: d.speed,
             min: KeyboardDecor.minSpeed,
             max: KeyboardDecor.maxSpeed,
             divisions: 11,
+            enabled: on && d.needsAnimation,
             onChanged: (v) => _set(d.copyWith(speed: v)),
           ),
           _slider(
             key: 'brightness',
-            label: 'Brightness: ${(d.brightness * 100).round()}%',
-            value: d.brightness,
+            label: 'Brightness',
+            value: '${(d.brightness * 100).round()}%',
+            current: d.brightness,
             min: KeyboardDecor.minBrightness,
             max: KeyboardDecor.maxBrightness,
             divisions: 18,
+            enabled: on,
             onChanged: (v) => _set(d.copyWith(brightness: v)),
           ),
           _header('Where'),
@@ -1816,7 +2474,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'terminal',
             Icons.terminal,
             'Terminal keyboard',
-            'Static color, RGB wave, breathing and shine on the terminal\'s keyboard',
+            'The terminal\'s own keyboard',
             d.terminal,
             (v) => _set(d.copyWith(terminal: v)),
             enabled: on,
@@ -1825,7 +2483,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'window',
             Icons.crop_square,
             'Terminal window',
-            'The same light around the terminal window, in step with the keys',
+            'The terminal window\'s border, in step with the keys',
             d.window,
             (v) => _set(d.copyWith(window: v)),
             enabled: on,
@@ -1834,7 +2492,8 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'chat',
             Icons.chat_bubble_outline,
             'Text boxes & composer',
-            'The same light around the agent composer and text boxes on every screen',
+            'Follow the keyboard while it is on screen; otherwise keep '
+                'the static color or their own border',
             d.chat,
             (v) => _set(d.copyWith(chat: v)),
             enabled: on,
@@ -1843,7 +2502,8 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Text(
               'The effects only paint light over the keyboard, the terminal window\'s border, '
-              'the agent chat composer and text boxes across the app: '
+              'the agent chat composer and text boxes across the app, plus a faint '
+              'texture on the keycaps when one is picked: '
               'keys, typing, terminal text and haptics are '
               'unchanged. Animated effects pause when Covey is in the background '
               'or when Android\'s Remove animations is on; static color uses zero animation. '
