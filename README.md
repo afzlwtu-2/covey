@@ -88,6 +88,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.72
+
+- **Agents profile groups & responsive laptop layout**: Agents now supports Profile Groups (`Paid Profiles`, `Free Profiles`, custom groups, filtering, and moving accounts) and lays out cards in a 2–3 column desktop grid with Agent Hub and Seat Hub side-by-side instead of full-width stretched rows.
+- **Unified Network Gateway wakeups & extended activity wake holds**: browsing files or playing buffered videos from a dozing phone wakes it automatically in the background and upgrades back to direct LAN; active File Manager (10 min), video streaming (15 min), Terminal (15 min), and Agent chats (15 min) extend wake holds automatically.
+- **No "Default" labels & last-used auto-selection + `+ Seat` for Claude**: New Chat, New Project, and Switch/manage sign-ins always show explicit profile, model, effort, and permission names, auto-select your last used choices, and enable `+ Seat` across Claude and other profiles.
+
 ## What's new in 0.2.71
 
 - **Direct seat ownership for all four providers** (Claude Code, Codex, Qwen, Antigravity): devices own seats locally, claim idle or offline devices' seats from the Hub's synced recovery backup, and sync updated tokens only when a token file changes (event-driven, no 5 s polling).

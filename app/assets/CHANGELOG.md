@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.72
+
+- **Agents tab profile groups & desktop grid**: Agents now shows Profile Groups (`Paid Profiles`, `Free Profiles`, and custom groups) with filtering, section headers, `+ Add`, and Move to group; on laptops/wide screens, Agent Hub and Seat Hub sit side-by-side and account cards flow in a responsive 2–3 column grid instead of full-width stretched rows.
+- **Unified Network Gateway background wakeups & longer activity wake holds**: if a sleeping phone (such as POCO) dozes while you browse its files or play a buffered video, the gateway wakes it in the background via relay push, retries transparently, and upgrades back to direct LAN; active File Manager (10 min), media streaming (15 min), Terminal/SSH (15 min), and Agent chats (15 min) keep the peer awake longer while passive checks still yield promptly.
+- **Explicit profile, model, effort, and permission names everywhere**: removed the word `"Default"` from New Chat, New Project, and Switch/manage sign-ins, and automatically pre-select your last used profile, model, effort, and permission level.
+- **`+ Seat` available for Claude and all sign-in profiles**: unlocked `+ Seat` on Claude (including external `ch` sign-ins) and other profiles, sanitizing seat names cleanly.
+
 ## 0.2.71
 
 - **Direct seat ownership across all four providers** (Claude Code, Codex, Qwen, Antigravity): devices own seats locally without borrowing/lending; any idle or offline device's seat can be claimed from the Hub's encrypted recovery backup, and returning devices automatically retire stale copies.
