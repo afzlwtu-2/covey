@@ -88,6 +88,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.
 
+## What's new in 0.2.75
+
+- **One list of keyboard effects** with one direction and one light color, Rainbow wave and RGB merged into one, and a new **Wing flap** effect. Effects use the theme's color unless you pick another.
+
 ## What's new in 0.2.74
 
 - **Seats have owners, not loans**: any device can take ownership of a seat its owner is not using (Own here), and the old borrow and return actions are gone.
