@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.76
+
+- **Wing flap like a real backlit keyboard**: the light now leaves Space and sweeps up and out to both sides about once a second, as on the owner's reference keyboard. The far corners light last, and keys stay softly lit between beats. Each key glows from its front edge, with a beam of light rising into the clear cap.
+- **Spill key texture**: clear keycaps with liquid waving across their tops and drips running down their fronts. The drips carry the key's light.
+
 ## 0.2.75
 
 - **One list of keyboard effects**: Keyboard decoration now has a single Effect list (Steady glow, Rainbow wave, Breathing, Shine and every pattern) with one direction and one light color, instead of switches plus a separate pattern list. RGB key borders and Rainbow wave were the same effect and are now one. Settings that combined several effects keep the main one.
