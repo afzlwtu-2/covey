@@ -913,6 +913,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
               assign: true,
             );
             await _load(quiet: true);
+          } catch (e) {
+            if (mounted) {
+              showCoveyNotice(
+                context,
+                'Could not move the seat. ${agentsErrorText(e)}',
+              );
+            }
           } finally {
             if (mounted) setState(() => _borrowing.remove(key));
           }
