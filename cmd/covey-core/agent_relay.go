@@ -114,8 +114,10 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 			return
 		}
 		pushErr = ""
+		// Only acknowledge the snapshot which triggered this push. Pairing
+		// approval can change while the relay request is in flight.
+		pushed = digest
 		if latest, err := s.RelaySettings(ctx); err == nil {
-			pushed = relayPeerDigest(latest, s)
 			ln.MarkPolicy(latest.Epoch)
 		}
 	}

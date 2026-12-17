@@ -194,6 +194,7 @@ func pushRelayPolicyWith(ctx context.Context, s *storage.Store, id *auth.Identit
 	if err != nil {
 		return nil, err
 	}
+	sentDirty := cfg.Dirty
 	doc, err := relay.BuildPolicyFor(cfg.Fleet, plan.owners, plan.peers, plan.epoch)
 	if err != nil {
 		return nil, err
@@ -218,17 +219,35 @@ func pushRelayPolicyWith(ctx context.Context, s *storage.Store, id *auth.Identit
 	cfg.Epoch = max(cfg.Epoch, plan.epoch)
 	cfg.Owners = plan.owners
 	cfg.Peers = plan.peers
-	// Approvals for devices that have not finished pairing wait for them.
+	retainUnsentRelayPeers(s, &cfg, sentDirty, edit == nil)
+	_, err = s.SaveRelaySettings(ctx, cfg)
+	return results, err
+}
+
+// retainUnsentRelayPeers keeps local changes which were not in the signed
+// policy. In particular, pairing may finish after the snapshot omitted a
+// pending peer but before the acknowledgement arrives.
+func retainUnsentRelayPeers(s *storage.Store, cfg *storage.RelaySettings, sentDirty map[string]string, automatic bool) {
 	waiting := map[string]string{}
 	for pid, class := range cfg.Dirty {
-		if p, e := s.Peer(pid); e == nil && p.Status == "pending" && class != "off" {
-			waiting[pid] = class
+		sent := cfg.Peers[pid]
+		if sent == class || (class == "off" && sent == "") {
+			continue
+		}
+		peer, err := s.Peer(pid)
+		awaitingPair := class != "off" && err == nil &&
+			(peer.Status == "pending" || automatic && peer.Status == "paired" && sent == "")
+		if !awaitingPair && sentDirty[pid] == class {
+			continue
+		}
+		waiting[pid] = class
+		if class == "off" {
+			delete(cfg.Peers, pid)
+		} else {
 			cfg.Peers[pid] = class
 		}
 	}
 	cfg.Dirty = waiting
-	_, err = s.SaveRelaySettings(ctx, cfg)
-	return results, err
 }
 
 // refreshRelayCache copies the owners and approvals the relays hold into the saved

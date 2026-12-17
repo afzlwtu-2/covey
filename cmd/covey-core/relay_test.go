@@ -287,6 +287,25 @@ func waitFor(t *testing.T, what string, timeout time.Duration, ok func() bool) {
 
 // A brand-new device pairs through the owner's relay with an invitation, waits for the
 // owner's approval, and becomes reachable through the relay without any manual relay step.
+func TestRelayKeepsApprovalThatArrivedDuringPolicyPush(t *testing.T) {
+	store, _, _ := openTestDevice(t, "owner")
+	_, fresh, _ := openTestDevice(t, "fresh")
+	if err := store.TrustOutbound(fresh.ID, "fresh", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	// The policy snapshot omitted fresh while pairing was still pending.
+	// The local paired state now has to survive acknowledging that snapshot.
+	cfg := storage.RelaySettings{Peers: map[string]string{}, Dirty: map[string]string{fresh.ID: "limited"}}
+	retainUnsentRelayPeers(store, &cfg, map[string]string{fresh.ID: "limited"}, true)
+	if cfg.Peers[fresh.ID] != "limited" || cfg.Dirty[fresh.ID] != "limited" {
+		t.Fatal("the older policy acknowledgement dropped a new pairing approval")
+	}
+	retainUnsentRelayPeers(store, &cfg, map[string]string{fresh.ID: "limited"}, true)
+	if len(cfg.Dirty) != 0 {
+		t.Fatal("the acknowledgement of the policy containing the peer did not clear the pending change")
+	}
+}
+
 func TestPairAndEnrollThroughRelay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

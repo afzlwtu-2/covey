@@ -6,6 +6,7 @@
 - All 57 tests in `app/test/agent_chats_test.dart` passed. The regressions cover Quick chats opening under Agents and returning there, the All picker reusing its local seat, and refreshing a remote holder's limits without transferring its seat.
 - Portrait Waydroid at 360 dp showed one profile with two seat controls, one limits reading and the warm-up action. The debug fixture opened New chat from Agents, selected the local seat from All, opened the Quick chat, returned to Agents with system Back, and refreshed the profile. The final Flutter runtime check reported no errors. The fixture used deterministic account replies and performed no OAuth sign-ins or provider warm-up calls.
 - Remote chat history on mobile keeps a small initial view. When scrolling reaches older history, it requests up to 16 conversational messages with nearby activity under item and byte caps. Go tests covered tool-heavy pages and the byte cap. A Flutter widget test verified one request in flight and an unchanged reading offset when a page arrives. Portrait Waydroid showed older messages arriving from a fixture after scrolling, without tapping the fallback button. The final runtime check reported no errors.
+- The relay enrollment release gate exposed an acknowledgement race. Go tests verified that an approval made during a policy push stays pending until a policy containing it is sent, and relay enrollment passed twice with the race detector after the fix.
 
 **2026-12-17 · 0.2.69 · Preserve the first chat message when startup fails.**
 
