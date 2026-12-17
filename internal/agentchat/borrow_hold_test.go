@@ -344,7 +344,7 @@ func TestNewChatKeepsOpeningMessageWhenBorrowedSigninCannotStart(t *testing.T) {
 	}
 }
 
-func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
+func TestSeatAWorkingChatUsesStaysEvenForcedAndRefusesLentCreate(t *testing.T) {
 	ctx := context.Background()
 	owner, _ := newTestManager(t)
 	borrower, _ := newTestManager(t)
@@ -371,21 +371,32 @@ func TestForceBorrowStopsActiveChatAndRefusesLentCreate(t *testing.T) {
 
 	borrower.PeerJSON = peerJSONTo(owner, "poco")
 
-	// Without Force, borrowing a sign-in with an active chat must fail with the busy error.
-	if _, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner"}); err == nil || !strings.Contains(err.Error(), "close chats and terminal agents") {
-		t.Fatalf("expected busy error when borrowing active sign-in without force, got: %v", err)
+	// A seat in an open chat's sign-ins stays with its owner, with or without Force
+	// (owner rule 2026-12-17): the chat keeps working.
+	for _, force := range []bool{false, true} {
+		_, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner", Force: force})
+		if err == nil || !strings.Contains(err.Error(), "a chat on") {
+			t.Fatalf("force=%v: a seat a working chat uses moved: %v", force, err)
+		}
+	}
+	if !chatHoldsSignins(sess.Info()) || owner.lentTo("codex", "hrm") != "" {
+		t.Fatalf("a refused move stopped the chat or changed the owner: %s, lent to %q",
+			sess.Info().Status, owner.lentTo("codex", "hrm"))
 	}
 
-	// With Force, the lender stops the active chat and completes the borrow.
-	loan, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner", Force: true})
+	// Once the chat is done (no agent, nothing scheduled) the seat moves.
+	dir := owner.signinDir("codex", "hrm")
+	owner.forceStopSignin("codex", "hrm", dir) // the owner stops the chat
+	sess.update(func(i *Info) { i.Live, i.Status = false, StatusSleeping })
+	if owner.signinBusy("codex", "hrm", dir) {
+		t.Fatal("the chat did not stop")
+	}
+	loan, err := borrower.acquireSignin(ctx, Borrow{Provider: "codex", Name: "hrm", Peer: "owner"})
 	if err != nil {
-		t.Fatalf("force borrow failed: %v", err)
+		t.Fatalf("an unused seat did not move: %v", err)
 	}
 	if borrower.heldBorrow("codex", loan.Local) == nil || owner.lentTo("codex", "hrm") != "poco" {
-		t.Fatal("force borrow did not complete cleanly on both sides")
-	}
-	if owner.HasWorking() {
-		t.Fatal("force borrow did not stop the working chat on lender")
+		t.Fatal("the move did not complete cleanly on both sides")
 	}
 
 	// Lender must refuse starting a new chat with the lent-out sign-in.

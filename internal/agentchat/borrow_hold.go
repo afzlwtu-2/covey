@@ -373,6 +373,10 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			}
 			// This check runs inside lendMu, including starting (not yet live) Covey agents.
 			if m.signinBusyLocked(provider, name, dir) {
+				// A seat in an open chat's sign-ins stays here, even when forced.
+				if title := m.chatUsingSignin(provider, name); title != "" {
+					return LendReply{}, fmt.Errorf("%w: a chat on %s uses this seat (%s)", ErrBusy, m.deviceNameSelf(), title)
+				}
 				if !req.Force {
 					return LendReply{}, fmt.Errorf("%w: close chats and terminal agents using this sign-in on the lending device", ErrBusy)
 				}

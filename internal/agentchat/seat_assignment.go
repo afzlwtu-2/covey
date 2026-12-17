@@ -128,13 +128,21 @@ func (m *Manager) releaseForAssignment(ctx context.Context, provider, name, requ
 		return nil
 	}
 	if isPeerBusy(err) {
+		if msg := strings.TrimPrefix(err.Error(), ErrBusy.Error()+": "); strings.HasPrefix(msg, "a chat on ") {
+			return fmt.Errorf("%w: %s", ErrBusy, msg)
+		}
 		return fmt.Errorf("%w: this seat is currently in use on %s", ErrBusy, firstNonEmpty(cur.HolderName, "another device"))
 	}
 	if refused(err) && !isPeerLeaseEnded(err) {
 		return fmt.Errorf("%w: %s could not release this seat: %v", ErrBusy, firstNonEmpty(cur.HolderName, "another device"), err)
 	}
 	// Holder is offline/unreachable or returned lease_ended (no longer holds that lease):
-	// Option 3 allows another device to take ownership from the Hub's latest synced copy.
+	// Option 3 allows another device to take ownership from the Hub's latest synced copy,
+	// unless that device last said an open chat there uses the seat.
+	if !isPeerLeaseEnded(err) && m.seatInChat(provider, name) {
+		return fmt.Errorf("%w: a chat on %s uses this seat; it stays there while that device is offline",
+			ErrBusy, firstNonEmpty(cur.HolderName, "another device"))
+	}
 	return m.revokeForTakeover(provider, name, cur)
 }
 
@@ -280,6 +288,7 @@ func (m *Manager) heldByHub(peer string, req hubSeatRequest) (heldBorrow, error)
 
 func (m *Manager) assignmentRoutes(mux *http.ServeMux) {
 	m.profileRoutes(mux)
+	m.seatChatsRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/seat-hub/ownership", func(w http.ResponseWriter, r *http.Request) {
 		if !m.assignmentHub() {
 			fail(w, ErrBadRequest)
@@ -308,6 +317,9 @@ func (m *Manager) assignmentRoutes(mux *http.ServeMux) {
 			return
 		}
 		b, err := m.heldByHub(r.Header.Get(PeerHeader), req)
+		if err == nil {
+			err = m.heldSeatInChat(b)
+		}
 		if err == nil {
 			err = m.releaseSignin(r.Context(), b.Provider, b.Local, b.ID)
 		}

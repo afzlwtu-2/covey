@@ -1,4 +1,4 @@
-/// The seats a device can borrow from the seat Hub: the Hub's accounts this device does not hold yet (tagged so the Agents tab and New chat list them next to its own), how old a Hub reading is, and the plain-words reason the Hub did not answer.
+/// The seats a device can own from the seat Hub: the Hub's accounts this device does not hold yet (tagged so the Agents tab and New chat list them next to its own; one an open chat on its owner uses stays there), how old a Hub reading is, and the plain-words reason the Hub did not answer.
 library;
 
 import 'agent_tiles.dart' show AgentTarget;
@@ -6,7 +6,7 @@ import 'chat_client.dart';
 import 'folder_chat_tile.dart' show formatLastWorkedAgo;
 import 'hub_card.dart' show SeatHub;
 
-/// The device that owns the seats now, seen from a borrower: its ID and name.
+/// The seat Hub as a device sees it: its ID and name.
 typedef HubRef = ({String id, String name});
 
 /// The Hub this device borrows from, or null when this device owns the seats or there is none.
@@ -99,15 +99,17 @@ bool isEmptySignin(Map a) {
   return q is Map && '${q['error'] ?? ''}'.startsWith('not signed in to ');
 }
 
-/// Whether another device holds this Hub seat now (it cannot be borrowed until it returns).
+/// Whether another device owns this Hub seat now.
 bool hubSeatTaken(Map seat) =>
     '${seat['lent_to'] ?? ''}'.isNotEmpty || '${seat['hold_state']}' == 'lent';
 
-/// Whether a Hub seat can be borrowed.
-bool hubSeatBorrowable(Map seat) =>
+/// Whether this device can take ownership of a Hub seat: the Hub moves seats between owners,
+/// and a seat an open chat on its owner uses stays there (`in_chat`).
+bool hubSeatOwnable(Map seat) =>
     seat['hub_seat'] == true &&
     seat['lendable'] == true &&
-    (!hubSeatTaken(seat) || seat['assignable'] == true) &&
+    seat['assignable'] == true &&
+    seat['in_chat'] != true &&
     (seat['quota'] is! Map || (seat['quota'] as Map)['signin'] != true);
 
 /// "Read 12m ago by probook" for a limits reading the Hub serves (a borrower read it and

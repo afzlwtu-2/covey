@@ -2419,7 +2419,7 @@ void main() {
       expect(client.bodies['POST /accounts/agy-login/L2'], {'code': ''});
       expect(find.text('Codex · w2 signed in'), findsOneWidget);
 
-      // Every signed-in seat is lendable to the owner's devices: no lend switch to turn on.
+      // Seats move by ownership: no lend switch and no borrow action.
       final menu = find.byKey(const ValueKey('seat-codex-gem'));
       await tester.ensureVisible(menu);
       await tester.pumpAndSettle();
@@ -2439,19 +2439,12 @@ void main() {
       await tester.tapAt(const Offset(10, 10)); // close the sheet
       await tester.pumpAndSettle();
 
-      // Borrow the POCO's Claude sign-in.
+      // Every device owns seats: there is no borrowing a sign-in from another device.
       await tester.tap(find.byKey(const ValueKey('agents-overflow')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('borrow-signin')));
+      expect(find.byKey(const ValueKey('borrow-signin')), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(client.calls, contains('GET phone/signins/lendable'));
-      await tester.tap(find.byKey(const ValueKey('borrow-phone-claude-max')));
-      await tester.pumpAndSettle();
-      expect(client.bodies['POST /borrow/signin'], {
-        'provider': 'claude',
-        'name': 'max',
-        'peer': 'phone',
-      });
 
       // The command and folder logins sit under Advanced, in Agent settings.
       await tester.tap(find.byKey(const ValueKey('agents-overflow')));
@@ -3648,6 +3641,7 @@ class _DevicesClient extends _FakeClient {
             'name': 'Claude Code · max',
             'covey': true,
             'lendable': true,
+            'assignable': true,
             'seat_account': 'max',
             'seat': 1,
             'seats': 1,
@@ -3670,7 +3664,9 @@ class _DevicesClient extends _FakeClient {
             'name': 'Codex · work',
             'covey': true,
             'lendable': true,
+            'assignable': true,
             'lent_to': 'Tab',
+            'in_chat': true,
             'hold_state': 'lent',
             'seat_account': 'work',
             'seat': 1,
@@ -3682,6 +3678,7 @@ class _DevicesClient extends _FakeClient {
             'name': 'Codex · spare',
             'covey': true,
             'lendable': true,
+            'assignable': true,
             'seat_account': 'spare',
             'seat': 1,
             'seats': 1,
@@ -3738,7 +3735,7 @@ void _agentsDevicesMain() {
   }
 
   testWidgets(
-    'agents tab: the Hub\'s seats with their limits, one tap to use one here',
+    'agents tab: the Hub\'s seats with their limits, one tap to own one here',
     (tester) async {
       final client = _DevicesClient();
       await open(tester, client);
@@ -3760,12 +3757,12 @@ void _agentsDevicesMain() {
       expect(read.data, 'Read 10m ago by probook');
       expect(tester.takeException(), isNull);
 
-      // A free seat is "Use here": one tap borrows it for this device.
+      // A free seat is "Own here": one tap makes this device its owner.
       final seat = find.byKey(const ValueKey('seat-claude-max'));
       await tester.ensureVisible(seat);
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: seat, matching: find.text('Use here')),
+        find.descendant(of: seat, matching: find.text('Own here')),
         findsOneWidget,
       );
       await tester.tap(seat);
@@ -3774,9 +3771,10 @@ void _agentsDevicesMain() {
         'provider': 'claude',
         'name': 'max',
         'peer': 'dubai',
+        'assign': true,
       });
 
-      // Every agent the Hub holds can be borrowed: Codex too.
+      // Every agent the Hub keeps can be owned here: Codex too.
       final spare = await reveal(
         tester,
         find.byKey(const ValueKey('seat-codex-spare')),
@@ -3789,27 +3787,33 @@ void _agentsDevicesMain() {
         'provider': 'codex',
         'name': 'spare',
         'peer': 'dubai',
+        'assign': true,
       });
 
-      // A seat another device holds says so and cannot be borrowed or taken back from here.
-      final lent = await reveal(
+      // A seat an open chat on its owner uses stays there: it says so and offers nothing.
+      final kept = await reveal(
         tester,
         find.byKey(const ValueKey('seat-codex-work')),
       );
-      await tester.ensureVisible(lent);
+      await tester.ensureVisible(kept);
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: lent, matching: find.text('with Tab')),
+        find.descendant(of: kept, matching: find.text('in a chat on Tab')),
         findsOneWidget,
       );
-      await tester.tap(lent);
+      client.bodies.remove('POST /borrow/signin');
+      await tester.tap(kept);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('seat-action-borrow-here')),
+        find.textContaining('A chat on Tab uses it, so it stays there'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('seat-action-assign-here')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('seat-action-takeback')), findsNothing);
       expect(find.byKey(const ValueKey('seat-action-move')), findsNothing);
+      expect(client.bodies['POST /borrow/signin'], isNull);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
@@ -3817,7 +3821,7 @@ void _agentsDevicesMain() {
   );
 
   testWidgets(
-    'agents tab: a seat borrowed from the Hub is returned from the list',
+    'agents tab: a seat an older device holds is released from the list',
     (tester) async {
       final client = _DevicesClient()
         ..localExtra = [
@@ -3847,7 +3851,7 @@ void _agentsDevicesMain() {
       await tester.pumpAndSettle();
       await tester.tap(seat);
       await tester.pumpAndSettle();
-      expect(find.text('Return to dubai'), findsOneWidget);
+      expect(find.text('Release to dubai'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('seat-action-return')));
       await tester.pumpAndSettle();
       expect(client.calls, contains('DELETE /borrow/signin/claude/borrower-1'));
@@ -3915,7 +3919,7 @@ void _agentsDevicesMain() {
   );
 
   testWidgets(
-    'new chat: no device strip; a Hub seat is listed and borrowed when the chat starts',
+    'new chat: no device strip; a Hub seat is listed and owned here when the chat starts',
     (tester) async {
       tester.view.physicalSize = const Size(420, 1800);
       tester.view.devicePixelRatio = 1;
@@ -3934,11 +3938,15 @@ void _agentsDevicesMain() {
       await tester.pumpAndSettle();
       // The chat runs on this device: nothing to choose.
       expect(find.text('Device'), findsNothing);
-      // This device's own sign-in and the Hub's free Codex seat sit in one picker; a seat
-      // another device holds is shown but cannot be picked.
+      // This device's own sign-in and the Hub's free Codex seat sit in one picker; a seat an
+      // open chat on its owner uses is not offered.
       expect(
         find.byKey(const ValueKey('new-chat-agent-codex-gem')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-hub:work')),
+        findsNothing,
       );
       final hubSeat = find.byKey(
         const ValueKey('new-chat-agent-codex-hub:spare'),
@@ -3961,11 +3969,12 @@ void _agentsDevicesMain() {
       await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
       await tester.tap(find.byKey(const ValueKey('new-chat-start')));
       await tester.pumpAndSettle();
-      // The seat is borrowed from the Hub first; the chat then runs on the borrowed copy.
+      // This device takes ownership of the seat first; the chat then runs on it.
       expect(client.bodies['POST /borrow/signin'], {
         'provider': 'codex',
         'name': 'spare',
         'peer': 'dubai',
+        'assign': true,
       });
       expect(client.creates, hasLength(1));
       final first = client.creates.first as Map;

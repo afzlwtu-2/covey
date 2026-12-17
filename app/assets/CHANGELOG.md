@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Seats have owners, not loans**: the Agents tab offers Own here on a seat whose owner is not using it, and the old borrow, return, take back and force-stop actions are gone.
+- **A seat a chat uses stays put**: a seat in an open chat's sign-ins (the one it runs on and its Sign-ins rotation) never moves to another device, even while that device is offline. It shows as "in a chat on <device>", and New chat does not offer it.
+
 ## 0.2.73
 
 - **Antigravity seats lent from the Hub can be borrowed everywhere again**: a Server Agent Hub stopped listing an Antigravity seat while another device held it (its keyring is kept as an encrypted copy then), so the phone saw none of the laptop's Antigravity profiles. The Hub now lists and lends them like Claude Code and Codex seats.

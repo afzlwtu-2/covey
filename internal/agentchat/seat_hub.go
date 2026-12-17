@@ -95,6 +95,11 @@ type seatHubRuntime struct {
 	pmu            sync.Mutex
 	profiles       HubProfilesStore
 	profilesSynced time.Time
+	// chatsSent and chatsSentAt are the seats this device last told the Hub its open chats
+	// use (seat_chats.go); cmu guards the Hub's file of those reports.
+	chatsSent   string
+	chatsSentAt time.Time
+	cmu         sync.Mutex
 }
 
 func (m *Manager) selfID() string {
@@ -332,6 +337,7 @@ func (m *Manager) watchHub(ctx context.Context) {
 	// flush any dirty tokens whose earlier sync failed while offline.
 	m.flushProfileDeletes(ctx)
 	m.reconcileOwnedSeats(ctx)
+	m.reportSeatChats(ctx)
 	m.syncDirtySeats(ctx)
 	m.syncHubProfileGroups(ctx)
 }

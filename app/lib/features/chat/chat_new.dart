@@ -511,7 +511,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
         ],
         hub: hub,
       ))
-        if (installed.contains('${s['provider']}'))
+        // A seat an open chat on its owner uses stays there: it is no New chat target.
+        if (installed.contains('${s['provider']}') && s['in_chat'] != true)
           (
             seat: s,
             target: hubSeatTarget(s, name: '${s['name'] ?? s['provider']}'),

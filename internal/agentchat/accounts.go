@@ -46,6 +46,7 @@ type Account struct {
 	SourceAccount string `json:"source_account,omitempty"`
 	Assigned      bool   `json:"assigned,omitempty"`   // locally held until another device needs it
 	Assignable    bool   `json:"assignable,omitempty"` // the Hub can move an idle seat on request
+	InChat        bool   `json:"in_chat,omitempty"`    // an open chat on the owning device uses it: it stays there
 	Group         string `json:"group,omitempty"`      // profile workspace (Paid Profiles, Free Profiles, custom…)
 	// SeatAccount is the account this sign-in is a seat of (seats share its limits); Seat is
 	// its number among Seats seats on this device; SeatID names it across devices (seats.go).
@@ -635,6 +636,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				}
 				if a.LentTo != "" {
 					a.CanWarmup, a.CanTerminal = false, false
+					a.InChat = a.Assignable && m.seatInChat(p.ID, n)
 				}
 			}
 			if b, ok := heldByName[n]; ok {
