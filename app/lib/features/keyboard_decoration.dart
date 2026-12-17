@@ -1590,25 +1590,19 @@ double keyboardPatternLevel(KeyboardDecor decor, Offset center, double t) =>
   }
 }
 
-/// One beat of Wing flap, measured from the owner's reference keyboard video (2026-12-17):
-/// a Λ-shaped front of light leaves Space and sweeps out to both sides and up to the top row,
-/// so the side keys of the bottom row and the middle of the top row light together, half a
-/// beat after Space, and the top corners last. A beat takes 0.92 s at normal speed; it rises
-/// quickly, fades slowly, and keys never go fully dark between beats.
+/// Wing flap, measured from the owner's reference keyboard video (2026-12-17): the wings go
+/// up, lighting the upper rows together, then come down, lighting the lower rows together,
+/// once every 0.92 s at normal speed. Each flap starts at the middle columns and reaches the
+/// wing tips (the side keys) about half a beat later. Keys never go fully dark.
 double _wingFlapLevel(Offset center, double t) {
   final out = ((center.dx - 0.5).abs() * 2).clamp(0.0, 1.0);
-  // Borders above the keyboard (y < 0) sit with the top row.
-  final up = (1 - center.dy).clamp(0.0, 1.0);
-  final phase = (t / 0.92 - 0.48 * out - 0.5 * up) % 1.0;
-  final double beat;
-  if (phase < 0.22) {
-    final s = math.sin(math.pi / 2 * phase / 0.22);
-    beat = s * s;
-  } else {
-    final c = math.cos(math.pi / 2 * math.min(1.0, (phase - 0.22) / 0.68));
-    beat = c * c;
-  }
-  return 0.28 + 0.72 * beat;
+  // 1 while the wing over this column is up, 0 while it is down.
+  final up = 0.5 + 0.5 * math.cos(2 * math.pi * (t / 0.92 - 0.48 * out));
+  // 1 for the upper rows (and borders above the keyboard), 0 for the lower rows, blended
+  // across the middle so the light passes through it on the way up and down.
+  final upper = ((0.5 - center.dy) / 0.35 * 0.5 + 0.5).clamp(0.0, 1.0);
+  final lit = upper * up + (1 - upper) * (1 - up);
+  return 0.2 + 0.8 * lit * lit * (3 - 2 * lit);
 }
 
 /// The color and strength (0–1) the keys' light has on the key at [center] now, for the
@@ -1779,8 +1773,8 @@ void _paintKeyTexture(
   canvas.restore();
 }
 
-/// A backlit clear keycap (Wing flap): the light enters at the key's front (bottom) edge,
-/// glows up through the cap and shines a narrow beam up from the middle of that edge.
+/// A backlit clear keycap (Wing flap): the light enters at the key's front (bottom) edge and
+/// glows softly up through the cap.
 void _paintBacklight(
   Canvas canvas,
   Size size,
@@ -1807,28 +1801,6 @@ void _paintBacklight(
         ],
         stops: const [0, 0.3, 0.65],
       ).createShader(rect),
-  );
-  // The beam: wide and bright at the edge, narrowing to a point below the legend.
-  final w = math.min(size.width * 0.34, 12.0);
-  final beam = Path()
-    ..moveTo(size.width / 2 - w / 2, size.height)
-    ..lineTo(size.width / 2, size.height * 0.5)
-    ..lineTo(size.width / 2 + w / 2, size.height)
-    ..close();
-  canvas.drawPath(
-    beam,
-    Paint()
-      ..shader =
-          LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              c.withValues(alpha: 0.55 * a),
-              c.withValues(alpha: 0),
-            ],
-          ).createShader(
-            Rect.fromLTRB(0, size.height * 0.5, size.width, size.height),
-          ),
   );
   canvas.restore();
 }

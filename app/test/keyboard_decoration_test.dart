@@ -886,7 +886,7 @@ void main() {
     }
   });
 
-  test('wing flap mirrors around Space and sweeps up and out as in the reference video', () {
+  test('wing flap mirrors around the middle and flaps up then down as in the reference video', () {
     final wing = const KeyboardDecor(enabled: true)
         .withEffect(KeyboardLightEffect.wingFlap);
     expect(wing.effect.usesColor, isTrue);
@@ -899,9 +899,9 @@ void main() {
         expect(at(x, y, t), closeTo(at(1 - x, y, t), 1e-9));
       }
     }
-    // As in the owner's reference video: a Λ-shaped front leaves Space, reaches the bottom
-    // corners and the middle of the top row together half a beat later, and the top corners
-    // last. Find top each key peaks within one 0.92 s beat.
+    // As in the owner's reference video: the wings go up (the upper rows light together),
+    // then come down (the lower rows light together), and each flap reaches the wing tips
+    // about half a beat after the middle columns. Find when each key peaks in a 0.92 s beat.
     double peak(double x, double y) {
       var best = -1.0, top = 0.0;
       for (var t = 0.0; t < 0.92; t += 0.005) {
@@ -912,16 +912,21 @@ void main() {
     }
 
     double after(double a, double b) => ((b - a) / 0.92) % 1.0;
-    final space = peak(0.5, 0.95);
-    expect(after(space, peak(0.25, 0.95)), closeTo(0.24, 0.02));
-    expect(after(space, peak(0.02, 0.95)), closeTo(0.46, 0.02));
-    expect(after(space, peak(0.5, 0.05)), closeTo(0.45, 0.02));
-    expect(after(space, peak(0.02, 0.05)), closeTo(0.91, 0.02));
-    // Keys stay softly lit between beats and reach full light on a beat.
+    final up = peak(0.5, 0.05);
+    // Upper rows together, lower rows together, half a beat apart: up, then down.
+    expect(after(up, peak(0.5, 0.3)), closeTo(0, 0.02));
+    expect(after(up, peak(0.5, 0.95)), closeTo(0.5, 0.02));
+    expect(after(peak(0.5, 0.7), peak(0.5, 0.95)), closeTo(0, 0.02));
+    // The flap travels out to the tips.
+    expect(after(up, peak(0.25, 0.05)), closeTo(0.24, 0.02));
+    expect(after(up, peak(0.02, 0.05)), closeTo(0.46, 0.02));
+    // While the wings are up the lower rows are dim, and the other way round.
+    expect(at(0.5, 0.05, up), closeTo(1, 0.01));
+    expect(at(0.5, 0.95, up), lessThan(0.25));
+    // Keys stay softly lit.
     for (final t in [0.0, 0.2, 0.5, 0.8]) {
-      expect(at(0.3, 0.5, t), greaterThanOrEqualTo(0.27));
+      expect(at(0.3, 0.5, t), greaterThanOrEqualTo(0.19));
     }
-    expect(at(0.5, 0.95, space), closeTo(1, 0.01));
   });
 
   testWidgets('the decoration screen applies at once and saves', (
