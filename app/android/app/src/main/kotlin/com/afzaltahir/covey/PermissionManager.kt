@@ -230,6 +230,11 @@ internal class PermissionManager(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
             commands.add("(cmd appops set $pkg POST_NOTIFICATION allow || appops set $pkg POST_NOTIFICATION allow) >/dev/null 2>&1 || true")
         }
+        if (!BackgroundService.ignoringBatteryOptimizations(activity)) {
+            // The same allowlist entry as Android's "Allow" dialog. Without it Doze cuts Covey's
+            // network seconds after a relay wake, so the phone drops off the relay again.
+            commands.add("dumpsys deviceidle whitelist +$pkg >/dev/null 2>&1 || true")
+        }
         if (commands.isEmpty()) return true
 
         return runPrivileged(commands.joinToString("; "), rootOk)

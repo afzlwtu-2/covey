@@ -1224,7 +1224,11 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Battery',
                         'Idle connections cost little: the agent waits on sockets, and LAN discovery (the multicast lock) '
                             'still runs only while the app is visible. Some phones stop background apps anyway; Settings → '
-                            'Unrestricted battery use opens Android’s own exemption dialog.',
+                            'Unrestricted battery use opens Android’s own exemption dialog. Without it, a relay wake '
+                            'gives Covey only a few seconds of network before Doze cuts it again, so the phone drops '
+                            'off the relay and other devices see it as unreachable. Standard needs that one tap; with '
+                            'Root or Shizuku, Covey adds itself to the same allowlist (deviceidle) on its own, with the '
+                            'same battery cost as the tap.',
                       ),
                       (
                         'Nothing streams to a hidden screen',
