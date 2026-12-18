@@ -309,6 +309,11 @@ type Info struct {
 	// HubUnlocked says the owner unlocked credentials for this chat. Neither survives a restart.
 	SecretWait  *SecretWait `json:"secret_wait,omitempty"`
 	HubUnlocked bool        `json:"hub_unlocked,omitempty"`
+	// Stuck is the failure the agent keeps repeating (the same tool and error Settings.StuckAfter
+	// times or more), cleared when that tool succeeds, the model or effort changes or the owner
+	// writes; StuckTimes counts how often the chat got stuck (stuck.go).
+	Stuck      *Stuck `json:"stuck,omitempty"`
+	StuckTimes int    `json:"stuck_times,omitempty"`
 }
 
 // Command is a slash command an agent offers.

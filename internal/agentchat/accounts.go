@@ -138,6 +138,10 @@ type Settings struct {
 	// device lends its own); HubBackup takes over while the Hub is down (seat_hub.go).
 	Hub       string `json:"hub,omitempty"`
 	HubBackup string `json:"hub_backup,omitempty"`
+	// StuckAfter is how many times the same failure comes back before a chat is marked stuck
+	// (nil: DefaultStuckAfter, 0: off); StuckNote also tells the working agent (stuck.go).
+	StuckAfter *int `json:"stuck_after,omitempty"`
+	StuckNote  bool `json:"stuck_note,omitempty"`
 }
 
 // LoopDefaults are the loop and retry settings new chats start with.
@@ -418,6 +422,9 @@ func (m *Manager) SaveSettings(s Settings) error {
 		s.Role = RoleServer
 	default:
 		return fmt.Errorf("%w: role is empty (a device) or %q (a server agent)", ErrBadRequest, roleServerAlias)
+	}
+	if s.StuckAfter != nil && (*s.StuckAfter < 0 || *s.StuckAfter > 20) {
+		return fmt.Errorf("%w: stuck_after is 0 (off) to 20", ErrBadRequest)
 	}
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)

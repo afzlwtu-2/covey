@@ -171,6 +171,8 @@ type Manager struct {
 	modeSrc         string
 	hereMu          sync.Mutex
 	hereAt          time.Time // the last request from a Covey window in front on this device
+	stuckMu         sync.Mutex
+	stuck           *stuckStore // repeated failures by agent and model (stuck.go)
 
 	hub hubState // the encrypted credential store (secrets.go)
 
@@ -290,6 +292,7 @@ func (m *Manager) saveSoon(s *Session) {
 }
 
 func (m *Manager) flush() {
+	m.saveStuck()
 	m.saveMu.Lock()
 	list := m.pending
 	m.pending = map[*Session]bool{}
@@ -800,6 +803,7 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 			}
 		}
 		i.Unread = false
+		i.Stuck = nil // the owner has seen it and answered
 	})
 	if s.Info().busy() && s.driver() != nil {
 		// The agent is working: steer the turn or queue the message (see sendLive).
@@ -1105,12 +1109,18 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if err := apply("model", req.Model, func(i *Info, v string) {
 		if i.Model != v {
 			i.ResolvedModel = ""
+			s.forgetFailuresLocked(i)
 		}
 		i.Model = v
 	}); err != nil {
 		return Info{}, err
 	}
-	if err := apply("effort", req.Effort, func(i *Info, v string) { i.Effort = v }); err != nil {
+	if err := apply("effort", req.Effort, func(i *Info, v string) {
+		if i.Effort != v {
+			s.forgetFailuresLocked(i)
+		}
+		i.Effort = v
+	}); err != nil {
 		return Info{}, err
 	}
 	before := s.Info()

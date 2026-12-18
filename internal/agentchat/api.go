@@ -205,7 +205,7 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1" && r.Header.Get(PeerHeader) == ""), "settings": set,
 			"mode": mode, "mode_source": source, "smoke": m.SmokeResults(),
 			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled(),
-			"profile_groups": m.ProfileGroups(), "read_holder": m.assignmentHub()})
+			"profile_groups": m.ProfileGroups(), "read_holder": m.assignmentHub(), "stuck": m.StuckReport()})
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/warmup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -349,6 +349,7 @@ func (m *Manager) Handler() http.Handler {
 		send(w, set)
 	})
 	mux.HandleFunc("GET "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) { send(w, m.SmokeResults()) })
+	mux.HandleFunc("GET "+Prefix+"/stuck", func(w http.ResponseWriter, r *http.Request) { send(w, m.StuckReport()) })
 	mux.HandleFunc("POST "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Provider string `json:"provider"`

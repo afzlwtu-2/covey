@@ -90,12 +90,13 @@ type Session struct {
 	loopTimes   []time.Time
 	loopPending bool
 	loopSent    int
-	moving      bool   // a plan move back from the fallback is under way
-	retries     int    // automatic retries since the last turn that went through (retry.go)
-	promptGen   int    // counts messages sent, so a pending retry sees a newer one
-	retryGen    int    // bumped to call off a pending retry (StopRetry)
-	loopSignal  string // the agent said there is nothing left (LoopDone), read at the turn's end
-	compacting  bool   // the running turn is a compaction Covey started (compact.go)
+	moving      bool      // a plan move back from the fallback is under way
+	retries     int       // automatic retries since the last turn that went through (retry.go)
+	promptGen   int       // counts messages sent, so a pending retry sees a newer one
+	retryGen    int       // bumped to call off a pending retry (StopRetry)
+	loopSignal  string    // the agent said there is nothing left (LoopDone), read at the turn's end
+	compacting  bool      // the running turn is a compaction Covey started (compact.go)
+	fails       failTrack // failures that came back (stuck.go)
 }
 
 func newSession(m *Manager, info Info) *Session {
@@ -257,18 +258,24 @@ func (s *Session) upsert(it Item) {
 		it.Tool.Output = "…" + it.Tool.Output[len(it.Tool.Output)-maxOutput:]
 	}
 	s.mu.Lock()
+	was := ""
 	if old := s.index[it.ID]; old != nil {
 		if it.Time == 0 || old.Time < it.Time {
 			it.Time = old.Time
 		}
+		was = toolStatus(old)
 		*old = it
 	} else {
 		cp := it
 		s.items = append(s.items, &cp)
 		s.index[it.ID] = &cp
 	}
+	note, ended := s.noteToolLocked(was, &it)
 	s.bumpLocked(op{item: it.ID})
 	s.mu.Unlock()
+	if ended {
+		s.m.afterTool(s, note)
+	}
 	if !it.Streaming {
 		s.m.saveSoon(s)
 	}
@@ -294,10 +301,15 @@ func (s *Session) modify(id string, fn func(*Item)) bool {
 	}
 	c := cloneItem(*it)
 	fn(&c)
+	was := toolStatus(it)
 	*it = c
+	note, ended := s.noteToolLocked(was, &c)
 	s.bumpLocked(op{item: id})
 	streaming := it.Streaming
 	s.mu.Unlock()
+	if ended {
+		s.m.afterTool(s, note)
+	}
 	if !streaming {
 		s.m.saveSoon(s)
 	}
