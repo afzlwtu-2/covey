@@ -231,15 +231,18 @@ func (m *Manager) Run(ctx context.Context) {
 	m.alertLostAll()
 	// Only the chats that were looping when the previous agent stopped: a loop turned on
 	// after this start has its own continue (and a chat moving to another sign-in none).
-	var looping []string
+	var looping, retrying []string
 	m.mu.Lock()
 	for id, s := range m.sessions {
-		if s.Info().Loop {
+		if i := s.Info(); i.Loop && i.Retrying == 0 {
 			looping = append(looping, id)
+		} else if i.Retrying > 0 {
+			retrying = append(retrying, id) // its "continue" also goes on with a loop
 		}
 	}
 	m.mu.Unlock()
 	go m.resumeLoops(ctx, looping)
+	go m.resumeRetries(ctx, retrying)
 	for {
 		select {
 		case <-ctx.Done():

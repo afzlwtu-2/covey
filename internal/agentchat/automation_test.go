@@ -714,3 +714,58 @@ func TestNonLoopEnrolledSigninsAutoSwitchAndWaitForQuota(t *testing.T) {
 	}
 	_ = m2.Stop(next2.Info().ID)
 }
+
+// The 424 on rok (2026-12-18): the agent's process ended after the error, so the chat was
+// sleeping when the retry came due and nothing was sent for an hour. The retry resumes it.
+func TestRetryResumesAnAgentThatExited(t *testing.T) {
+	old := retryDelays
+	retryDelays = []time.Duration{2 * time.Second}
+	t.Cleanup(func() { retryDelays = old })
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "retry scheduled", func(i Info, _ []Item) bool { return i.Retrying == 1 })
+	s, _ := m.Get(info.ID)
+	s.stopDriver()
+	if i := s.Info(); i.Status != StatusSleeping || i.Retrying != 1 {
+		t.Fatalf("after the process ended: %s, retrying %d", i.Status, i.Retrying)
+	}
+	waitFor(t, m, info.ID, "retry sent", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "continue") && findText(items, KindText, "Hello world") && i.Status == StatusIdle
+	})
+}
+
+// A retry waiting when Covey's agent restarts (an update) is sent by the next agent when due,
+// once: the stopping agent's timer sends nothing.
+func TestRetryGoesOnAfterCoveyRestarts(t *testing.T) {
+	old := retryDelays
+	retryDelays = []time.Duration{1500 * time.Millisecond}
+	t.Cleanup(func() { retryDelays = old })
+	m, state := newTestManager(t)
+	m1, stop1 := startTestManager(state, m.Launcher)
+	t.Cleanup(stop1)
+	info, err := m1.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m1, info.ID, "retry scheduled", func(i Info, _ []Item) bool { return i.Retrying == 1 })
+	stop1()
+	m2, stop2 := startTestManager(state, m.Launcher)
+	t.Cleanup(stop2)
+	_, items := waitFor(t, m2, info.ID, "retry sent after the restart", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "continue") && findText(items, KindText, "Hello world") && i.Status == StatusIdle
+	})
+	time.Sleep(2 * time.Second) // m1's timer is due now too
+	_, items = waitFor(t, m2, info.ID, "settled", func(Info, []Item) bool { return true })
+	n := 0
+	for _, it := range items {
+		if it.Kind == KindUser && it.Text == "continue" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d continues: %v", n, items)
+	}
+}

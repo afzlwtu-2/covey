@@ -2,6 +2,8 @@
 package agentchat
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"regexp"
 	"time"
@@ -50,20 +52,62 @@ func (m *Manager) retryTurn(s *Session, errText string) bool {
 	})
 	go func() {
 		time.Sleep(wait)
-		info := s.Info()
-		s.mu.Lock()
-		stale := s.promptGen != gen || s.retryGen != rgen
-		s.mu.Unlock()
-		if stale {
-			return
-		}
-		s.update(func(i *Info) { i.Retrying, i.RetryAt = 0, 0 })
-		if _, err := m.Get(info.ID); err != nil || info.Next != "" || info.Status != StatusIdle {
-			return
-		}
-		_ = m.Prompt(info.ID, "continue")
+		m.sendRetry(s, gen, rgen)
 	}()
 	return true
+}
+
+// sendRetry sends a scheduled retry's "continue" unless the owner wrote or stopped meanwhile.
+// A chat whose agent exited after the error (sleeping, or error when it died) is resumed by
+// the message; only a chat that is working or waiting already went on by itself. A retry that
+// cannot be sent counts as a failed try, so the owner always hears when Covey gives up.
+func (m *Manager) sendRetry(s *Session, gen, rgen int) {
+	info := s.Info()
+	s.mu.Lock()
+	stale := s.promptGen != gen || s.retryGen != rgen
+	s.mu.Unlock()
+	if stale || m.stopping.Load() {
+		return // a stopping agent leaves it saved for the next one (resumeRetries)
+	}
+	s.update(func(i *Info) { i.Retrying, i.RetryAt = 0, 0 })
+	if _, err := m.Get(info.ID); err != nil || info.Next != "" || info.busy() || info.Status == StatusStarting {
+		return
+	}
+	if err := m.Prompt(info.ID, "continue"); err != nil {
+		why := "Covey could not send \"continue\": " + err.Error()
+		if !m.retryTurn(s, why) {
+			m.serviceFailed(s, why)
+		}
+	}
+}
+
+// resumeRetries sends the retries that were waiting when Covey's agent stopped (an update or a
+// restart): their timers died with it. Each goes out when it was due, or shortly after start.
+func (m *Manager) resumeRetries(ctx context.Context, ids []string) {
+	m.mu.Lock()
+	list := make([]*Session, 0, len(ids))
+	for _, id := range ids {
+		if s := m.sessions[id]; s != nil {
+			list = append(list, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range list {
+		s.mu.Lock()
+		gen, rgen := s.promptGen, s.retryGen
+		if s.retries == 0 {
+			s.retries = max(s.info.Retrying, 1) // the count goes on from the saved try
+		}
+		s.mu.Unlock()
+		wait := max(time.Until(time.UnixMilli(s.Info().RetryAt)), cmp.Or(m.loopResumeDelay, loopResumeDelay))
+		go func() {
+			select {
+			case <-ctx.Done():
+			case <-time.After(wait):
+				m.sendRetry(s, gen, rgen)
+			}
+		}()
+	}
 }
 
 // StopRetry calls off a pending automatic retry; a loop stops too, without calling the owner
