@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.7
 
 - **No more beeps while an agent is still working in the background**: when an agent ended a step but its background tasks or subagents kept running, Covey said "Finished" and chimed every few minutes. Now it stays quiet until that work is done, and chimes once if the agent does not go on by itself. Failures still alert at once.
 

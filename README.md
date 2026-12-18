@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.7
+
+- **No beeps while an agent's background work runs**: a chat whose agent waits on subagents or background commands no longer chimes "Finished" every few minutes; it chimes once when that work is done.
+
 ## What's new in 0.3.6
 
 - **Covey chats in the terminal**: `covey agents` opens a chat on Covey's own chat screen instead of handing the terminal to the agent's CLI, so YOLO, loop, failover, queued messages and the stuck mark work as in the app. It fits a phone's 40-column Termux, with taps and swipes; the agent's own CLI is in the Tab menu.
