@@ -268,11 +268,12 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 			if err := ui.c.call("", http.MethodGet, agentchat.Prefix, nil, &o); err == nil {
 				var dm struct{ Mode string }
 				_ = ui.c.call("", http.MethodGet, agentchat.Prefix+"/mode", nil, &dm)
-				h, fresh := saved, false
-				if time.Since(lastSaved) > savedRefresh {
-					h, fresh, lastSaved = ui.savedSessions(), true, time.Now()
+				var h agentchat.HistoryResult
+				fresh := time.Since(lastSaved) > savedRefresh
+				if fresh {
+					h, lastSaved = ui.savedSessions(), time.Now()
 				}
-				mu.Lock()
+				mu.Lock() // saved is shared with an older refresh that may still be finishing
 				latest = o
 				if fresh {
 					saved = h
