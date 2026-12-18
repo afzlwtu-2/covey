@@ -93,7 +93,8 @@ laptop() {
 set -euo pipefail
 state="$state"; cli="\$state/bin/covey-core"; log="\$state/.restart-after-idle.log"
 chats() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null; }
-idle() { chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)))' >/dev/null; }
+# A stopped agent answers nothing and runs nothing: it starts at once instead of never.
+idle() { systemctl --user is-active --quiet covey-agent.service || return 0; chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)))' >/dev/null; }
 busy() { chats | jq -r '[.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting" or (.live==true and (.background//0)>0))|"\((.title//"untitled")|.[0:40]) (\(.status), \(.background//0) background)"]|join("; ")' 2>/dev/null; }
 wait_idle() {
   local next=0
