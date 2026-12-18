@@ -141,8 +141,15 @@ EOF
 
 phones() {
   [[ -f "$apk" ]] || { echo "build first: $apk missing" >&2; exit 1; }
-  local serials=${PHONES:-$(adb devices | awk 'NR>1 && $2=="device" {print $1}')}
-  [[ -n "$serials" ]] || { log "no phone on ADB; install later with: PHONES=serial $0 phones"; return; }
+  # Phones change Wi-Fi addresses with the network: ask Covey where each paired phone is now
+  # (it wakes them and runs adb connect), as well as the phones ADB already knows.
+  local serials=${PHONES:-}
+  if [[ -z "$serials" ]]; then
+    local found
+    found=$(timeout 300 python3 scripts/find_phones_adb.py "$state/bin/covey-core" "$state" 2> >(while read -r l; do log "not reachable for ADB: $l"; done) || true)
+    serials=$( { adb devices | awk 'NR>1 && $2=="device" {print $1}'; echo "$found"; } | awk 'NF' | sort -u)
+  fi
+  [[ -n "$serials" ]] || { log "no phone reachable over ADB (Covey could not find any on this network); install later with: PHONES=serial $0 phones"; return; }
   for s in $serials; do
     [[ "$(adb -s "$s" shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { log "$s: not arm64, skipped"; continue; }
     log "$s: installing $apk"

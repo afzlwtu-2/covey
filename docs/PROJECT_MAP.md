@@ -1196,6 +1196,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
 - `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
+- `find_phones_adb.py` — Finds every paired Android phone at its current Wi-Fi address (waking it, following network and IP changes) through the Covey MCP adb_connect tool and prints the ADB ser…
 - `gen_keyboard_skin_examples.py` — Writes the bundled example keyboard skins (app/assets/keyboard_skins/*.json and examples.json); run: python3 scripts/gen_keyboard_skin_examples.py app/assets/keyboard_sk…
 - `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 - `gen_project_map.py` — Regenerates the file index in docs/PROJECT_MAP.md from the tracked source tree.
@@ -1237,4 +1238,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1011 files indexed, 101 without a descriptive header._
+_1012 files indexed, 101 without a descriptive header._
