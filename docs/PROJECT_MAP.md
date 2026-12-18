@@ -493,6 +493,7 @@ first comment does not describe it yet; adding one improves this map.
 - `AGENT_HUB_PLAN.md` — Agent Hub plan (approved 2026-12-12; phase 2 in 0.1.39)
 - `ALERTS_AND_BATTERY_PLAN.md` — Agent alerts, prompt box and wake-on-demand plan
 - `ARCHITECTURE.md` — Covey implementation
+- `CH_IN_COVEY_PLAN.md` — Plan: the `ch` spare-laptop sign-in for every Covey device (draft, 2026-12-18)
 - `CONNECTION_STRATEGY.md` — Device connection workflow
 - `COVEY_MCP.md` — Covey MCP: tools for coding agents
 - `GUEST_ACCESS.md` — Remote actions and guest access
@@ -1238,4 +1239,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1012 files indexed, 101 without a descriptive header._
+_1013 files indexed, 101 without a descriptive header._
