@@ -21,6 +21,7 @@ import 'media_viewer.dart';
 import 'public_shares.dart';
 import 'remote_stream.dart';
 import 'vaults.dart';
+import '../core/ui_helpers.dart';
 
 class FileManager extends StatefulWidget {
   const FileManager({
@@ -144,7 +145,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         setState(() {
-          notice = '$e';
+          notice = plainError(e);
           firstLoaded = true;
           for (final pane in panes) {
             pane.busy = false;
@@ -305,7 +306,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     try {
       await openMedia(context, items, at < 0 ? 0 : at);
     } catch (e) {
-      if (mounted) setState(() => notice = '$e');
+      if (mounted) setState(() => notice = plainError(e));
     }
   }
 
@@ -348,7 +349,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       await openMedia(context, items, at < 0 ? 0 : at);
       if (mounted) setState(() => notice = null);
     } catch (e) {
-      if (mounted) setState(() => notice = '$e');
+      if (mounted) setState(() => notice = plainError(e));
     }
   }
 
@@ -387,9 +388,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     return null;
   }
 
-  String _message(Object e) => e is PlatformException
-      ? e.message ?? e.code
-      : '$e'.replaceFirst('Bad state: ', '');
+  String _message(Object e) =>
+      e is PlatformException ? e.message ?? e.code : plainError(e);
 
   Future<void> _reloadLocalPanes() async {
     for (final p in panes) {
@@ -909,7 +909,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         setState(() {
-          notice = e is PlatformException ? e.message ?? e.code : '$e';
+          notice = plainError(e);
         });
       }
     }
@@ -1009,7 +1009,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         pane.selected.retainWhere(visible.contains);
       }
     } catch (e) {
-      pane.error = '$e';
+      pane.error = plainError(e);
       pane.entries = [];
     }
     if (mounted) {
@@ -1044,10 +1044,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           }
         } catch (e) {
           if (mounted) {
-            setState(
-              () =>
-                  notice = e is PlatformException ? e.message ?? e.code : '$e',
-            );
+            setState(() => notice = plainError(e));
           }
         }
       }
@@ -1142,7 +1139,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                             );
                           } catch (e) {
                             if (context.mounted) {
-                              setDialogState(() => saving = '$e');
+                              setDialogState(() => saving = plainError(e));
                             }
                           }
                           if (context.mounted) {
@@ -1180,7 +1177,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => notice = '$e');
+        setState(() => notice = plainError(e));
       }
     }
   }
@@ -1410,7 +1407,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         await load(target);
       }
     } catch (e) {
-      notice = e is PlatformException ? e.message ?? e.code : '$e';
+      notice = plainError(e);
     }
     if (mounted) {
       setState(() => transferring = false);
@@ -1533,7 +1530,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      notice = e is PlatformException ? e.message ?? e.code : '$e';
+      notice = plainError(e);
     }
     if (mounted) {
       setState(() => transferring = false);
@@ -1556,7 +1553,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      notice = e is PlatformException ? e.message ?? e.code : '$e';
+      notice = plainError(e);
     }
     if (mounted) {
       setState(() => transferring = false);
@@ -1602,7 +1599,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      notice = e is PlatformException ? e.message ?? e.code : '$e';
+      notice = plainError(e);
     }
     if (mounted) {
       setState(() => transferring = false);
@@ -1640,7 +1637,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       notice = 'Recycle Bin emptied';
       await load(pane);
     } catch (e) {
-      notice = e is PlatformException ? e.message ?? e.code : '$e';
+      notice = plainError(e);
     }
     if (mounted) {
       setState(() => transferring = false);
@@ -1664,7 +1661,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       await load(pane);
     } catch (e) {
       if (mounted) {
-        setState(() => notice = '$e');
+        setState(() => notice = plainError(e));
       }
     }
   }

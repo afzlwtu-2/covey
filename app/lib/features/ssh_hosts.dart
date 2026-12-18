@@ -11,6 +11,7 @@ import 'ssh_transport_picker.dart';
 import 'tailnet_device_picker.dart';
 import 'ssh_credentials_fields.dart';
 import 'network_rules.dart';
+import '../core/ui_helpers.dart';
 
 /// Saved SSH identity and account; secrets live only for this screen/session.
 class SshHostScreen extends StatefulWidget {
@@ -128,7 +129,7 @@ class _SshHostScreenState extends State<SshHostScreen> {
     try {
       await work();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = plainError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

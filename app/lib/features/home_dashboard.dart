@@ -17,6 +17,7 @@ import 'tailnet_panel.dart';
 import 'terminal_traffic.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
+import '../core/ui_helpers.dart';
 
 class _HomeAlert {
   const _HomeAlert({
@@ -217,7 +218,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             'Could not open the firewall: ${r['error']}. Run in a terminal: ${r['command']}';
       }
     } catch (e) {
-      failure = 'Could not open the firewall: $e';
+      failure = 'Could not open the firewall: ${plainError(e)}';
     }
     if (!mounted) return;
     setState(() {
@@ -447,8 +448,9 @@ class _HomeDashboardState extends State<HomeDashboard>
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not reset traffic: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not reset traffic: ${plainError(e)}')),
+      );
     }
   }
 

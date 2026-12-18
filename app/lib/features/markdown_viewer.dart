@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'chat/agents_style.dart';
 import 'chat/chat_pair_editing.dart';
 import 'chat/markdown.dart';
+import '../core/ui_helpers.dart';
 
 /// What a viewer loads: the file's text and whether it was cut short.
 typedef MarkdownText = ({String text, bool truncated});
@@ -274,7 +275,7 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
         ),
       );
     } else if (doc == null) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const Center(child: LateProgress());
     } else if (_edit != null) {
       // SafeArea keeps the editor's border above the navigation bar.
       body = SafeArea(

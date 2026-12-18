@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import 'device_ring.dart';
 import 'vaults.dart';
+import '../core/ui_helpers.dart';
 
 /// Home's "More" menu. The Workspace (terminal) is the first row of Quick terminals, so the
 /// bar carries only what is used now and then.
@@ -97,7 +98,9 @@ class _HomeMoreMenuState extends State<HomeMoreMenu>
         ),
       );
     } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not save: ${plainError(e)}')),
+      );
     }
   }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart';
 
 /// Lets the user pick an SSH private key from Termux ~/.ssh, Termux Home, or Android/device storage.
 Future<String?> pickSshPrivateKey(BuildContext context, CoreBridge core) async {
@@ -62,7 +63,7 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = plainError(e);
           _busy = false;
         });
       }
@@ -89,7 +90,7 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = plainError(e);
         });
       }
     }
@@ -112,7 +113,7 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = plainError(e);
         });
       }
     }

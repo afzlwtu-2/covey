@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart';
 
 /// The file listing the paired devices whose chats this device hides (one ID per line).
 File? hiddenDevicesFile(CoreBridge core) =>
@@ -206,7 +207,7 @@ class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
           else if (following == null)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: LateProgress()),
             )
           else
             for (final peer in paired) _peerRow(theme, peer),

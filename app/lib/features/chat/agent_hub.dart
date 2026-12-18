@@ -12,6 +12,7 @@ import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart' show HostChipStrip;
 import 'hub_secrets.dart';
+import '../../core/ui_helpers.dart';
 
 enum HubSection { rules, memories, guides, mcp, credentials, sessions }
 
@@ -441,7 +442,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
           ),
         );
       }
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: LateProgress());
     }
     return wide ? _wide(p) : _phone(p);
   }

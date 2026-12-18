@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import 'network_card.dart';
+import '../core/ui_helpers.dart';
 
 const List<(String, String)> aclResourceChoices = [
   ('*', 'Everything (*)'),
@@ -114,7 +115,7 @@ class _AclScreenState extends State<AclScreen> {
       });
     } catch (e) {
       // A refresh that fails leaves the last known rules in place.
-      if (mounted && _loading) setState(() => _error = '$e');
+      if (mounted && _loading) setState(() => _error = plainError(e));
     }
   }
 
@@ -128,7 +129,7 @@ class _AclScreenState extends State<AclScreen> {
       await op();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '$e');
+        setState(() => _error = plainError(e));
       }
     } finally {
       if (mounted) {

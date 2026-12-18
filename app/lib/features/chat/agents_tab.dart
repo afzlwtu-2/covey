@@ -1,4 +1,4 @@
-/// The Agents tab is the seat Hub itself: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), the seat Hub card, and one list of every seat this device can use, its own and the Hub's (or its backup's while it is down), each with its limits and one tap to use or return it; project chats live in the Projects tab.
+/// The Agents tab is the seat Hub itself: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), this device's tool updates, the seat Hub card, and one list of every seat this device can use, its own and the Hub's (or its backup's while it is down), each with its limits and one tap to use or return it; project chats live in the Projects tab.
 library;
 
 import 'dart:async';
@@ -13,6 +13,7 @@ import 'chat_client.dart';
 import 'hub_card.dart';
 import 'hub_seats.dart';
 import 'quick_chats.dart';
+import 'tool_updates.dart';
 
 class AgentsTab extends StatefulWidget {
   const AgentsTab({
@@ -135,7 +136,12 @@ class _AgentsTabState extends State<AgentsTab> {
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 700;
             final quick = Padding(
-              padding: EdgeInsets.fromLTRB(wide ? 24 : 12, 8, wide ? 24 : 12, 0),
+              padding: EdgeInsets.fromLTRB(
+                wide ? 24 : 12,
+                8,
+                wide ? 24 : 12,
+                0,
+              ),
               child: QuickAgentChats(
                 key: const ValueKey('agents-quick-chats'),
                 core: widget.core,
@@ -152,6 +158,7 @@ class _AgentsTabState extends State<AgentsTab> {
                 children: [
                   quick,
                   hubTile,
+                  ToolUpdatesTile(client: client),
                   if (seatHub != null)
                     HubCard(
                       hub: seatHub,
@@ -170,7 +177,15 @@ class _AgentsTabState extends State<AgentsTab> {
             }
             final agentHubCard = AgentsCard(
               padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Material(type: MaterialType.transparency, child: hubTile),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  children: [
+                    hubTile,
+                    ToolUpdatesTile(client: client),
+                  ],
+                ),
+              ),
             );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

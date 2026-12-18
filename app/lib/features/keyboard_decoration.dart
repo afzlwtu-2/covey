@@ -11,7 +11,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import '../core/ui_helpers.dart' show EnterSubmitField;
+import '../core/ui_helpers.dart' show EnterSubmitField, plainError;
 import 'appearance.dart';
 import 'covey_keyboard.dart' show CoveyKeyboardService;
 import 'keyboard_skin.dart';
@@ -2405,8 +2405,9 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
       unawaited(
         _service.save(widget.core, d).catchError((Object e) {
           if (mounted) {
-            ScaffoldMessenger.maybeOf(context)
-                ?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text('Could not save: ${plainError(e)}')),
+            );
           }
         }),
       );
@@ -2979,7 +2980,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 4),
-            content: Text('Could not delete ${skin.name}: $e'),
+            content: Text('Could not delete ${skin.name}: ${plainError(e)}'),
           ),
         );
       }

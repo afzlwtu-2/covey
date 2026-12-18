@@ -1,4 +1,4 @@
-// Tests that scrolling a mobile peer chat fetches one bounded history batch and keeps the reading position.
+// Tests chat history paging: a mobile peer chat fetches one bounded batch on scroll and keeps the reading position; this device's own chat loads earlier pages by itself, without a button.
 import 'dart:async';
 
 import 'package:covey/features/chat/chat_client.dart';
@@ -51,7 +51,74 @@ class _HistoryClient extends ChatClient {
   }
 }
 
+/// Answers each history page at once: 100 older messages, five pages in all.
+class _LocalClient extends _HistoryClient {
+  int pages = 0;
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    if (path.endsWith('/items')) {
+      historyQueries.add(query!);
+      pages++;
+      final first = 1000 - pages * 100;
+      return {
+        'items': _HistoryClient.messages(first, first + 100),
+        'more': pages < 5,
+      };
+    }
+    if (path.endsWith('/events') && initialKeep == null) {
+      initialKeep = query?['keep'] ?? '';
+      return {
+        'seq': 1,
+        'reset': true,
+        'more': true,
+        'info': {'id': 'test', 'provider': 'codex', 'status': 'working'},
+        'items': _HistoryClient.messages(1000, 1120),
+      };
+    }
+    return super.request(method, host, path, query: query, timeout: timeout);
+  }
+}
+
 void main() {
+  testWidgets('this device\'s chat loads earlier pages without a button', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    ChatPresence.debugShown = true;
+    addTearDown(() => ChatPresence.debugShown = null);
+    final client = _LocalClient();
+    final thread = ChatThread(client, null, 'test', mobileHistory: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatThreadView(thread: thread, hostName: (_) => 'This device'),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    // Two pages right after opening, the rest as the owner scrolls up.
+    expect(client.initialKeep, '');
+    expect(client.pages, 2);
+    expect(thread.items, hasLength(320));
+    expect(find.text('Show earlier messages'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    thread.dispose();
+    client.nextEvents.complete({});
+    client.close();
+    await tester.pump();
+  });
+
   testWidgets('mobile scroll loads a page of earlier messages once', (
     tester,
   ) async {

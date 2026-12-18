@@ -631,8 +631,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                             'Agents read it through Covey (the covey MCP\'s session_status, or `covey mode`). Attended: a question waits '
                             '${(_settings['answer_after'] as num?)?.toInt() ?? 120} s for you, then gets the recommended '
                             'answer. Unattended: answered at once. Permissions wait for you unless YOLO is on; in YOLO, '
-                            'the safety prompts an agent still raises are approved for you when unattended (after the same wait '
-                            'when attended), except removing /, the home folder or a top-level folder.',
+                            'the safety prompts an agent still raises are approved for you at once, attended or not, '
+                            'except removing /, the home folder or a top-level folder.',
                             style: TextStyle(fontSize: 12, color: p.muted),
                           ),
                         ),

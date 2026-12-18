@@ -9,6 +9,7 @@ import '../core/bridge.dart';
 import 'public_shares.dart' show appPackage;
 import 'ssh_bootstrap.dart' show prepareBundledArtifacts;
 import 'ssh_hosts.dart';
+import '../core/ui_helpers.dart';
 
 /// This device's app and Go core, read once per launch.
 class LocalSoftware {
@@ -132,7 +133,7 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
     } on PlatformException catch (e) {
       if (mounted) setState(() => message = e.message ?? '$e');
     } catch (e) {
-      if (mounted) setState(() => message = '$e');
+      if (mounted) setState(() => message = plainError(e));
     }
     if (mounted) setState(() => busy = false);
   }

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import 'folder_pair_sync.dart';
+import '../core/ui_helpers.dart';
 
 class SyncFolderSelection {
   const SyncFolderSelection({
@@ -217,7 +218,7 @@ class _SyncScreenState extends State<SyncScreen> {
         value ? 'allow' : 'deny',
       ]);
     } catch (e) {
-      if (mounted) setState(() => _message = '$e');
+      if (mounted) setState(() => _message = plainError(e));
     }
     if (mounted) await _readStatus();
   }

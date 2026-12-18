@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'vaults.dart' show LocalPathPicker;
+import '../core/ui_helpers.dart';
 
 /// Backs up Covey's own data (identity, pairings, access rules, SSH logins,
 /// settings, vault list and password vaults, shares, sync and private network
@@ -154,7 +155,7 @@ bool _isOtherDevice(Object e) =>
     '$e'.contains('other_device');
 
 String _message(Object e) {
-  var text = e is PlatformException ? (e.message ?? e.code) : '$e';
+  var text = plainError(e);
   try {
     final decoded = jsonDecode(text);
     if (decoded is Map && decoded['message'] is String) {

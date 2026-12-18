@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import '../core/ui_helpers.dart';
 
 /// Plain-words names for the access scopes a group (or a device) can hold.
 const accessLabels = <String, String>{
@@ -386,7 +387,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
       ScreenCache.write(widget.core, 'device-groups', d);
       if (mounted) setState(() => data = d);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -414,7 +415,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
     try {
       await widget.core.run(['group', 'remove', g.id]);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
     await _load();
   }

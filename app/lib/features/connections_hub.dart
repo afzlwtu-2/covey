@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import '../core/ui_helpers.dart' show EnterSubmitField;
+import '../core/ui_helpers.dart' show EnterSubmitField, plainError;
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
@@ -324,7 +324,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     try {
       await action();
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = plainError(error));
     } finally {
       await _load();
     }
@@ -399,26 +399,23 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     return result;
   }
 
-  Future<void> _bindLink(Map<String, dynamic> target) =>
-      _perform(() async {
-        final available = _directLinks(await widget.core.networks());
-        final current = available
-            .where((link) => _sameLink(target, link))
-            .firstOrNull;
-        if (current == null) {
-          throw StateError(
-            'That link changed. Choose a currently connected link.',
-          );
-        }
-        final kind = _LinkKind.of(current)!;
-        await widget.core.useNetwork({
-          ...current,
-          if (kind.directKind case final direct?) ...{
-            'kind': direct,
-            'direct': true,
-          },
-        });
-      });
+  Future<void> _bindLink(Map<String, dynamic> target) => _perform(() async {
+    final available = _directLinks(await widget.core.networks());
+    final current = available
+        .where((link) => _sameLink(target, link))
+        .firstOrNull;
+    if (current == null) {
+      throw StateError('That link changed. Choose a currently connected link.');
+    }
+    final kind = _LinkKind.of(current)!;
+    await widget.core.useNetwork({
+      ...current,
+      if (kind.directKind case final direct?) ...{
+        'kind': direct,
+        'direct': true,
+      },
+    });
+  });
 
   Future<void> _chooseDirectLink(_LinkKind kind) async {
     final links = _directLinks(_availableNetworks)
@@ -635,7 +632,9 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                           try {
                             await widget.core.openConnectionSetup('adb');
                           } catch (error) {
-                            if (ctx.mounted) update(() => result = '$error');
+                            if (ctx.mounted) {
+                              update(() => result = plainError(error));
+                            }
                           }
                         },
                   child: const Text('Developer options'),
@@ -671,7 +670,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                                 ? 'Command accepted by ${host.hostName}. Check the paired device route to verify the agent.'
                                 : host.detail;
                           } catch (error) {
-                            result = '$error';
+                            result = plainError(error);
                           } finally {
                             if (ctx.mounted) update(() => checking = false);
                           }
@@ -1449,7 +1448,7 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
                               });
                             }
                           } catch (e) {
-                            setState(() => dialogErr = '$e');
+                            setState(() => dialogErr = plainError(e));
                           }
                         },
                   icon: const Icon(Icons.file_open_outlined),
@@ -1484,7 +1483,7 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
                                 dialogErr = null;
                               });
                             } catch (e) {
-                              setState(() => dialogErr = '$e');
+                              setState(() => dialogErr = plainError(e));
                             }
                           },
                     child: const Text('Load'),
@@ -1518,7 +1517,7 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
                       .catchError((Object e) {
                         setState(() {
                           importing = false;
-                          dialogErr = '$e';
+                          dialogErr = plainError(e);
                         });
                       }),
                 );
@@ -1583,7 +1582,7 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
                 } catch (e) {
                   setState(() {
                     importing = false;
-                    dialogErr = '$e';
+                    dialogErr = plainError(e);
                   });
                 }
               },

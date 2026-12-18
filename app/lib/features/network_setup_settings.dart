@@ -7,6 +7,7 @@ import '../core/screen_cache.dart';
 import 'settings_screen.dart';
 import 'settings_section.dart';
 import 'network_rules.dart';
+import '../core/ui_helpers.dart';
 
 enum NetworkSetupMode {
   standard('Standard'),
@@ -153,7 +154,8 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
       if (!mounted || revision != _revision || (quiet && _ready)) return;
       setState(() {
         _ready = false;
-        _error = 'Could not check or save network settings. $error';
+        _error =
+            'Could not check or save network settings. ${plainError(error)}';
       });
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
@@ -301,7 +303,8 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                                   value,
                                 );
                               } catch (e) {
-                                failure = 'Could not save ${item.$2}. $e';
+                                failure =
+                                    'Could not save ${item.$2}. ${plainError(e)}';
                               } finally {
                                 if (mounted) {
                                   setState(() => _busy = false);

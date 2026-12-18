@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import '../core/ui_helpers.dart';
 
 /// SSH names: `ssh NAME`, `ssh NAME.covey` and `covey ssh NAME` reach a paired device
 /// through the Covey agent, without Tailscale or DNS. A device sets its own name; a name
@@ -169,7 +170,7 @@ class _SshNameSettingsState extends State<SshNameSettings> {
         _error = null;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = plainError(error));
     }
   }
 
@@ -192,7 +193,7 @@ class _SshNameSettingsState extends State<SshNameSettings> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(plainError(error))));
       }
     }
     await _load();
@@ -341,7 +342,7 @@ class _PeerSshNameTileState extends State<PeerSshNameTile> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(plainError(error))));
       }
     }
     await _load();

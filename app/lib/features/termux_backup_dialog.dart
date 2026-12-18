@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/formatters.dart' show formatBytesHuman;
+import '../core/ui_helpers.dart';
 
 /// Selection specification returned by [showTermuxBackupDialog].
 class TermuxBackupSelection {
@@ -271,7 +272,7 @@ class _TermuxBackupDialogState extends State<_TermuxBackupDialog> {
                     ? const Center(
                         child: Padding(
                           padding: EdgeInsets.all(20),
-                          child: CircularProgressIndicator(),
+                          child: LateProgress(),
                         ),
                       )
                     : _entries.isEmpty

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'circuit_theme.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart';
 
 /// Feature advertised by hosts that can share their screen.
 const remoteDesktopFeature = 'remote-desktop-v1';
@@ -362,7 +363,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen>
     } on PlatformException catch (e) {
       if (mounted) setState(() => _error = e.message ?? e.code);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = plainError(e));
     }
   }
 

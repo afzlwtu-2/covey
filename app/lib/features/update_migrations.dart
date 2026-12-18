@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import '../core/ui_helpers.dart';
 
 enum _StepState { waiting, running, done, failed }
 
@@ -174,7 +175,7 @@ class _UpdateGateState extends State<UpdateGate> {
           for (final step in state) {
             step
               ..state = _StepState.failed
-              ..detail = '$error';
+              ..detail = plainError(error);
           }
         });
       }
@@ -206,7 +207,7 @@ class _UpdateGateState extends State<UpdateGate> {
         setState(() {
           step
             ..state = _StepState.failed
-            ..detail = '$error';
+            ..detail = plainError(error);
         });
       }
       if (step.state == _StepState.running) {

@@ -7,6 +7,7 @@ import '../core/screen_cache.dart';
 import 'access_screen.dart';
 import 'device_groups.dart';
 import 'network_rules.dart';
+import '../core/ui_helpers.dart';
 
 /// What a paired device may use on this device, in plain words. Each row is one service; the
 /// terminal row includes running commands. The first change turns what is allowed today into a
@@ -116,8 +117,9 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save: ${plainError(e)}')),
+        );
       }
       await _loadRelay();
     } finally {
@@ -157,7 +159,7 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = '$e';
+          _error = plainError(e);
         });
       }
     }
@@ -194,8 +196,9 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
       widget.onChanged?.call();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save: ${plainError(e)}')),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -360,11 +363,7 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                   ('Off', 'off', <String>{}),
                   ('Names only', 'names', {'hub:names'}),
                   ('Read', 'read', {'hub:names', 'hub:read'}),
-                  (
-                    'Manage',
-                    'manage',
-                    {'hub:names', 'hub:read', 'hub:manage'},
-                  ),
+                  ('Manage', 'manage', {'hub:names', 'hub:read', 'hub:manage'}),
                 ],
               ),
               _switchRow(

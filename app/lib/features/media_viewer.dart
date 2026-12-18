@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/formatters.dart' show formatBytesHuman;
 import 'remote_stream.dart';
+import '../core/ui_helpers.dart';
 
 enum MediaKind { image, video, audio, pdf, other }
 
@@ -197,7 +198,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
             );
           }
           if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: LateProgress());
           }
           return _ZoomablePage(
             onZoomChanged: (zoomed) {
@@ -209,7 +210,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, progress) => progress == null
                     ? child
-                    : const Center(child: CircularProgressIndicator()),
+                    : const Center(child: LateProgress()),
                 errorBuilder: (context, error, stack) => const Text(
                   'This image cannot be shown.',
                   style: TextStyle(color: Colors.white),
@@ -305,9 +306,7 @@ class _PdfViewerState extends State<PdfViewer> {
         });
       } catch (e) {
         if (mounted) {
-          setState(
-            () => error = e is PlatformException ? e.message ?? e.code : '$e',
-          );
+          setState(() => error = plainError(e));
         }
       }
     }();
@@ -348,7 +347,7 @@ class _PdfViewerState extends State<PdfViewer> {
       body: error != null
           ? Center(child: Text(error!))
           : handle == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: LateProgress())
           : PageView.builder(
               itemCount: pages,
               onPageChanged: (i) => setState(() => current = i),
@@ -361,7 +360,7 @@ class _PdfViewerState extends State<PdfViewer> {
                       )
                     : snap.hasError
                     ? Center(child: Text('${snap.error}'))
-                    : const Center(child: CircularProgressIndicator()),
+                    : const Center(child: LateProgress()),
               ),
             ),
     );

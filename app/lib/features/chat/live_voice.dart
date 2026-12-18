@@ -15,6 +15,7 @@ import '../read_aloud.dart';
 import '../terminal_voice.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import '../../core/ui_helpers.dart';
 
 /// The speech recognizer Live mode listens with (Android's, through SpeechTyping.kt).
 /// Tests replace it.
@@ -86,7 +87,7 @@ class AndroidEars implements LiveEars {
         'code': -2,
         'message': err is ChatError
             ? err.message
-            : 'Transcription failed: $err',
+            : 'Transcription failed: ${plainError(err)}',
       };
     } finally {
       unawaited(file.delete().then((_) {}, onError: (Object _) {}));

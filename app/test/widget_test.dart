@@ -816,6 +816,8 @@ void main() {
       scrollable: list,
     );
     expect(find.text('Revoke device'), findsNothing);
+    await tester.ensureVisible(find.text('Remove device'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Remove device'));
     await tester.pumpAndSettle();
     expect(core.uninstall, isNull);
@@ -849,6 +851,8 @@ void main() {
       expect(find.text('Remove device'), findsOneWidget);
 
       // Path A: inside Remove device dialog -> Remove locally only
+      await tester.ensureVisible(find.text('Remove device'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Remove device'));
       await tester.pumpAndSettle();
       expect(find.text('Remove locally only'), findsOneWidget);

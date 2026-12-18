@@ -26,7 +26,6 @@ import 'project_inspect_sheet.dart';
 import 'new_project_sheet.dart';
 import 'projects_screen.dart';
 import 'provider_mark.dart';
-import 'tool_updates.dart';
 
 /// The Agents tab.
 /// A chat to open, from a tapped notification: [host] is the paired device it runs on
@@ -108,13 +107,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// Bumped to stop the wait for the shown device's next readout.
   int _quotaWatch = 0;
-
-  /// Agent CLI updates per device (null = this one); devices without the API are absent.
-  final _updates = <String?, ToolUpdates>{};
-
-  /// Devices whose update status could not be read (retried only when forced).
-  final _updatesFailed = <String?>{};
-  DateTime? _updatesAt;
 
   ChatThread? _thread;
 
@@ -478,11 +470,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
       _following ??= snap.following;
       if (_started.isEmpty) _started = snap.started;
-      for (final h in peers) {
-        if (snap.updates(h) case final u?) {
-          _updates.putIfAbsent(h, () => ToolUpdates(u));
-        }
-      }
       final q = snap.quota(_quotaTarget);
       // Only while no live readout is shown: a live one is always newer.
       if (q != null && _quotas.isEmpty) {
@@ -596,59 +583,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 (force || _remoteHostNeedsPoll(h.id!))))
           _refreshHost(client, h.id),
     ]);
-    unawaited(_loadUpdates(force: force));
-  }
-
-  /// Reads each reachable device's update status, at most once a minute unless forced.
-  Future<void> _loadUpdates({bool force = false}) async {
-    final client = _client;
-    if (client == null || !mounted) return;
-    final at = _updatesAt;
-    if (!force && at != null && DateTime.now().difference(at).inSeconds < 60) {
-      return;
-    }
-    _updatesAt = DateTime.now();
-    await Future.wait([
-      for (final h in _hosts)
-        // Background ticks never wake an idle remote device for its updates; a device the
-        // agent's snapshot did not cover is read once (so its alerts show), then on a refresh.
-        if (h.id == null ||
-            (!_errors.containsKey(h.id) &&
-                (force ||
-                    (!_updates.containsKey(h.id) &&
-                        !_updatesFailed.contains(h.id)))))
-          () async {
-            try {
-              final u = ToolUpdates(await client.updates(h.id));
-              _updatesFailed.remove(h.id);
-              traceToolEvents(h.id, _hostName(h.id), u);
-              if (mounted) setState(() => _updates[h.id] = u);
-            } catch (_) {
-              _updatesFailed.add(h.id);
-              // Covey there is older than the updates API, or the device went away.
-              if (mounted && _updates.containsKey(h.id)) {
-                setState(() => _updates.remove(h.id));
-              }
-            }
-          }(),
-    ]);
-  }
-
-  Future<void> _openUpdates(String? host) async {
-    final client = _client;
-    if (client == null) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (c) => ToolUpdatesSheet(
-        client: client,
-        host: host,
-        hostName: _hostName(host),
-        initial: _updates[host],
-      ),
-    );
-    if (mounted) unawaited(_loadUpdates(force: true));
   }
 
   Future<void> _refreshHost(ChatClient client, String? host) async {
@@ -696,7 +630,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
-  /// Whose usage limits, tool updates and new chats the screen shows: always this device
+  /// Whose usage limits and new chats the screen shows: always this device
   /// (its own sign-ins and the seats it borrowed from the Hub).
   String? get _quotaTarget => null;
 
@@ -2075,14 +2009,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ToolUpdatesStrip(
-                        updates: _updates,
-                        hostName: _hostName,
-                        onOpen: (h) => unawaited(_openUpdates(h)),
-                      ),
-                      _notifyOffers(p),
-                    ],
+                    children: [_notifyOffers(p)],
                   ),
                 ),
                 Expanded(
@@ -2145,11 +2072,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
               ),
               const SizedBox(height: 12),
-              ToolUpdatesStrip(
-                updates: _updates,
-                hostName: _hostName,
-                onOpen: (h) => unawaited(_openUpdates(h)),
-              ),
               _notifyOffers(p),
             ],
           ),
@@ -2352,7 +2274,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                           ? null
                           : () => unawaited(_history(wide: true)),
                     ),
-                    _updatesButton(),
                     IconButton(
                       key: const ValueKey('agent-devices'),
                       tooltip: 'Chats from devices',
@@ -2765,7 +2686,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                             ),
                           ),
                           _modeChip(p),
-                          _updatesButton(),
                           IconButton(
                             key: const ValueKey('agent-devices'),
                             tooltip: 'Chats from devices',
@@ -2836,11 +2756,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         ),
                       ),
                     ),
-                  ToolUpdatesStrip(
-                    updates: _updates,
-                    hostName: _hostName,
-                    onOpen: (h) => unawaited(_openUpdates(h)),
-                  ),
                   _quotaStrip(p),
                   _notifyOffers(p),
                   if (openFolder != null)
@@ -2931,24 +2846,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       style: TextStyle(color: p.muted),
     ),
   );
-
-  /// Tool updates of the device the list shows (this one under All devices), with a count.
-  Widget _updatesButton() {
-    final host = _quotaTarget;
-    final u = _updates[host];
-    if (u == null) return const SizedBox.shrink();
-    final n = u.pending.length;
-    return IconButton(
-      key: const ValueKey('agent-tool-updates'),
-      tooltip: 'Tool updates · ${u.plan}',
-      icon: Badge(
-        isLabelVisible: n > 0,
-        label: Text('$n'),
-        child: const Icon(Icons.system_update_alt),
-      ),
-      onPressed: () => unawaited(_openUpdates(host)),
-    );
-  }
 
   Widget _quotaStrip(AgentsPalette p) {
     final quotas = _quotaHost == _quotaTarget

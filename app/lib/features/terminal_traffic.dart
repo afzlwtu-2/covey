@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import 'covey_traffic_card.dart';
 import 'traffic_light.dart';
+import '../core/ui_helpers.dart';
 
 /// A program in the terminal with open connections, and how fast it moves bytes now.
 class TerminalProgram {
@@ -295,11 +296,7 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
                     tooltip: 'Moving data now',
                   )
                 : const SizedBox(width: 16),
-            title: Text(
-              p.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
               [
                 if (p.pid > 0) 'PID ${p.pid}',
@@ -371,7 +368,7 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
       else if (_socketAccess == null)
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: LateProgress()),
         )
       else if (_programs.isEmpty)
         Padding(
@@ -387,10 +384,7 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
         const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-          child: Text(
-            'Covey app processes',
-            style: theme.textTheme.titleSmall,
-          ),
+          child: Text('Covey app processes', style: theme.textTheme.titleSmall),
         ),
         _programListCard(theme, muted, _appPrograms),
       ],

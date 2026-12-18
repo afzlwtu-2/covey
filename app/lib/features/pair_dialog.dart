@@ -7,7 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/bridge.dart';
-import '../core/ui_helpers.dart' show EnterSubmitField;
+import '../core/ui_helpers.dart' show EnterSubmitField, plainError;
 import 'tailnet_device_picker.dart';
 
 class PairInvitationDetails {
@@ -154,7 +154,7 @@ class _SharePairInvitationDialogState extends State<SharePairInvitationDialog> {
         fingerprint = next.fingerprint;
       });
     } catch (e) {
-      if (mounted) setState(() => error = 'No relay pass: $e');
+      if (mounted) setState(() => error = 'No relay pass: ${plainError(e)}');
     } finally {
       if (mounted) setState(() => busy = false);
     }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/ui_helpers.dart';
+
 /// Lazy, exact-path exclusions, shared by local copy/move and network pulls.
 class FolderExclusions extends StatefulWidget {
   const FolderExclusions({
@@ -38,7 +40,7 @@ class _FolderExclusionsState extends State<FolderExclusions> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => error = '$e');
+        setState(() => error = plainError(e));
       }
     }
     if (mounted) {

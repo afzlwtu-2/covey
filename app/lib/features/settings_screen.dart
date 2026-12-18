@@ -26,6 +26,7 @@ import 'process_network.dart';
 import 'public_shares.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
+import '../core/ui_helpers.dart';
 
 typedef _SettingsSnapshot = ({
   Map<String, dynamic> values,
@@ -209,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       setState(() => _display(snapshot));
     } catch (e) {
       if (mounted && revision == _loadRevision && values.isEmpty) {
-        setState(() => error = '$e');
+        setState(() => error = plainError(e));
       }
     }
   }
@@ -235,9 +236,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       await operation();
     } catch (e) {
       if (mounted) {
-        setState(
-          () => error = e is PlatformException ? e.message ?? e.code : '$e',
-        );
+        setState(() => error = plainError(e));
       }
     }
     if (mounted) {
@@ -1483,7 +1482,7 @@ class _PrivilegeFeaturesPageState extends State<_PrivilegeFeaturesPage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => error = '$e');
+        setState(() => error = plainError(e));
       }
     }
     if (mounted) {

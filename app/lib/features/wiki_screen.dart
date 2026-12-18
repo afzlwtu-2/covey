@@ -1598,7 +1598,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'device it does not follow are listed too (only those). On a wide window the sidebar groups '
                             'chats by project folder (+ starts a chat in that folder); with no chat open the main pane '
                             'shows New chat with every agent and its sign-ins, ready to start (Ctrl+N opens it too), '
-                            'and History, Agents (accounts and seats), tool updates, alerts and the answer mode sit in the '
+                            'and History, Agents (accounts and seats), alerts and the answer mode sit in the '
                             'sidebar\'s footer. Drag the line between the sidebar and the chat to resize it; Covey '
                             'keeps the width. The agent keeps the last list, usage limits and updates it read from '
                             'each device (STATE/cache/chat-snapshot.json), so the tab shows them the moment the app '
@@ -1658,8 +1658,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             '~/.afzl-covey/.rollback). Unattended answers a question at once with the recommended option and '
                             'tells the agent to record the decision; attended waits two minutes for you first. '
                             'Permissions wait for you unless YOLO is on. YOLO still lets some safety checks ask (Claude '
-                            'Code: removals of top-level paths and similar); Covey approves those at once when '
-                            'unattended and after the same wait when attended, but refuses removing /, the home folder '
+                            'Code: commands it cannot read for sure, removals of top-level paths); Covey approves those '
+                            'at once, attended or not, but refuses removing /, the home folder '
                             'or a top-level folder other than /tmp. Notifications for permissions and single '
                             'questions carry answer buttons and a reply. New chat only picks the agent, model, folder '
                             'and first message; YOLO, loop, failover and the answer mode are set in the chat.',
@@ -1851,8 +1851,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'Covey stops the agent CLIs updating themselves and updates them itself: on an unmetered '
                         'network, or by copying a newer install from a paired device on the same network. The '
-                        'The Projects tab shows a compact line per device with updates; tap it for each tool, Update now '
-                        'and the settings.',
+                        'The Agents tab shows this device\'s Tool updates row (each device shows only its own); tap it '
+                        'for each tool, Update now and the settings.',
                     rows: const [
                       (
                         'Holds',
@@ -1897,7 +1897,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'every 3 minutes, so agy believes it has just checked. Every 3 minutes Covey also '
                             'compares each CLI\'s program with the last one it saw; a change Covey did not make is '
                             'recorded in Activity (Tool updates sheet) and, on a metered network, shown in red on '
-                            'the Projects tab until you open the sheet. The same lines go to the debug log '
+                            'the Agents tab\'s Tool updates row until you open the sheet. The same lines go to the debug log '
                             '(Settings → Diagnostics) when it is on. Standard, Shizuku and Root work the same way: '
                             'all CLIs run as Covey\'s own user, so a network block per app would also block Covey.',
                       ),

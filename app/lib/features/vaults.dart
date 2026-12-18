@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
@@ -9,6 +8,7 @@ import '../core/screen_cache.dart';
 import 'file_browser_widgets.dart';
 import 'folder_name_dialog.dart';
 import 'media_viewer.dart';
+import '../core/ui_helpers.dart';
 
 /// Unlocked vault keys stay in this process only and are dropped after
 /// [idleLock] without vault activity, on Lock, or when the app exits.
@@ -207,7 +207,7 @@ Future<bool> unlockVault(
 /// The core reports errors as JSON inside a PlatformException; show only
 /// its message.
 String _readableError(Object e) {
-  var text = e is PlatformException ? (e.message ?? e.code) : '$e';
+  var text = plainError(e);
   try {
     final decoded = jsonDecode(text);
     if (decoded is Map && decoded['message'] is String) {
@@ -400,7 +400,7 @@ class _LocalPathPickerState extends State<LocalPathPicker> {
         if (roots.isNotEmpty) root = roots.first;
         await load();
       } catch (e) {
-        if (mounted) setState(() => error = '$e');
+        if (mounted) setState(() => error = plainError(e));
       }
     }();
   }
@@ -437,7 +437,7 @@ class _LocalPathPickerState extends State<LocalPathPicker> {
       }
       if (mounted) setState(() => entries = list);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
     if (mounted) setState(() => busy = false);
   }
@@ -617,7 +617,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -698,7 +698,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
     try {
       current = '${(await api.call('store', {}) as Map)['dir']}';
     } catch (e) {
-      snack('$e');
+      snack(plainError(e));
       return;
     }
     if (!mounted) return;
@@ -736,7 +736,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
       await api.call('store', {'path': picked.first});
       snack('Password vaults now use ${picked.first}');
     } catch (e) {
-      snack('$e');
+      snack(plainError(e));
     }
   }
 
@@ -752,7 +752,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
       await api.call('add', {'path': picked.first});
       await load();
     } catch (e) {
-      if (mounted) snack('$e');
+      if (mounted) snack(plainError(e));
     }
   }
 
@@ -812,7 +812,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
     try {
       await api.call('forget', {'id': vault['id']});
     } catch (e) {
-      if (mounted) snack('$e');
+      if (mounted) snack(plainError(e));
     }
     await load();
   }
@@ -1191,7 +1191,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
       }
       VaultSession.lock(id);
     } catch (e) {
-      if (mounted) setState(() => notice = '$e');
+      if (mounted) setState(() => notice = plainError(e));
     }
   }
 
@@ -1206,7 +1206,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
       final list = await api.ls(id, path);
       if (mounted) setState(() => entries = list);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
     if (mounted) setState(() => busy = false);
   }
@@ -1220,7 +1220,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
       final done = await action();
       notice = done;
     } catch (e) {
-      notice = '$e';
+      notice = plainError(e);
     }
     if (mounted) await load();
   }
@@ -1356,7 +1356,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => notice = '$e');
+      if (mounted) setState(() => notice = plainError(e));
     }
   }
 
@@ -1383,7 +1383,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
         MediaItem(name: '${f['name']}', url: () => mediaUrl('${f['path']}')),
     ];
     openMedia(context, items, files.indexOf(e)).catchError((Object error) {
-      if (mounted) setState(() => notice = '$error');
+      if (mounted) setState(() => notice = plainError(error));
     });
   }
 
@@ -1554,8 +1554,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
                 onRefresh: load,
                 child: !busy && entries.isEmpty && error == null
                     ? const FileEmptyView(
-                        message:
-                            'This folder is empty. Use “Add files” to encrypt files into it.',
+                        message: 'This folder is empty. Use “Add files” to encrypt files into it.',
                         scrollable: true,
                       )
                     : grid
@@ -1641,7 +1640,9 @@ Future<void> addToVault(
   try {
     vaults = (await api.list()).where((v) => v['available'] == true).toList();
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    messenger.showSnackBar(
+      SnackBar(content: Text('Could not list vaults: ${plainError(e)}')),
+    );
     return;
   }
   if (!context.mounted) return;
@@ -1701,7 +1702,9 @@ Future<void> addToVault(
       ),
     );
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('$e')));
+    messenger.showSnackBar(
+      SnackBar(content: Text('Could not add to the vault: ${plainError(e)}')),
+    );
   } finally {
     if (session.isNotEmpty) VaultSession.lock(session);
   }

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'media_viewer.dart';
+import '../core/ui_helpers.dart';
 
 /// The stream server's view of one file (`GET …/status`).
 class StreamStatus {
@@ -327,7 +328,9 @@ class _StreamPlayerScreenState extends State<StreamPlayerScreen> {
     try {
       await widget.launch(file.url, file.name);
     } catch (e) {
-      if (mounted) setState(() => error = 'The player did not start: $e');
+      if (mounted) {
+        setState(() => error = 'The player did not start: ${plainError(e)}');
+      }
     }
   }
 
@@ -336,7 +339,7 @@ class _StreamPlayerScreenState extends State<StreamPlayerScreen> {
       final next = await file.control.status(file.root, file.path);
       if (mounted) setState(() => status = next);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -345,7 +348,7 @@ class _StreamPlayerScreenState extends State<StreamPlayerScreen> {
       final next = await file.control.keep(file.root, file.path);
       if (mounted) setState(() => status = next);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 

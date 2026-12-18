@@ -1,4 +1,4 @@
-// Tests the agent CLI updates UI against a fake updates API: the compact line per device, the metered warning, copies from a paired device, settings, free Wi-Fi names, skipping a tool and following a running update.
+// Tests the agent CLI updates UI against a fake updates API: this device's row on the Agents tab (none on Projects, no other devices), the metered warning, copies from a paired device, settings, free Wi-Fi names, skipping a tool and following a running update.
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
@@ -124,6 +124,10 @@ Widget _tab(_Fake client) => MaterialApp(
   ),
 );
 
+Widget _tile(_Fake client) => MaterialApp(
+  home: Scaffold(body: ToolUpdatesTile(client: client)),
+);
+
 Widget _sheet(_Fake client, {Duration poll = const Duration(seconds: 3)}) =>
     MaterialApp(
       home: Scaffold(
@@ -137,60 +141,48 @@ Widget _sheet(_Fake client, {Duration poll = const Duration(seconds: 3)}) =>
     );
 
 void main() {
-  testWidgets(
-    'one compact line per device with updates; old Covey is left out',
-    (tester) async {
-      tester.view.physicalSize = const Size(420, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final client = _Fake({
-        null: _status(),
-        'poco': _status(
-          tools: [
-            {
-              'id': 'agy',
-              'name': 'Antigravity',
-              'installed': '1.5.20',
-              'latest': '1.5.28',
-              'update': true,
-              'state': 'available',
-            },
-          ],
-        ),
-      });
-      await tester.pumpWidget(_tab(client));
-      await tester.pumpAndSettle();
+  testWidgets('Projects shows no tool updates and reads none from any device', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _Fake({null: _status(), 'poco': _status()});
+    await tester.pumpWidget(_tab(client));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agent-tool-updates')), findsNothing);
+    expect(find.textContaining('unmetered'), findsNothing);
+    expect(client.calls.where((c) => c.contains('/updates')), isEmpty);
+  });
 
-      // Each device with something to install, named, whichever chip is picked.
-      expect(find.byKey(const ValueKey('tool-updates-local')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tool-updates-poco')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tool-updates-old')), findsNothing);
-      expect(
-        find.textContaining('Copying from Vivo · 2 updates'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('Waiting for unmetered Wi-Fi · 1 update'),
-        findsOneWidget,
-      );
-      expect(find.text('Claude Code, Codex'), findsOneWidget);
-      // The header button carries this device's count.
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('agent-tool-updates')),
-          matching: find.text('2'),
-        ),
-        findsOneWidget,
-      );
+  testWidgets('the Agents tab row: this device only, its count, the sheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _Fake({null: _status(), 'poco': _status()});
+    await tester.pumpWidget(_tile(client));
+    await tester.pumpAndSettle();
+    expect(client.calls.where((c) => c.contains('poco')), isEmpty);
+    expect(
+      find.textContaining('Copying from Vivo · 2 updates'),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('agent-tool-updates')),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('agent-tool-updates')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tool updates · This device'), findsOneWidget);
+    expect(find.text('2.1.340 → 2.1.345'), findsOneWidget);
+  });
 
-      await tester.tap(find.byKey(const ValueKey('tool-updates-poco')));
-      await tester.pumpAndSettle();
-      expect(find.text('Tool updates · POCO'), findsOneWidget);
-      expect(find.text('1.5.20 → 1.5.28'), findsOneWidget);
-    },
-  );
-
-  testWidgets('nothing to install: no line, the header button still opens it', (
+  testWidgets('nothing to install: the row says so and still opens the sheet', (
     tester,
   ) async {
     final client = _Fake({
@@ -205,11 +197,11 @@ void main() {
             'state': 'current',
           },
         ],
-      ),
+      )..['plan'] = 'Everything is up to date',
     });
-    await tester.pumpWidget(_tab(client));
+    await tester.pumpWidget(_tile(client));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('tool-updates-local')), findsNothing);
+    expect(find.text('Everything is up to date'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('agent-tool-updates')));
     await tester.pumpAndSettle();
     expect(find.text('Tool updates · This device'), findsOneWidget);

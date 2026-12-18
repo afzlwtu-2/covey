@@ -10,6 +10,7 @@ import '../core/bridge.dart';
 import 'folder_name_dialog.dart';
 import 'registry.dart';
 import 'remote_files.dart';
+import '../core/ui_helpers.dart';
 
 class SyncLocation {
   const SyncLocation({
@@ -101,7 +102,7 @@ class _SyncFolderPickerState extends State<_SyncFolderPicker> {
       if (mounted) {
         setState(() {
           busy = false;
-          error = '$e';
+          error = plainError(e);
         });
       }
     }
@@ -161,7 +162,7 @@ class _SyncFolderPickerState extends State<_SyncFolderPicker> {
         next = '${response['next'] ?? ''}';
       }
     } catch (e) {
-      error = '$e';
+      error = plainError(e);
     }
     if (mounted) setState(() => busy = false);
   }
@@ -197,7 +198,7 @@ class _SyncFolderPickerState extends State<_SyncFolderPicker> {
       if (mounted) {
         setState(() {
           busy = false;
-          error = '$e';
+          error = plainError(e);
         });
       }
     }
@@ -226,7 +227,7 @@ class _SyncFolderPickerState extends State<_SyncFolderPicker> {
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -910,7 +911,7 @@ class _FolderPairSyncState extends State<FolderPairSync> {
       if (mounted) {
         setState(() {
           busy = false;
-          message = '$e';
+          message = plainError(e);
         });
       }
     }

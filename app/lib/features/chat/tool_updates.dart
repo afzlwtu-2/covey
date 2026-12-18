@@ -1,4 +1,4 @@
-/// Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on unmetered networks, LAN copies from paired devices, free Wi-Fi names, holds).
+/// Agent CLI and Termux updates of this device: the Tool updates row on the Agents tab and the sheet behind it (each tool installed → newest, update now, automatic on unmetered networks, LAN copies from paired devices, free Wi-Fi names, holds).
 library;
 
 import 'dart:async';
@@ -9,6 +9,7 @@ import '../../core/debug_trace.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'folder_chat_tile.dart' show formatLastWorkedAgo;
+import '../../core/ui_helpers.dart';
 
 /// One device's update status as the agent reports it (`GET /v1/chat/updates`).
 class ToolUpdates {
@@ -118,11 +119,15 @@ class ToolUpdates {
 }
 
 /// Copies new updates activity into the app's debug trace (Settings → Diagnostics), once per
-/// event, so what the agent saw sits next to what the app did.
+/// event, so what the agent saw sits next to what the app did. The trace is kept on disk, so
+/// after an app start the newest event already in it is where copying goes on (old lines,
+/// old alerts above all, are not repeated as new ones).
 final _tracedUpTo = <String?, int>{};
 
+const _eventAtPrefix = 'event_at=';
+
 void traceToolEvents(String? host, String hostName, ToolUpdates u) {
-  final since = _tracedUpTo[host] ?? 0;
+  final since = _tracedUpTo[host] ?? _tracedInLog(hostName);
   var newest = since;
   for (final e in u.events.reversed) {
     final at = (e['at'] as num?)?.toInt() ?? 0;
@@ -130,12 +135,29 @@ void traceToolEvents(String? host, String hostName, ToolUpdates u) {
     newest = at > newest ? at : newest;
     final text = '$hostName: ${e['text']}';
     if (e['alert'] == true) {
-      DebugTrace.logError('Tool updates', text);
+      DebugTrace.logError('Tool updates', text, error: '$_eventAtPrefix$at');
     } else {
-      DebugTrace.logFlow('Tool updates', text);
+      DebugTrace.logFlow('Tool updates', text, detail: '$_eventAtPrefix$at');
     }
   }
   _tracedUpTo[host] = newest;
+}
+
+/// The newest event time of [hostName] already copied into the debug trace (0: none).
+int _tracedInLog(String hostName) {
+  var newest = 0;
+  for (final e in DebugTrace.instance.entries) {
+    final d = e.detail;
+    if (e.source != 'Tool updates' ||
+        d == null ||
+        !d.startsWith(_eventAtPrefix) ||
+        !e.message.startsWith('$hostName: ')) {
+      continue;
+    }
+    final at = int.tryParse(d.substring(_eventAtPrefix.length)) ?? 0;
+    if (at > newest) newest = at;
+  }
+  return newest;
 }
 
 /// "installed → latest" or just the version.
@@ -152,113 +174,101 @@ String toolVersionText(Map<String, dynamic> t) {
 }
 
 /// The compact line in the Agents tab: one row per device with something to install.
-class ToolUpdatesStrip extends StatelessWidget {
-  const ToolUpdatesStrip({
-    super.key,
-    required this.updates,
-    required this.hostName,
-    required this.onOpen,
-  });
+/// This device's tool updates as one row on the Agents tab: what happens next, red when a
+/// CLI updated itself on a metered network or an update failed. Paired devices' updates
+/// belong to those devices. Read when shown and once a minute; never wakes another device.
+class ToolUpdatesTile extends StatefulWidget {
+  const ToolUpdatesTile({super.key, required this.client});
 
-  /// Device (null = this one) → its status; devices without the updates API are absent.
-  final Map<String?, ToolUpdates> updates;
-  final String Function(String? host) hostName;
-  final void Function(String? host) onOpen;
+  final ChatClient client;
 
   @override
-  Widget build(BuildContext context) {
-    final p = AgentsPalette.of(context);
-    final rows = [
-      for (final e in updates.entries)
-        if (e.value.notable) e,
-    ];
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final many = updates.length > 1;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: AgentsCard(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final e in rows)
-              InkWell(
-                key: ValueKey('tool-updates-${e.key ?? 'local'}'),
-                onTap: () => onOpen(e.key),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
-                  child: Row(
-                    children: [
-                      e.value.running.isNotEmpty && e.value.alerts.isEmpty
-                          ? const SizedBox.square(
-                              dimension: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.6,
-                              ),
-                            )
-                          : Icon(
-                              e.value.alerts.isNotEmpty ||
-                                      e.value.failed.isNotEmpty
-                                  ? Icons.error_outline
-                                  : e.value.waiting
-                                  // Held, not downloading: a clock, not an arrow.
-                                  ? Icons.schedule
-                                  : Icons.system_update_alt,
-                              size: 16,
-                              color:
-                                  e.value.alerts.isNotEmpty ||
-                                      e.value.failed.isNotEmpty
-                                  ? p.danger
-                                  : e.value.waiting
-                                  ? p.muted
-                                  : p.primary,
-                            ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              if (many)
-                                TextSpan(
-                                  text: '${hostName(e.key)} · ',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              TextSpan(
-                                text: e.value.summary,
-                                style: e.value.alerts.isNotEmpty
-                                    ? TextStyle(color: p.danger)
-                                    : null,
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: p.foreground),
-                        ),
-                      ),
-                      Text(
-                        _names(e.value),
-                        style: TextStyle(fontSize: 11, color: p.tertiary),
-                      ),
-                      Icon(Icons.chevron_right, size: 18, color: p.muted),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+  State<ToolUpdatesTile> createState() => _ToolUpdatesTileState();
+}
+
+class _ToolUpdatesTileState extends State<ToolUpdatesTile> {
+  ToolUpdates? _u;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+    _poll = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_load()),
     );
   }
 
-  static String _names(ToolUpdates u) {
-    final names = [for (final t in u.pending) '${t['name'] ?? t['id']}'];
-    if (names.length > 2) {
-      return '${names.take(2).join(', ')} +${names.length - 2}';
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final u = ToolUpdates(await widget.client.updates(null));
+      traceToolEvents(null, 'This device', u);
+      if (mounted) setState(() => _u = u);
+    } catch (_) {
+      // An older agent has no updates API: the row stays hidden.
     }
-    return names.join(', ');
+  }
+
+  Future<void> _open() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => ToolUpdatesSheet(
+        client: widget.client,
+        host: null,
+        hostName: 'This device',
+        initial: _u,
+      ),
+    );
+    if (mounted) unawaited(_load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = _u;
+    if (u == null) return const SizedBox.shrink();
+    final p = AgentsPalette.of(context);
+    final red = u.alerts.isNotEmpty || u.failed.isNotEmpty;
+    final n = u.pending.length;
+    final line = u.notable ? u.summary : u.plan;
+    return ListTile(
+      key: const ValueKey('agent-tool-updates'),
+      leading: u.running.isNotEmpty && !red
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Badge(
+              isLabelVisible: n > 0,
+              label: Text('$n'),
+              child: Icon(
+                red
+                    ? Icons.error_outline
+                    : u.waiting
+                    // Held, not downloading: a clock, not an arrow.
+                    ? Icons.schedule
+                    : Icons.system_update_alt,
+                color: red ? p.danger : null,
+              ),
+            ),
+      title: const Text('Tool updates'),
+      subtitle: Text(
+        line,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: red ? TextStyle(color: p.danger) : null,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => unawaited(_open()),
+    );
   }
 }
 
@@ -310,7 +320,7 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
   void _take(Map<String, dynamic> raw) {
     final u = ToolUpdates(raw);
     traceToolEvents(widget.host, widget.hostName, u);
-    // Opening the sheet shows the alerts: they stop being red on the Projects tab.
+    // Opening the sheet shows the alerts: they stop being red on the Agents tab.
     if (!_markedSeen && u.alerts.isNotEmpty) {
       _markedSeen = true;
       widget.client.seeUpdateEvents(widget.host).catchError((_) => raw);
@@ -549,7 +559,7 @@ class _ToolUpdatesSheetState extends State<ToolUpdatesSheet> {
             if (u == null && _error == null)
               const Padding(
                 padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: LateProgress()),
               ),
             if (u != null) ...[
               _networkLine(p, u),

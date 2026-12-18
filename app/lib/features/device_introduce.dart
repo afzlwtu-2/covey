@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'device_groups.dart';
+import '../core/ui_helpers.dart';
 
 /// On a paired device's page: pair that device with another of my devices through this one, so
 /// the two need no invitation. This device vouches for each to the other (each must have given
@@ -65,7 +66,7 @@ class _DeviceIntroduceCardState extends State<DeviceIntroduceCard> {
     } catch (e) {
       setState(() {
         failed = true;
-        message = '$e';
+        message = plainError(e);
       });
       return;
     }

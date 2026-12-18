@@ -11,7 +11,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../../core/formatters.dart' show shortPath;
-import '../../core/ui_helpers.dart' show EnterSubmitField, handleEnterSubmitKey;
+import '../../core/ui_helpers.dart'
+    show EnterSubmitField, handleEnterSubmitKey, plainError;
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
@@ -939,11 +940,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       files = await ChatFiles.clipboard();
     } catch (e) {
       if (explicit && mounted) {
-        _snack(
-          e is PlatformException
-              ? (e.message ?? e.code)
-              : '$e'.replaceFirst('Bad state: ', ''),
-        );
+        _snack(e is PlatformException ? (e.message ?? e.code) : plainError(e));
       }
       return false;
     }
@@ -1081,7 +1078,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           _attach(await ChatFiles.pick());
         } catch (e) {
           if (mounted) {
-            _snack(e is PlatformException ? (e.message ?? e.code) : '$e');
+            _snack(plainError(e));
           }
         }
       case 'paste':
@@ -1219,7 +1216,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         files: [for (final f in files) '${f.sent!['path']}'],
         now: now,
       );
-      _input.clear();
+      // Remove only what was sent: text typed while the send was on its way stays.
+      final after = _input.text.trimLeft();
+      if (after.trim() == text) {
+        _input.clear();
+      } else if (after.startsWith(text)) {
+        final rest = after.substring(text.length).trimLeft();
+        _input.value = TextEditingValue(
+          text: rest,
+          selection: TextSelection.collapsed(offset: rest.length),
+        );
+      }
       if (mounted) setState(() => _files.removeWhere(files.contains));
       for (final f in files) {
         unawaited(f.local.discard());
@@ -2606,7 +2613,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       child: NotificationListener<ScrollUpdateNotification>(
         onNotification: (scroll) {
           // In the reversed list, moving toward older messages increases the offset.
-          if (t.mobileRemote &&
+          if (t.autoOlder &&
               !_earlierAutoPaused &&
               t.more &&
               !t.loadingOlder &&
@@ -2629,6 +2636,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           itemCount: turns.length + extra,
           itemBuilder: (context, i) {
             if (i == turns.length) {
+              // This device's own chat pages by itself: a line only while a page is slow,
+              // the button only after a page failed.
+              if (t.host == null && !_earlierAutoPaused) {
+                return t.showOlderLoading
+                    ? Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Center(
+                          child: Text(
+                            'Loading earlier messages…',
+                            style: TextStyle(color: p.muted),
+                          ),
+                        ),
+                      )
+                    : const SizedBox(height: 48);
+              }
               return _earlierButton();
             }
             final turn = turns[turns.length - 1 - i];

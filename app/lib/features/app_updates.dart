@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'changelog.dart';
+import '../core/ui_helpers.dart';
 
 class AppUpdates {
   static bool _checking = false;
@@ -66,7 +67,7 @@ class AppUpdates {
     try {
       result = await LinuxShell.checkUpdate(core);
     } catch (error) {
-      if (manual) throw 'Could not check for updates: $error';
+      if (manual) throw 'Could not check for updates: ${plainError(error)}';
       return null;
     }
     final available = result['available'];
@@ -168,7 +169,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       if (!mounted) return;
       setState(() {
         _installing = false;
-        _message = 'Could not install the update: $error';
+        _message = 'Could not install the update: ${plainError(error)}';
       });
     }
   }

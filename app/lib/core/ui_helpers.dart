@@ -1,8 +1,91 @@
-/// Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place.
+/// Shared modal sheet, confirmation dialog, text prompt dialog, auto-dismissing notice and plain error text helpers enforcing Covey's UI/UX rules in one place.
 library;
+
+import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// The text of an error for the owner: the message alone, without the exception's type
+/// (`PlatformException(…)`, `Bad state:`, `Exception:`) or the core's JSON wrapper.
+String plainError(Object error) {
+  // A malformed or empty reply from an older Covey agent fails a cast while decoding.
+  if (error is TypeError) {
+    return 'the Covey agent on this device gave an unexpected reply (it may need an update)';
+  }
+  var text = switch (error) {
+    PlatformException(:final message, :final code) => message ?? code,
+    StateError(:final message) => message,
+    FormatException(:final message) => message,
+    String() => error,
+    _ => '$error',
+  };
+  final trimmed = text.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map && decoded['message'] is String) {
+        text = decoded['message'] as String;
+      }
+    } catch (_) {}
+  }
+  final m = RegExp(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)"').firstMatch(text);
+  if (m != null) {
+    try {
+      text = jsonDecode('"${m.group(1)}"') as String;
+    } catch (_) {
+      text = m.group(1)!;
+    }
+  }
+  text = text
+      .replaceFirst(
+        RegExp(
+          r'^(Exception|Bad state|Invalid argument\(s\)|Unsupported operation): ?',
+        ),
+        '',
+      )
+      .trim();
+  return text.isEmpty ? 'unknown error' : text;
+}
+
+/// A progress ring that appears only when loading takes longer than about 300 ms, so a
+/// quick load shows no flash. It keeps the ring's space meanwhile.
+class LateProgress extends StatefulWidget {
+  const LateProgress({super.key, this.strokeWidth = 4});
+
+  final double strokeWidth;
+
+  @override
+  State<LateProgress> createState() => _LateProgressState();
+}
+
+class _LateProgressState extends State<LateProgress> {
+  Timer? _timer;
+  bool _show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _show = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 36,
+    child: _show
+        ? CircularProgressIndicator(strokeWidth: widget.strokeWidth)
+        : null,
+  );
+}
 
 /// Shows a brief, self-dismissing notice (never persistent, never carrying an action).
 void showCoveyNotice(

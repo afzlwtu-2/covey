@@ -1626,6 +1626,15 @@ class ChatThread extends ChangeNotifier {
   final bool mobileHistory;
   bool get mobileRemote => host != null && mobileHistory;
 
+  /// Older pages load by themselves as the owner scrolls up, with no "Show earlier messages"
+  /// button: always for this device's own chats (nothing to save), and for another device's
+  /// chats on a phone.
+  bool get autoOlder => host == null || mobileRemote;
+
+  /// Pages of older items this device's own chat loads right after it opens, so a few turns
+  /// of history are there before the owner scrolls.
+  static const _localPrefetchPages = 2;
+
   Map<String, dynamic> info = {};
   final List<Map<String, dynamic>> items = [];
   final Map<String, Map<String, dynamic>> _index = {};
@@ -1745,6 +1754,10 @@ class ChatThread extends ChangeNotifier {
       _index.clear();
       more = ev['more'] == true;
       changed = true;
+      if (host == null && more) {
+        final generation = _timelineGeneration;
+        scheduleMicrotask(() => _prefetchOlder(generation));
+      }
     }
     if (ev['info'] is Map) {
       info = Map<String, dynamic>.from(ev['info'] as Map);
@@ -1831,6 +1844,17 @@ class ChatThread extends ChangeNotifier {
       loadingOlder = false;
       showOlderLoading = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> _prefetchOlder(int generation) async {
+    for (var i = 0; i < _localPrefetchPages; i++) {
+      if (_disposed || generation != _timelineGeneration || !more) return;
+      try {
+        await loadOlder();
+      } catch (_) {
+        return; // scrolling up tries again
+      }
     }
   }
 

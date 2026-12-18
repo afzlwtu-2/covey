@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show formatBytesHuman;
-import '../../core/ui_helpers.dart' show EnterSubmitField;
+import '../../core/ui_helpers.dart' show EnterSubmitField, LateProgress;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -1511,7 +1511,7 @@ class HubActivityPage extends StatelessWidget {
           }
           final list = snap.data;
           if (list == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: LateProgress());
           }
           if (list.isEmpty) {
             return Center(

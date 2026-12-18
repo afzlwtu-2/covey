@@ -3,6 +3,20 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **YOLO never asks**: in YOLO, Claude Code, Codex, Qwen and Antigravity no longer stop to ask you to approve a command, even when you are attended. Claude Code still sends some commands for approval under its own YOLO (ones it cannot read for sure); Covey now approves those at once. Covey still refuses commands that would remove /, your home folder or a top-level system folder.
+- **Tool updates moved to the Agents tab, this device only**: the CLI update line and its red alerts left the Projects tab. The Agents tab has one Tool updates row for the device you hold; the POCO no longer shows the ProBook's or the Vivo's updates, and opening the tab no longer asks other devices about theirs.
+- **Your own chats load their history by themselves**: a chat on this device no longer shows "Show earlier messages". It opens with a few pages of history and loads older messages as you scroll up. Chats read from another device still load in small pages to save data.
+- **Loop chats resume only after a restart**: since 0.3.1, a chat whose loop you had just turned on, or that was moving to another sign-in, could get an extra "continue" about 15 seconds after Covey's agent started. Only chats that were looping when the agent stopped resume now.
+- **No lost chat messages after a failed disk write**: if writing a chat's history failed (a full disk, for example), the missed messages were never written later. The next save now writes the whole history again.
+- **Text typed while a message is sending is kept**: sending cleared the message box when the agent answered, wiping anything you had typed meanwhile. Only the sent text is removed now.
+- **Failed copies from a paired device stop retrying every few minutes**: Covey forgets that device for the update and, on unmetered Wi-Fi, downloads it instead.
+- **Error messages in plain words**: errors no longer show internal text such as "PlatformException(…)" or "Bad state:" across Files, Vaults, Public shares, Settings, Devices and more.
+- **No loading flash**: full-screen loading rings appear only when loading takes longer than about 300 ms.
+- **The debug log no longer repeats old tool update lines** (and old alerts as new red lines) each time the app starts.
+- **Updates on the laptop apply even when Covey's agent was stopped**: the restart after an update waited forever when the agent was not running.
+
 ## 0.3.1
 
 - **Updates never cut off an agent's background work**: installing an update restarts Covey's agent only when no chat is working and no agent runs background shells or subagents, however long that takes. Before, it gave up waiting after 2 hours, and an all-night loop chat lost its running tests. While it waits, the restart log names the chats it waits for.

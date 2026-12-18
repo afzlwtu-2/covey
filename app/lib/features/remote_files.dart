@@ -32,6 +32,7 @@ import 'remote_desktop.dart';
 import 'ssh_names.dart';
 import 'chat/chat_client.dart' show ChatPresence;
 import 'peer_link_badge.dart';
+import '../core/ui_helpers.dart';
 
 /// The client transport (`--transport`) for a route a `resolve` reading reports.
 String? routeTransport(Object? transport) => switch (transport) {
@@ -226,7 +227,8 @@ class _DeviceDetailState extends State<DeviceDetail>
       _preferencesReady = true;
     }
     final hint = widget.initialRoute;
-    if (hint != null && hint['status'] != 'sleeping' &&
+    if (hint != null &&
+        hint['status'] != 'sleeping' &&
         widget.peer['status'] == 'paired' &&
         (route == null || _handshakeTime(hint) >= _handshakeTime(route))) {
       _seedRoute(hint);
@@ -440,8 +442,9 @@ class _DeviceDetailState extends State<DeviceDetail>
         }
         setState(() {
           if (_handshakeTime(local) > 0) _lastContact = local;
-          if (DateTime.now().millisecondsSinceEpoch ~/ 1000
-                  - _handshakeTime(route) >= 45) {
+          if (DateTime.now().millisecondsSinceEpoch ~/ 1000 -
+                  _handshakeTime(route) >=
+              45) {
             route = null;
             roots = [];
           }
@@ -453,7 +456,9 @@ class _DeviceDetailState extends State<DeviceDetail>
         if (_preferredTransport == 'auto' || _preferredTransport == 'lan') {
           final id = widget.peer['id'] as String;
           final local = await _probeOne(['peer-status', id, 'local']);
-          if (local?['transport'] != null && mounted && revision == _loadRevision) {
+          if (local?['transport'] != null &&
+              mounted &&
+              revision == _loadRevision) {
             setState(() => _seedRoute(local!));
             if (_activeReachablePath() case final path?) {
               unawaited(_fetchRoots(id, path));
@@ -566,7 +571,8 @@ class _DeviceDetailState extends State<DeviceDetail>
       _lanRefresh?.cancel();
       _lanProbeRevision++;
       _lanRefreshPending = false;
-    } else if (!_androidPeer && (state == 'active' || state == 'receiver_error')) {
+    } else if (!_androidPeer &&
+        (state == 'active' || state == 'receiver_error')) {
       _lanRefresh?.cancel();
       _lanRefreshPending = true;
       final revision = ++_lanProbeRevision;
@@ -980,7 +986,8 @@ class _DeviceDetailState extends State<DeviceDetail>
     await Future.wait([
       () async {
         final cached = await _probeOne(['peer-status', peerId, 'seen']);
-        if (!mounted || revision != _loadRevision ||
+        if (!mounted ||
+            revision != _loadRevision ||
             (cached?['os'] == null && _handshakeTime(cached) == 0)) {
           return;
         }
@@ -1375,12 +1382,17 @@ class _DeviceDetailState extends State<DeviceDetail>
       '${address['endpoint'] ?? ''}',
   };
 
-  Future<Map> _resolveSelectedRoute(String peerId, {required bool allowWake}) async {
+  Future<Map> _resolveSelectedRoute(
+    String peerId, {
+    required bool allowWake,
+  }) async {
     final cidr = widget.core.network?['cidr'] as String?;
     final transport = connectionCfg?['transport'] as String? ?? 'lan';
     if (_androidPeer || transport == 'relay') {
       final reading = await widget.core.run([
-        'peer-status', peerId, allowWake ? 'refresh' : 'check',
+        'peer-status',
+        peerId,
+        allowWake ? 'refresh' : 'check',
       ]) as Map;
       if (reading['transport'] == null) {
         if (!allowWake && reading['status'] == 'sleeping') {
@@ -4154,7 +4166,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$error')));
+          .showSnackBar(SnackBar(content: Text(plainError(error))));
     }
   }
 
@@ -4787,7 +4799,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         ]);
         if (mounted) setState(() => _sshMethod = method);
       } catch (e) {
-        if (mounted) setState(() => offlineNote = '$e');
+        if (mounted) setState(() => offlineNote = plainError(e));
       }
     },
     itemBuilder: (_) => [

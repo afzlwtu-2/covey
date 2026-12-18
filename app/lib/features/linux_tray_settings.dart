@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'ssh_names.dart';
+import '../core/ui_helpers.dart';
 
 /// Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE
 /// Plasma or GNOME (AppIndicator extension) panel, now and at login.
@@ -38,7 +39,7 @@ class _LinuxTraySettingsState extends State<LinuxTraySettings> {
         status = s;
       });
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -56,7 +57,7 @@ class _LinuxTraySettingsState extends State<LinuxTraySettings> {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       await _load();
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }

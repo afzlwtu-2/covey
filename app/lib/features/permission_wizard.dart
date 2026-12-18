@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import '../core/ui_helpers.dart';
 
 /// Launches the interactive Android permission setup wizard and returns the updated status.
 Future<Map<String, dynamic>?> showPermissionWizard(
@@ -73,7 +73,7 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _message = e is PlatformException ? e.message ?? e.code : '$e';
+          _message = plainError(e);
           _isError = true;
         });
       }
@@ -92,7 +92,7 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _message = e is PlatformException ? e.message ?? e.code : '$e';
+          _message = plainError(e);
           _isError = true;
         });
       }

@@ -7,6 +7,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui_helpers.dart';
+
 /// Radius of cards in the thread feed (T3: `rounded-[20px]`).
 const double kAgentsCardRadius = 20;
 
@@ -304,18 +306,7 @@ String agentsElapsed(Duration d) {
 }
 
 /// Message for an error thrown by a backend or directory.
-String agentsErrorText(Object error) {
-  // A malformed or empty reply from an older Covey agent fails a cast while decoding.
-  if (error is TypeError) {
-    return 'the Covey agent on this device gave an unexpected reply (it may need an update)';
-  }
-  final s = error.toString();
-  final m = RegExp(r'"message":"([^"]+)"').firstMatch(s);
-  if (m != null) return m.group(1)!;
-  return s
-      .replaceFirst(RegExp(r'^(Exception|StateError|Bad state): ?'), '')
-      .trim();
-}
+String agentsErrorText(Object error) => plainError(error);
 
 /// A limit window's short label for the small bars: "5h", "wk", "mo", and for agents with
 /// several model groups (Antigravity) the group as well: "wk Gem", "5h other".

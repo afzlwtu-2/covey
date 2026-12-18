@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import '../core/ui_helpers.dart';
 
 /// Read-only HTTP/FTP sharing of individual files and folders with devices
 /// that are not paired. The agent serves `public-share` configuration.
@@ -152,7 +153,9 @@ Future<void> shareAppPackage(BuildContext context, CoreBridge core) async {
     unawaited(PublicShareState.refresh(core));
     if (context.mounted) await showPublicShareLinks(context, core, share);
   } catch (e) {
-    messenger?.showSnackBar(SnackBar(content: Text('$e')));
+    messenger?.showSnackBar(
+      SnackBar(content: Text('Could not share the app: ${plainError(e)}')),
+    );
   }
 }
 
@@ -217,8 +220,9 @@ Future<void> manageSharedItem(
       await PublicShareState.stop(core, share);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not stop sharing: ${plainError(e)}')),
+        );
       }
     }
   }
@@ -301,7 +305,7 @@ class _CreatePublicShareDialogState extends State<_CreatePublicShareDialog> {
       if (mounted) {
         setState(() {
           busy = false;
-          error = '$e';
+          error = plainError(e);
         });
       }
     }
@@ -477,8 +481,9 @@ class _PublicShareLinksDialogState extends State<_PublicShareLinksDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => stopping = false);
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Could not stop sharing: ${plainError(e)}')),
+      );
     }
   }
 
@@ -661,7 +666,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = plainError(e));
     }
   }
 
@@ -671,7 +676,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+            .showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     }
     await load();

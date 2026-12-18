@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/formatters.dart' show formatBytesHuman;
 import 'agents_style.dart';
 import 'chat_client.dart';
+import '../../core/ui_helpers.dart';
 
 /// The hub's folder state on the Hub screen: a move to review, agents that miss the
 /// rules, or nothing at all when every link is in place.
@@ -234,7 +235,7 @@ class _HubMigrateSheetState extends State<HubMigrateSheet> {
                   if (s == null && _error == null)
                     const Padding(
                       padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
+                      child: Center(child: LateProgress()),
                     ),
                   if (s != null) ...[
                     Text(
