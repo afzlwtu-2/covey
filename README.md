@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.2
+
+- **YOLO never asks**: in YOLO, Claude Code, Codex, Qwen and Antigravity no longer stop to ask you to approve a command, attended or not (Covey still refuses removing /, your home folder or a top-level folder).
+- **Tool updates on the Agents tab, this device only**: the Projects tab no longer shows update lines, and a phone no longer shows the laptop's or the other phone's updates.
+- **Your own chats load their history by themselves**: no "Show earlier messages" on this device's chats; older messages load as you scroll up.
+- **Bug sweep**: plain error messages, no loading flashes, text typed while sending is kept, chat history survives a failed disk write, loops resume only after a restart, failed copies from a paired device fall back to a download.
+
 ## What's new in 0.3.1
 
 - **Updates wait for background work**: Covey's agent restarts after an update only when no chat is working and no agent runs background tasks, with no time limit, and loop chats resume by themselves after any restart.
