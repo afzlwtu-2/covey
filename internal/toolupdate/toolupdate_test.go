@@ -372,6 +372,10 @@ func TestCopyFromPeerOnTheLAN(t *testing.T) {
 	if out, _ := os.ReadFile(filepath.Join(b.home, ".local/bin/agy")); !strings.Contains(string(out), `V="1.0.0"`) {
 		t.Fatal("a corrupted copy replaced the program")
 	}
+	// The failed peer is forgotten: automatic updates do not retry it every few minutes.
+	if v := tool(b.m.Status(), "agy"); v.Peer != "" || v.PeerID != "" {
+		t.Fatalf("failed peer kept: %+v", v)
+	}
 
 	// The real copy: metered network, automatic, verified by running it.
 	tamper = false
@@ -417,6 +421,37 @@ func TestUpdateNowCopiesFromPeer(t *testing.T) {
 	// The program's own updater would have made it 9.9.9: 2.0.0 came from the peer.
 	if v.Installed != "2.0.0" || v.State != "updated" {
 		t.Fatalf("after Update now: %+v", v)
+	}
+}
+
+// A failed copy on an unmetered network downloads the update instead.
+func TestFailedCopyDownloadsWhenFree(t *testing.T) {
+	ctx := context.Background()
+	regA := fakeRegistry(map[string]string{"agy": "2.0.0"})
+	defer regA.Close()
+	a := newDevice(t, regA, false)
+	script(t, filepath.Join(a.home, ".local/bin/agy"), "2.0.0")
+	a.m.Check(ctx)
+	bad := peerServer(a.m, func(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
+		if strings.Contains(r.URL.Path, "/bundle/") {
+			return wrongSum{w}
+		}
+		return w
+	})
+	defer bad.Close()
+
+	regB := fakeRegistry(map[string]string{"agy": "9.9.9"})
+	defer regB.Close()
+	b := newDevice(t, regB, true) // unmetered
+	script(t, filepath.Join(b.home, ".local/bin/agy"), "1.0.0")
+	b.m.Peers = lanPeers{srv: bad, name: "POCO"}
+	b.m.Check(ctx)
+	b.m.findPeers(ctx)
+	if err := b.m.Update(ctx, "agy"); err != nil {
+		t.Fatalf("download after a failed copy: %v", err)
+	}
+	if v := tool(b.m.Status(), "agy"); v.Installed != "9.9.9" || v.State != "updated" || v.Peer != "" {
+		t.Fatalf("after: %+v", v)
 	}
 }
 

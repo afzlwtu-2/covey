@@ -225,7 +225,17 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runQuotaWatch(ctx)
 	go m.runSecrets(ctx)
 	m.alertLostAll()
-	go m.resumeLoops(ctx)
+	// Only the chats that were looping when the previous agent stopped: a loop turned on
+	// after this start has its own continue (and a chat moving to another sign-in none).
+	var looping []string
+	m.mu.Lock()
+	for id, s := range m.sessions {
+		if s.Info().Loop {
+			looping = append(looping, id)
+		}
+	}
+	m.mu.Unlock()
+	go m.resumeLoops(ctx, looping)
 	for {
 		select {
 		case <-ctx.Done():
@@ -916,12 +926,14 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	s.upsert(it)
 	info := s.Info()
 	mode := m.interaction(info)
-	// Covey's YOLO always approves; the agent's own YOLO (bypassPermissions, …) still lets some
-	// safety checks ask, and those are approved at once when the owner is unattended.
+	// YOLO approves without asking (owner rule 2026-12-18), attended or not: Covey's own and
+	// the agent's (bypassPermissions, …), whose safety checks still send some commands here
+	// (Claude Code on a command it cannot parse). A confirmation an MCP server asks of the
+	// owner (requireOwner) is not a permission and still waits for them.
 	permissions := firstNonEmpty(info.ActiveMode, info.Mode)
 	yolo := !it.Request.requireOwner && it.Request.Kind == RequestPermission &&
 		(permissions == CoveyYOLO || permissions != "" && permissions == providerYOLO(info.Provider, m))
-	if yolo && (permissions == CoveyYOLO || mode == ModeUnattended) {
+	if yolo {
 		if m.permitNow(s, it, "YOLO mode") {
 			return
 		}

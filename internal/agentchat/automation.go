@@ -819,16 +819,21 @@ const loopResumeDelay = 15 * time.Second
 // resumeLoops goes on with chats whose loop was on when the previous Covey agent stopped
 // (an update, a restart or a reboot): nothing else would send their next "continue". A chat
 // waiting for quota or a move resumes through its own watcher; a failed one waits for the owner.
-func (m *Manager) resumeLoops(ctx context.Context) {
+func (m *Manager) resumeLoops(ctx context.Context, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
 	select {
 	case <-ctx.Done():
 		return
 	case <-time.After(cmp.Or(m.loopResumeDelay, loopResumeDelay)):
 	}
 	m.mu.Lock()
-	list := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		list = append(list, s)
+	list := make([]*Session, 0, len(ids))
+	for _, id := range ids {
+		if s := m.sessions[id]; s != nil {
+			list = append(list, s)
+		}
 	}
 	m.mu.Unlock()
 	for _, s := range list {

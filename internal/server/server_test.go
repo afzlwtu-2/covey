@@ -199,7 +199,15 @@ func TestClosingListenerCancelsItsRequests(t *testing.T) {
 	}
 	select {
 	case <-served:
-		if got := srv.Stats.Snapshot(); got.ActiveRequests != 0 || got.ActiveConns != 0 {
+		// Shutdown closes an idle connection without its state hook; the connection's own
+		// goroutine reports it closed moments later.
+		deadline := time.Now().Add(2 * time.Second)
+		got := srv.Stats.Snapshot()
+		for (got.ActiveRequests != 0 || got.ActiveConns != 0) && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+			got = srv.Stats.Snapshot()
+		}
+		if got.ActiveRequests != 0 || got.ActiveConns != 0 {
 			t.Fatalf("retired listener still owns resources: %+v", got)
 		}
 	case <-ctx.Done():

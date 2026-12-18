@@ -233,7 +233,7 @@ first comment does not describe it yet; adding one improves this map.
 - `formatters.dart` — Shared byte-size, transfer-rate, path-shortening and relative-time formatters used across Covey's Flutter screens.
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
-- `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place. · EnterSubmitField
+- `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, auto-dismissing notice and plain error text helpers enforcing Covey's UI/UX rules in one place. · LateProgress, EnterSubmitField
 
 ### `app/lib/features/`
 
@@ -325,7 +325,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_hub.dart` — The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail… · HubSection, AgentHubScreen
 - `agent_tiles.dart` — New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows a… · AgentTarget, TargetModelChips, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle, AgentsSearchField
-- `agents_tab.dart` — The Agents tab is the seat Hub itself: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), the seat Hub car… · AgentsTab
+- `agents_tab.dart` — The Agents tab is the seat Hub itself: Quick chats (chats without a project folder) with New, the Agent Hub (rules, memories, MCP servers, credentials), this device's to… · AgentsTab
 - `chat_attachments.dart` — Agent chat attachments in the app: files waiting in the message box (thumbnails, upload progress, remove), the files a sent message carried (image previews fetched from… · PendingFile, AttachmentStrip, SentFiles, MentionList
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost, ChatSnapshot
 - `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView, SigninsSheet
@@ -355,7 +355,7 @@ first comment does not describe it yet; adding one improves this map.
 - `projects_screen.dart` — Pull-based project browser: browse .gitignore projects and @ workspaces on a paired lending device to borrow, or return active loans on this device. · ProjectsScreen
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark, AlignedTimer, ChatGlyphAnimation
 - `quick_chats.dart` — Quick agent chats: the latest chats on this and followed devices (Home), or only Quick chats without a project folder (Agents tab), shown at once from the agent's snapsh… · QuickAgentChats
-- `tool_updates.dart` — Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on… · ToolUpdates, ToolUpdatesStrip, ToolUpdatesSheet
+- `tool_updates.dart` — Agent CLI and Termux updates of this device: the Tool updates row on the Agents tab and the sheet behind it (each tool installed → newest, update now, automatic on unmet… · ToolUpdates, ToolUpdatesTile, ToolUpdatesSheet
 - `working_line.dart` — The live line under a working chat, like Claude Code's status: the agent's own animated glyph, a spinner verb, the turn's elapsed time and the output tokens so far, with… · WorkingLine
 
 ### `app/test/`
@@ -557,7 +557,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `model.go` — Item is one entry of a chat: a message, a thought, a tool call, a plan or a request. · Item, SubAgent, Tool, Diff, PlanStep, Request, Choice, Question, QOption, Answer +14
 - `operator.go` — The device operating a chat: which Covey (this device or a paired one) last sent the chat a message, the note that tells the agent, and `covey operator` (open a page in… · Operator
 - `operator_grant.go` — The operator grant on the chat's side: the token the operating device sent with its last message, kept in a 0600 file in the chat folder (never in the chat's Info or jou… · OperatorGrant
-- `permit.go` — Automatic answers to an agent's permission prompts in YOLO + unattended mode (Covey chats and terminal Claude's PermissionRequest hook), refusing only removals of /, the… · ReadInteractionMode, AutoPermit, DangerousRemoval
+- `permit.go` — Automatic answers to an agent's permission prompts in YOLO mode (Covey chats), refusing only removals of /, the home folder or a top-level system folder. · ReadInteractionMode, AutoPermit, DangerousRemoval
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `profile_delete.go` — Deleting a profile everywhere: the device removes the profile's seats it holds, the Hub records a tombstone for every seat ID of that profile and removes its own copies,… · DeletedSeat, ProfileDelete, ProfileDeleteResult
@@ -588,7 +588,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
 - `token_watch.go` — notifyTokenWatch wakes the token watcher to refresh its watched folders after a seat is acquired, released or retired. · tokenWatchTarget
 - `token_watch_other.go` — (no header)
-- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `journal_retry_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `operator_test.go`, `permit_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_share_test.go`, `quotawait_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seats_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_linux_test.go`, `system_test.go`, `terminal_cmd_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1237,4 +1237,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1008 files indexed, 101 without a descriptive header._
+_1009 files indexed, 101 without a descriptive header._

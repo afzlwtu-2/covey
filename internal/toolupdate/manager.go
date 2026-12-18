@@ -639,8 +639,25 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 	if copied {
 		err = m.pull(ctx, t, ts)
 		if err != nil {
-			// The copy failed; download it instead when allowed.
+			// The copy failed: forget the peer (the next LAN look finds it again), so the
+			// automatic updates neither retry it every few minutes nor wake it, and download
+			// instead when the network is free.
 			err = fmt.Errorf("from %s: %w", ts.Peer, err)
+			m.mu.Lock()
+			for i, x := range m.status.Tools {
+				if x.ID == id {
+					m.status.Tools[i].Peer, m.status.Tools[i].PeerID = "", ""
+				}
+			}
+			m.mu.Unlock()
+			if n.Free(m.Settings()) && ts.Installed != "" {
+				copied = false
+				if derr := m.install(ctx, t, ts); derr != nil {
+					err = fmt.Errorf("%w; download: %w", err, derr)
+				} else {
+					err = nil
+				}
+			}
 		}
 	} else {
 		err = m.install(ctx, t, ts)

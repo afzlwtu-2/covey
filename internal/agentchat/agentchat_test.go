@@ -173,6 +173,30 @@ func TestCoveyYOLOApprovesPermissions(t *testing.T) {
 	}
 }
 
+// The agent's own YOLO approves without asking while the owner is attended too: Claude Code
+// still sends some commands for permission under bypassPermissions (owner rule 2026-12-18).
+func TestNativeYOLOApprovesWhileAttended(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Mode: "bypassPermissions",
+		Prompt: "run it", Interaction: ModeAttended})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "auto-approved", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Request != nil && it.Request.Kind == RequestPermission {
+				return it.Request.State == "answered"
+			}
+		}
+		return false
+	})
+	for _, it := range items {
+		if it.Request != nil && it.Request.Kind == RequestPermission && it.Request.State != "answered" {
+			t.Fatalf("YOLO asked the owner: %+v", it.Request)
+		}
+	}
+}
+
 // New chat offers Covey's YOLO before an ACP agent has reported its modes. When the
 // agent then reports its own YOLO mode (Qwen, Gemini, Claude ACP), the chat switches to it.
 func TestACPNewChatYOLOSelectsNativeMode(t *testing.T) {

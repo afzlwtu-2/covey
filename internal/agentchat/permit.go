@@ -1,4 +1,4 @@
-// Automatic answers to an agent's permission prompts in YOLO + unattended mode (Covey chats and terminal Claude's PermissionRequest hook), refusing only removals of /, the home folder or a top-level system folder.
+// Automatic answers to an agent's permission prompts in YOLO mode (Covey chats), refusing only removals of /, the home folder or a top-level system folder.
 package agentchat
 
 import (

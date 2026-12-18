@@ -776,25 +776,43 @@ func (s *Session) save() error {
 	rewrite := s.rewrite
 	s.rewrite = false
 	s.mu.Unlock()
+	// A failed write leaves the items marked saved: the next save rewrites the whole journal
+	// from memory instead, so nothing that was shown is lost on disk.
+	retry := func(err error) error {
+		s.mu.Lock()
+		s.rewrite = true
+		s.mu.Unlock()
+		return err
+	}
 	if rewrite {
-		s.compact()
+		if err := s.compact(); err != nil {
+			return retry(err)
+		}
 	} else if firstSave && len(lines) > 0 {
 		// The first accepted message must be written successfully before Create returns.
 		journal := append(bytes.Join(lines, []byte{'\n'}), '\n')
 		if err := writeAtomic(filepath.Join(s.dir, "items.jsonl"), journal); err != nil {
-			return err
+			return retry(err)
 		}
 	} else if len(lines) > 0 {
 		f, err := os.OpenFile(filepath.Join(s.dir, "items.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
-			return err
+			return retry(err)
 		}
+		var werr error
 		for _, l := range lines {
-			_, _ = f.Write(append(l, '\n'))
+			if _, err := f.Write(append(l, '\n')); err != nil && werr == nil {
+				werr = err
+			}
 		}
-		_ = f.Close()
+		if err := f.Close(); err != nil && werr == nil {
+			werr = err
+		}
+		if werr != nil {
+			return retry(werr)
+		}
 		if st, err := os.Stat(filepath.Join(s.dir, "items.jsonl")); err == nil && st.Size() > 2<<20 && st.Size() > int64(total)*4096 {
-			s.compact()
+			_ = s.compact() // the append is on disk; a failed compaction only leaves it longer
 		}
 	}
 	info.Live = false
@@ -804,7 +822,7 @@ func (s *Session) save() error {
 }
 
 // compact rewrites the journal with only the latest version of each item.
-func (s *Session) compact() {
+func (s *Session) compact() error {
 	s.mu.Lock()
 	var buf []byte
 	for _, it := range s.items {
@@ -815,7 +833,7 @@ func (s *Session) compact() {
 		buf = append(append(buf, b...), '\n')
 	}
 	s.mu.Unlock()
-	_ = writeAtomic(filepath.Join(s.dir, "items.jsonl"), buf)
+	return writeAtomic(filepath.Join(s.dir, "items.jsonl"), buf)
 }
 
 func writeAtomic(path string, b []byte) error {
