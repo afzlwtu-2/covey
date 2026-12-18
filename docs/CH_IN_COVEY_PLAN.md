@@ -25,7 +25,7 @@ Status: planned, nothing built. Revised 2026-12-18 with the owner's answers. Sup
   - the 13:00–04:30 UTC main priority;
   - the lease holder refreshes and checks in;
   - shared access on the same public IP even while the spare is online and in use, for as long as the access token has more than 15 minutes left (`AUTO_FAST_REFRESH_MARGIN`); after that, requests go through the spare's gateway.
-- The coordinator runs on dubai.
+- The coordinator runs on dubai, and **dubai replaces Singapore** for `ch` (owner, 2026-12-18): the Singapore relay is removed, so dubai serves the mailbox and the spare's gateway tunnel itself. With one server seeing both sides, there is no double-IP problem.
 - Covey is **not** installed on the spare. The spare keeps its `ch` helper, which keeps reporting to Singapore unchanged, so the friend's VS Code and Claude extension are never touched. If an install ever becomes necessary, it is a ghost-mode headless `covey-core`: no UI, alerts or tray, and never touching VS Code or the extension.
 - Covey's side is plugin-based, because GitHub users do not have this setup.
 
@@ -52,29 +52,40 @@ A compiled-in, versioned registry of **sign-in route providers**. AGENTS.md forb
 
 ### `ch` adapter (ours only, off by default)
 
-A helper in `contrib/ch-route/`, shipped as a script, not compiled into the app. It runs on dubai under the coordinator.
+A helper in `contrib/ch-route/`, shipped as a script, not compiled into the app.
 
-- It talks to Singapore's mailbox as the `main` role, with `ch`'s existing mailbox and gateway keys. These are moved into the Agent Hub, sealed, and never put in Git.
-- It sub-leases `main` to one Covey device at a time, so Singapore still sees exactly one main.
+- On dubai, it serves `ch`'s mailbox protocol (`POST /automatic` with roles `main` and `spare`, the 35 s lease, revision and digest, the sealed snapshot, quiet hours, `lan_addresses`, `public_ips`) and the spare's gateway tunnel. That is the same code Singapore runs today, moved, plus sub-leasing of `main` among Covey devices.
+- The spare's `ch` helper is pointed at dubai once. That is the only change on the spare: one config value, the mailbox URL. Its VS Code and Claude extension are untouched.
+- Each Covey device's public IP is the one dubai sees on that device's own request, so shared access compares the spare's IP with the asking device's IP directly. No `for_public_ip` change is needed.
 - dubai handles only sealed snapshots. It never unseals them, never refreshes and never calls Anthropic, which keeps the rule against agent CLIs on dubai.
 - Devices unseal with `ch`'s snapshot key, which the Hub delivers sealed to each eligible device. Server Agents are never eligible.
-- It reports up to 8 Covey device LAN addresses as `lan_addresses`, so the spare's gateway admits them on the office LAN. That uses `ch`'s existing `MAX_LAN_ADDRESSES`.
+- The gateway and mailbox keys move into the Agent Hub, sealed, and are never put in Git.
+- dubai reports up to 8 Covey device LAN addresses to the spare (`main_lan`), so its gateway admits them on the office LAN.
 
-### One change on Singapore
+### Status (like `ch status`)
 
-Shared access compares the public IP Singapore sees for `main` with the spare's. With dubai in between, Singapore would see dubai's IP, so shared access would never start.
+`covey claude-route status`, and the same content on the Agents tab's "Claude · spare" sheet. It never shows a token value.
 
-- **Fix:** an authenticated `main` sync may carry `for_public_ip`, which is the public IP dubai saw from the asking device. Singapore uses it for the comparison instead of the connection's address.
-- That is about 5 lines in `automatic_mailbox` on sin.
-- The spare is unchanged.
+- **Headline:** "OK · every device can use Claude directly (gen 43) · spare holds refresh authority".
+- **Account:** email, plan and default model, read with the current access token and never refreshing it.
+- **Connections:**
+  - the spare gateway's ping and route (direct LAN HTTPS or the dubai tunnel);
+  - the dubai mailbox: reachable, with its round trip.
+- **This device:** its role badge (SHARED ACCESS, ACTIVE OWNER, VIA SPARE or WAITING), the generation, the access token's expiry (and "shared"), the refresh token's expiry, the profile state, the chats running on the route, its public IPv4 and its interfaces.
+- **Spare:** its role ("Gateway host & login owner"), gateway readiness, token expiries, profile state, sessions, checkpoint state, public IPv4 and interfaces.
+- **Every other Covey device on the route:** one line each, with its role and route.
 
 ### Cutover
 
-At cutover, the ProBook's `claude-handoff-automatic@` unit stops (two mains would fight) and the ProBook becomes an ordinary Covey device. `ch` stays installed for rollback, with a guard that refuses to start it while the adapter holds `main`.
+1. Run dubai's mailbox in shadow: it reports what it would decide, without the spare pointing at it.
+2. Point the spare at dubai and stop the ProBook's `claude-handoff-automatic@` unit. The ProBook becomes an ordinary Covey device.
+3. Remove Singapore's mailbox.
+
+`ch` stays installed for rollback, with a guard that refuses to start it while dubai holds the mailbox. Rollback means pointing the spare back at Singapore and re-enabling the unit.
 
 ## Why not Covey on the spare
 
-It would duplicate what `ch` already does well (lease, sealed snapshot, refresh, gateway, LAN address). It would also add a second agent on a laptop that is not ours, plus a risk to the friend's VS Code sign-in, and it would buy nothing the adapter cannot do from dubai. The only gain would be Covey's direct peer transport to the spare, and the gateway's LAN and Singapore tunnel already cover that.
+It would duplicate what `ch` already does well (lease, sealed snapshot, refresh, gateway, LAN address). It would also add a second agent on a laptop that is not ours, plus a risk to the friend's VS Code sign-in, and it would buy nothing the adapter cannot do from dubai. The only gain would be Covey's direct peer transport to the spare, and the gateway's LAN route and the dubai tunnel already cover that.
 
 ## Agents tab (every device)
 
@@ -89,11 +100,11 @@ It would duplicate what `ch` already does well (lease, sealed snapshot, refresh,
 - **R0:** tests that seat handover, mirroring and assignment skip routed seats. Also mark `AGENTS_SEATS_PLAN.md` as superseded.
 - **R1:** the generic route loop, the `exec` provider and the grant, tested against a fake helper.
 - **R2:**
-  - the `ch` adapter on dubai;
-  - the `for_public_ip` change on sin;
+  - the `ch` mailbox, tunnel and adapter on dubai;
   - the keys moved into the Hub;
-  - a shadow run on dubai that reports what it would decide, without holding `main`.
-- **R3:** cutover on the ProBook. Rollback means re-enabling the unit.
+  - the status view;
+  - a shadow run.
+- **R3:** cutover: the spare points at dubai, the ProBook unit stops and Singapore's mailbox is removed.
 - **R4:** Codex (`chatgpt_base_url`) and Qwen (`OPENAI_BASE_URL`) through the same loop, which needs checking. Antigravity has no base URL and keeps seat assignment.
 
 ## Tests
