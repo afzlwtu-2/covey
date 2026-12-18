@@ -1752,6 +1752,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
         '${agentDisplayName(provider)}${label == 'Default' && seats.length == 1 ? '' : ' · $label'}';
     final canAddSeat =
         kSigninAgentIds.contains(provider) &&
+        // The owner said this profile gets no more seats (profile options).
+        !seats.any((a) => a['no_more_seats'] == true) &&
         !seats.every(
           (a) =>
               a['seatless'] == true ||
@@ -2368,6 +2370,16 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   title: const Text('Notify when a window is full again'),
                   subtitle: const Text(
                     'Including early or free resets of the 5-hour and weekly limits.',
+                  ),
+                ),
+              if (kSigninAgentIds.contains(provider))
+                SwitchListTile(
+                  key: ValueKey('more-seats-$k'),
+                  value: !seats.any((a) => fresh(a)['no_more_seats'] == true),
+                  onChanged: (v) => unawaited(set(seats, 'more_seats', v)),
+                  title: const Text('More seats later'),
+                  subtitle: const Text(
+                    'Off when this profile\'s plan allows no more sign-ins: + Seat is hidden.',
                   ),
                 ),
               if (profileAccount != 'Default' &&

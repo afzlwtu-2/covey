@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## 0.3.2
 
+- **"More seats later" per profile**: in a profile's options (the sliders button on its card), turn it off when the profile's plan allows no more sign-ins, and its "+ Seat" button goes away.
 - **YOLO never asks**: in YOLO, Claude Code, Codex, Qwen and Antigravity no longer stop to ask you to approve a command, even when you are attended. Claude Code still sends some commands for approval under its own YOLO (ones it cannot read for sure); Covey now approves those at once. Covey still refuses commands that would remove /, your home folder or a top-level system folder.
 - **Tool updates moved to the Agents tab, this device only**: the CLI update line and its red alerts left the Projects tab. The Agents tab has one Tool updates row for the device you hold; the POCO no longer shows the ProBook's or the Vivo's updates, and opening the tab no longer asks other devices about theirs.
 - **Your own chats load their history by themselves**: a chat on this device no longer shows "Show earlier messages". It opens with a few pages of history and loads older messages as you scroll up. Chats read from another device still load in small pages to save data.

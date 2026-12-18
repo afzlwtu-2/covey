@@ -260,6 +260,7 @@ class _FakeClient extends ChatClient {
               'name': 'Antigravity · work',
               'covey': true,
               'alerts': true,
+              'no_more_seats': true,
               'seat_account': 'work',
               'seat': 1,
               'seats': 1,
@@ -2532,6 +2533,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agents-filter-all')));
     await tester.pumpAndSettle();
 
+    // A profile the owner said gets no more seats offers no + Seat.
+    expect(find.byKey(const ValueKey('add-seat-agy-work')), findsNothing);
     // + Seat signs in the same account again without asking for a name.
     final add = find.byKey(const ValueKey('add-seat-codex-gem'));
     await tester.ensureVisible(add);

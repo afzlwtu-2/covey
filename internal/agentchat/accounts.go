@@ -26,11 +26,14 @@ type Account struct {
 	Name     string `json:"name"`    // for display: "Codex · gem"
 	Active   bool   `json:"active"`  // the sign-in new terminals use
 	// Warmup is whether Covey starts this account's 5-hour window as soon as it is free.
-	Warmup        bool   `json:"warmup"`
-	CanWarmup     bool   `json:"can_warmup"`
-	HubWarmup     bool   `json:"hub_warmup,omitempty"` // Hub coordinates 5-hour warm-up across all seats of this profile
-	WarmupBy      string `json:"warmup_by,omitempty"`  // device that last warmed this profile
-	Alerts        bool   `json:"alerts"`               // notify when a 5-hour or weekly window is full again
+	Warmup    bool   `json:"warmup"`
+	CanWarmup bool   `json:"can_warmup"`
+	HubWarmup bool   `json:"hub_warmup,omitempty"` // Hub coordinates 5-hour warm-up across all seats of this profile
+	WarmupBy  string `json:"warmup_by,omitempty"`  // device that last warmed this profile
+	Alerts    bool   `json:"alerts"`               // notify when a 5-hour or weekly window is full again
+	// NoMoreSeats: the owner said this profile gets no more seats (its plan allows no more
+	// sign-ins), so the Agents tab offers no "+ Seat" for it.
+	NoMoreSeats   bool   `json:"no_more_seats,omitempty"`
 	Quota         *Quota `json:"quota,omitempty"`
 	LastWarmup    int64  `json:"last_warmup,omitempty"`   // unix seconds
 	WarmupUntil   int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
@@ -68,9 +71,11 @@ type Account struct {
 
 // AccountPrefs are the owner's choices for one account.
 type AccountPrefs struct {
-	Warmup *bool  `json:"warmup,omitempty"`
-	Alerts *bool  `json:"alerts,omitempty"`
-	Group  string `json:"group,omitempty"` // explicit profile workspace override
+	Warmup *bool `json:"warmup,omitempty"`
+	Alerts *bool `json:"alerts,omitempty"`
+	// MoreSeats false hides "+ Seat" for this profile (missing: more seats can be added).
+	MoreSeats *bool  `json:"more_seats,omitempty"`
+	Group     string `json:"group,omitempty"` // explicit profile workspace override
 }
 
 // Target is one step of the failover order.
@@ -673,6 +678,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, set.accountWarmupDefault())
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
 			a.Alerts = boolOr(pref.Alerts, false)
+			a.NoMoreSeats = !boolOr(pref.MoreSeats, true)
 			explicitGroup := strings.TrimSpace(pref.Group)
 			if custody && m.assignmentHub() {
 				label := seatLabel(a, m.seatMetas()[leaseKey(p.ID, n)])
