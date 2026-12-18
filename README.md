@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.3
+
+- **`covey agents` stays usable with hundreds of chats**: in a terminal it opens a full-screen list grouped by folder, with working and waiting chats on top, type-to-search, folding, a Tab menu and taps and swipes on a phone; rows fit 40 columns.
+
 ## What's new in 0.3.2
 
 - **YOLO never asks**: in YOLO, Claude Code, Codex, Qwen and Antigravity no longer stop to ask you to approve a command, attended or not (Covey still refuses removing /, your home folder or a top-level folder).
