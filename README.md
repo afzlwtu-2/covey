@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.4
+
+- **Reading holds still while the agent runs commands**: scrolled up in a chat, the text you read no longer jumps when the running-command panel shows or hides.
+- **Lighter chat lists over the relay**: another device's chat list is about four times smaller (no per-chat slash commands), so lists and Quick chats keep up on mobile data, and a dropped link says so and retries instead of claiming this device's agent is not running.
+
 ## What's new in 0.3.3
 
 - **`covey agents` stays usable with hundreds of chats**: in a terminal it opens a full-screen list grouped by folder, with working and waiting chats on top, type-to-search, folding, a Tab menu and taps and swipes on a phone; rows fit 40 columns.

@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.4
+
+- **Reading earlier messages holds still while the agent runs commands**: the running-command panel and the working line's second line no longer push the chat up and down while you read above the newest output.
+- **Another device's chats load about four times lighter**: chat lists no longer carry every chat's slash commands (0.5 MB of the laptop's 0.6 MB list), and an open chat gets them only when they change. Lists and Quick chats now update over the relay too.
+- **A dropped link says so**: when a link to another device drops mid-request (a network change, or the relay giving way to a direct route), the chat says so and asks again, instead of saying this device's Covey agent is not running.
+
 ## 0.3.3
 
 - **The terminal agents list stays usable with hundreds of chats**: `covey agents` and `covey ai` in a terminal open a full-screen list. Chats are grouped by folder (this folder open, the others folded with their count and last use); chats that are working, waiting for you or running in another terminal sit on top under Active; typing searches titles, agents and folders. Arrow keys, Enter, Tab (menu: new chat in a folder, stop a chat, attended or unattended) and Esc work on any keyboard, and on a phone you can tap a row or a key in the help line and swipe to scroll. Rows fit 40 columns and keep the folder's last name visible.
