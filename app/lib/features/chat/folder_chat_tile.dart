@@ -114,11 +114,20 @@ int chatLastWorkedMs(Map info) {
 }
 
 /// Reports whether a chat is currently active (working, starting, waiting for an answer,
-/// or mid-turn with a live `turn_started` timestamp).
+/// mid-turn with a live `turn_started` timestamp, or between turns while its agent's
+/// background shells or subagents run).
 bool isChatActive(Map info) {
   final st = '${info['status'] ?? ''}';
   if (st == 'working' || st == 'starting' || st == 'waiting') return true;
-  return ((info['turn_started'] as num?)?.toInt() ?? 0) > 0;
+  return ((info['turn_started'] as num?)?.toInt() ?? 0) > 0 ||
+      chatBackgroundCount(info) > 0;
+}
+
+/// Background shells and subagents a chat's agent runs between turns (0 while it sleeps:
+/// those died with its process).
+int chatBackgroundCount(Map info) {
+  if ('${info['status'] ?? ''}' == 'sleeping') return 0;
+  return (info['background'] as num?)?.toInt() ?? 0;
 }
 
 /// Orders folder keys stably on the Agents tab so active/working folders never fall back to
@@ -208,6 +217,7 @@ class FolderChatSummary {
     required this.lastWorkedMs,
     required this.workingCount,
     required this.waitingCount,
+    this.backgroundCount = 0,
     required this.chatCount,
   });
 
@@ -221,6 +231,9 @@ class FolderChatSummary {
   final int lastWorkedMs;
   final int workingCount;
   final int waitingCount;
+
+  /// Chats between turns whose agent still runs background shells or subagents.
+  final int backgroundCount;
   final int chatCount;
 
   static FolderChatSummary fromChats(
@@ -247,12 +260,15 @@ class FolderChatSummary {
     var maxWorkedAt = 0;
     var working = 0;
     var waiting = 0;
+    var background = 0;
     for (final c in chats) {
       final st = '${c['status'] ?? ''}';
       if (st == 'working' ||
           st == 'starting' ||
           ((c['turn_started'] as num?)?.toInt() ?? 0) > 0) {
         working++;
+      } else if (st != 'waiting' && chatBackgroundCount(c) > 0) {
+        background++;
       }
       if (st == 'waiting') waiting++;
       allTotal += chatTotalWorkedMs(c, now);
@@ -279,6 +295,7 @@ class FolderChatSummary {
       lastWorkedMs: maxWorkedAt,
       workingCount: working,
       waitingCount: waiting,
+      backgroundCount: background,
       chatCount: chats.length,
     );
   }
@@ -350,7 +367,7 @@ class FolderChatTile extends StatelessWidget {
     final isLent = loanStatus == 'lent';
     final isBorrowed = loanStatus == 'borrowed';
     final hasWaiting = summary.waitingCount > 0;
-    final hasWorking = summary.workingCount > 0;
+    final hasWorking = summary.workingCount > 0 || summary.backgroundCount > 0;
     final iconColor = isLent
         ? p.warning
         : hasWaiting
@@ -582,9 +599,17 @@ class FolderChatTile extends StatelessWidget {
                           bg: p.warningBg,
                           fg: p.warning,
                         )
-                      else if (hasWorking)
+                      else if (summary.workingCount > 0)
                         _CountPill(
                           label: '${summary.workingCount} working',
+                          bg: p.working.withValues(alpha: 0.14),
+                          fg: p.working,
+                        )
+                      else if (summary.backgroundCount > 0)
+                        _CountPill(
+                          label: summary.backgroundCount == 1
+                              ? 'Background'
+                              : 'Background · ${summary.backgroundCount}',
                           bg: p.working.withValues(alpha: 0.14),
                           fg: p.working,
                         )
@@ -775,6 +800,8 @@ class FolderChatsHeader extends StatelessWidget {
         'All ${formatWorkedDuration(summary.allChatsTotalMs)}',
       if (summary.workingCount > 0)
         'Working now'
+      else if (summary.backgroundCount > 0)
+        'Background work running'
       else if (summary.lastWorkedMs > 0)
         formatLastWorkedAgo(summary.lastWorkedMs, now),
     ].join(' · ');

@@ -263,9 +263,7 @@ void main() {
           .dy;
       expect(workY, lessThan(idleY));
       // Filtering by Free Profiles shows only free profiles (including owned seats).
-      final freeChip = find.byKey(
-        const ValueKey('limits-group-Free Profiles'),
-      );
+      final freeChip = find.byKey(const ValueKey('limits-group-Free Profiles'));
       await tester.ensureVisible(freeChip);
       await tester.pumpAndSettle();
       await tester.tap(freeChip);
@@ -803,6 +801,55 @@ void main() {
     expect(summary.lastWorkedMs, now.millisecondsSinceEpoch - 5 * 60 * 1000);
     expect(summary.chatCount, 2);
   });
+
+  testWidgets(
+    'a chat between turns with background shells or subagents shows its folder as in background, not idle',
+    (tester) async {
+      final now = DateTime.fromMillisecondsSinceEpoch(1_700_000_000_000);
+      Map<String, dynamic> chat(String id, String status, int bg) => {
+        'id': id,
+        'provider': 'claude',
+        'title': 'Continue and keep working',
+        'status': status,
+        'background': bg,
+        'last_worked': now.millisecondsSinceEpoch - 60 * 1000,
+      };
+      final summary = FolderChatSummary.fromChats([
+        chat('a', 'idle', 2),
+        chat('b', 'idle', 0),
+        chat('c', 'sleeping', 3), // its process ended: that work died with it
+      ], now);
+      expect(summary.backgroundCount, 1);
+      expect(summary.workingCount, 0);
+      expect(isChatActive(chat('a', 'idle', 2)), isTrue);
+      expect(isChatActive(chat('c', 'sleeping', 3)), isFalse);
+      for (final width in const [280.0, 360.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: FolderChatTile(
+                  tileKey: const ValueKey(
+                    'project-null|/home/afzl/@Projects/mine/reverse-eng/rok',
+                  ),
+                  folderName: 'rok',
+                  fullPath: '/home/afzl/@Projects/mine/reverse-eng/rok',
+                  summary: summary,
+                  now: now,
+                  onTap: () {},
+                  onNewChat: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Background'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'at $width dp');
+      }
+    },
+  );
 
   testWidgets(
     'FolderChatTile renders folder title, last chat subtitle, run/chat/all working times and last worked cleanly at 280 dp and 360 dp',
