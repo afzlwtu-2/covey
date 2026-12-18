@@ -2,6 +2,7 @@
 package agentchat
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -812,8 +813,8 @@ func (m *Manager) loopContinue(s *Session) {
 }
 
 // loopResumeDelay is how long a starting agent waits before it resumes looping chats, so
-// quotas and sign-ins are read first.
-var loopResumeDelay = 15 * time.Second
+// quotas and sign-ins are read first (Manager.loopResumeDelay overrides it in tests).
+const loopResumeDelay = 15 * time.Second
 
 // resumeLoops goes on with chats whose loop was on when the previous Covey agent stopped
 // (an update, a restart or a reboot): nothing else would send their next "continue". A chat
@@ -822,7 +823,7 @@ func (m *Manager) resumeLoops(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
-	case <-time.After(loopResumeDelay):
+	case <-time.After(cmp.Or(m.loopResumeDelay, loopResumeDelay)):
 	}
 	m.mu.Lock()
 	list := make([]*Session, 0, len(m.sessions))

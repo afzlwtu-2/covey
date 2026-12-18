@@ -46,6 +46,7 @@ func startTestManager(state string, l *Launcher) (*Manager, func()) {
 	m := NewManager(state, l)
 	m.NoKeeper = true
 	m.loopQuietDelay = 50 * time.Millisecond
+	m.loopResumeDelay = 100 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()

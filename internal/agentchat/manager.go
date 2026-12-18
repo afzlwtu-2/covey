@@ -92,6 +92,8 @@ type Manager struct {
 	NoKeeper bool
 	// loopQuietDelay overrides the idle handoff delay for this manager in tests.
 	loopQuietDelay time.Duration
+	// loopResumeDelay overrides how long a starting manager waits to resume loops (tests).
+	loopResumeDelay time.Duration
 	// stopping is set when Run's context ends: Covey's own agent is stopping or restarting,
 	// so loops send nothing more and turns it cuts off are not the agent's failure.
 	stopping atomic.Bool

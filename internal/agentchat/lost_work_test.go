@@ -137,9 +137,6 @@ func findTextContains(items []Item, kind, text string) bool {
 // next agent resumes the loop with the lost-work note, and messages sent meanwhile are refused.
 func TestLoopGoesOnAfterCoveyRestarts(t *testing.T) {
 	m, state := newTestManager(t)
-	old := loopResumeDelay
-	loopResumeDelay = 100 * time.Millisecond
-	t.Cleanup(func() { loopResumeDelay = old })
 	m1, stop1 := startTestManager(state, m.Launcher)
 	t.Cleanup(stop1)
 	info, err := m1.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "bghang", Loop: true})
