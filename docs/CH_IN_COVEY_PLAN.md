@@ -1,6 +1,6 @@
 # Plan: the `ch` spare-laptop sign-in for every Covey device (draft, 2026-12-18)
 
-Status: planned, nothing built. Supersedes the "`ch` bridge migration" section of `docs/AGENTS_SEATS_PLAN.md` once the owner answers the questions at the end.
+Status: planned, nothing built. Revised 2026-12-18 with the owner's answers. Supersedes the "`ch` bridge migration" section of `docs/AGENTS_SEATS_PLAN.md`.
 
 ## How `ch` works today (ProBook only)
 
@@ -18,86 +18,104 @@ Status: planned, nothing built. Supersedes the "`ch` bridge migration" section o
   With no route ready, the proxy waits up to 335 s.
 - Covey today: `internal/agentchat/logins.go` detects `claude/ch` (`ch run --`, `ch usage --json`). `borrow_providers.go` (`chControlsLoanDir`) keeps that sign-in from being lent or moved. The spare and `sin` are not paired with Covey.
 
-## Target: a "routed seat"
+## Owner decisions (2026-12-18)
 
-Every device runs `ch`'s loopback proxy idea inside Covey. Chats and terminals on the spare's profile talk to a Covey loopback route and never hold the token. Covey chooses the route for each request, so a takeover never restarts a chat.
+- Every rule `ch` applies to the ProBook applies to every Covey device:
+  - the spare's priority while its VS Code is open, with its 15 s and 300 s grace;
+  - the 13:00–04:30 UTC main priority;
+  - the lease holder refreshes and checks in;
+  - shared access on the same public IP even while the spare is online and in use, for as long as the access token has more than 15 minutes left (`AUTO_FAST_REFRESH_MARGIN`); after that, requests go through the spare's gateway.
+- The coordinator runs on dubai.
+- Covey is **not** installed on the spare. The spare keeps its `ch` helper, which keeps reporting to Singapore unchanged, so the friend's VS Code and Claude extension are never touched. If an install ever becomes necessary, it is a ghost-mode headless `covey-core`: no UI, alerts or tray, and never touching VS Code or the extension.
+- Covey's side is plugin-based, because GitHub users do not have this setup.
 
-1. **Spare online:** proxy through the spare.
-   - The request goes over Covey's peer proxy, which tries direct LAN, then Tailscale or WireGuard, then the relay, and moves back to direct when it can.
-   - It is a new `netgw` feature, `model-route`, so the per-device rules and traffic counts apply.
-   - "Booking" is a 35 s renewable route lease on the spare. The spare's own VS Code is never blocked.
-2. **Spare offline:** one device takes an exclusive direct lease from the coordinator, unseals the snapshot and adds the token itself. Server Agents (dubai, sin) are always refused.
-3. **Neither:** wait up to about 5 minutes, then fail with a plain message.
+## Design: a sign-in route provider
 
-Spare side (`route_spare.go`):
-- It forwards only the allowed paths, replacing the client bearer with the seat token.
-- It refreshes the token under a lock and reports usage limits.
-- It passes the `anthropic-ratelimit-*` headers through, so Covey's limits still work.
-- It adopts `ch`'s profile folder in place.
+### Covey core (generic, for everyone)
 
-Coordinator (`route_lease.go`, in the custody-only seat Hub): `ch`'s mailbox, generalised to N devices.
-- It keeps a revision, a digest and a fenced lease.
-- It grants a direct lease only after the spare has been silent for its grace period, and to one device at a time.
-- When the spare returns, the holder's next renewal is refused. The holder then:
-  1. stops adding the token 7 s before its lease expires;
-  2. checks in its copy;
-  3. releases the lease.
-- The snapshot is sealed to each eligible device's key. The Hub stores only ciphertext and never calls the provider.
-- Seat handover, mirroring and assignment skip routed seats.
+A compiled-in, versioned registry of **sign-in route providers**. AGENTS.md forbids runtime Go plugins, so the extension point is a provider entry, and the outside world is reached through the `exec` provider.
 
-Access: a new narrow per-device grant, "Agent sign-in route". It opens only the route paths, never Terminal and commands.
+- `seat`: today's behaviour, and the default.
+- `exec`: Covey runs a configured helper program that speaks a small JSON line protocol over stdio:
+  - `sync {wanted, sealed?, digest?, lan[], public_ip}` → `{owner, lease, ready, remaining, sealed?, digest, revision, shared_remaining?, shared_sealed?, gateway_lan?}`
+  - `release {lease}`
+  - `gateway {request}` (the tunnel fallback)
 
-Scripts: `covey claude-route run|vscode|status`, registered as a login command in `logins.go`. At cutover, the fish `claude` function and `ch-vscode` point to it.
+  The helper never sees which Covey device asks, only the fields above.
+- The route loop runs on each device:
+  - a loopback proxy, so the CLI never holds the token;
+  - a per-request choice between direct lease, shared access, gateway over LAN, and gateway over relay;
+  - waiting up to 335 s;
+  - the "Agent sign-in route" grant.
+
+  It knows nothing about `ch`. With no provider configured, nothing changes and no UI appears.
+
+### `ch` adapter (ours only, off by default)
+
+A helper in `contrib/ch-route/`, shipped as a script, not compiled into the app. It runs on dubai under the coordinator.
+
+- It talks to Singapore's mailbox as the `main` role, with `ch`'s existing mailbox and gateway keys. These are moved into the Agent Hub, sealed, and never put in Git.
+- It sub-leases `main` to one Covey device at a time, so Singapore still sees exactly one main.
+- dubai handles only sealed snapshots. It never unseals them, never refreshes and never calls Anthropic, which keeps the rule against agent CLIs on dubai.
+- Devices unseal with `ch`'s snapshot key, which the Hub delivers sealed to each eligible device. Server Agents are never eligible.
+- It reports up to 8 Covey device LAN addresses as `lan_addresses`, so the spare's gateway admits them on the office LAN. That uses `ch`'s existing `MAX_LAN_ADDRESSES`.
+
+### One change on Singapore
+
+Shared access compares the public IP Singapore sees for `main` with the spare's. With dubai in between, Singapore would see dubai's IP, so shared access would never start.
+
+- **Fix:** an authenticated `main` sync may carry `for_public_ip`, which is the public IP dubai saw from the asking device. Singapore uses it for the comparison instead of the connection's address.
+- That is about 5 lines in `automatic_mailbox` on sin.
+- The spare is unchanged.
+
+### Cutover
+
+At cutover, the ProBook's `claude-handoff-automatic@` unit stops (two mains would fight) and the ProBook becomes an ordinary Covey device. `ch` stays installed for rollback, with a guard that refuses to start it while the adapter holds `main`.
+
+## Why not Covey on the spare
+
+It would duplicate what `ch` already does well (lease, sealed snapshot, refresh, gateway, LAN address). It would also add a second agent on a laptop that is not ours, plus a risk to the friend's VS Code sign-in, and it would buy nothing the adapter cannot do from dubai. The only gain would be Covey's direct peer transport to the spare, and the gateway's LAN and Singapore tunnel already cover that.
 
 ## Agents tab (every device)
 
 - One card, "Claude · spare", shows the shared limits ("read 4 min ago by spare").
-- Its seat chip is the status: "via spare", "direct here", "direct on POCO" or "waiting · spare off".
-- The card has no "Own here" and no "+ Seat". The seat sheet shows the route (for example "LAN · 42 ms").
-- Advanced choices go under Agent settings → Spare sign-in: priority hours, direct use on this device, and relay allowed.
-- Document the route in the in-app Wiki. It works the same on Root, Shizuku and Standard.
+- Its seat chip is the status: "via spare · LAN", "via spare · relay", "shared", "direct here", "direct on POCO" or "waiting · spare in use".
+- The card has no "Own here" and no "+ Seat".
+- Advanced settings go under Agent settings → Spare sign-in: direct use on this device and relay allowed.
+- The Wiki documents it. It works the same on Root, Shizuku and Standard.
 
 ## Phases
 
-- **R0:** correct `AGENTS_SEATS_PLAN.md`, then add tests that seat handover skips `ch` folders.
-- **R1:** every device reaches the sign-in through the ProBook, with no change on the spare.
-  - The ProBook's agent runs `ch vscode -- covey-core claude-route upstream`, so `ch` keeps its leases and refreshes. Covey never reads `ch`'s keys.
-  - Other devices forward to the ProBook over the peer proxy.
-  - Needs the owner's OK to run `ch` from a daemon.
-- **R2:** Covey on the spare, plus the coordinator.
-  - Install a headless `covey-core` agent over SSH port 52333 and pair it with the narrow grant.
-  - Add the sealed snapshot and exclude routed seats in `seat_hub.go`, `seat_assignment.go`, `seat_chats.go` and `hub_custody.go`.
-- **R3:** cutover.
-  - Disable the `ch` units, keeping their configuration, and point the wrappers to Covey.
-  - Keep `ch` as rollback for one release, with a guard so Covey and the Singapore mailbox never coordinate at the same time.
-- **R4:** other agents. Codex (`chatgpt_base_url`) and Qwen (`OPENAI_BASE_URL`) may use the same proxy, which needs checking. Antigravity has no base-URL override, so it keeps seat assignment.
+- **R0:** tests that seat handover, mirroring and assignment skip routed seats. Also mark `AGENTS_SEATS_PLAN.md` as superseded.
+- **R1:** the generic route loop, the `exec` provider and the grant, tested against a fake helper.
+- **R2:**
+  - the `ch` adapter on dubai;
+  - the `for_public_ip` change on sin;
+  - the keys moved into the Hub;
+  - a shadow run on dubai that reports what it would decide, without holding `main`.
+- **R3:** cutover on the ProBook. Rollback means re-enabling the unit.
+- **R4:** Codex (`chatgpt_base_url`) and Qwen (`OPENAI_BASE_URL`) through the same loop, which needs checking. Antigravity has no base URL and keeps seat assignment.
 
-Tests:
-- Go tests with an `httptest` upstream and fake `claude` scripts. They cover:
+## Tests
+
+- Go tests with an `httptest` upstream and a fake helper:
   - streaming and rate-limit headers;
-  - the client bearer never forwarded, the path allowlist and size limits;
-  - two clients racing for one direct lease;
+  - the client bearer never forwarded, the path allowlist;
+  - two devices racing for one direct lease;
   - the spare returning: drain, check-in, and a stale revision refused;
-  - a holder that crashes after a refresh;
+  - shared access on the same IP ending 15 minutes before the token expires;
+  - quiet hours;
   - Server Agents refused;
-  - the route grant cannot open a terminal;
-  - an open chat does not block the spare;
-  - metered and relay rules;
+  - the grant cannot open a terminal;
   - the `ch` coexistence guard.
-- Waydroid with three instances: spare, Hub and client. Check direct LAN and the relay, the spare's `eth0` going down (the client takes the direct lease) and coming back (the client drains without restarting its chat), and screenshot the card in portrait.
+- Waydroid with three instances (fake spare, dubai-like Hub, client): LAN and relay routes, and the takeover and drain without a chat restart.
 - Real devices:
-  - a POCO chat runs through the spare on LAN;
-  - with the spare closed, the POCO takes the direct lease and the Vivo waits;
-  - when the spare reopens, the chat continues through it;
+  - a POCO chat through the spare on LAN;
+  - shared access in the office;
+  - direct use while the spare is off;
   - the spare's VS Code never shows "not logged in";
   - dubai never calls the provider.
 
-## Questions for the owner
+## Still open
 
-1. May Covey be installed on the spare (a friend's laptop), with a grant limited to the route? Until then, only R1 is possible.
-2. While the spare is off, may the device holding the direct lease refresh the token? The alternative is to use the access token until it expires, which is safer against two devices signing each other out.
-3. Direct use from a different public IP (a phone on mobile data): allow it, limit it to the spare's network, or allow it only on chosen devices?
-4. Where should the coordinator run: the custody-only Hub (dubai), which only ever holds sealed copies, or `sin` once it is paired?
-5. Keep the ProBook's 13:00–04:30 UTC priority?
-6. If the spare starts without reaching the Hub, should it wait or use its own copy?
-7. Through the proxy, features that need the OAuth login itself (claude.ai connectors, `/usage` inside the CLI) do not work, the same as `ch day` today.
+- Through the proxy, features that need the OAuth login itself (claude.ai connectors, `/usage` inside the CLI) do not work, the same as `ch day` today.
