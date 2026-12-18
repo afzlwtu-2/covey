@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.5
 
 - **Covey notices when an agent is stuck**: when the same tool fails with the same error three times, the chat shows "Same error 3 times" with the error and a Stronger model button. A success, a new model or effort, or your next message clears it. Agents → ⋮ → Agent settings → Repeated failures sets the threshold, can also tell the agent, and compares how often each model got stuck.
 - **Agents in a terminal are told when they repeat a failure**: Covey adds a hook to Claude Code's settings, so Claude Code in a terminal gets the same check; from the third identical failure on, each further attempt tells it to stop retrying the same way and find the cause or ask you. Through the covey MCP, `session_status` shows when a chat is stuck and `stuck_report` lists which models got stuck. `covey stuck off` stops adding the hook.

@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.5
+
+- **Covey notices when an agent is stuck**: the same tool failing with the same error three times marks the chat ("Same error 3 times", with a Stronger model button) and is counted per model in Agent settings → Repeated failures. Claude Code in a terminal is told through a hook to stop retrying, and agents see it through the covey MCP (`session_status`, `stuck_report`).
+- **`ssh NAME` to a Linux machine on Tailscale works again**: its own SSH key is kept apart from Covey's, so no more changed-host-key warning.
+
 ## What's new in 0.3.4
 
 - **Reading holds still while the agent runs commands**: scrolled up in a chat, the text you read no longer jumps when the running-command panel shows or hides.
