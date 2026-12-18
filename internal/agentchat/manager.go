@@ -174,6 +174,7 @@ type Manager struct {
 	stuckMu         sync.Mutex
 	stuck           *stuckStore  // repeated failures by agent and model (stuck.go)
 	stuckClock      func() int64 // tests: when a failure came in (nil: now)
+	cliFails        cliTracks    // agent CLIs' failures in terminals (stuck_cli.go)
 
 	hub hubState // the encrypted credential store (secrets.go)
 

@@ -41,6 +41,10 @@ func mcpTools() []mcpTool {
 		sessionStartTool(),
 		{Name: "session_status", Description: "The interaction mode (attended: ask and wait; unattended: decide and record it), this device, the device operating this chat and what it lets this chat use (browser, ports, Developer Mode). session_start includes it; call this to recheck.",
 			Schema: schema(nil), run: toolSessionStatus},
+		{Name: "stuck_report", Description: "Repeated failures: how often each agent and model got stuck retrying the same failing tool call (the same tool and error " +
+			"three times), the latest cases, and this chat's own if it is stuck now. Covey records these by itself; session_status also shows " +
+			"`stuck` when this chat repeats a failure. When you are stuck, stop retrying the same way: find the root cause, change the approach, or tell the owner what blocks you.",
+			Schema: schema(nil), run: toolStuckReport},
 		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). In unattended mode Covey answers at once with the recommended (first) option. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
 				"question": map[string]any{"type": "string", "description": "The question, standing on its own."},
@@ -163,6 +167,13 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 		if cli.Chat != "" {
 			c["continues_chat"] = cli.Chat
 		}
+		if cli.NativeID != "" {
+			var rep agentchat.StuckReport
+			q := url.Values{"agent": {cli.Provider}, "session": {cli.NativeID}}
+			if e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/stuck?"+q.Encode(), nil, &rep) == nil && rep.Session != nil {
+				c["stuck"], c["stuck_hint"] = rep.Session, stuckHint
+			}
+		}
 		out["chat"] = c
 		out["permissions"] = map[string]any{"configured": firstNonEmptyString(cli.Permissions, "ask")}
 		o := map[string]any{"here": true, "known": true, "os": runtime.GOOS,
@@ -180,6 +191,9 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	} else {
 		chat := map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
 			"folder": info.Cwd, "model": info.Model, "loop": info.Loop, "account": info.Account}
+		if info.Stuck != nil {
+			chat["stuck"], chat["stuck_hint"] = info.Stuck, stuckHint
+		}
 		if len(info.BackgroundTasks) > 0 {
 			var bg []map[string]any
 			for _, t := range info.BackgroundTasks {
@@ -1299,4 +1313,28 @@ func (e *mcpEnv) liveLinks(ctx context.Context, peer string) map[string]peerlink
 		}
 	}
 	return peerlink.Verify(ctx, links, lan, peerlink.TCPProbe)
+}
+
+// stuckHint is what an agent that repeats a failure is asked to do.
+const stuckHint = "The same failure has come back several times. Retrying the same way will not fix it: find the root cause or change the approach; if you cannot, stop and tell the owner what blocks you."
+
+func toolStuckReport(ctx context.Context, e *mcpEnv, _ map[string]any) (any, error) {
+	path := agentchat.Prefix + "/stuck"
+	if cli, ok := e.cliSession(ctx); ok && cli.NativeID != "" {
+		path += "?" + url.Values{"agent": {cli.Provider}, "session": {cli.NativeID}}.Encode()
+	}
+	var rep agentchat.StuckReport
+	if err := e.chatAPI(ctx, http.MethodGet, path, nil, &rep); err != nil {
+		return nil, err
+	}
+	if len(rep.Recent) > 10 {
+		rep.Recent = rep.Recent[:10]
+	}
+	out := map[string]any{"after": rep.After, "models": rep.Models, "recent": rep.Recent}
+	if rep.Session != nil {
+		out["this_chat"] = rep.Session
+	} else if info, err := e.chatInfo(ctx); err == nil && info.Stuck != nil {
+		out["this_chat"] = info.Stuck
+	}
+	return out, nil
 }

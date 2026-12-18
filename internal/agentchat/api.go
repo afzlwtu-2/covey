@@ -349,7 +349,25 @@ func (m *Manager) Handler() http.Handler {
 		send(w, set)
 	})
 	mux.HandleFunc("GET "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) { send(w, m.SmokeResults()) })
-	mux.HandleFunc("GET "+Prefix+"/stuck", func(w http.ResponseWriter, r *http.Request) { send(w, m.StuckReport()) })
+	mux.HandleFunc("GET "+Prefix+"/stuck", func(w http.ResponseWriter, r *http.Request) {
+		rep := m.StuckReport()
+		if q := r.URL.Query(); q.Get("session") != "" {
+			rep.Session = m.CLIStuck(q.Get("agent"), q.Get("session"))
+		}
+		send(w, rep)
+	})
+	mux.HandleFunc("POST "+Prefix+"/stuck/observe", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			httputil.WriteError(w, http.StatusForbidden, "local_only", "only this device's terminals report tool calls")
+			return
+		}
+		var c CLIToolCall
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&c); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		send(w, m.ObserveCLI(c))
+	})
 	mux.HandleFunc("POST "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Provider string `json:"provider"`

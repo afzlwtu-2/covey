@@ -1826,7 +1826,12 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Agents → ⋮ → Agent settings → Repeated failures sets the threshold (2 to 5 times, or '
                             'off). Also tell the agent writes to the working agent that it repeats itself. The '
                             'section also lists, per agent, model and effort, how often a chat got stuck per tool '
-                            'call, so you can compare models. Covey reads the list from GET /v1/chat/stuck.',
+                            'call, so you can compare models. Covey reads the list from GET /v1/chat/stuck. '
+                            'Claude Code in a terminal is watched too: Covey adds a hook to its settings '
+                            '(covey stuck install; covey stuck off stops adding it), and from the third identical '
+                            'failure on, every further attempt tells Claude to stop retrying it the same way. Agents '
+                            'read the same through the covey MCP: session_status shows stuck, and stuck_report lists '
+                            'which models got stuck.',
                       ),
                       (
                         'Protocol checks',

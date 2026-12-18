@@ -45,6 +45,7 @@ func statuslineAgents(home string) []statuslineAgent {
 // still runs (shown only when the agent is offline), and whether the owner turned installing off.
 type statuslineState struct {
 	Off      bool                       `json:"off,omitempty"`
+	HookOff  bool                       `json:"hook_off,omitempty"` // `covey stuck off`: no repeated-failure hook
 	Previous map[string]json.RawMessage `json:"previous,omitempty"` // the whole previous statusLine value
 }
 
@@ -304,6 +305,11 @@ func ensureStatuslinesIn(state, home string) {
 	for _, x := range statuslineAgents(home) {
 		if _, err := installStatusline(state, x, false); err != nil {
 			fmt.Fprintln(os.Stderr, "covey statusline:", x.ID, err)
+		}
+	}
+	if !loadStatuslineState(state).HookOff {
+		if _, err := installStuckHook(state, filepath.Join(home, ".claude", "settings.json")); err != nil {
+			fmt.Fprintln(os.Stderr, "covey stuck hook:", err)
 		}
 	}
 	if _, err := installCodexStatusline(state, home); err != nil {

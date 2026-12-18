@@ -90,17 +90,23 @@ func (s *Session) noteToolLocked(was string, it *Item) (toolNote, bool) {
 	if st != "done" && st != "failed" {
 		return toolNote{}, false
 	}
-	f := &s.fails
+	stuckSig, stuckTool := "", ""
+	if s.info.Stuck != nil {
+		stuckSig, stuckTool = s.info.Stuck.Signature, s.info.Stuck.Tool
+	}
+	return s.fails.observe(it.Tool, it.Time, s.m.stuckNow(), stuckSig, stuckTool), true
+}
+
+// observe counts one finished tool call (t.Status done or failed) that started at start (unix
+// ms, 0: unknown) and whose result came in at now. stuckSig and stuckTool are the current stuck
+// mark, which the note reports as cleared when it no longer holds.
+func (f *failTrack) observe(t *Tool, start, now int64, stuckSig, stuckTool string) toolNote {
 	if f.sigs == nil {
 		f.sigs = map[uint64]*failSeen{}
 	}
 	f.calls++
-	key := toolKey(it.Tool)
-	n := toolNote{failed: st == "failed", key: key}
-	stuckSig := ""
-	if s.info.Stuck != nil {
-		stuckSig = s.info.Stuck.Signature
-	}
+	key := toolKey(t)
+	n := toolNote{failed: t.Status == "failed", key: key}
 	drop := func(sig uint64) {
 		delete(f.sigs, sig)
 		if sigHex(sig) == stuckSig {
@@ -112,41 +118,41 @@ func (s *Session) noteToolLocked(was string, it *Item) (toolNote, bool) {
 			drop(sig)
 		}
 	}
-	if st == "done" {
+	if t.Status != "failed" {
 		// The same tool or program works now: its failures are behind.
 		for sig, e := range f.sigs {
 			if e.key == key {
 				drop(sig)
 			}
 		}
-		if s.info.Stuck != nil && s.info.Stuck.Tool == key {
+		if stuckTool == key {
 			n.cleared = true
 		}
-		return n, true
+		return n
 	}
-	if repeatExempt(it.Tool) {
-		return n, true
+	if repeatExempt(t) {
+		return n
 	}
-	line := failureLine(it.Tool.Output, it.Tool.Kind == "exec")
+	line := failureLine(t.Output, t.Kind == "exec")
 	if line == "" {
-		return n, true // no error to compare (grep found nothing, a test command printed only results)
+		return n // no error to compare (grep found nothing, a test command printed only results)
 	}
 	sig := failureSignature(key, line)
 	e := f.sigs[sig]
 	if e == nil {
-		e = &failSeen{key: key, first: it.Time}
+		e = &failSeen{key: key, first: start}
 		f.sigs[sig] = e
 	}
 	e.lastCall = f.calls
 	// Calls made before the last failure of this kind came back ran in the same batch (parallel
 	// tool calls): the agent had not seen the error yet, so they are one attempt.
-	if it.Time > 0 && it.Time < e.lastDone {
-		return n, true
+	if start > 0 && start < e.lastDone {
+		return n
 	}
-	e.lastDone = s.m.stuckNow()
+	e.lastDone = now
 	e.count++
 	n.sig, n.line, n.count, n.first = sig, line, e.count, e.first
-	return n, true
+	return n
 }
 
 // forgetFailuresLocked starts the count again (a new model or effort gets its own chance).
@@ -207,9 +213,7 @@ func (m *Manager) stuckNote(s *Session, st *Stuck) {
 	if !s.Info().busy() || s.driver() == nil {
 		return
 	}
-	text := fmt.Sprintf("Covey: the same failure has come back %d times (%s: %s). Retrying the same way will not fix it. "+
-		"Find the root cause or try a different approach; if you cannot, stop and tell the owner what blocks you.",
-		st.Count, st.Tool, st.Error)
+	text := stuckText(st)
 	id := "u-" + newID()
 	s.upsert(Item{ID: id, Kind: KindUser, Text: text})
 	m.sendLive(s, queuedMsg{text: text, item: id}, false)
@@ -476,6 +480,8 @@ type StuckReport struct {
 	Note   bool         `json:"note,omitempty"`
 	Models []StuckStat  `json:"models"`
 	Recent []StuckEvent `json:"recent"`
+	// Session is what a terminal session (?agent=&session=) keeps repeating now.
+	Session *Stuck `json:"session,omitempty"`
 }
 
 type stuckStore struct {

@@ -701,6 +701,10 @@ func run() error {
 		// On a terminal, `covey agents` is the chat list that opens agents' own CLIs.
 		return aiCommand(*state, a[1:])
 	}
+	if a[0] == "stuck" {
+		// Run by Claude Code as a hook in a terminal, or by the owner for the report.
+		return stuckCommand(*state, a[1:], os.Stdin, os.Stdout)
+	}
 	if a[0] == "statusline" {
 		// Run by Claude Code, Qwen Code and Antigravity in a terminal for their status line.
 		return statuslineCommand(*state, a[1:])
