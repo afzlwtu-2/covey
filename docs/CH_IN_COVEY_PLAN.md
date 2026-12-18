@@ -29,6 +29,10 @@ Status: planned, nothing built. Revised 2026-12-18 with the owner's answers. Sup
 - Covey is **not** installed on the spare. The spare keeps its `ch` helper, which keeps reporting to Singapore unchanged, so the friend's VS Code and Claude extension are never touched. If an install ever becomes necessary, it is a ghost-mode headless `covey-core`: no UI, alerts or tray, and never touching VS Code or the extension.
 - Covey's side is plugin-based, because GitHub users do not have this setup.
 
+## Done: the relay is on dubai (2026-12-18)
+
+`ch`'s mailbox and WebSocket edge moved from Singapore to dubai as `ch.afzaltahir.com` (`claude-proxy-or-token-management/scripts/move-relay`; main and the spare were repointed, and Singapore's `ch` services are disabled). The plugin below therefore replaces `ch mailbox-server` on dubai in place: no host changes on the spare again.
+
 ## Design: a sign-in route provider
 
 ### Covey core (generic, for everyone)
