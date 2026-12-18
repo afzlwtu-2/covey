@@ -126,8 +126,14 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 		return 0, ui.list(agents, pos[1:], bools["all"])
 	}
 	if len(pos) == 0 && len(flags) == 0 && !bools["new"] && !bools["last"] && interactive {
-		// No choice made yet: every chat and session, to open one or start a new one.
-		err := ui.homeLoop(agents)
+		// No choice made yet: every chat and session, to open one or start a new one, on a
+		// full screen where the terminal allows it.
+		var err error
+		if sio, ok := realScreen(in, out); ok {
+			err = ui.agentsScreen(ov, agents, sio)
+		} else {
+			err = ui.homeLoop(agents)
+		}
 		if errors.Is(err, errQuit) {
 			return 0, nil
 		}
@@ -204,31 +210,7 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 
 	account, hasAccount := flags["account"]
 	if !hasAccount {
-		type acc struct {
-			id, label string
-			active    bool
-		}
-		list := []acc{{"", "default", false}}
-		def := 1
-		for _, x := range ov.Accounts {
-			if x.Provider != p.ID {
-				continue
-			}
-			if x.Account == "" {
-				list[0].active = x.Active
-				continue
-			}
-			label := x.Account
-			if _, after, ok := strings.Cut(x.Name, " · "); ok {
-				label = after
-			}
-			list = append(list, acc{x.Account, label, x.Active})
-		}
-		for i, a := range list {
-			if a.active {
-				def = i + 1
-			}
-		}
+		list, def := signIns(ov, p.ID)
 		account = list[def-1].id
 		if len(list) > 1 && interactive && flags["resume"] == "" && (!bools["new"] || bools["pick"]) && !bools["last"] {
 			ui.title(p.Name + " sign-in")
@@ -287,6 +269,39 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 	// YOLO by default, as Covey's own chats start (owner, 2026-12-14); --ask turns it off.
 	yolo := aiYOLOAgents[agentFamily(p.ID)] && !bools["ask"]
 	return ui.launch(p, account, nativeID, dir, yolo, "", bools, interactive)
+}
+
+// signIn is one of an agent's Covey sign-ins ("" is the default one).
+type signIn struct {
+	id, label string
+	active    bool
+}
+
+// signIns lists the agent's sign-ins, the default one first, and which one (1-based)
+// terminals use.
+func signIns(ov aiOverview, provider string) ([]signIn, int) {
+	list := []signIn{{"", "default", false}}
+	def := 1
+	for _, x := range ov.Accounts {
+		if x.Provider != provider {
+			continue
+		}
+		if x.Account == "" {
+			list[0].active = x.Active
+			continue
+		}
+		label := x.Account
+		if _, after, ok := strings.Cut(x.Name, " · "); ok {
+			label = after
+		}
+		list = append(list, signIn{x.Account, label, x.Active})
+	}
+	for i, a := range list {
+		if a.active {
+			def = i + 1
+		}
+	}
+	return list, def
 }
 
 // aiYOLOAgents have a flag for running without approval prompts in a terminal.

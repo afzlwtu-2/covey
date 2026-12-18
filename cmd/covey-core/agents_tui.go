@@ -1,4 +1,4 @@
-// The home screen of `covey agents` (and `covey ai`) in a terminal: Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list; picking one opens it in its agent's own CLI with Covey's sign-in, YOLO choice and credentials, and the list comes back when the CLI exits.
+// The home screen of `covey agents` (and `covey ai`): Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list, gathered and opened in the agent's own CLI with Covey's sign-in, YOLO choice and credentials; this file also has the numbered line-by-line list used where no full screen can be drawn.
 package main
 
 import (
@@ -30,7 +30,9 @@ type aiRow struct {
 
 // accountLimits is each sign-in's limits text keyed "provider/account", from Covey's last
 // readout.
-func (ui *aiUI) accountLimits() map[string]string {
+func (ui *aiUI) accountLimits() map[string]string { return ui.limitsText(ui.color) }
+
+func (ui *aiUI) limitsText(color bool) map[string]string {
 	var q struct {
 		Quotas []agentchat.Quota `json:"quotas"`
 	}
@@ -39,13 +41,20 @@ func (ui *aiUI) accountLimits() map[string]string {
 		return out
 	}
 	for _, x := range q.Quotas {
-		out[x.Provider+"/"+x.Account] = agentchat.FormatLimits(x.Limits, "", time.Now(), ui.color)
+		out[x.Provider+"/"+x.Account] = agentchat.FormatLimits(x.Limits, "", time.Now(), color)
 	}
 	return out
 }
 
+// savedSessions is every agent's saved sessions (the agent caches them for a while).
+func (ui *aiUI) savedSessions() agentchat.HistoryResult {
+	var h agentchat.HistoryResult
+	_ = ui.c.call("", http.MethodGet, agentchat.Prefix+"/history", nil, &h)
+	return h
+}
+
 // rows gathers the list: Covey chats, running CLI sessions and saved sessions no chat holds.
-func (ui *aiUI) rows(ov aiOverview, agents []agentchat.ProviderStatus) []aiRow {
+func (ui *aiUI) rows(ov aiOverview, agents []agentchat.ProviderStatus, h agentchat.HistoryResult) []aiRow {
 	installed := map[string]bool{}
 	for _, p := range agents {
 		installed[p.ID] = true
@@ -67,8 +76,6 @@ func (ui *aiUI) rows(ov aiOverview, agents []agentchat.ProviderStatus) []aiRow {
 			held[c.NativeID] = true
 		}
 	}
-	var h agentchat.HistoryResult
-	_ = ui.c.call("", http.MethodGet, agentchat.Prefix+"/history", nil, &h)
 	for _, e := range h.Entries {
 		if e.Chat != "" || held[e.NativeID] || !installed[e.Provider] {
 			continue
@@ -114,7 +121,7 @@ func (ui *aiUI) homeLoop(agents []agentchat.ProviderStatus) error {
 		if err := ui.c.call("", http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
 			return err
 		}
-		all := ui.rows(ov, agents)
+		all := ui.rows(ov, agents, ui.savedSessions())
 		var list []aiRow
 		for _, r := range all {
 			if everywhere || ui.under(r.cwd) {
@@ -228,8 +235,8 @@ func (ui *aiUI) homeLoop(agents []agentchat.ProviderStatus) error {
 	}
 }
 
-// open continues a row in its agent's CLI here.
-func (ui *aiUI) open(ov aiOverview, agents []agentchat.ProviderStatus, r aiRow) error {
+// openProblem says why a row cannot be opened in this terminal, before anything runs.
+func openProblem(r aiRow) error {
 	switch r.kind {
 	case "cli":
 		where := "pid " + strconv.Itoa(r.cli.PID)
@@ -237,6 +244,24 @@ func (ui *aiUI) open(ov aiOverview, agents []agentchat.ProviderStatus, r aiRow) 
 			where += ", over SSH from " + r.cli.Remote
 		}
 		return errors.New("That session is running in another terminal (" + where + "). Close it there first.")
+	case "chat":
+		switch r.chat.Status {
+		case agentchat.StatusWorking, agentchat.StatusStarting, agentchat.StatusWaiting:
+			return errors.New("That chat is " + r.chat.Status + " in Covey. Open it in Covey, or stop it there, then try again.")
+		}
+		if r.chat.NativeID == "" {
+			return errors.New("That chat has no saved session yet; send it a message in Covey first.")
+		}
+	}
+	return nil
+}
+
+// open continues a row in its agent's CLI here.
+func (ui *aiUI) open(ov aiOverview, agents []agentchat.ProviderStatus, r aiRow) error {
+	if err := openProblem(r); err != nil {
+		return err
+	}
+	switch r.kind {
 	case "saved":
 		p, err := findAgent(agents, r.saved.Provider)
 		if err != nil {
@@ -246,13 +271,6 @@ func (ui *aiUI) open(ov aiOverview, agents []agentchat.ProviderStatus, r aiRow) 
 		return err
 	}
 	c := r.chat
-	switch c.Status {
-	case agentchat.StatusWorking, agentchat.StatusStarting, agentchat.StatusWaiting:
-		return errors.New("That chat is " + c.Status + " in Covey. Open it in Covey, or stop it there, then try again.")
-	}
-	if c.NativeID == "" {
-		return errors.New("That chat has no saved session yet; send it a message in Covey first.")
-	}
 	p, err := findAgent(agents, agentFamily(c.Provider))
 	if err != nil {
 		return err

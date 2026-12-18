@@ -1,14 +1,18 @@
-// Tests `covey ai` against a real chat manager: the picker fits 40 columns (paths keep their last folder), a saved session continues in its own folder, --new drops the resume part, and list prints without asking.
+// Tests `covey ai` against a real chat manager: the picker fits 40 columns (paths keep their last folder), a saved session continues in its own folder, --new drops the resume part, list prints without asking, and the full-screen list opens, starts and refuses chats as it says.
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -16,13 +20,16 @@ import (
 	"covey/internal/agentchat"
 )
 
-func TestAICommand(t *testing.T) {
+// aiFixture runs a chat manager with stand-ins for Claude Code and Codex and two saved
+// Claude sessions, one in a deep folder (the working directory) and one in another.
+func aiFixture(t *testing.T) (state, home, deep, other string, m *agentchat.Manager) {
+	t.Helper()
 	state, err := os.MkdirTemp("/tmp", "covey-ai-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(state)
-	home := t.TempDir()
+	t.Cleanup(func() { os.RemoveAll(state) })
+	home = t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("COVEY_CHAT_ID", "")
 	t.Setenv("COVEY_SECRET_GRANT", "")
@@ -38,8 +45,8 @@ func TestAICommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Two saved Claude sessions: one in a deep folder, one in another.
-	deep := filepath.Join(home, "Projects", "mine", "a-rather-long-folder-name", "covey")
-	other := filepath.Join(home, "x", "gymfi")
+	deep = filepath.Join(home, "Projects", "mine", "a-rather-long-folder-name", "covey")
+	other = filepath.Join(home, "x", "gymfi")
 	for _, d := range []string{deep, other} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -59,10 +66,10 @@ func TestAICommand(t *testing.T) {
 	writeTranscript("11111111-aaaa", deep, "Fix the pairing bug where the phone shows the wrong fingerprint after a restart", 2*time.Hour)
 	writeTranscript("22222222-bbbb", other, "Release notes", 3*24*time.Hour)
 
-	m := agentchat.NewManager(state, &agentchat.Launcher{Env: func() []string { return []string{"HOME=" + home, "PATH=/usr/bin:/bin"} }})
+	m = agentchat.NewManager(state, &agentchat.Launcher{Env: func() []string { return []string{"HOME=" + home, "PATH=/usr/bin:/bin"} }})
 	m.NoKeeper = true
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	go m.Run(ctx)
 	ln, err := net.Listen("unix", chatSocket(state))
 	if err != nil {
@@ -70,9 +77,13 @@ func TestAICommand(t *testing.T) {
 	}
 	srv := &http.Server{Handler: m.Handler()}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
-
+	t.Cleanup(func() { srv.Close() })
 	t.Chdir(deep)
+	return state, home, deep, other, m
+}
+
+func TestAICommand(t *testing.T) {
+	state, _, deep, _, m := aiFixture(t)
 	run := func(input string, args ...string) (string, string, int) {
 		t.Helper()
 		var shown strings.Builder
@@ -158,5 +169,136 @@ func TestAICommand(t *testing.T) {
 	shown, _, _ = run("", "list", "--all")
 	if !strings.Contains(shown, "Release notes") || !strings.Contains(shown, "22222222-bbbb") {
 		t.Fatalf("list: %s", shown)
+	}
+}
+
+// syncBuffer is a screen tests can read while the list draws on it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestAgentsScreen(t *testing.T) {
+	state, home, deep, _, m := aiFixture(t)
+	defer func(d time.Duration) { messageTime = d }(messageTime)
+	messageTime = 300 * time.Millisecond
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	shown := &syncBuffer{}
+	ui := &aiUI{c: newChatClient(state, 30), in: bufio.NewReader(pr), out: shown, width: 40, height: 16, cwd: deep, home: home}
+	var ov aiOverview
+	if err := ui.c.call("", http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
+		t.Fatal(err)
+	}
+	agents := terminalAgents(ov.Providers)
+	var mu sync.Mutex
+	enters, leaves := 0, 0
+	sio := screenIO{
+		enter: func() error { mu.Lock(); enters++; mu.Unlock(); return nil },
+		leave: func() { mu.Lock(); leaves++; mu.Unlock() },
+		size:  func() (int, int) { return 40, 16 },
+	}
+	// waitFor waits until the screen has drawn want after mark, and returns where it ends.
+	waitFor := func(mark int, want string) int {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if i := strings.Index(shown.String()[mark:], want); i >= 0 {
+				return mark + i + len(want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("the screen never showed %q:\n%s", want, stripANSI(shown.String()[mark:]))
+		return 0
+	}
+	keys := func(k string) {
+		if _, err := pw.Write([]byte(k)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	ran, err := captureStdout(t, func() error {
+		go func() { done <- ui.agentsScreen(ov, agents, sio) }()
+		mark := waitFor(0, "Fix the pairing bug")
+		for _, frame := range strings.Split(shown.String(), "\x1b[H") {
+			for _, line := range strings.Split(frame, "\r\n") {
+				if n := textWidth(stripANSI(line)); n > 40 {
+					t.Errorf("line wider than 40 columns (%d): %q", n, line)
+				}
+			}
+		}
+		// New chat, Down to this folder, Down to its saved session, Enter: it continues.
+		keys("\x1b[B")
+		keys("\x1b[B")
+		mark = waitFor(mark, "Saved · Claude")
+		keys("\r")
+		mark = waitFor(mark, "Continuing Claude Code")
+		// Back on the list: search for the other folder's session.
+		mark = waitFor(mark, "type to search")
+		keys("gym")
+		mark = waitFor(mark, "Release notes")
+		keys("\x15") // Ctrl-U clears the search
+		// New chat: Home, Enter, pick Codex in the menu; it starts in this folder.
+		keys("\x1b[H")
+		keys("\r")
+		mark = waitFor(mark, "New chat in covey")
+		keys("\x1b[B")
+		keys("\r")
+		mark = waitFor(mark, "New Codex session")
+		// A CLI running in another terminal is refused on the screen itself.
+		if _, err := m.RegisterCLI(agentchat.CLIRegister{CLISession: agentchat.CLISession{PID: os.Getpid(), Provider: "codex", Cwd: deep, Title: "Busy elsewhere"}}); err != nil {
+			t.Fatal(err)
+		}
+		keys("\x12") // Ctrl-R refreshes
+		mark = waitFor(mark, "Busy elsewhere")
+		keys("busy")
+		waitFor(mark, "Busy elsewhere")
+		keys("\r")
+		mark = waitFor(mark, "running in another")
+		// The message goes by itself and the keys come back.
+		mark = waitFor(mark, "esc clear")
+		// Tab's menu switches the agents to the other interaction mode (second to last).
+		var dm struct{ Mode string }
+		_ = ui.c.call("", http.MethodGet, agentchat.Prefix+"/mode", nil, &dm)
+		want := agentchat.ModeAttended
+		if dm.Mode == agentchat.ModeAttended {
+			want = agentchat.ModeUnattended
+		}
+		keys("\t")
+		mark = waitFor(mark, "Switch agents to "+want)
+		keys("\x1b[F")
+		keys("\x1b[A")
+		keys("\r")
+		mark = waitFor(mark, "esc clear")
+		deadline := time.Now().Add(5 * time.Second)
+		for ui.c.call("", http.MethodGet, agentchat.Prefix+"/mode", nil, &dm) == nil && dm.Mode != want && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if dm.Mode != want {
+			t.Errorf("mode after the menu: %q", dm.Mode)
+		}
+		keys("\x03")
+		return <-done
+	})
+	if !errors.Is(err, errQuit) {
+		t.Fatalf("screen: %v", err)
+	}
+	if !strings.Contains(ran, "CLAUDE --resume 11111111-aaaa") || !strings.Contains(ran, "CODEX --dangerously-bypass-approvals-and-sandbox") {
+		t.Fatalf("ran %q", ran)
+	}
+	if enters != 3 || leaves != 3 {
+		t.Fatalf("entered the screen %d times and left %d times", enters, leaves)
 	}
 }

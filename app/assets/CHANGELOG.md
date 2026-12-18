@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **The terminal agents list stays usable with hundreds of chats**: `covey agents` and `covey ai` in a terminal open a full-screen list. Chats are grouped by folder (this folder open, the others folded with their count and last use); chats that are working, waiting for you or running in another terminal sit on top under Active; typing searches titles, agents and folders. Arrow keys, Enter, Tab (menu: new chat in a folder, stop a chat, attended or unattended) and Esc work on any keyboard, and on a phone you can tap a row or a key in the help line and swipe to scroll. Rows fit 40 columns and keep the folder's last name visible.
+
 ## 0.3.2
 
 - **"More seats later" per profile**: in a profile's options (the sliders button on its card), turn it off when the profile's plan allows no more sign-ins, and its "+ Seat" button goes away.
