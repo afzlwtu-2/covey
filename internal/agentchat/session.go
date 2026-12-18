@@ -55,8 +55,11 @@ type Session struct {
 
 	quiet bool // Covey's own check chat (see CreateRequest.quiet)
 
-	mu      sync.Mutex
-	info    Info
+	mu   sync.Mutex
+	info Info
+	// cmdSeq is the sequence number at which info.Commands last changed: event replies
+	// leave the list out for a client that already has it (about 9 KB a status change).
+	cmdSeq  int64
 	items   []*Item
 	index   map[string]*Item
 	ops     []op
@@ -167,6 +170,7 @@ func (s *Session) updateQuiet(fn func(*Info)) { s.updateAt(fn, false) }
 func (s *Session) updateAt(fn func(*Info), touch bool) {
 	s.mu.Lock()
 	at, started := s.info.Updated, s.info.TurnStarted
+	cmds := s.info.Commands
 	fn(&s.info)
 	// Every way a turn ends clears TurnStarted: its time adds to the chat's running time.
 	if started > 0 && s.info.TurnStarted != started {
@@ -184,6 +188,9 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 	}
 	s.infoDirty = true
 	s.bumpLocked(op{info: true})
+	if !slices.Equal(cmds, s.info.Commands) {
+		s.cmdSeq = s.info.Seq
+	}
 	if !touch && at > 0 {
 		s.info.Updated = at
 	}
@@ -630,6 +637,9 @@ func (s *Session) eventsLocked(after int64, keep int) Events {
 	}
 	if infoChanged {
 		info := s.info
+		if s.cmdSeq <= after {
+			info.Commands = nil // unchanged since the client's copy; it keeps its own
+		}
 		ev.Info = &info
 	}
 	// Keep the timeline's order for new items.

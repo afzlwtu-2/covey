@@ -252,9 +252,12 @@ class ChatClient {
         'The Covey agent on this device is not running.',
       );
     } on ChatError catch (e) {
-      // A read that met a connection the agent had just closed (or the agent restarting)
-      // is asked again once before the owner sees "Reconnecting…".
-      if (e.code != 'agent_down' || method != 'GET') rethrow;
+      // A read that met a connection the agent had just closed (the agent restarting, or a
+      // relay link it dropped for a better route) is asked again once before the owner sees it.
+      if ((e.code != 'agent_down' && e.code != 'peer_link') ||
+          method != 'GET') {
+        rethrow;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 300));
       try {
         return await _request(method, host, path, body, query, timeout);
@@ -319,8 +322,12 @@ class ChatClient {
         'The Covey agent on this device is not running.',
       );
     } on HttpException {
+      if (host != null) throw _linkDropped();
       throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
     } on SocketException {
+      // The socket to this device's agent was open, so a reset here is the agent cutting a
+      // link to the other device (network change, relay replaced by a direct route).
+      if (host != null) throw _linkDropped();
       throw ChatError(
         'agent_down',
         'The Covey agent on this device is not running.',
@@ -332,6 +339,11 @@ class ChatClient {
       if (pending != null) _polls.remove(pending);
     }
   }
+
+  static ChatError _linkDropped() => ChatError(
+    'peer_link',
+    'The connection to that device dropped; trying again.',
+  );
 
   static String _friendly(String code, String message) => switch (code) {
     'ssh_approval_required' =>
@@ -534,8 +546,12 @@ class ChatClient {
         'The Covey agent on this device is not running.',
       );
     } on HttpException {
+      if (host != null) throw _linkDropped();
       throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
     } on SocketException {
+      // The socket to this device's agent was open, so a reset here is the agent cutting a
+      // link to the other device (network change, relay replaced by a direct route).
+      if (host != null) throw _linkDropped();
       throw ChatError(
         'agent_down',
         'The Covey agent on this device is not running.',
@@ -1760,7 +1776,14 @@ class ChatThread extends ChangeNotifier {
       }
     }
     if (ev['info'] is Map) {
+      final previous = info['commands'];
       info = Map<String, dynamic>.from(ev['info'] as Map);
+      // The agent sends the slash commands only when they change (or on a reset).
+      if (ev['reset'] != true &&
+          !info.containsKey('commands') &&
+          previous != null) {
+        info['commands'] = previous;
+      }
       changed = true;
     }
     for (final raw in (ev['items'] as List?) ?? const []) {

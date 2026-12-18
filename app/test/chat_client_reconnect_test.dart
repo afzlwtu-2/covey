@@ -63,55 +63,91 @@ void main() {
     }
   });
 
-  test('POST does not retry after the socket connected and dropped mid-response', () async {
-    final sockPath = '${tempDir.path}/chat.sock';
-    var hits = 0;
-    final rawServer = await ServerSocket.bind(
-      InternetAddress(sockPath, type: InternetAddressType.unix),
-      0,
-    );
-    rawServer.listen((socket) {
-      hits++;
-      socket.destroy();
-    });
-
-    final client = ChatClient(sockPath);
-    try {
-      await expectLater(
-        () => client.request('POST', null, '/sessions', body: const {}),
-        throwsA(isA<ChatError>().having((e) => e.code, 'code', 'agent_down')),
+  test(
+    'POST does not retry after the socket connected and dropped mid-response',
+    () async {
+      final sockPath = '${tempDir.path}/chat.sock';
+      var hits = 0;
+      final rawServer = await ServerSocket.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
       );
-      expect(hits, 1);
-    } finally {
-      client.close();
-      await rawServer.close();
-    }
-  });
+      rawServer.listen((socket) {
+        hits++;
+        socket.destroy();
+      });
 
-  test('an older Covey without a route says to update it, not a parse error', () async {
-    final sockPath = '${tempDir.path}/chat.sock';
-    final server = await HttpServer.bind(
-      InternetAddress(sockPath, type: InternetAddressType.unix),
-      0,
-    );
-    server.listen((req) async {
-      req.response.statusCode = HttpStatus.notFound;
-      req.response.write('404 page not found');
-      await req.response.close();
-    });
-    final client = ChatClient(sockPath);
-    try {
-      await expectLater(
-        client.projectTargets('peer'),
-        throwsA(
-          isA<ChatError>()
-              .having((e) => e.code, 'code', 'too_old')
-              .having((e) => e.message, 'message', contains('update it')),
-        ),
+      final client = ChatClient(sockPath);
+      try {
+        await expectLater(
+          () => client.request('POST', null, '/sessions', body: const {}),
+          throwsA(isA<ChatError>().having((e) => e.code, 'code', 'agent_down')),
+        );
+        expect(hits, 1);
+      } finally {
+        client.close();
+        await rawServer.close();
+      }
+    },
+  );
+
+  test(
+    'an older Covey without a route says to update it, not a parse error',
+    () async {
+      final sockPath = '${tempDir.path}/chat.sock';
+      final server = await HttpServer.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
       );
-    } finally {
-      client.close();
-      await server.close(force: true);
-    }
-  });
+      server.listen((req) async {
+        req.response.statusCode = HttpStatus.notFound;
+        req.response.write('404 page not found');
+        await req.response.close();
+      });
+      final client = ChatClient(sockPath);
+      try {
+        await expectLater(
+          client.projectTargets('peer'),
+          throwsA(
+            isA<ChatError>()
+                .having((e) => e.code, 'code', 'too_old')
+                .having((e) => e.message, 'message', contains('update it')),
+          ),
+        );
+      } finally {
+        client.close();
+        await server.close(force: true);
+      }
+    },
+  );
+  test(
+    'a dropped link to another device says so and a read asks again',
+    () async {
+      final sockPath = '${tempDir.path}/chat.sock';
+      var hits = 0;
+      final rawServer = await ServerSocket.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
+      );
+      rawServer.listen((socket) {
+        hits++;
+        socket.destroy(); // the agent cut its relay link mid-request
+      });
+      final client = ChatClient(sockPath);
+      try {
+        await expectLater(
+          () => client.request('GET', 'peer', ''),
+          throwsA(
+            isA<ChatError>()
+                .having((e) => e.code, 'code', 'peer_link')
+                .having((e) => e.message, 'message', contains('that device')),
+          ),
+        );
+        expect(hits, 2);
+      } finally {
+        client.close();
+        await rawServer.close();
+      }
+    },
+  );
 }

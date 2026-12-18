@@ -354,7 +354,9 @@ func (m *Manager) List() []Info {
 			continue
 		}
 		info := s.Info()
-		info.Models, info.Modes = nil, nil
+		// A list row needs none of these; the open chat reads them from its events. Slash
+		// commands alone were about 9 KB a chat, 0.5 MB a list read over the relay.
+		info.Models, info.Modes, info.Commands = nil, nil, nil
 		out = append(out, info)
 	}
 	m.mu.Unlock()
