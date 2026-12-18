@@ -1620,6 +1620,53 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       );
     }
+    // The agent keeps hitting the same failure: a stronger model or effort may get past it.
+    if (info['stuck'] case final Map stuck) {
+      final count = (stuck['count'] as num?)?.toInt() ?? 0;
+      final error = '${stuck['error'] ?? ''}'.trim();
+      final models = _chatModels();
+      out.add(
+        Container(
+          key: const ValueKey('chat-stuck'),
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.replay, size: 16, color: p.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Tooltip(
+                  message: '${stuck['tool'] ?? ''}: $error',
+                  child: Text(
+                    'Same error $count times'
+                    '${error.isEmpty ? '' : ': $error'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: p.warning),
+                  ),
+                ),
+              ),
+              if (models.isNotEmpty)
+                TextButton(
+                  key: const ValueKey('chat-stuck-model'),
+                  onPressed: () => unawaited(
+                    _pickModel(
+                      models,
+                      '${info['model'] ?? ''}',
+                      '${info['effort'] ?? ''}',
+                    ),
+                  ),
+                  child: const Text('Stronger model'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     // Running steps and queued messages show above the composer; agents that only count
     // their background work (without items) show the count here.
     if (background > 0 && runningItems(t.items).isEmpty) {
@@ -4076,14 +4123,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   // --- composer ---
 
-  Widget _composer(AgentsPalette p, {required bool blocked}) {
+  /// The models the chat's agent offers, or the ones it reported last time before it answers.
+  List<Map> _chatModels() {
     final info = t.info;
     final reportedModels = [
       for (final m in (info['models'] as List?) ?? const [])
         if (m is Map) m,
     ];
-    final models =
-        reportedModels.isNotEmpty || widget.fallbackKnownModels.isEmpty
+    return reportedModels.isNotEmpty || widget.fallbackKnownModels.isEmpty
         ? reportedModels
         : [
             for (final m
@@ -4095,6 +4142,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     const [])
               if (m is Map) m,
           ];
+  }
+
+  Widget _composer(AgentsPalette p, {required bool blocked}) {
+    final info = t.info;
+    final models = _chatModels();
     final modes = [
       for (final m in (info['modes'] as List?) ?? const [])
         if (m is Map) m,

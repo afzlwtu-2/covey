@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Covey notices when an agent is stuck**: when the same tool fails with the same error three times, the chat shows "Same error 3 times" with the error and a Stronger model button. A success, a new model or effort, or your next message clears it. Agents → ⋮ → Agent settings → Repeated failures sets the threshold, can also tell the agent, and compares how often each model got stuck.
+
 ## 0.3.4
 
 - **Reading earlier messages holds still while the agent runs commands**: the running-command panel and the working line's second line no longer push the chat up and down while you read above the newest output.

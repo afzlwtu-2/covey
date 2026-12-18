@@ -243,6 +243,21 @@ class _FakeClient extends ChatClient {
               'unknown': ['codex:remoteControl/status/changed ×1'],
             },
           ],
+          'stuck': {
+            'after': 3,
+            'models': [
+              {
+                'provider': 'codex',
+                'model': 'gpt-6.2-sol',
+                'effort': 'high',
+                'calls': 3019,
+                'failed': 306,
+                'stuck': 2,
+              },
+              {'provider': 'claude', 'model': 'opus', 'calls': 0},
+            ],
+            'recent': [],
+          },
           'settings': {
             'logins': [
               {
@@ -715,6 +730,58 @@ void main() {
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(find.text('Default (Recommended)'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a chat stuck on the same error says so and offers a stronger model at 360 dp',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..status = 'working'
+        ..extra = {
+          'activity': 'Run the tests',
+          'effort': 'low',
+          'stuck': {
+            'signature': '0123456789abcdef',
+            'tool': 'Bash: flutter test',
+            'error': '00:02 +3 -1: /home/u/proj/test/composer_test.dart: keeps the draft after a restart [E]',
+            'count': 3,
+            'since': 1,
+            'at': 2,
+          },
+          'stuck_times': 1,
+        };
+      client.items.removeWhere((item) => item['kind'] == 'request');
+      await tester.pumpWidget(_app(client));
+      await tester.pump(const Duration(milliseconds: 500));
+      await _openFolder(tester, 'null|/home/u/proj', settle: false);
+      // The chat list says it too, once.
+      expect(find.text('Repeats an error · Run the tests'), findsOneWidget);
+      await _openChatRow(tester, 'c1', settle: false);
+      final banner = find.byKey(const ValueKey('chat-stuck'));
+      expect(banner, findsOneWidget);
+      expect(
+        find.descendant(
+          of: banner,
+          matching: find.textContaining('Same error 3 times: 00:02'),
+        ),
+        findsOneWidget,
+      );
+      // The button keeps its one line beside the text.
+      final button = find.byKey(const ValueKey('chat-stuck-model'));
+      expect(tester.getSize(button).height, lessThanOrEqualTo(48));
+      expect(tester.getRect(button).right, lessThanOrEqualTo(360));
+      expect(tester.takeException(), isNull);
+      // It opens the model and effort sheet.
+      await tester.tap(button);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Haiku'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -2263,6 +2330,27 @@ void main() {
     );
     expect(find.textContaining('Failed'), findsOneWidget);
     expect(find.textContaining('remoteControl/status/changed'), findsOneWidget);
+    // Repeated failures: the threshold, the note to the agent and each model's record.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('stuck-codex-gpt-6.2-sol-high')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(
+      find.text('2 stuck in 3019 tool calls · 306 failed'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('stuck-claude-opus-null')), findsNothing);
+    expect(find.text('3 times'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('stuck-note')));
+    await tester.pumpAndSettle();
+    expect((client.bodies['POST /settings'] as Map)['stuck_note'], true);
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('advanced-logins')),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.ensureVisible(find.byKey(const ValueKey('advanced-logins')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('advanced-logins')));

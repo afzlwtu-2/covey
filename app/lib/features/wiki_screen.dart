@@ -1813,6 +1813,22 @@ class _WikiScreenState extends State<WikiScreen> {
                             'same way. Usage limits are not retried: they go to failover.',
                       ),
                       (
+                        'Repeated failures (stuck)',
+                        'Covey watches each chat for the same failure coming back: the same tool or command '
+                            '(go test, flutter test, a driver tap) failing with the same error. Paths, line numbers, '
+                            'times, durations and IDs are ignored, so an error that only moved still counts. After three '
+                            'attempts (calls made together in one batch count once) the chat shows "Same error 3 '
+                            'times" with the error and a Stronger model button that opens the model and effort '
+                            'sheet. Covey never switches the model by itself. A success of that tool, a new model or '
+                            'effort, or your next message clears the mark. Waiting and polling commands (sleep, '
+                            'until, watch), commands stopped by a signal, a search that found nothing (grep exit 1) '
+                            'and history the agent replays do not count. The chat list says "Repeats an error". '
+                            'Agents → ⋮ → Agent settings → Repeated failures sets the threshold (2 to 5 times, or '
+                            'off). Also tell the agent writes to the working agent that it repeats itself. The '
+                            'section also lists, per agent, model and effort, how often a chat got stuck per tool '
+                            'call, so you can compare models. Covey reads the list from GET /v1/chat/stuck.',
+                      ),
+                      (
                         'Protocol checks',
                         'Agent CLIs update often. Covey records message types an agent sends that it does not '
                             'handle, and when a CLI\'s version changes it runs a two-turn chat on the cheapest model '

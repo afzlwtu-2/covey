@@ -1,4 +1,4 @@
-/// Agents: one device's agent accounts (this one or a paired one; on the Agents tab this device's plus the seat Hub's, each Hub seat one tap from "Own here" unless a chat on its owner uses it), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, owned elsewhere or moving, with each seat's actions (terminal, own here, move, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks and operator grants.
+/// Agents: one device's agent accounts (this one or a paired one; on the Agents tab this device's plus the seat Hub's, each Hub seat one tap from "Own here" unless a chat on its owner uses it), one card per account with its shared 5-hour and weekly windows, warm-up and refill alerts, and its seats (sign-ins) here, owned elsewhere or moving, with each seat's actions (terminal, own here, move, sign in again); Agent settings holds the answer mode, warm-ups, failover order, advanced logins, protocol checks, repeated failures and operator grants.
 library;
 
 import 'dart:async';
@@ -52,7 +52,7 @@ class AccountsScreen extends StatefulWidget {
   final List<ChatHost> peers;
   final ValueChanged<String>? openProject;
 
-  /// Agent settings: questions, warm-ups, failover, logins, checks, operator grants.
+  /// Agent settings: questions, warm-ups, failover, logins, checks, repeated failures, operator grants.
   final bool settingsOnly;
 
   /// Shown as a tab under the app's own bar: no app bar of its own, and refresh and the
@@ -449,6 +449,71 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ),
   ];
 
+  /// When a chat counts as stuck on one failure, and how often each agent and model got stuck.
+  List<Widget> _stuck(AgentsPalette p, Map report) {
+    final after = (report['after'] as num?)?.toInt() ?? 3;
+    final models = [
+      for (final m in (report['models'] as List?) ?? const [])
+        if (m is Map && ((m['calls'] as num?)?.toInt() ?? 0) > 0) m,
+    ];
+    return [
+      ListTile(
+        title: const Text('Mark a chat stuck after'),
+        subtitle: const Text(
+          'The same tool failing with the same error, attempt after attempt. '
+          'The chat offers a stronger model or effort.',
+        ),
+        trailing: DropdownButton<int>(
+          key: const ValueKey('stuck-after'),
+          value: after,
+          underline: const SizedBox.shrink(),
+          items: [
+            for (final n in {2, 3, 4, 5, after}.toList()..sort())
+              DropdownMenuItem(
+                value: n,
+                child: Text(n == 0 ? 'Off' : '$n times'),
+              ),
+            if (after != 0)
+              const DropdownMenuItem(value: 0, child: Text('Off')),
+          ],
+          onChanged: (v) =>
+              unawaited(_save(_settings..['stuck_after'] = v ?? 3)),
+        ),
+      ),
+      SwitchListTile(
+        key: const ValueKey('stuck-note'),
+        value: report['note'] == true,
+        onChanged: after == 0
+            ? null
+            : (v) => unawaited(_save(_settings..['stuck_note'] = v)),
+        title: const Text('Also tell the agent'),
+        subtitle: const Text(
+          'Covey writes to the working agent that it repeats itself and should '
+          'find the cause or stop.',
+        ),
+      ),
+      for (final m in models.take(8))
+        ListTile(
+          key: ValueKey('stuck-${m['provider']}-${m['model']}-${m['effort']}'),
+          dense: true,
+          leading: ProviderMark(providerId: '${m['provider']}', size: 20),
+          title: Text(
+            [
+              '${m['model']}',
+              if ('${m['effort'] ?? ''}'.isNotEmpty) '${m['effort']}',
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            '${m['stuck'] ?? 0} stuck in ${m['calls']} tool calls · '
+            '${m['failed'] ?? 0} failed',
+            style: TextStyle(color: p.muted),
+          ),
+        ),
+    ];
+  }
+
   /// What agents in chats this device operates on other devices may use here, through the
   /// short-lived token Covey sends with each message (operator grant).
   List<Widget> _operatorGrants(AgentsPalette p) {
@@ -749,6 +814,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
                         ..._signins(p),
                         const AgentsSectionHeader(label: 'Protocol checks'),
                         ..._checks(p, now),
+                        if (d?['stuck'] is Map) ...[
+                          const AgentsSectionHeader(label: 'Repeated failures'),
+                          ..._stuck(p, d!['stuck'] as Map),
+                        ],
                         ..._operatorGrants(p),
                       ])
                         frame(w),

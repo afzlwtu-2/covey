@@ -3029,6 +3029,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ].where((s) => s.isNotEmpty).join(' · ');
     final activity = '${info['activity'] ?? ''}';
     final error = '${info['error'] ?? ''}';
+    // The agent keeps hitting the same failure (the chat's banner says which).
+    final stuck =
+        info['stuck'] is Map && status != 'error' && status != 'waiting';
     return Material(
       color: selected ? p.primary.withValues(alpha: 0.10) : Colors.transparent,
       child: InkWell(
@@ -3080,6 +3083,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     Text(
                       status == 'waiting'
                           ? 'Needs you${activity.isEmpty ? '' : ' · $activity'}'
+                          : stuck
+                          ? 'Repeats an error · ${status == 'working' && activity.isNotEmpty ? activity : subtitle}'
                           : status == 'working' && activity.isNotEmpty
                           ? activity
                           : status == 'error' && error.isNotEmpty
@@ -3091,7 +3096,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         fontSize: 12,
                         color: status == 'error'
                             ? p.danger
-                            : status == 'waiting'
+                            : status == 'waiting' || stuck
                             ? p.warning
                             : (running ? p.working : p.muted),
                       ),
