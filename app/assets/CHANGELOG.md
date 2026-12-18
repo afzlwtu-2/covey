@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.8
 
 - **Phones with Root or Shizuku stay reachable over the relay**: Covey now gives itself Android's unrestricted battery use, as the Allow button does. Without it, a phone woken over the relay lost its network again seconds later and other devices saw it as unreachable. On phones without either, tap Allow under Networks → Agent service.
 - **Quick chats keep their list on wide screens**: a Quick chat opened from the Agents tab on a laptop shows every Quick chat on the left, with New, like a project's chats; a tap switches chats in place. Phones keep the full-screen chat.

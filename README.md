@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.8
+
+- **Retries after a service error really happen**: a chat whose agent stopped on an error such as "API Error: 424" now gets its "continue" even when the agent's process ended or Covey restarted.
+- **Project tiles show background work**: a project waiting on background commands or subagents shows "Background" instead of looking idle.
+- **Quick chats keep their list on wide screens**, beside the open chat.
+- **Phones with Root or Shizuku stay reachable over the relay**: Covey gives itself unrestricted battery use, so Doze no longer cuts its network right after a relay wake.
+
 ## What's new in 0.3.7
 
 - **No beeps while an agent's background work runs**: a chat whose agent waits on subagents or background commands no longer chimes "Finished" every few minutes; it chimes once when that work is done.
