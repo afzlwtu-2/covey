@@ -55,6 +55,8 @@ type menuItem struct {
 	account      string
 	chat         string // the chat to stop
 	mode         string // the interaction mode to switch to
+	value        string // the chat screen's choice (a model, mode or queued message)
+	row          *aiRow // the entry to open in its agent's own CLI
 }
 
 type listMenu struct {
@@ -74,9 +76,10 @@ type listCmd struct {
 
 // tkey is one key, tap or wheel turn read from the terminal.
 type tkey struct {
-	name string // rune, up, down, left, right, pgup, pgdn, home, end, enter, tab, esc, bs, del, ctrl-c, ctrl-d, ctrl-u, ctrl-w, ctrl-r, ctrl-l, click, wheelup, wheeldown
+	name string // rune, paste, up, down, left, right, pgup, pgdn, home, end, enter, newline, alt-enter, tab, esc, bs, del, ctrl-a, ctrl-c, ctrl-d, ctrl-e, ctrl-k, ctrl-o, ctrl-u, ctrl-w, ctrl-r, ctrl-l, click, wheelup, wheeldown
 	r    rune
-	x, y int // 1-based cell of a click
+	x, y int    // 1-based cell of a click
+	text string // what was pasted
 }
 
 type hintSpan struct {
@@ -90,9 +93,9 @@ type agentList struct {
 	host      string
 	mode      string
 	cwd, home string
-	color     bool
-	width     int
-	height    int
+	painter
+	width  int
+	height int
 
 	query  []rune
 	open   map[string]bool // folder key → shown open or closed by the owner
@@ -113,7 +116,7 @@ type agentList struct {
 }
 
 func newAgentList(cwd, home string, color bool) *agentList {
-	return &agentList{cwd: filepath.Clean(cwd), home: home, color: color, open: map[string]bool{}, full: map[string]bool{}, sel: "new", width: 80, height: 24}
+	return &agentList{cwd: filepath.Clean(cwd), home: home, painter: painter{color: color}, open: map[string]bool{}, full: map[string]bool{}, sel: "new", width: 80, height: 24}
 }
 
 // setData replaces the chats (after a refresh) and keeps the selection where it was.
@@ -389,6 +392,16 @@ func (l *agentList) ensureVisible(n int) {
 func (l *agentList) key(k tkey) listCmd {
 	l.msg = ""
 	_, n, _ := l.layout()
+	switch k.name {
+	case "newline", "alt-enter":
+		k.name = "enter"
+	case "paste":
+		// A paste types into the search, on one line.
+		for _, r := range oneLine(k.text) {
+			l.key(tkey{name: "rune", r: r})
+		}
+		return listCmd{}
+	}
 	if k.name == "click" {
 		return l.click(k)
 	}
@@ -571,56 +584,6 @@ func (l *agentList) click(k tkey) listCmd {
 
 // ---- drawing ----
 
-// seg is a run of text with one SGR style ("" plain, "1" bold, "2" dim…).
-type seg struct{ text, style string }
-
-func segWidth(ss []seg) int {
-	n := 0
-	for _, s := range ss {
-		n += textWidth(s.text)
-	}
-	return n
-}
-
-// paint joins the segments, padded to w cells; inverted marks the selection (with › in
-// front where there are no colors).
-func (l *agentList) paint(ss []seg, w int, inverted bool) string {
-	if inverted && !l.color {
-		ss = append([]seg{{"›", ""}}, ss...)
-		if t := ss[1].text; strings.HasPrefix(t, " ") {
-			ss[1].text = t[1:]
-		}
-	}
-	var b strings.Builder
-	used := 0
-	for _, s := range ss {
-		t := fitWidth(s.text, w-used)
-		if t == "" {
-			continue
-		}
-		used += textWidth(t)
-		b.WriteString(l.sgr(s.style, inverted, t))
-	}
-	if inverted && used < w {
-		b.WriteString(l.sgr("", true, strings.Repeat(" ", w-used)))
-	}
-	return b.String()
-}
-
-func (l *agentList) sgr(style string, inverted bool, t string) string {
-	if !l.color {
-		return t
-	}
-	codes := style
-	if inverted {
-		codes = strings.Trim(codes+";7", ";")
-	}
-	if codes == "" {
-		return t
-	}
-	return "\x1b[" + codes + "m" + t + "\x1b[0m"
-}
-
 // render draws the whole screen as lines no wider than the terminal.
 func (l *agentList) render() []string {
 	w := max(l.width-1, 10) // the last column stays free, so nothing wraps
@@ -697,46 +660,6 @@ func (l *agentList) render() []string {
 	}
 	l.hintY = len(out) + 1
 	out = append(out, l.hintLine(w))
-	return out
-}
-
-func padTo(s string, w int) string {
-	if n := textWidth(stripANSI(s)); n < w {
-		return s + strings.Repeat(" ", w-n)
-	}
-	return s
-}
-
-// line is left text and a right-aligned note; the note goes first when there is no room.
-func (l *agentList) line(w int, left []seg, right, rstyle string, inverted bool) string {
-	rw := textWidth(right)
-	if right == "" || segWidth(left)+rw+2 > w && w-rw-2 < 12 {
-		return l.paint(left, w, inverted)
-	}
-	lw := w - rw - 1
-	clipped := clipSegs(left, lw)
-	pad := lw - segWidth(clipped)
-	ss := append(clipped, seg{strings.Repeat(" ", pad+1), ""}, seg{right, rstyle})
-	return l.paint(ss, w, inverted)
-}
-
-// clipSegs cuts the segments to w cells with an ellipsis.
-func clipSegs(ss []seg, w int) []seg {
-	if segWidth(ss) <= w {
-		return ss
-	}
-	var out []seg
-	used := 0
-	for _, s := range ss {
-		tw := textWidth(s.text)
-		if used+tw <= w-1 {
-			out = append(out, s)
-			used += tw
-			continue
-		}
-		out = append(out, seg{fitWidth(s.text, w-used), s.style})
-		break
-	}
 	return out
 }
 
@@ -881,26 +804,7 @@ func (l *agentList) rowLine(w int, e listEntry, sel bool) string {
 	return l.paint(ss, w, sel)
 }
 
-func (l *agentList) menuLine(w, j int) string {
-	m := l.menu
-	if j == 0 {
-		return l.paint([]seg{{m.title, "1"}}, w, false)
-	}
-	i := j - 1
-	if i >= len(m.items) {
-		return ""
-	}
-	it := m.items[i]
-	label := "  " + it.label
-	right := it.right
-	if room := w - textWidth(label) - 2; right != "" && textWidth(right) > room {
-		right = fitWidth(right, max(room, 0))
-		if room < 8 {
-			right = ""
-		}
-	}
-	return l.line(w, []seg{{label, ""}}, right, "2", i == m.sel)
-}
+func (l *agentList) menuLine(w, j int) string { return l.painter.menuLine(l.menu, w, j) }
 
 // detail says what the selected entry is, in the line under the list.
 func (l *agentList) detail(w int) string {

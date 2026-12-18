@@ -1588,6 +1588,27 @@ class _WikiScreenState extends State<WikiScreen> {
                             'chat left alone for 20 minutes stops its agent and resumes it with the next message.',
                       ),
                       (
+                        'Terminal chat screen',
+                        '`covey agents` (or `covey ai`) in a terminal lists every chat by folder; Enter opens a '
+                            'Covey chat on Covey\'s own chat screen in that terminal, through the same chat API as '
+                            'the app, so attended and unattended, YOLO, loop, failover, queued messages, stuck '
+                            'detection and the history on every device all apply. A saved session continues as a '
+                            'Covey chat, and New chat starts one with the sign-in\'s last model, effort and '
+                            'permissions. Replies show as text with headings, lists, code and bold; thoughts and '
+                            'tool steps stay one line until you select them (↑ on an empty box, then Enter) or tap '
+                            'them, and Ctrl+O shows every one in full. Scrolled up (PgUp, wheel or swipe) it holds '
+                            'still and loads earlier messages; End follows again. Enter sends, Alt+Enter or '
+                            'Shift+Enter adds a line, / completes slash commands, and messages typed while the '
+                            'agent works are queued above the box, where Enter edits, sends now or removes them. A '
+                            'question or permission shows numbered answers; press the number or tap it. The live '
+                            'line shows the verb, time, tokens and command, and the settings line the model, '
+                            'effort, question mode, YOLO and context use (tap one to change it). Tab opens the '
+                            'menu: model, effort, questions, permissions, then loop, failover, compact, rename and '
+                            'Open in the agent\'s own CLI. Esc stops a working turn and goes back when idle; '
+                            'Ctrl+D or Ctrl+C twice goes back too. `covey ai open CHAT --device NAME` opens a paired '
+                            'device\'s chat. It fits 40 columns and takes taps and swipes in Termux.',
+                      ),
+                      (
                         'Other devices',
                         'The chat list shows this device\'s chats and those of every paired device this one follows '
                             '(its alerts on or paused), each row naming its device; Covey reaches them through '
@@ -2151,9 +2172,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Terminal agents',
-                        '`covey ai` picks an agent, one of its sign-ins and a new or saved session (this folder '
-                            'or all, a page at a time) and runs the agent\'s own CLI on the terminal, sized for a '
-                            'phone\'s 40-column tmux pane; `covey ai claude --last` skips the questions. Sign-ins '
+                        '`covey ai claude` (or another agent) picks one of its sign-ins and a new or saved '
+                            'session (this folder or all, a page at a time) and runs the agent\'s own CLI on the '
+                            'terminal, sized for a phone\'s 40-column tmux pane; `covey ai claude --last` skips the '
+                            'questions (with no agent named it opens the Terminal chat screen). Sign-ins '
                             'move only credentials, so the agent reads its usual rules (~/.claude/CLAUDE.md, '
                             '~/.codex/AGENTS.md). If credentials are locked it offers to unlock them for that agent. '
                             'An agent started in a terminal, not from a Covey chat, has no chat to ask in. Start '

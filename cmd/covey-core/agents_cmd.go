@@ -25,7 +25,7 @@ import (
 	"covey/protocol"
 )
 
-const agentsUsage = `agents                         on a terminal: every chat, opened in its agent's own CLI (covey ai)
+const agentsUsage = `agents                         on a terminal: every chat, opened on Covey's own chat screen (covey ai)
 agents --json                  the devices this one gets agent alerts from
 agents status PEER             that device's coding agents (working, waiting, done) and this subscription
 agents subscribe PEER on|paused|off

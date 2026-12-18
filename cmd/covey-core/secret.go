@@ -78,6 +78,11 @@ func newChatClient(state string, wait int) *secretClient {
 }
 
 func (c *secretClient) call(device, method, path string, in, out any) error {
+	return c.callCtx(context.Background(), device, method, path, in, out)
+}
+
+// callCtx is call that gives up when ctx ends (a long poll the screen no longer needs).
+func (c *secretClient) callCtx(ctx context.Context, device, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -89,7 +94,7 @@ func (c *secretClient) call(device, method, path string, in, out any) error {
 	if device != "" {
 		path = "/peer/" + device + path
 	}
-	req, err := http.NewRequest(method, "http://covey"+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://covey"+path, body)
 	if err != nil {
 		return err
 	}

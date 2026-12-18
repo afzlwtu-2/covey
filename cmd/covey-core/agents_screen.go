@@ -1,30 +1,18 @@
-// Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, and leaving the screen while an agent's CLI runs in it.
+// Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, Covey chats opened on Covey's own chat screen, and leaving the screen while an agent's own CLI runs in it.
 package main
 
 import (
-	"bufio"
 	"errors"
-	"io"
 	"net/http"
 	"os"
-	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/term"
 
 	"covey/internal/agentchat"
 )
-
-// screenIO is the terminal the list draws on; tests pass a fake one.
-type screenIO struct {
-	enter func() error // raw mode, alternate screen, mouse reports
-	leave func()       // back to the normal screen and line mode
-	size  func() (int, int)
-}
 
 // How often the open list asks the agent for changes.
 var (
@@ -33,164 +21,15 @@ var (
 	messageTime   = 4 * time.Second
 )
 
-// realScreen is in and out when both are a terminal that can draw a full screen.
-func realScreen(in io.Reader, out io.Writer) (screenIO, bool) {
-	fi, ok1 := in.(*os.File)
-	fo, ok2 := out.(*os.File)
-	if !ok1 || !ok2 || !term.IsTerminal(int(fi.Fd())) || !term.IsTerminal(int(fo.Fd())) || os.Getenv("TERM") == "dumb" {
-		return screenIO{}, false
-	}
-	fd := int(fi.Fd())
-	var old *term.State
-	return screenIO{
-		enter: func() error {
-			st, err := term.MakeRaw(fd)
-			if err != nil {
-				return err
-			}
-			old = st
-			// Alternate screen, no cursor, no line wrap, mouse and touch reports (SGR).
-			_, err = io.WriteString(fo, "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h")
-			return err
-		},
-		leave: func() {
-			_, _ = io.WriteString(fo, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l")
-			if old != nil {
-				_ = term.Restore(fd, old)
-				old = nil
-			}
-		},
-		size: func() (int, int) {
-			if w, h, err := term.GetSize(int(fo.Fd())); err == nil && w > 0 && h > 0 {
-				return w, h
-			}
-			return 40, 24
-		},
-	}, true
+// screenNext is what the list hands the terminal to: a chat on Covey's chat screen, or
+// something that needs the terminal itself (an agent's own CLI).
+type screenNext struct {
+	chat *chatOpen
+	run  func() error
 }
 
-// readKey reads one key from a terminal in raw mode. An escape sequence arrives in one
-// write, so a lone Esc is an Esc byte with nothing buffered after it.
-func readKey(in *bufio.Reader) (tkey, error) {
-	r, _, err := in.ReadRune()
-	if err != nil {
-		return tkey{}, err
-	}
-	switch r {
-	case '\r', '\n':
-		return tkey{name: "enter"}, nil
-	case '\t':
-		return tkey{name: "tab"}, nil
-	case 0x7f, 0x08:
-		return tkey{name: "bs"}, nil
-	case 0x03:
-		return tkey{name: "ctrl-c"}, nil
-	case 0x04:
-		return tkey{name: "ctrl-d"}, nil
-	case 0x0e:
-		return tkey{name: "down"}, nil // Ctrl-N
-	case 0x10:
-		return tkey{name: "up"}, nil // Ctrl-P
-	case 0x12:
-		return tkey{name: "ctrl-r"}, nil
-	case 0x0c:
-		return tkey{name: "ctrl-l"}, nil
-	case 0x15:
-		return tkey{name: "ctrl-u"}, nil
-	case 0x17:
-		return tkey{name: "ctrl-w"}, nil
-	case 0x1b:
-		if in.Buffered() == 0 {
-			return tkey{name: "esc"}, nil
-		}
-		return readEscape(in)
-	}
-	if r < 0x20 {
-		return tkey{}, nil
-	}
-	return tkey{name: "rune", r: r}, nil
-}
-
-func readEscape(in *bufio.Reader) (tkey, error) {
-	b, err := in.ReadByte()
-	if err != nil {
-		return tkey{}, err
-	}
-	switch b {
-	case 'O': // SS3: arrows and Home/End in application mode
-		c, err := in.ReadByte()
-		if err != nil {
-			return tkey{}, err
-		}
-		return tkey{name: map[byte]string{'A': "up", 'B': "down", 'C': "right", 'D': "left", 'H': "home", 'F': "end"}[c]}, nil
-	case '[':
-	default:
-		if b < 0x20 || b == 0x7f { // Esc, then another Esc or a control key in the same read
-			_ = in.UnreadByte()
-			return tkey{name: "esc"}, nil
-		}
-		return tkey{}, nil // Alt with a key
-	}
-	var params []byte
-	for {
-		c, err := in.ReadByte()
-		if err != nil {
-			return tkey{}, err
-		}
-		if c >= 0x40 && c <= 0x7e && !(c == '<' && len(params) == 0) {
-			return csiKey(string(params), c), nil
-		}
-		params = append(params, c)
-		if len(params) > 32 {
-			return tkey{}, nil
-		}
-	}
-}
-
-func csiKey(params string, final byte) tkey {
-	if rest, ok := strings.CutPrefix(params, "<"); ok {
-		// SGR mouse: button;x;y, M pressed and m released.
-		f := strings.Split(rest, ";")
-		if len(f) != 3 || final != 'M' {
-			return tkey{}
-		}
-		b, _ := strconv.Atoi(f[0])
-		x, _ := strconv.Atoi(f[1])
-		y, _ := strconv.Atoi(f[2])
-		switch {
-		case b&64 != 0 && b&1 == 0:
-			return tkey{name: "wheelup"}
-		case b&64 != 0:
-			return tkey{name: "wheeldown"}
-		case b&32 != 0 || b&3 != 0:
-			return tkey{} // a drag or another button
-		}
-		return tkey{name: "click", x: x, y: y}
-	}
-	switch final {
-	case 'A':
-		return tkey{name: "up"}
-	case 'B':
-		return tkey{name: "down"}
-	case 'C':
-		return tkey{name: "right"}
-	case 'D':
-		return tkey{name: "left"}
-	case 'H':
-		return tkey{name: "home"}
-	case 'F':
-		return tkey{name: "end"}
-	case 'Z':
-		return tkey{name: "tab"} // Shift-Tab
-	case '~':
-		n, _, _ := strings.Cut(params, ";")
-		return tkey{name: map[string]string{"1": "home", "7": "home", "4": "end", "8": "end", "5": "pgup", "6": "pgdn", "3": "del"}[n]}
-	}
-	return tkey{}
-}
-
-// agentsScreen is the home list on a full screen until the owner quits; opening a chat
-// leaves the screen for the agent's CLI and comes back when it exits.
+// agentsScreen is the home list on a full screen until the owner quits; a chat opens on the
+// chat screen, and an agent's own CLI leaves the screen and comes back when it exits.
 func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, sio screenIO) error {
 	l := newAgentList(ui.cwd, ui.home, ui.color)
 	var (
@@ -198,6 +37,7 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 		shown  bool // the screen is up, so refreshes may draw
 		saved  agentchat.HistoryResult
 		latest = ov
+		timer  noticeTimer
 	)
 	// Saved sessions usually come from the agent's cache at once; wait a moment for them so
 	// the first screen is whole, then let the refresh bring them.
@@ -208,38 +48,21 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 	case <-time.After(300 * time.Millisecond):
 	}
 	l.setData(ui.rows(ov, agents, saved), ov.Host, "")
-	timed := "" // the message whose 4-second timer runs
 	var draw func()
 	draw = func() {
-		if l.msg != "" && l.msg != timed && shown {
-			// A message goes by itself after 4 seconds (or at the next key).
-			msg := l.msg
-			timed = msg
-			time.AfterFunc(messageTime, func() {
-				mu.Lock()
-				defer mu.Unlock()
-				if l.msg == msg && shown {
-					l.msg = ""
-					draw()
-				}
-				if timed == msg {
-					timed = ""
-				}
-			})
+		if !shown {
+			return
 		}
 		w, h := sio.size()
 		l.width, l.height = max(w, 20), max(h, 4)
-		var b strings.Builder
-		b.WriteString("\x1b[H")
-		for i, line := range l.render() {
-			if i > 0 {
-				b.WriteString("\r\n")
+		paintScreen(ui.out, l.render(), l.width, nil)
+		// A message goes by itself after 4 seconds (or at the next key).
+		timer.arm(l.msg, &mu, func(msg string) {
+			if l.msg == msg {
+				l.msg = ""
+				draw()
 			}
-			b.WriteString(line)
-			b.WriteString("\x1b[K")
-		}
-		b.WriteString("\x1b[J")
-		_, _ = io.WriteString(ui.out, b.String())
+		})
 	}
 	// refresh asks for the chats (and, less often, the saved sessions) until stop closes;
 	// kick asks at once.
@@ -279,28 +102,35 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 					saved = h
 				}
 				l.setData(ui.rows(o, agents, saved), o.Host, dm.Mode)
-				if shown {
-					draw()
-				}
+				draw()
 				mu.Unlock()
 			}
 			tick.Reset(screenRefresh)
 		}
 	}
-	resize := make(chan os.Signal, 1)
-	signal.Notify(resize, syscall.SIGWINCH)
-	defer signal.Stop(resize)
-	ended := make(chan os.Signal, 1)
-	signal.Notify(ended, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(ended)
+	// cli continues a chat in its agent's own CLI (the chat screen's menu offers it).
+	cli := func(info agentchat.Info) (func() error, error) {
+		mu.Lock()
+		ov := latest
+		mu.Unlock()
+		r := aiRow{kind: "chat", chat: info, agent: agentFamily(info.Provider), title: info.Title, cwd: info.Cwd}
+		if err := openProblem(r); err != nil {
+			return nil, err
+		}
+		return func() error { return ui.open(ov, agents, r) }, nil
+	}
 
+	entered := false
 	for first := true; ; first = false {
-		if err := sio.enter(); err != nil {
-			sio.leave()
-			if first {
-				return ui.homeLoop(agents) // a terminal that cannot draw a full screen
+		if !entered {
+			if err := sio.enter(); err != nil {
+				sio.leave()
+				if first {
+					return ui.homeLoop(agents) // a terminal that cannot draw a full screen
+				}
+				return err
 			}
-			return err
+			entered = true
 		}
 		stop := make(chan struct{})
 		mu.Lock()
@@ -308,38 +138,43 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 		draw()
 		mu.Unlock()
 		go refresh(stop, true)
-		go func() {
-			for {
-				select {
-				case <-stop:
-					return
-				case <-resize:
-					mu.Lock()
-					if shown {
-						draw()
-					}
-					mu.Unlock()
-				case <-ended:
-					mu.Lock()
-					shown = false
-					sio.leave()
-					os.Exit(0)
-				}
-			}
-		}()
-		run, err := ui.screenKeys(l, &mu, draw, kick, agents, &latest)
+		screenSignals(stop, func() {
+			mu.Lock()
+			draw()
+			mu.Unlock()
+		}, func() {
+			mu.Lock()
+			shown = false
+			sio.leave()
+		})
+		next, err := ui.screenKeys(l, &mu, draw, kick, agents, &latest)
 		mu.Lock()
 		shown = false
 		close(stop)
 		mu.Unlock()
-		sio.leave()
 		if err != nil {
+			sio.leave()
 			return err
 		}
-		if run == nil {
+		if next.chat != nil {
+			// The chat screen draws on the same screen, so nothing flashes in between.
+			run, err := ui.chatScreen(sio, *next.chat, cli)
+			if err != nil {
+				mu.Lock()
+				l.msg = err.Error()
+				mu.Unlock()
+			}
+			if run == nil {
+				continue
+			}
+			next.run = run
+		}
+		sio.leave()
+		entered = false
+		if next.run == nil {
 			return errQuit
 		}
-		if err := run(); err != nil && !errors.Is(err, errQuit) {
+		if err := next.run(); err != nil && !errors.Is(err, errQuit) {
 			mu.Lock()
 			l.msg = err.Error()
 			mu.Unlock()
@@ -347,13 +182,13 @@ func (ui *aiUI) agentsScreen(ov aiOverview, agents []agentchat.ProviderStatus, s
 	}
 }
 
-// screenKeys handles keys until the owner quits (nil) or picks something that needs the
-// terminal itself (an agent's CLI), which it returns to run off the screen.
-func (ui *aiUI) screenKeys(l *agentList, mu *sync.Mutex, draw, kick func(), agents []agentchat.ProviderStatus, latest *aiOverview) (func() error, error) {
+// screenKeys handles keys until the owner quits (nothing next) or picks a chat or something
+// that needs the terminal itself (an agent's own CLI).
+func (ui *aiUI) screenKeys(l *agentList, mu *sync.Mutex, draw, kick func(), agents []agentchat.ProviderStatus, latest *aiOverview) (screenNext, error) {
 	for {
 		k, err := readKey(ui.in)
 		if err != nil {
-			return nil, nil // input closed: quit
+			return screenNext{}, nil // input closed: quit
 		}
 		if k.name == "" {
 			continue
@@ -361,42 +196,56 @@ func (ui *aiUI) screenKeys(l *agentList, mu *sync.Mutex, draw, kick func(), agen
 		mu.Lock()
 		cmd := l.key(k)
 		ov := *latest
-		var run func() error
+		var next screenNext
 		switch cmd.op {
 		case "quit":
 			mu.Unlock()
-			return nil, nil
+			return screenNext{}, nil
 		case "":
 		case "refresh":
 			kick()
 		case "open":
-			if err := openProblem(cmd.row); err != nil {
-				l.msg = err.Error()
-			} else {
-				r := cmd.row
-				run = func() error { return ui.open(ov, agents, r) }
-			}
+			next = ui.openRow(l, cmd.row)
 		case "new":
-			run = ui.newChatStep(l, ov, agents, menuItem{op: "new", dir: cmd.dir})
+			next = ui.newChatStep(l, ov, agents, menuItem{op: "new", dir: cmd.dir})
 		case "menu":
 			l.openMenu(ui.actionsMenu(l, agents))
 		case "choose":
-			run = ui.chooseItem(l, ov, agents, cmd.item)
+			next = ui.chooseItem(l, ov, agents, cmd.item)
 			switch cmd.item.op {
 			case "quit":
 				mu.Unlock()
-				return nil, nil
+				return screenNext{}, nil
 			case "stop", "mode":
 				kick()
 			}
 		}
-		if run != nil {
+		if next.chat != nil || next.run != nil {
 			mu.Unlock()
-			return run, nil
+			return next, nil
 		}
 		draw()
 		mu.Unlock()
 	}
+}
+
+// openRow is Enter on a chat: a Covey chat opens on the chat screen, a saved session
+// continues as a Covey chat there, and a session running in another terminal stays there.
+func (ui *aiUI) openRow(l *agentList, r aiRow) screenNext {
+	switch r.kind {
+	case "chat":
+		return screenNext{chat: &chatOpen{info: r.chat}}
+	case "saved":
+		e := r.saved
+		return screenNext{chat: &chatOpen{
+			info:   agentchat.Info{Provider: e.Provider, Cwd: e.Cwd, Title: e.Title, Status: agentchat.StatusStarting},
+			create: &agentchat.CreateRequest{Provider: e.Provider, Cwd: e.Cwd, Resume: e.NativeID, Title: e.Title},
+		}}
+	}
+	if err := openProblem(r); err != nil {
+		l.msg = err.Error()
+	}
+	return screenNext{}
 }
 
 // actionsMenu is what Tab offers for the selected entry and the whole list.
@@ -419,6 +268,12 @@ func (ui *aiUI) actionsMenu(l *agentList, agents []agentchat.ProviderStatus) *li
 			m.items = append(m.items, menuItem{label: "New chat in " + name, op: "new", dir: dir})
 		}
 	}
+	if e.kind == entRow && (e.row.kind == "chat" || e.row.kind == "saved") {
+		if p, err := findAgent(agents, agentFamily(e.row.agent)); err == nil {
+			r := e.row
+			m.items = append(m.items, menuItem{label: "Open in " + p.Name + "'s own CLI", op: "cli", row: &r})
+		}
+	}
 	if e.kind == entRow && e.row.kind == "chat" && isActive(e.row) {
 		m.items = append(m.items, menuItem{label: "Stop this chat", right: e.row.chat.Status, op: "stop", chat: e.row.chat.ID})
 	}
@@ -434,11 +289,19 @@ func (ui *aiUI) actionsMenu(l *agentList, agents []agentchat.ProviderStatus) *li
 	return m
 }
 
-// chooseItem acts on a menu choice; what needs the terminal comes back to run.
-func (ui *aiUI) chooseItem(l *agentList, ov aiOverview, agents []agentchat.ProviderStatus, it menuItem) func() error {
+// chooseItem acts on a menu choice; what needs the terminal or the chat screen comes back.
+func (ui *aiUI) chooseItem(l *agentList, ov aiOverview, agents []agentchat.ProviderStatus, it menuItem) screenNext {
 	switch it.op {
 	case "new", "agent", "account":
 		return ui.newChatStep(l, ov, agents, it)
+	case "cli":
+		l.menu = nil
+		r := *it.row
+		if err := openProblem(r); err != nil {
+			l.msg = err.Error()
+			return screenNext{}
+		}
+		return screenNext{run: func() error { return ui.open(ov, agents, r) }}
 	case "stop":
 		l.menu = nil
 		if err := ui.c.call("", http.MethodPost, agentchat.Prefix+"/sessions/"+it.chat+"/stop", nil, nil); err != nil {
@@ -460,12 +323,13 @@ func (ui *aiUI) chooseItem(l *agentList, ov aiOverview, agents []agentchat.Provi
 		}
 		l.build()
 	}
-	return nil
+	return screenNext{}
 }
 
 // newChatStep walks a new chat through its choices on the screen: the agent (when more than
-// one is installed), then the sign-in (when it has several), then runs it in dir.
-func (ui *aiUI) newChatStep(l *agentList, ov aiOverview, agents []agentchat.ProviderStatus, it menuItem) func() error {
+// one is installed), then the sign-in (when it has several), then starts it as a Covey chat
+// in dir with the model, effort and permissions last used with that sign-in.
+func (ui *aiUI) newChatStep(l *agentList, ov aiOverview, agents []agentchat.ProviderStatus, it menuItem) screenNext {
 	if it.op == "new" {
 		if len(agents) == 1 {
 			it.agent, it.op = agents[0].ID, "agent"
@@ -480,13 +344,13 @@ func (ui *aiUI) newChatStep(l *agentList, ov aiOverview, agents []agentchat.Prov
 				m.items = append(m.items, menuItem{label: a.Name, right: right, op: "agent", agent: a.ID, dir: it.dir})
 			}
 			l.openMenu(m)
-			return nil
+			return screenNext{}
 		}
 	}
 	p, err := findAgent(agents, it.agent)
 	if err != nil {
 		l.msg = err.Error()
-		return nil
+		return screenNext{}
 	}
 	if it.op == "agent" {
 		list, def := signIns(ov, p.ID)
@@ -501,15 +365,89 @@ func (ui *aiUI) newChatStep(l *agentList, ov aiOverview, agents []agentchat.Prov
 				m.items = append(m.items, menuItem{label: a.label, right: right, op: "account", agent: p.ID, account: a.id, dir: it.dir})
 			}
 			l.openMenu(m)
-			return nil
+			return screenNext{}
 		}
 		it.account = list[def-1].id
 	}
 	l.menu = nil
-	dir := it.dir
-	yolo := aiYOLOAgents[agentFamily(p.ID)]
-	return func() error {
-		_, err := ui.launch(p, it.account, "", dir, yolo, "", map[string]bool{}, true)
-		return err
+	req := newChatRequest(ov, p.ID, it.account, it.dir)
+	return screenNext{chat: &chatOpen{
+		info:   agentchat.Info{Provider: p.ID, Cwd: it.dir, Account: it.account, Model: req.Model, Effort: req.Effort, Mode: req.Mode, Status: agentchat.StatusStarting},
+		create: &req,
+	}}
+}
+
+// newChatRequest starts a chat as the app's New chat does: the model and effort last used
+// with the sign-in (else the agent's), never "default", and its last permission mode, else
+// YOLO, else the agent's first.
+func newChatRequest(ov aiOverview, provider, account, dir string) agentchat.CreateRequest {
+	req := agentchat.CreateRequest{Provider: provider, Cwd: dir, Account: account}
+	key := provider
+	if account != "" {
+		key += "/" + account
 	}
+	exact, prov := ov.LastChoices[key], ov.LastChoices[provider]
+	known, ok := ov.KnownModels[key]
+	if !ok {
+		known = ov.KnownModels[provider]
+	}
+	for _, m := range []string{exact.Model, prov.Model, known.Model} {
+		if !isDefaultWord(m) {
+			req.Model = strings.TrimSpace(m)
+			break
+		}
+	}
+	if req.Model == "" {
+		for _, o := range known.Models {
+			if !isDefaultWord(o.ID) {
+				req.Model = o.ID
+				break
+			}
+		}
+	}
+	var efforts []string
+	for _, o := range known.Models {
+		if o.ID == req.Model {
+			efforts = o.Efforts
+		}
+	}
+	for _, e := range []string{exact.Effort, prov.Effort, known.Effort} {
+		if !isDefaultWord(e) && (len(efforts) == 0 || slices.Contains(efforts, e)) {
+			req.Effort = strings.TrimSpace(e)
+			break
+		}
+	}
+	if req.Effort == "" && slices.Contains(efforts, "high") {
+		req.Effort = "high"
+	}
+	modes := ov.Modes[provider]
+	has := func(id string) bool {
+		for _, m := range modes {
+			if id != "" && m.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	cands := []string{exact.Mode}
+	if ov.LastProfile != nil && ov.LastProfile.Provider == provider {
+		cands = append(cands, ov.LastProfile.Mode)
+	}
+	cands = append(cands, prov.Mode)
+	for _, m := range modes {
+		if isYoloMode(m.ID, m.Name) {
+			cands = append(cands, m.ID)
+			break
+		}
+	}
+	if len(modes) > 0 {
+		cands = append(cands, modes[0].ID)
+	}
+	for _, c := range cands {
+		if has(c) {
+			req.Mode = c
+			break
+		}
+	}
+	return req
 }

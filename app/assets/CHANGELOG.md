@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Covey chats in the terminal**: `covey agents` now opens a Covey chat on Covey's own chat screen instead of handing the terminal to the agent's CLI, so attended and unattended, YOLO, loop, failover, queued messages and the stuck mark work there as in the app. It shows replies as text, steps as one line you can expand, questions with numbered answers, the working line and the model, and fits a phone's 40-column Termux with taps and swipes. A saved session continues as a Covey chat; the agent's own CLI is in the Tab menu.
+
 ## 0.3.5
 
 - **Covey notices when an agent is stuck**: when the same tool fails with the same error three times, the chat shows "Same error 3 times" with the error and a Stronger model button. A success, a new model or effort, or your next message clears it. Agents → ⋮ → Agent settings → Repeated failures sets the threshold, can also tell the agent, and compares how often each model got stuck.

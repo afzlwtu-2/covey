@@ -378,9 +378,9 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +11
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
-- `agents_list.go` — The full-screen `covey agents` list as a pure model: chats grouped by folder under an Active section, type-to-search, folding, a menu, a selection kept in view, and line… · entKind, chatGroup, listEntry, menuItem, listMenu, listCmd, tkey, hintSpan, agentList, newAgentList +17
-- `agents_screen.go` — Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, and leavi… · screenIO, realScreen, readKey, readEscape, csiKey
-- `agents_tui.go` — The home screen of `covey agents` (and `covey ai`): Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list, gathered and opened in the a… · aiRow, agentShort, openProblem, agentsOpensPicker
+- `agents_list.go` — The full-screen `covey agents` list as a pure model: chats grouped by folder under an Active section, type-to-search, folding, a menu, a selection kept in view, and line… · entKind, chatGroup, listEntry, menuItem, listMenu, listCmd, tkey, hintSpan, agentList, newAgentList +13
+- `agents_screen.go` — Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, Covey cha… · screenNext, newChatRequest
+- `agents_tui.go` — The home screen of `covey agents` (and `covey ai`): Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list, gathered and opened on Covey… · aiRow, agentShort, openProblem, agentsOpensPicker
 - `ai_cmd.go` — `covey ai`: a picker sized for a phone's tmux pane (40 columns or fewer) that starts Claude Code, Codex, Antigravity, Qwen and other agents' own CLIs under any Covey sig… · aiOverview, aiUI, aiCommand, aiRun, terminalAgents, findAgent, signIn, signIns, agentFamily, oneLine +1
 - `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopNotif, stopDesktopChime, handleDesktopNotifSignal, desktopConn, openCoveyPage, chatPage, needsOwner, refreshTray, desktopAlert, desktopChime +3
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
@@ -391,7 +391,13 @@ first comment does not describe it yet; adding one improves this map.
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
 - `attention.go` — The chats waiting for the owner on this desktop (STATE/alerts/attention.json): the agent adds a chat when its alert needs an answer and removes it when the chat was answ… · attentionEntry, attentionPath, attentionList, attentionChange, attentionAdd, attentionRemove
+- `chat_composer.go` — The terminal chat screen's message box: multi-line text with a cursor, wrapped to the width, moved and edited with the usual terminal keys, and the slash commands that m… · composer, vline, slashMatches
+- `chat_markdown.go` — Basic Markdown for the terminal chat screen: headings, bullets and numbered lists, quotes, rules, fenced code, bold, italics, inline code and links, wrapped to any width… · srune, styled, toSegs, wrapStyled, hardWrap, inline, isWordRune, indexRune, hasClose, listMarker +1
+- `chat_render.go` — Draws the terminal chat screen: the title, the timeline (or a menu over it), the request dock, queued messages, the working and status lines, the settings line, slash co… · statusLine, hintRow
+- `chat_screen.go` — Runs a Covey chat on the terminal through the running agent's chat API (STATE/chat.sock, or /peer/<id>/ for another device's chat), as the app's chat screen does: it sta… · chatOpen, chatSession, noticeTimer
 - `chat_snapshot.go` — The chat socket's snapshot: the last overview, usage limits and tool updates each device answered, kept in memory and in STATE/cache/chat-snapshot.json, so the app shows… · snapshotEntry, chatSnapshot, newChatSnapshot, snapshotKey, teeWriter
+- `chat_view.go` — The terminal chat screen as a pure model: the chat's items with live events and deltas applied, a timeline of wrapped messages, Markdown replies, collapsed thoughts and… · chatCmd, tline, cachedItem, tapSpan, chatView, newChatView, expandable, boolInt, toolMark, looksLikePath +3
+- `chat_working.go` — The terminal chat screen's live lines, after the app's WorkingLine: each agent's spinner frames, Claude Code's spinner verbs, the turn's time and tokens, the command the… · framesFor, workingVerb, elapsed, twoDigits, tokenCount, workingStats, workingActivity, contextPercent, isYoloMode, isDefaultWord
 - `cli_session.go` — Finds the agent CLI (Claude Code, Codex, Qwen, Antigravity, Gemini, opencode) that a Covey MCP server or statusline runs under outside a Covey chat, and registers it wit… · cliProc, cliAgentOfArgv, procArgv, findCLIAgent, cliPrintMode, cliPermissions, cliRegistration, ancestorAgent
 - `desktop.go` — desktopDialArgs carries the global connection flags. · desktopDialArgs, desktopCommand, atoiOr, desktopView, splitArgs
 - `desktop_attach.go` — frameRenderer decodes video in this process (Linux desktop viewer), so only small frame notifications reach the app. · frameRenderer, attachLine, attachStatus, desktopAttach
@@ -473,6 +479,7 @@ first comment does not describe it yet; adding one improves this map.
 - `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
 - `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
 - `tailnet_pair.go` — (no header) · tailnetPairMatch, tailnetPairCommand
+- `term_screen.go` — The full-screen terminal machinery `covey agents` and its chat screen share: raw mode with the alternate screen, mouse, touch and paste reports, reading keys, taps, whee… · screenIO, realScreen, paintScreen, screenSignals, readKey, readEscape, readPaste, csiKey, seg, segWidth +3
 - `terminal_busy.go` — Tells whether a program in Covey's Android terminal may be using the network, so Home does not count protocol overhead as Terminal traffic. · markTerminalBusy, termuxProgram, terminalNetworkBusy, terminalNetworkBusyIn
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
@@ -1244,4 +1251,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1024 files indexed, 101 without a descriptive header._
+_1031 files indexed, 101 without a descriptive header._

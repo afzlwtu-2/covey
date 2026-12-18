@@ -24,9 +24,12 @@ import (
 
 // Kept within 40 columns, like everything this command prints.
 const aiUsage = `covey agents        every chat here: open
-                    one in its own CLI or
-                    start a new one
+                    one on Covey's chat
+                    screen or start one
 covey ai            the same
+covey ai open CHAT [--device NAME]
+                    one chat (another
+                    device's with NAME)
 covey ai AGENT [options]
   --account NAME    a Covey sign-in
   --new             a new session here
@@ -46,6 +49,11 @@ type aiOverview struct {
 	Sessions    []agentchat.Info           `json:"sessions"`
 	CLISessions []agentchat.CLISession     `json:"cli_sessions"`
 	Providers   []agentchat.ProviderStatus `json:"providers"`
+	// New chat's defaults, as the app reads them.
+	KnownModels map[string]agentchat.KnownModels `json:"known_models"`
+	LastChoices map[string]agentchat.LastChoice  `json:"last_choices"`
+	LastProfile *agentchat.LastProfile           `json:"last_profile"`
+	Modes       map[string][]agentchat.Option    `json:"modes"`
 	Accounts    []struct {
 		Provider string `json:"provider"`
 		Account  string `json:"account"`
@@ -63,6 +71,7 @@ type aiUI struct {
 	width, height int
 	color         bool
 	home, cwd     string
+	chats         map[string]*chatSession // chats opened on the screen, by device|id
 }
 
 var errQuit = errors.New("quit")
@@ -94,14 +103,14 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 			return 0, nil
 		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo", "--ask":
 			bools[a[2:]] = true
-		case "--account", "--resume":
+		case "--account", "--resume", "--device":
 			if i+1 >= len(args) {
 				return 0, fmt.Errorf("%s needs a value\n%s", a, aiUsage)
 			}
 			i++
 			flags[a[2:]] = args[i]
 		default:
-			if k, v, ok := strings.Cut(a, "="); ok && (k == "--account" || k == "--resume") {
+			if k, v, ok := strings.Cut(a, "="); ok && (k == "--account" || k == "--resume" || k == "--device") {
 				flags[k[2:]] = v
 			} else if strings.HasPrefix(a, "-") {
 				return 0, fmt.Errorf("unknown option %s\n%s", a, aiUsage)
@@ -125,6 +134,9 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 	if len(pos) > 0 && pos[0] == "list" {
 		return 0, ui.list(agents, pos[1:], bools["all"])
 	}
+	if len(pos) > 0 && pos[0] == "open" {
+		return 0, ui.openOne(pos[1:], flags["device"], in, out)
+	}
 	if len(pos) == 0 && len(flags) == 0 && !bools["new"] && !bools["last"] && interactive {
 		// No choice made yet: every chat and session, to open one or start a new one, on a
 		// full screen where the terminal allows it.
@@ -144,6 +156,32 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 		return 0, nil
 	}
 	return code, err
+}
+
+// openOne shows one chat (of this device, or of a paired one) on the chat screen until the
+// owner leaves it.
+func (ui *aiUI) openOne(pos []string, device string, in io.Reader, out io.Writer) error {
+	if len(pos) != 1 {
+		return errors.New("name the chat: covey ai open CHAT [--device NAME]")
+	}
+	if device != "" {
+		id, err := ui.c.resolveDevice(device)
+		if err != nil {
+			return err
+		}
+		device = id
+	}
+	sio, ok := realScreen(in, out)
+	if !ok {
+		return errors.New("covey ai open needs a terminal that can draw a full screen")
+	}
+	if err := sio.enter(); err != nil {
+		sio.leave()
+		return err
+	}
+	defer sio.leave()
+	_, err := ui.chatScreen(sio, chatOpen{device: device, info: agentchat.Info{ID: pos[0]}}, nil)
+	return err
 }
 
 // terminalAgents are the installed agents with a terminal CLI (the Claude ACP adapter runs
