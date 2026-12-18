@@ -228,6 +228,20 @@ func TestAgentsScreen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// waitChat waits until the agent runs a chat the screen started.
+	waitChat := func(match func(agentchat.Info) bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			for _, c := range m.List() {
+				if match(c) {
+					return
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("no such chat started: %+v", m.List())
+	}
 	done := make(chan error, 1)
 	ran, err := captureStdout(t, func() error {
 		go func() { done <- ui.agentsScreen(ov, agents, sio) }()
@@ -239,24 +253,41 @@ func TestAgentsScreen(t *testing.T) {
 				}
 			}
 		}
-		// New chat, Down to this folder, Down to its saved session, Enter: it continues.
+		// New chat, Down to this folder, Down to its saved session, Enter: it continues as a
+		// Covey chat on the chat screen, without leaving the screen.
 		keys("\x1b[B")
 		keys("\x1b[B")
 		mark = waitFor(mark, "Saved · Claude")
 		keys("\r")
-		mark = waitFor(mark, "Continuing Claude Code")
-		// Back on the list: search for the other folder's session.
+		mark = waitFor(mark, "Claude · covey")
+		mark = waitFor(mark, "tab menu")
+		waitChat(func(c agentchat.Info) bool {
+			return c.Provider == "claude" && c.NativeID == "11111111-aaaa" && c.Cwd == deep
+		})
+		keys("\x04") // Ctrl-D on an empty box goes back to the list
 		mark = waitFor(mark, "type to search")
+		// The other folder's saved session opens in its own CLI from Tab's menu.
 		keys("gym")
 		mark = waitFor(mark, "Release notes")
+		keys("\t")
+		mark = waitFor(mark, "Open in Claude Code's own CLI")
+		keys("\x1b[B")
+		keys("\r")
+		mark = waitFor(mark, "Continuing Claude Code")
+		mark = waitFor(mark, "esc clear")
 		keys("\x15") // Ctrl-U clears the search
-		// New chat: Home, Enter, pick Codex in the menu; it starts in this folder.
+		// New chat: Home, Enter, pick Codex in the menu; it starts in this folder as a Covey
+		// chat with the screen's own composer.
 		keys("\x1b[H")
 		keys("\r")
 		mark = waitFor(mark, "New chat in covey")
 		keys("\x1b[B")
 		keys("\r")
-		mark = waitFor(mark, "New Codex session")
+		mark = waitFor(mark, "Codex · covey")
+		mark = waitFor(mark, "Codex…")
+		waitChat(func(c agentchat.Info) bool { return c.Provider == "codex" && c.Cwd == deep })
+		keys("\x04")
+		mark = waitFor(mark, "type to search")
 		// A CLI running in another terminal is refused on the screen itself.
 		if _, err := m.RegisterCLI(agentchat.CLIRegister{CLISession: agentchat.CLISession{PID: os.Getpid(), Provider: "codex", Cwd: deep, Title: "Busy elsewhere"}}); err != nil {
 			t.Fatal(err)
@@ -295,10 +326,10 @@ func TestAgentsScreen(t *testing.T) {
 	if !errors.Is(err, errQuit) {
 		t.Fatalf("screen: %v", err)
 	}
-	if !strings.Contains(ran, "CLAUDE --resume 11111111-aaaa") || !strings.Contains(ran, "CODEX --dangerously-bypass-approvals-and-sandbox") {
+	if !strings.Contains(ran, "CLAUDE --resume 22222222-bbbb") || strings.Contains(ran, "CODEX") {
 		t.Fatalf("ran %q", ran)
 	}
-	if enters != 3 || leaves != 3 {
+	if enters != 2 || leaves != 2 {
 		t.Fatalf("entered the screen %d times and left %d times", enters, leaves)
 	}
 }
