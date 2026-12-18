@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.6
+
+- **Covey chats in the terminal**: `covey agents` opens a chat on Covey's own chat screen instead of handing the terminal to the agent's CLI, so YOLO, loop, failover, queued messages and the stuck mark work as in the app. It fits a phone's 40-column Termux, with taps and swipes; the agent's own CLI is in the Tab menu.
+
 ## What's new in 0.3.5
 
 - **Covey notices when an agent is stuck**: the same tool failing with the same error three times marks the chat ("Same error 3 times", with a Stronger model button) and is counted per model in Agent settings → Repeated failures. Claude Code in a terminal is told through a hook to stop retrying, and agents see it through the covey MCP (`session_status`, `stuck_report`).
