@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.1
+
+- **Updates wait for background work**: Covey's agent restarts after an update only when no chat is working and no agent runs background tasks, with no time limit, and loop chats resume by themselves after any restart.
+
 ## What's new in 0.2.59
 
 - **Less battery drain on busy Wi-Fi** (Android): Covey listens for other devices only for a few seconds while it looks for them, not for the whole length of a transfer, so office networks no longer wake the phone every few seconds.

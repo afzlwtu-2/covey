@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.1
+
+- **Updates never cut off an agent's background work**: installing an update restarts Covey's agent only when no chat is working and no agent runs background shells or subagents, however long that takes. Before, it gave up waiting after 2 hours, and an all-night loop chat lost its running tests. While it waits, the restart log names the chats it waits for.
+- **Loop chats keep going after Covey restarts**: when Covey's agent stops (an update, a restart or a reboot), a looping chat no longer starts a turn that dies with it. When the agent starts again the loop resumes by itself, and the agent is told which background work stopped. Messages sent while the agent is stopping are refused with a note to send them again.
+
 ## 0.3.0
 
 - **No more surprise CLI downloads on metered data**: Antigravity ignored its "don't update" variable and downloaded about 300 MB of updates on its own while Covey read its limits (on the POCO and the laptop). Covey now keeps Antigravity's update-check stamp fresh, so it never looks for updates by itself; Covey's own updates still wait for unmetered Wi-Fi.
