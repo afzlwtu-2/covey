@@ -235,10 +235,11 @@ func coveySSHConfig(report sshNamesReport, cli, state string) string {
 		fmt.Fprintf(&b, "\n# %s\nHost %s\n%s", strings.ReplaceAll(p.Name, "\n", " "), strings.Join(covey, " "), options)
 		exec := strings.ReplaceAll(strings.ReplaceAll(strings.Join([]string{shellWord(cli), "--state", shellWord(state), "ssh-name-unresolved"}, " "), "%", "%%"), `"`, `\"`) + " %h"
 		fmt.Fprintf(&b, "Match host %s exec \"%s\"\n%s", strings.Join(p.Reachable, ","), exec, options)
-		// A name that resolves (Tailscale MagicDNS) reaches the device's Tailscale SSH, which
-		// presents the same device key: check it under the same alias and file, so signing in
-		// to Tailscale (or out) never turns into a changed-host-key warning.
-		fmt.Fprintf(&b, "Host %s\n    HostKeyAlias db.%s\n    UserKnownHostsFile %s\n    StrictHostKeyChecking accept-new\n",
+		// A name that resolves (Tailscale MagicDNS) reaches whatever SSH server listens there: Covey's
+		// own on a phone (its tsnet node), but the system's OpenSSH or Tailscale SSH on a laptop or
+		// server, with another key. Its key is kept under its own alias (ts.ID), so neither route
+		// turns into a changed-host-key warning for the other.
+		fmt.Fprintf(&b, "Host %s\n    HostKeyAlias ts.%s\n    UserKnownHostsFile %s\n    StrictHostKeyChecking accept-new\n",
 			strings.Join(p.Reachable, " "), p.ID, sshConfigQuote(coveyKnownHosts(state), true))
 	}
 	return b.String()

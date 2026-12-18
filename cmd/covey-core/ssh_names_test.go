@@ -146,7 +146,7 @@ func TestCoveySSHConfigRendersReachableNames(t *testing.T) {
 		"HostKeyAlias db." + sshTestVivo,
 		"ProxyCommand '/opt/covey 100%%/covey-core' --state '/state' agent-ssh-proxy " + sshTestVivo,
 		// The Tailscale route checks the same key under the same alias.
-		"Host termux-vivo vivo-v50\n    HostKeyAlias db." + sshTestVivo + "\n    UserKnownHostsFile \"/state/terminal/home/.ssh/known_hosts\"\n",
+		"Host termux-vivo vivo-v50\n    HostKeyAlias ts." + sshTestVivo + "\n    UserKnownHostsFile \"/state/terminal/home/.ssh/known_hosts\"\n",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("missing %q in\n%s", want, cfg)
