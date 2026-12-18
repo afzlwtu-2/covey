@@ -59,7 +59,17 @@ class _KeepReadingPhysics extends ScrollPhysics {
       isScrolling: isScrolling,
       velocity: velocity,
     );
-    final grew = anchor._take();
+    var grew = anchor._take();
+    // A panel under the list (a running command, the working line's second line, the
+    // keyboard) changes the list's height. A reversed list keeps its bottom edge, so the
+    // text being read moved up and down with every command; while the owner reads above
+    // the newest output, keep the top edge still instead.
+    if (oldPosition.hasViewportDimension &&
+        newPosition.hasViewportDimension &&
+        oldPosition.hasPixels &&
+        oldPosition.pixels > kFollowSlack) {
+      grew += oldPosition.viewportDimension - newPosition.viewportDimension;
+    }
     if (grew == 0) return base;
     return (base + grew).clamp(
       newPosition.minScrollExtent,

@@ -68,4 +68,56 @@ void main() {
     await tester.pump();
     expect(scroll.offset, 0);
   });
+  testWidgets(
+    'scrolled up: a panel showing and hiding under the list moves nothing being read',
+    (tester) async {
+      final anchor = ReadingAnchor();
+      final panel = ValueNotifier<bool>(false);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            height: 500,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: panel,
+              builder: (context, show, _) => Column(
+                children: [
+                  Expanded(
+                    child: ListView.builder(
+                      controller: anchor.controller,
+                      physics: anchor.physics,
+                      reverse: true,
+                      itemCount: 30,
+                      itemBuilder: (context, i) => KeepReadingPlace(
+                        key: ValueKey('turn-$i'),
+                        anchor: anchor,
+                        enabled: i == 0,
+                        child: SizedBox(height: 100, child: Text('turn $i')),
+                      ),
+                    ),
+                  ),
+                  // A running command's panel, as under the chat.
+                  if (show) const SizedBox(height: 72),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      anchor.controller.jumpTo(900);
+      await tester.pump();
+      final reading = tester.getTopLeft(find.text('turn 12')).dy;
+      for (var i = 0; i < 4; i++) {
+        panel.value = !panel.value;
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('turn 12')).dy, reading);
+      }
+      // At the bottom the newest output stays in view instead.
+      anchor.controller.jumpTo(0);
+      await tester.pump();
+      panel.value = true;
+      await tester.pump();
+      expect(anchor.controller.offset, 0);
+    },
+  );
 }
