@@ -2214,3 +2214,9 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - Tests: `chat_view_test.go` and `chat_screen_test.go` cover rendering at 40, 60 and 120 columns, keys and taps, and a fake agent over a unix socket through `/peer/<id>/`. `check.sh` passed on main after the merge.
 - Checked on the laptop in a 40×30 tmux pane against the live agent, read-only and without sending a message: the list, opening an idle chat, PgUp scroll-back with the edge marks, the Tab menu, Ctrl+D back to the list and Esc to quit. The subagent also checked it at 120×40, with steps expanded and slash completion.
 - Not exercised: Termux on a phone, and New chat against the live agent.
+
+## 2026-12-18 0.3.7: no "Finished" chime while background work runs
+
+- Owner report: Covey beeped every few minutes for the rok chat when nothing needed the owner. Evidence from the rok chat on the laptop: the owner's last message was at 14:35:30Z. After that, Claude Code ended a turn about every minute ("I'll wait for the background completion notifications"); for example, the turn at 15:03:19Z took 55 s and left `background: 2`. Each turn end sent a "Finished" alert, which chimes.
+- Fix: `turnEnded` stays quiet when the turn ends without an error while `Background > 0`. `setBackground` still alerts "Background work finished" when the last task ends and the agent does not go on by itself. Test: `TestTurnEndWithBackgroundWorkStaysQuiet` fails without the fix; the `agentchat` package passes with `-race`.
+- Release: built at 15:23:11Z (APK `e64d0ecc141f966b`). Laptop files installed 15:24Z; the restart `covey-restart-037` waits for idle chats, so the laptop's agent keeps 0.3.6's behaviour until it runs. POCO installed over ADB at 15:24:49Z, over the LAN of its own hotspot. Vivo offline. Not yet observed live after the restart.
