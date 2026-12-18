@@ -755,7 +755,8 @@ func (m *Manager) loopContinue(s *Session) {
 	for {
 		time.Sleep(time.Second)
 		info := s.Info()
-		if !info.Loop || info.busy() || info.Status == StatusError {
+		// A stopping Covey sends nothing: the turn would die with it (resumeLoops goes on).
+		if !info.Loop || info.busy() || info.Status == StatusError || m.stopping.Load() {
 			return
 		}
 		if _, err := m.Get(info.ID); err != nil {
@@ -797,6 +798,9 @@ func (m *Manager) loopContinue(s *Session) {
 		m.pauseLoop(s, fmt.Sprintf("Loop paused: %d continues in %s.", burst-1, loopBurstSpan), loopAlert(s.Info()))
 		return
 	}
+	if m.stopping.Load() {
+		return
+	}
 	text := firstNonEmpty(info.LoopPrompt, "continue")
 	if first {
 		text += "\n\n(Covey loop mode: you get this message after each turn once background work ends. When nothing is left to do " +
@@ -805,6 +809,36 @@ func (m *Manager) loopContinue(s *Session) {
 			"Covey then stops the loop and calls the owner instead of sending this again.)"
 	}
 	_ = m.Prompt(info.ID, text)
+}
+
+// loopResumeDelay is how long a starting agent waits before it resumes looping chats, so
+// quotas and sign-ins are read first.
+var loopResumeDelay = 15 * time.Second
+
+// resumeLoops goes on with chats whose loop was on when the previous Covey agent stopped
+// (an update, a restart or a reboot): nothing else would send their next "continue". A chat
+// waiting for quota or a move resumes through its own watcher; a failed one waits for the owner.
+func (m *Manager) resumeLoops(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(loopResumeDelay):
+	}
+	m.mu.Lock()
+	list := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		list = append(list, s)
+	}
+	m.mu.Unlock()
+	for _, s := range list {
+		info := s.Info()
+		if !info.Loop || info.Next != "" || info.QuotaWait != 0 || info.Status == StatusError || info.busy() ||
+			info.Status == StatusStarting || info.Live {
+			continue
+		}
+		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Loop resumed after Covey's agent restarted."})
+		go m.loopContinue(s)
+	}
 }
 
 // pauseLoop turns loop mode off and tells the owner why. A loop that stopped by itself calls

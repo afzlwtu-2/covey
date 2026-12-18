@@ -87,16 +87,26 @@ laptop() {
   cat > "$restart" <<EOF
 #!/usr/bin/env bash
 # Restarts the agent and tray (and reopens an old open window) for Covey $version once no chat is starting, working or waiting
-# and no agent runs background shells or subagents (a restart ends them). Background work that
-# never ends (a dev server) delays the restart by at most \$bg_max seconds.
+# and no agent runs background shells or subagents: a restart ends them, so it waits for as
+# long as they run (never a time limit; a looping chat resumes by itself after the restart).
+# While it waits it logs the chats that hold it every 30 minutes; "now" as the argument restarts at once.
 set -euo pipefail
-state="$state"; cli="\$state/bin/covey-core"; bg_max=\${COVEY_RESTART_BG_MAX:-7200}
+state="$state"; cli="\$state/bin/covey-core"; log="\$state/.restart-after-idle.log"
 chats() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null; }
-turns_idle() { chats | jq -e '(.sessions|type=="array") and ([.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting")]|length==0)' >/dev/null; }
-bg_idle() { chats | jq -e '[.sessions[]|select(.live==true and (.background//0)>0)]|length==0' >/dev/null; }
-idle() { turns_idle && { bg_idle || (( SECONDS > bg_max )); }; }
+idle() { chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)))' >/dev/null; }
+busy() { chats | jq -r '[.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting" or (.live==true and (.background//0)>0))|"\((.title//"untitled")|.[0:40]) (\(.status), \(.background//0) background)"]|join("; ")' 2>/dev/null; }
+wait_idle() {
+  local next=0
+  until idle; do
+    if (( SECONDS >= next )); then
+      printf '%s Covey $version restart waiting for: %s\n' "\$(date -u +%FT%TZ)" "\$(busy)" >> "\$log"
+      next=\$(( SECONDS + 1800 ))
+    fi
+    sleep 15
+  done
+}
 if [[ "\${1:-}" != now ]]; then
-  until idle; do sleep 15; done; sleep 20; until idle; do sleep 15; done
+  wait_idle; sleep 20; wait_idle
 fi
 systemctl --user restart covey-agent.service
 systemctl --user is-active --quiet 'app-covey\x2dtray@autostart.service' && systemctl --user restart 'app-covey\x2dtray@autostart.service' || true
@@ -114,7 +124,7 @@ if (( \${#old[@]} )); then
   kill -KILL "\${old[@]}" 2>/dev/null || true
   systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$state/app/covey" || true
 fi
-printf '%s restarted Covey $version%s\n' "\$(date -u +%FT%TZ)" "\${old:+ and reopened its window}" >> "\$state/.restart-after-idle.log"
+printf '%s restarted Covey $version%s\n' "\$(date -u +%FT%TZ)" "\${old:+ and reopened its window}" >> "\$log"
 EOF
   chmod 700 "$restart"
   if [[ "${RESTART_NOW:-0}" == 1 ]]; then

@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -129,4 +130,47 @@ func findTextContains(items []Item, kind, text string) bool {
 		}
 	}
 	return false
+}
+
+// A Covey restart while a looping chat waits for its background work (an update's idle-gated
+// restart, 2026-12-17): the stopping agent sends no "continue" that would die with it, the
+// next agent resumes the loop with the lost-work note, and messages sent meanwhile are refused.
+func TestLoopGoesOnAfterCoveyRestarts(t *testing.T) {
+	m, state := newTestManager(t)
+	old := loopResumeDelay
+	loopResumeDelay = 100 * time.Millisecond
+	t.Cleanup(func() { loopResumeDelay = old })
+	m1, stop1 := startTestManager(state, m.Launcher)
+	t.Cleanup(stop1)
+	info, err := m1.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "bghang", Loop: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m1, info.ID, "loop waiting for background work", func(i Info, _ []Item) bool {
+		return i.Status == StatusIdle && i.Background == 1 && i.Loop
+	})
+	stop1()
+	if err := m1.Prompt(info.ID, "anyone there?"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("prompt while stopping: %v", err)
+	}
+	time.Sleep(1500 * time.Millisecond) // the loop polls every second
+	s1, _ := m1.Get(info.ID)
+	for _, it := range s1.Events(context.Background(), 0, 0).Items {
+		if it.Kind == KindUser && it.Text != "bghang" {
+			t.Fatalf("message sent while stopping: %q", it.Text)
+		}
+	}
+	got := s1.Info()
+	if !got.Loop || got.LostWork == nil || got.Status == StatusError {
+		t.Fatalf("after stop: loop %v lost %#v status %s", got.Loop, got.LostWork, got.Status)
+	}
+
+	m2, stop2 := startTestManager(state, m.Launcher)
+	t.Cleanup(stop2)
+	_, items := waitFor(t, m2, info.ID, "loop resumed", func(_ Info, items []Item) bool {
+		return findText(items, KindText, "Resuming lost work")
+	})
+	if !findText(items, KindNotice, "Loop resumed after Covey's agent restarted.") {
+		t.Fatal("no resume notice")
+	}
 }

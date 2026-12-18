@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -91,6 +92,9 @@ type Manager struct {
 	NoKeeper bool
 	// loopQuietDelay overrides the idle handoff delay for this manager in tests.
 	loopQuietDelay time.Duration
+	// stopping is set when Run's context ends: Covey's own agent is stopping or restarting,
+	// so loops send nothing more and turns it cuts off are not the agent's failure.
+	stopping atomic.Bool
 	// DeviceKey, on Android, is the credential store's device key the app unwraps from the
 	// Keystore and hands over on stdin (nil: the key file in State).
 	DeviceKey *hubstore.HeldKey
@@ -219,9 +223,11 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runQuotaWatch(ctx)
 	go m.runSecrets(ctx)
 	m.alertLostAll()
+	go m.resumeLoops(ctx)
 	for {
 		select {
 		case <-ctx.Done():
+			m.stopping.Store(true)
 			m.flush()
 			m.mu.Lock()
 			list := make([]*Session, 0, len(m.sessions))
@@ -238,6 +244,11 @@ func (m *Manager) Run(ctx context.Context) {
 					// Alerted after the next start (alertLostAll): this process is ending.
 					if s.driver() != nil {
 						s.noteLostWork("Covey's agent stopped or restarted")
+						// The turn sleeps (stopDriver); resumeLoops goes on after the next start.
+						if info := s.Info(); info.Loop && (info.busy() || info.Status == StatusStarting) {
+							s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "The turn stopped at " +
+								time.Now().UTC().Format("15:04Z") + ": Covey's agent stopped or restarted. The loop goes on when it starts again."})
+						}
 					}
 					s.stopDriver()
 				}()
@@ -752,6 +763,10 @@ func (m *Manager) checkPromptTarget(s *Session) error {
 func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
+	}
+	if m.stopping.Load() {
+		// An agent started now would die with this process and the message would be lost.
+		return fmt.Errorf("%w: Covey's agent is restarting; send the message again in a moment", ErrBusy)
 	}
 	if err := m.checkPromptTarget(s); err != nil {
 		return err
