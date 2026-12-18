@@ -1,5 +1,6 @@
-// Tests Home's Quick agent chats (shown at once from the agent's snapshot, newest first, only listed devices' chats, followed devices read again by Home, stale ones not shown as working, a tap opens the chat) and PathText keeping the last folder of a long path.
+// Tests Home's Quick agent chats (the Agents tab's wide chat page keeps every Quick chat beside the open one, shown at once from the agent's snapshot, newest first, only listed devices' chats, followed devices read again by Home, stale ones not shown as working, a tap opens the chat) and PathText keeping the last folder of a long path.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -92,7 +93,9 @@ class _Client extends ChatClient {
     }
     if (path == '' && host == 'tablet') {
       tabletReads++;
-      return {'sessions': [session('t2', 'Started from here', 50, mine: true)]};
+      return {
+        'sessions': [session('t2', 'Started from here', 50, mine: true)],
+      };
     }
     if (path == '' && host == 'laptop') {
       laptopReads++;
@@ -149,6 +152,43 @@ class _StartingClient extends _Client {
         if (host == 'laptop') session('l9', 'Laptop live chat', 500),
       ],
     };
+  }
+}
+
+/// This device's Quick chats only (the Agents tab).
+class _QuickClient extends _Client {
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    Map<String, dynamic> q(String id, String title, int updated) => {
+      ...session(id, title, updated),
+      'quick': true,
+      'cwd': '/tmp/chat-id-$id',
+    };
+    final list = [
+      for (var i = 1; i <= 7; i++) q('q$i', 'Quick question $i', 100 * i),
+    ];
+    if (path == '/snapshot') {
+      return {
+        'entries': {
+          '|': {
+            'at': 1,
+            'body': {'sessions': list},
+          },
+        },
+        'following': [],
+        'started': [],
+      };
+    }
+    if (path == '' && host == null) return {'sessions': list};
+    // The open chat's reads and long polls wait (no timer is left pending).
+    return Completer<dynamic>().future;
   }
 }
 
@@ -326,6 +366,68 @@ void main() {
       expect(find.text('Laptop live chat'), findsOneWidget);
       expect(find.text('Saved laptop chat'), findsNothing);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Agents tab: a Quick chat opened on a wide screen keeps every Quick chat beside it',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuickAgentChats(
+                core: LocalCore(),
+                client: _QuickClient(),
+                selfId: 'me',
+                peers: const [],
+                quickOnly: true,
+                count: 5,
+              ),
+            ),
+          ),
+        ),
+      );
+      await _settleIo(tester);
+      // The card lists the newest five.
+      expect(find.text('Quick question 7'), findsOneWidget);
+      expect(find.text('Quick question 1'), findsNothing);
+      await tester.tap(find.text('Quick question 7'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await _settleIo(tester);
+      final side = find.byKey(const ValueKey('quick-chats-sidebar'));
+      expect(side, findsOneWidget);
+      // All seven, with the open one selected.
+      expect(
+        find.descendant(of: side, matching: find.text('Quick question 1')),
+        findsOneWidget,
+      );
+      ListTile tile(String id) => tester.widget<ListTile>(
+        find.descendant(
+          of: side,
+          matching: find.byKey(ValueKey('home-quick-chat-$id')),
+        ),
+      );
+      expect(tile('q7').selected, isTrue);
+      await tester.tap(
+        find.descendant(of: side, matching: find.text('Quick question 3')),
+      );
+      await tester.pump();
+      await _settleIo(tester);
+      expect(tile('q3').selected, isTrue);
+      expect(tile('q7').selected, isFalse);
+      expect(tester.takeException(), isNull);
+
+      // On a phone the chat keeps the whole screen.
+      await tester.binding.setSurfaceSize(const Size(360, 780));
+      await tester.pump();
+      await _settleIo(tester);
+      expect(find.byKey(const ValueKey('quick-chats-sidebar')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _settleIo(tester);
     },
   );
 

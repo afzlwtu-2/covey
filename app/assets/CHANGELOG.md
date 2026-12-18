@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- **Quick chats keep their list on wide screens**: a Quick chat opened from the Agents tab on a laptop shows every Quick chat on the left, with New, like a project's chats; a tap switches chats in place. Phones keep the full-screen chat.
 - **Project tiles show background work**: a project whose agent is between steps while its background commands or subagents run shows "Background" in the working colour and stays with the active projects, instead of looking idle.
 - **Automatic retries after a service error really happen**: when the agent's process ended after an error such as "API Error: 424", Covey said it would send "continue" but never did, so the chat sat still until you typed. The retry now resumes the agent, survives a Covey restart, and tells you if it cannot be sent.
 
