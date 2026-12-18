@@ -15,8 +15,6 @@ func TestStuckReplayJournals(t *testing.T) {
 	if root == "" {
 		t.Skip("set COVEY_STUCK_REPLAY to an agentchat/sessions folder")
 	}
-	old := stuckClock
-	defer func() { stuckClock = old }()
 	m := NewManager(t.TempDir(), nil)
 	dirs, _ := filepath.Glob(filepath.Join(root, "*", "items.jsonl"))
 	sort.Strings(dirs)
@@ -59,7 +57,7 @@ func TestStuckReplayJournals(t *testing.T) {
 			it.Tool = &run
 			s.upsert(it)
 			// The journal keeps when a call started, not when it ended: a result 1.5 s later.
-			stuckClock = func() int64 { return it.Time + 1500 }
+			m.stuckClock = func() int64 { return it.Time + 1500 }
 			s.modify(id, func(x *Item) { x.Tool = &final })
 			calls++
 		}

@@ -143,7 +143,7 @@ func (s *Session) noteToolLocked(was string, it *Item) (toolNote, bool) {
 	if it.Time > 0 && it.Time < e.lastDone {
 		return n, true
 	}
-	e.lastDone = stuckClock()
+	e.lastDone = s.m.stuckNow()
 	e.count++
 	n.sig, n.line, n.count, n.first = sig, line, e.count, e.first
 	return n, true
@@ -215,8 +215,13 @@ func (m *Manager) stuckNote(s *Session, st *Stuck) {
 	m.sendLive(s, queuedMsg{text: text, item: id}, false)
 }
 
-// stuckClock is when a failure came in (tests replaying journals set it).
-var stuckClock = nowMS
+// stuckNow is when a failure came in (Manager.stuckClock lets tests replaying journals set it).
+func (m *Manager) stuckNow() int64 {
+	if m != nil && m.stuckClock != nil {
+		return m.stuckClock()
+	}
+	return nowMS()
+}
 
 func chatModel(i Info) string { return firstNonEmpty(i.ResolvedModel, i.Model, "default") }
 

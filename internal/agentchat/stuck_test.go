@@ -190,10 +190,8 @@ func TestStuckIgnoresExpectedFailures(t *testing.T) {
 
 func TestStuckParallelCallsAreOneAttempt(t *testing.T) {
 	r := newStuckRig(t, nil)
-	old := stuckClock
-	defer func() { stuckClock = old }()
 	now := int64(1_000_000)
-	stuckClock = func() int64 { return now }
+	r.m.stuckClock = func() int64 { return now }
 	// One message with three driver taps: all started before the first one timed out.
 	batch := func(start int64, ids ...string) {
 		for _, id := range ids {

@@ -172,7 +172,8 @@ type Manager struct {
 	hereMu          sync.Mutex
 	hereAt          time.Time // the last request from a Covey window in front on this device
 	stuckMu         sync.Mutex
-	stuck           *stuckStore // repeated failures by agent and model (stuck.go)
+	stuck           *stuckStore  // repeated failures by agent and model (stuck.go)
+	stuckClock      func() int64 // tests: when a failure came in (nil: now)
 
 	hub hubState // the encrypted credential store (secrets.go)
 
