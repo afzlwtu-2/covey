@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -584,6 +585,38 @@ func TestAttentionSkipsWatchedChats(t *testing.T) {
 	m.turnDone(s, "boom")
 	if len(got) != 2 || !got[1].Watched || !got[1].Failed {
 		t.Fatalf("watched: %+v", got)
+	}
+}
+
+// A turn that ends while background tasks run is not the end of the work: no "Finished"
+// alert (it beeped every few minutes on chats running subagents). The alert comes once the
+// last task ends and the agent does not go on; a failed turn still alerts at once.
+func TestTurnEndWithBackgroundWorkStaysQuiet(t *testing.T) {
+	defer func(w time.Duration) { backgroundDoneWait = w }(backgroundDoneWait)
+	backgroundDoneWait = 10 * time.Millisecond
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	var mu sync.Mutex
+	var got []Attention
+	m.OnAttention = func(a Attention) { mu.Lock(); got = append(got, a); mu.Unlock() }
+	alerts := func() []Attention { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+	s := newSession(m, Info{ID: "x", Title: "T"})
+	s.setBackground([]BackgroundTask{{ID: "a"}, {ID: "b"}})
+	m.turnDone(s, "")
+	m.turnDone(s, "")
+	if a := alerts(); len(a) != 0 {
+		t.Fatalf("turn ends with background work alerted: %+v", a)
+	}
+	m.turnDone(s, "boom")
+	if a := alerts(); len(a) != 1 || !a[0].Failed {
+		t.Fatalf("failed turn: %+v", a)
+	}
+	s.setBackground(nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for len(alerts()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if a := alerts(); len(a) != 2 || a[1].Body != "Background work finished" {
+		t.Fatalf("background done: %+v", a)
 	}
 }
 

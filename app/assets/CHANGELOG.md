@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **No more beeps while an agent is still working in the background**: when an agent ended a step but its background tasks or subagents kept running, Covey said "Finished" and chimed every few minutes. Now it stays quiet until that work is done, and chimes once if the agent does not go on by itself. Failures still alert at once.
+
 ## 0.3.6
 
 - **Covey chats in the terminal**: `covey agents` now opens a Covey chat on Covey's own chat screen instead of handing the terminal to the agent's CLI, so attended and unattended, YOLO, loop, failover, queued messages and the stuck mark work there as in the app. It shows replies as text, steps as one line you can expand, questions with numbered answers, the working line and the model, and fits a phone's 40-column Termux with taps and swipes. A saved session continues as a Covey chat; the agent's own CLI is in the Tab menu.

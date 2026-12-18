@@ -1051,9 +1051,12 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.mu.Lock()
 	queued := len(s.queue) > 0
 	s.mu.Unlock()
-	// A loop that goes on, a queued message or a failover is not the end of the work.
-	// A service error that Covey retries alerts only once the retries run out.
-	quiet := s.quiet || queued || (info.Loop && errText == "") || (hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
+	// A loop that goes on, a queued message or a failover is not the end of the work, nor is a
+	// turn that ends while the agent's background tasks run (Claude Code goes on when they
+	// finish; setBackground alerts if it does not). A service error that Covey retries alerts
+	// only once the retries run out.
+	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
+		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {
