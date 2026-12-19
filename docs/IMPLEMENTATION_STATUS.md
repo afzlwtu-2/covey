@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-19 · 0.3.9 · Chat processes, project folder selection, alerts and relay CPU.**
+
+- Go checks passed, including the race suite. Focused tests cover the relay wake loop, carrier redirect rejection and connection closure, GPU launch flags, desktop chime and Android alert routing, job grouping and CPU sampling, and refusing to stop the agent, another chat's job or a stale PID.
+- Flutter analysis and 81 chat, limits and presence widget tests passed. The wide composer regression also selected Quick Chat manually and verified that tapping the project tile's + again restored its folder.
+- Portrait Waydroid at 360 dp showed the process count on Projects and Agents → Quick chats, the correct folder after tapping the Projects tile +, and CPU and memory use in the process sheet. Stopping a fixture shell removed its job and dropped the chat count to zero. The disposable profile was released. Alert dispatch tests used test doubles.
+- The signed arm64 APK `artifacts/android-arm64/covey-0.3.9-arm64-v8a.apk` passed package, version and signer checks (XXH64 `45f1fad812f8dca5`). Linux files installed at 2026-12-19T05:40:14Z with rollback `.release-0.3.9.rollback.NmOHp0`. The restart is queued until active chats are idle. Live CPU and notification checks on the restarted laptop are pending. POCO X6 Pro and Vivo V50 installed over direct Wi-Fi ADB at 2026-12-19T05:41:42Z and 2026-12-19T05:41:57Z respectively. Both reported versionCode 2003009.
+
 **2026-12-17 · 0.2.71 · Option 3 direct seat ownership (all 4 providers), event-driven token sync, Hub-coordinated profiles, and Markdown selection fix.**
 
 - **Go (`0381933`, `12a5cf9`)**: `go test -race ./...` and `scripts/check.sh` passed across the repository. New and updated tests (`TestAssignedSeatWaitsForHolderAndMovesItsLatestCredentials`, `TestOption3AllFourProvidersAssignableAndProfileCoordinated`, `TestEventDrivenTokenWatcherSyncsOnCredentialWrite`, `TestHubRankHoldersPrefersComputerOverPhone`, `TestInferProfileGroup`, `TestProfileGroupsAndAccountGroupAPI`) verify Option 3 idle handoff, busy refusal across mTLS `APICode()` (`signin_busy` vs `lease_ended`), offline takeover from encrypted Hub recovery snapshots, returning-device stale-copy retirement (`reconcileOwnedSeats`), all four providers (`claude`, `codex`, `qwen`, `agy`), Linux `inotify` event-driven token sync without 5 s polling, Hub profile group sync, computer-before-phone holder ranking, and offline limits fallback returning last reported limits.
