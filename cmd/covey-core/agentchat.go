@@ -80,7 +80,7 @@ func chatAlert(state string, a agentchat.Attention) {
 		switch a.Request {
 		case agentchat.RequestPermission:
 			kind = alerts.KindApproval
-		case agentchat.RequestQuestion, "secret":
+		case agentchat.RequestQuestion:
 			kind = alerts.KindQuestion
 		default:
 			kind = alerts.KindAttention
