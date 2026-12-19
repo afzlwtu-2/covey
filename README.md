@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.10
+
+- Open chats follow a sign-in handoff to the chat that continues the work.
+- Project chats share alert subscriptions and interaction mode. Each agent type has its own project permission mode.
+- Authorized paired devices can enter a PIN for a credential requested in a remote chat.
+
 ## What's new in 0.3.9
 
 - Projects and Quick chats show background process counts. Open a chat's process list to view CPU and memory use or stop a job.

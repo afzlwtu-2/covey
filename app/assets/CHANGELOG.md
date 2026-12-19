@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.10
 
 - Open chats follow sign-in handoffs automatically, including when an agent hits its usage limit.
 - Projects share alert subscriptions and interaction mode across their chats. Project permissions are saved for each agent type and shown when starting a chat.
