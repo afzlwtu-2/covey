@@ -208,9 +208,16 @@ func (m *Manager) configureProjectChat(s *Session, req ConfigRequest) error {
 
 func (m *Manager) applyProjectMode(ctx context.Context, s *Session, d driver) error {
 	s.mu.Lock()
-	pending, mode := s.projectModePending, s.info.Mode
+	pending, info := s.projectModePending, s.info
 	s.mu.Unlock()
-	if !pending {
+	dir := projectChatDir(info)
+	if s.quiet || dir == "" {
+		return nil
+	}
+	m.projectChat.mu.Lock()
+	mode, shared := m.projectChat.byDir[dir].Modes[info.Provider]
+	m.projectChat.mu.Unlock()
+	if !shared || !pending && mode == info.Mode {
 		return nil
 	}
 	if mode != "" && mode != CoveyYOLO {
@@ -218,8 +225,11 @@ func (m *Manager) applyProjectMode(ctx context.Context, s *Session, d driver) er
 			return err
 		}
 	}
+	m.projectChat.mu.Lock()
+	defer m.projectChat.mu.Unlock()
 	s.updateQuiet(func(i *Info) {
-		if i.Mode == mode {
+		if m.projectChat.byDir[dir].Modes[i.Provider] == mode {
+			i.Mode = mode
 			s.projectModePending = false
 			i.ActiveMode = ""
 		}
