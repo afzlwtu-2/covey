@@ -132,3 +132,16 @@ func TestWatchedChatQuestionChimesOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchedAndroidChatGetsLocalQuestionAlert(t *testing.T) {
+	a := agentchat.Attention{
+		Info:    agentchat.Info{AlertsSet: true, AlertsTo: []string{agentchat.SelfDevice, "other"}},
+		Waiting: true, Watched: true, Here: true,
+	}
+	if here, away := chatAlertDestinations(a, "", true); !here || len(away) != 0 {
+		t.Fatalf("foreground Android chat alert went to here=%t, away=%v", here, away)
+	}
+	if here, away := chatAlertDestinations(a, "other", true); here || len(away) != 1 || away[0] != "other" {
+		t.Fatalf("remote operator alert went to here=%t, away=%v", here, away)
+	}
+}

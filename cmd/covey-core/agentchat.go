@@ -80,7 +80,7 @@ func chatAlert(state string, a agentchat.Attention) {
 		switch a.Request {
 		case agentchat.RequestPermission:
 			kind = alerts.KindApproval
-		case agentchat.RequestQuestion:
+		case agentchat.RequestQuestion, "secret":
 			kind = alerts.KindQuestion
 		default:
 			kind = alerts.KindAttention
@@ -120,6 +120,11 @@ func chatAlert(state string, a agentchat.Attention) {
 	}
 	// Only the chat's subscribers hear about it (by default the device that started it); an
 	// open question or approval also reaches the device operating the chat.
+	here, away := chatAlertDestinations(a, operator, mobileAction)
+	sendChatAlert(state, alert, here, away)
+}
+
+func chatAlertDestinations(a agentchat.Attention, operator string, mobileAction bool) (bool, []string) {
 	here, away := chatTargets(a.Info)
 	if a.Waiting {
 		if operator != "" && !slices.Contains(away, operator) {
@@ -135,9 +140,11 @@ func chatAlert(state string, a agentchat.Attention) {
 		if operator != "" {
 			away = []string{operator}
 		}
-		here = here && !a.Watched
+		// Android plays the chime through its notification channel, including
+		// for questions and PIN requests in the chat currently on screen.
+		here = here && (!a.Watched || mobileAction && a.Here && operator == "")
 	}
-	sendChatAlert(state, alert, here, away)
+	return here, away
 }
 
 // watchedChatChime plays the chat chime once on this device (a desktop; Android's app has
