@@ -182,11 +182,12 @@ class _ChatProcessesSheetState extends State<ChatProcessesSheet> {
         });
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error =
-              'Could not stop the process. Refresh the list and try again.',
+              'Could not stop the process. Check the list and try again.',
         );
+      }
     } finally {
       if (mounted) setState(() => _stopping.remove(pid));
     }
