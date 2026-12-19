@@ -176,28 +176,30 @@ type Usage struct {
 
 // Info describes a chat without its items.
 type Info struct {
-	ID           string   `json:"id"`
-	Provider     string   `json:"provider"`
-	ProviderName string   `json:"provider_name"`
-	Title        string   `json:"title"`
-	Cwd          string   `json:"cwd"`
-	Quick        bool     `json:"quick,omitempty"` // isolated temporary Quick Chat (/tmp/chat-id-xxxxxxx)
-	Model        string   `json:"model,omitempty"`
-	Mode         string   `json:"mode,omitempty"`
-	ActiveMode   string   `json:"active_mode,omitempty"` // Codex permission mode captured at turn start
-	Effort       string   `json:"effort,omitempty"`
-	Models       []Option `json:"models,omitempty"`
-	Modes        []Option `json:"modes,omitempty"`
-	NativeID     string   `json:"native_id,omitempty"`
-	Status       string   `json:"status"`
-	Live         bool     `json:"live"`
-	Activity     string   `json:"activity,omitempty"`
-	Error        string   `json:"error,omitempty"`
-	Created      int64    `json:"created"`
-	Updated      int64    `json:"updated"`
-	Seq          int64    `json:"seq"`
-	Usage        *Usage   `json:"usage,omitempty"`
-	Limits       []Limit  `json:"limits,omitempty"`
+	ID              string   `json:"id"`
+	Provider        string   `json:"provider"`
+	ProviderName    string   `json:"provider_name"`
+	Title           string   `json:"title"`
+	Cwd             string   `json:"cwd"`
+	Quick           bool     `json:"quick,omitempty"` // isolated temporary Quick Chat (/tmp/chat-id-xxxxxxx)
+	Model           string   `json:"model,omitempty"`
+	Mode            string   `json:"mode,omitempty"`
+	ActiveMode      string   `json:"active_mode,omitempty"` // Codex permission mode captured at turn start
+	Effort          string   `json:"effort,omitempty"`
+	Models          []Option `json:"models,omitempty"`
+	Modes           []Option `json:"modes,omitempty"`
+	NativeID        string   `json:"native_id,omitempty"`
+	Status          string   `json:"status"`
+	Live            bool     `json:"live"`
+	Activity        string   `json:"activity,omitempty"`
+	Error           string   `json:"error,omitempty"`
+	Created         int64    `json:"created"`
+	Updated         int64    `json:"updated"`
+	Seq             int64    `json:"seq"`
+	Usage           *Usage   `json:"usage,omitempty"`
+	Limits          []Limit  `json:"limits,omitempty"`
+	ProjectSettings bool     `json:"project_settings,omitempty"` // alerts and modes are shared by folder
+
 	// AccountLimits are the sign-in's windows from its last readout (the chat's own Limits come
 	// from the agent as it works and may name fewer windows).
 	AccountLimits []Limit  `json:"account_limits,omitempty"`

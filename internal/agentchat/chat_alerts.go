@@ -77,9 +77,7 @@ func (m *Manager) SetChatAlert(id, asker, device string, on bool) ([]ChatAlertDe
 	if device != SelfDevice && m.PeerName != nil && m.PeerName(device) == "" {
 		return nil, ErrBadRequest
 	}
-	var list []string
-	s.update(func(i *Info) {
-		cur := i.AlertDevices()
+	change := func(cur []string) []string {
 		has := slices.Contains(cur, device)
 		switch {
 		case on && !has:
@@ -87,8 +85,28 @@ func (m *Manager) SetChatAlert(id, asker, device string, on bool) ([]ChatAlertDe
 		case !on && has:
 			cur = slices.DeleteFunc(cur, func(d string) bool { return d == device })
 		}
-		i.AlertsTo, i.AlertsSet = cur, true
-		list = cur
-	})
+		return append([]string{}, cur...)
+	}
+	var list []string
+	if dir := projectChatDir(s.Info()); !s.quiet && dir != "" {
+		_, err := m.editProjectChatPolicy(dir, func(p *projectChatPolicy) {
+			cur := s.Info().AlertDevices()
+			if p.Alerts != nil {
+				cur = slices.Clone(*p.Alerts)
+			}
+			list = change(cur)
+			p.Alerts = &list
+		}, func(_ *Session, i *Info) {
+			i.AlertsTo, i.AlertsSet = list, true
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		s.update(func(i *Info) {
+			list = change(i.AlertDevices())
+			i.AlertsTo, i.AlertsSet = list, true
+		})
+	}
 	return m.alertList(list, asker), nil
 }

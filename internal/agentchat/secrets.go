@@ -208,9 +208,14 @@ type UnlockReply struct {
 
 // HubUnlock unlocks the store (see UnlockRequest). peer is the paired device asking.
 func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string) (UnlockReply, error) {
+	return m.unlockCredentials(ctx, req, peer, peer)
+}
+
+// actor identifies who supplied the PIN. grantPeer identifies where the agent runs.
+func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, actor, grantPeer string) (UnlockReply, error) {
 	st := m.Secrets()
 	if req.Device != "" {
-		if peer != "" {
+		if grantPeer != "" {
 			return UnlockReply{}, errLocalOnly
 		}
 		if req.Chat == "" {
@@ -233,7 +238,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		m.hubNotify()
 		return out, nil
 	}
-	if peer != "" && (req.Chat == "" && !req.Ticket || req.Terminal || req.Recovery != "") {
+	if actor != "" && (req.Chat == "" && !req.Ticket || req.Terminal || req.Recovery != "") {
 		return UnlockReply{}, errLocalOnly
 	}
 	key, until := "", time.Time{}
@@ -241,7 +246,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 	switch {
 	case req.Ticket:
 		ticket = randHex(12)
-		key, until = ticketKey(peer, ticket), time.Now().Add(15*time.Minute)
+		key, until = ticketKey(grantPeer, ticket), time.Now().Add(15*time.Minute)
 	case req.Terminal:
 		ticket = hubstore.TerminalPrefix + randHex(16)
 		mins := req.Minutes
@@ -250,8 +255,8 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		}
 		key, until = grantKey("", ticket), time.Now().Add(time.Duration(mins)*time.Minute)
 	case req.Chat != "":
-		key = grantKey(peer, req.Chat)
-		if peer != "" {
+		key = grantKey(grantPeer, req.Chat)
+		if grantPeer != "" {
 			until = time.Now().Add(12 * time.Hour)
 		} else if _, err := m.Get(req.Chat); err != nil {
 			return UnlockReply{}, err
@@ -266,8 +271,8 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		err = st.Unlock(req.PIN, key, until)
 	}
 	act := hubstore.Activity{Action: "unlock", Chat: logChat(req.Chat)}
-	if peer != "" {
-		act.Device = m.deviceName(peer)
+	if actor != "" {
+		act.Device = m.deviceName(actor)
 	}
 	if err != nil {
 		if errors.Is(err, hubstore.ErrWrongPIN) || errors.Is(err, hubstore.ErrWrongKey) {
@@ -289,7 +294,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		act.Detail = "until Lock"
 	}
 	st.Log(act)
-	if peer == "" && req.Chat != "" {
+	if grantPeer == "" && req.Chat != "" {
 		m.setChatUnlocked(req.Chat, true)
 	}
 	m.hubNotify()
@@ -624,7 +629,8 @@ func (m *Manager) hubDevices() []HubDevice {
 func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(Prefix+"/sessions/{id}/credentials", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if _, err := m.Get(id); err != nil {
+		s, err := m.Get(id)
+		if err != nil {
 			fail(w, err)
 			return
 		}
@@ -636,9 +642,21 @@ func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
 			if !decode(w, r, &req) {
 				return
 			}
-			out, err := m.HubUnlock(r.Context(), UnlockRequest{
+			peer := r.Header.Get(PeerHeader)
+			if peer != "" && (req.Recovery != "" || req.NewPIN != "") {
+				fail(w, errLocalOnly)
+				return
+			}
+			if peer != "" && req.Device != "" {
+				wait := s.Info().SecretWait
+				if wait == nil || wait.Device != req.Device || wait.Until <= nowMS() {
+					fail(w, fmt.Errorf("%w: this chat is no longer waiting for a PIN on that device", ErrBadRequest))
+					return
+				}
+			}
+			out, err := m.unlockCredentials(r.Context(), UnlockRequest{
 				Chat: id, PIN: req.PIN, Device: req.Device, Recovery: req.Recovery, NewPIN: req.NewPIN,
-			}, "")
+			}, peer, "")
 			reply(w, out, err)
 		case http.MethodDelete:
 			send(w, map[string]any{"status": m.HubLock(id, "")})

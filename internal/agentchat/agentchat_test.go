@@ -1169,3 +1169,54 @@ func TestRemotePageKeepsOnlyRecentItems(t *testing.T) {
 		t.Fatalf("older: %d more %v", len(older), more)
 	}
 }
+
+func TestProjectChatSettingsAreSharedAndPersisted(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	add := func(m *Manager, id, cwd, provider string, quick bool) *Session {
+		t.Helper()
+		s := newSession(m, Info{ID: id, Cwd: cwd, Quick: quick, Provider: provider, Mode: "auto"})
+		m.registerChat(s)
+		return s
+	}
+	a := add(m, "a", dir, "codex", false)
+	b := add(m, "b", dir+"/", "codex", false)
+	c := add(m, "c", dir, "claude", false)
+	quick := add(m, "quick", dir, "codex", true)
+	other := add(m, "other", t.TempDir(), "codex", false)
+
+	if _, err := m.SetChatAlert(a.Info().ID, "phone", "", true); err != nil {
+		t.Fatal(err)
+	}
+	interaction, mode := ModeUnattended, "yolo"
+	if _, err := m.Configure(a.Info().ID, ConfigRequest{Interaction: &interaction, Mode: &mode}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := NewManager(m.State, &Launcher{})
+	future := add(reloaded, "future", dir, "codex", false)
+	for _, s := range []*Session{a, b, c, future} {
+		i := s.Info()
+		if !i.ProjectSettings || i.Interaction != interaction || !slices.Equal(i.AlertDevices(), []string{SelfDevice, "phone"}) {
+			t.Fatalf("shared settings missing on %s: %+v", i.ID, i)
+		}
+		if i.Provider == "codex" && i.Mode != mode || i.Provider == "claude" && i.Mode != "auto" {
+			t.Fatalf("incorrect %s mode: %s", i.Provider, i.Mode)
+		}
+	}
+	for _, s := range []*Session{quick, other} {
+		i := s.Info()
+		if i.Interaction != "" || i.Mode != "auto" || !slices.Equal(i.AlertDevices(), []string{SelfDevice}) {
+			t.Fatalf("settings spread outside the project: %+v", i)
+		}
+	}
+
+	for _, device := range []string{"phone", SelfDevice} {
+		if _, err := m.SetChatAlert(b.Info().ID, "", device, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	future = add(NewManager(m.State, &Launcher{}), "empty", dir, "codex", false)
+	if !future.Info().AlertsSet || len(future.Info().AlertDevices()) != 0 {
+		t.Fatal("removing the last alert subscription was lost on restart")
+	}
+}

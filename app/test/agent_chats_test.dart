@@ -110,6 +110,7 @@ class _FakeClient extends ChatClient {
 
   /// Answers c2's events too (the tmux keys test opens it).
   bool keysTest = false;
+  Completer<dynamic>? handoff;
 
   /// Adds a quick chat (no project folder) to this device's chats.
   bool quickChat = false;
@@ -491,7 +492,9 @@ class _FakeClient extends ChatClient {
         if (query?['after'] == '0') {
           return {'seq': 5, 'reset': true, 'info': info, 'items': items};
         }
-        return Completer<dynamic>().future; // long poll that never returns
+        final pending = handoff;
+        handoff = null;
+        return pending?.future ?? Completer<dynamic>().future;
       case ('POST', '/accounts/agy-login'):
         if ((body as Map)['provider'] == 'codex') {
           return {
@@ -929,6 +932,35 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final width in [360.0, 1400.0]) {
+    testWidgets('an open chat follows a failover at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final handoff = Completer<dynamic>();
+      final client = _FakeClient()
+        ..keysTest = true
+        ..handoff = handoff;
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      final project = find.byKey(const ValueKey('project-null|/home/u/proj'));
+      await tester.tap(project);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
+
+      handoff.complete({
+        'seq': 6,
+        'info': {...client.info, 'next': 'c2'},
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsNothing);
+      expect(find.byKey(const ValueKey('null|c2')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets(
     'wide: one New chat, projects in the sidebar, New chat in the pane',

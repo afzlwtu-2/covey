@@ -451,3 +451,38 @@ func TestSessionRecordsLastTurnMSAndLastWorked(t *testing.T) {
 		t.Fatalf("expected WorkedMS/LastTurnMS >= 20 and LastWorked > 0, got %+v", got)
 	}
 }
+
+func TestRemoteOperatorCanUnlockTheCredentialRequestedByAHostedChat(t *testing.T) {
+	host, _ := newTestManager(t)
+	store, _ := newTestManager(t)
+	pin := "485729"
+	if _, err := store.Secrets().Setup(pin); err != nil {
+		t.Fatal(err)
+	}
+	s := newSession(host, Info{ID: "requested", Cwd: t.TempDir(), SecretWait: &SecretWait{
+		Device: "credential-device", Until: time.Now().Add(time.Minute).UnixMilli(),
+	}})
+	host.registerChat(s)
+	host.PeerJSON = peerJSONTo(store, "chat-host")
+	post := func(body string) int {
+		r := httptest.NewRequest(http.MethodPost, Prefix+"/sessions/requested/credentials", strings.NewReader(body))
+		r.Header.Set(PeerHeader, "operator-device")
+		w := httptest.NewRecorder()
+		host.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if status := post(`{"device":"other-device","pin":"485729"}`); status < 400 {
+		t.Fatalf("an unrelated device was accepted: %d", status)
+	}
+	if status := post(`{"recovery":"test-recovery","new_pin":"685733"}`); status < 400 {
+		t.Fatalf("remote PIN reset was accepted: %d", status)
+	}
+	if status := post(`{"device":"credential-device","pin":"485729"}`); status != http.StatusOK {
+		t.Fatalf("remote PIN submission: %d", status)
+	}
+	if !store.Secrets().Granted(grantKey("chat-host", "requested")) ||
+		store.Secrets().Granted(grantKey("operator-device", "requested")) ||
+		!host.remoteUnlocked("requested", "credential-device", false) {
+		t.Fatal("the requested credential was not unlocked for the hosted chat")
+	}
+}

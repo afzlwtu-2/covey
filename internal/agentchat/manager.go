@@ -149,6 +149,7 @@ type Manager struct {
 	hist   map[string]histCache
 
 	setMu           sync.Mutex // settings.json
+	projectChat     projectChatPolicies
 	lendMu          sync.Mutex // leases.json, legacy borrows and sign-in processes
 	borrowActionMu  sync.Mutex // local durable take and return
 	seatMu          sync.Mutex // seats.json
@@ -195,8 +196,10 @@ func NewManager(state string, l *Launcher) *Manager {
 	if l.Deny == nil {
 		l.Deny = m.denyProviderRun // a Server Agent runs no agent program (hub_custody.go)
 	}
+	m.loadProjectChatPolicies()
 	env := m.Launcher.environ()
 	entries, _ := os.ReadDir(m.sessionsDir())
+	var loaded []*Session
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -209,8 +212,13 @@ func NewManager(state string, l *Launcher) *Manager {
 				_ = os.RemoveAll(dir)
 				continue
 			}
-			m.sessions[s.info.ID] = s
+			loaded = append(loaded, s)
 		}
+	}
+	// A project that has never changed its alerts uses its first chat's device.
+	sort.SliceStable(loaded, func(i, j int) bool { return loaded[i].info.Created < loaded[j].info.Created })
+	for _, s := range loaded {
+		m.registerChat(s)
 	}
 	return m
 }
@@ -527,9 +535,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	} else {
 		text = ""
 	}
-	m.mu.Lock()
-	m.sessions[info.ID] = s
-	m.mu.Unlock()
+	m.registerChat(s)
 	if req.HubTicket != "" {
 		m.claimTicket(s, req.HubTicket, req.origin)
 	}
@@ -1098,6 +1104,13 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
+	if req.Interaction != nil {
+		switch *req.Interaction {
+		case "", ModeAttended, ModeUnattended:
+		default:
+			return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
+		}
+	}
 	apply := func(key string, v *string, set func(*Info, string)) error {
 		if v == nil {
 			return nil
@@ -1142,25 +1155,8 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if req.Mode != nil {
 		m.noteCodexNextTurn(s, before)
 	}
-	if req.Interaction != nil {
-		switch *req.Interaction {
-		case "", ModeAttended, ModeUnattended:
-		default:
-			return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
-		}
-		s.update(func(i *Info) { i.Interaction = *req.Interaction })
-		// Questions already waiting follow the new mode.
-		s.mu.Lock()
-		var open []Item
-		for _, it := range s.items {
-			if it.Request != nil && it.Request.State == "open" && it.Request.Kind == RequestQuestion {
-				open = append(open, cloneItem(*it))
-			}
-		}
-		s.mu.Unlock()
-		for _, it := range open {
-			m.autoAnswer(s, it)
-		}
+	if err := m.configureProjectChat(s, req); err != nil {
+		return Info{}, err
 	}
 	if req.Failover != nil {
 		s.update(func(i *Info) {
@@ -1262,22 +1258,7 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	}
 	// Turning YOLO on approves what is already waiting.
 	if req.Mode != nil && *req.Mode == CoveyYOLO {
-		s.mu.Lock()
-		var open []Item
-		for _, it := range s.items {
-			if it.Request != nil && !it.Request.requireOwner && it.Request.State == "open" && it.Request.Kind == "permission" {
-				open = append(open, *it)
-			}
-		}
-		s.mu.Unlock()
-		for _, it := range open {
-			for _, c := range it.Request.Choices {
-				if c.Kind == "allow" {
-					_ = m.Answer(id, Answer{Request: it.ID, Choice: c.ID})
-					break
-				}
-			}
-		}
+		m.approveWaiting(s)
 	}
 	return s.Info(), nil
 }

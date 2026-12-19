@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Open chats follow sign-in handoffs automatically, including when an agent hits its usage limit.
+- Projects share alert subscriptions and interaction mode across their chats. Project permissions are saved for each agent type and shown when starting a chat.
+- Enter a requested credential PIN from an authorized paired device, including when the credential is stored on another paired device.
+
 ## 0.3.9
 
 - **See what a chat is running**. Projects and Agents → Quick chats show background process counts. Tap the count inside a chat to see shells, headless browsers, browser windows and other jobs with CPU and memory use. Stop a job from the same list. Ended processes waiting for their parent to collect them appear there too.

@@ -58,8 +58,9 @@ type Session struct {
 
 	procRoot atomic.Pointer[procRoot] // the agent process Covey started (processes.go)
 
-	mu   sync.Mutex
-	info Info
+	mu                 sync.Mutex
+	info               Info
+	projectModePending bool // a live sibling chat applies the project's mode on its next turn
 	// cmdSeq is the sequence number at which info.Commands last changed: event replies
 	// leave the list out for a client that already has it (about 9 KB a status change).
 	cmdSeq  int64

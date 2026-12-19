@@ -482,7 +482,7 @@ Future<bool> unlockHubChat(
         'credentials until it stops or you lock them.',
     submit: (pin, _) =>
         client.unlockChatCredentials(host, chat, pin: pin, device: device),
-    recover: device == null
+    recover: host == null && device == null
         ? (recovery, newPin, _) => client.unlockChatCredentials(
             host,
             chat,

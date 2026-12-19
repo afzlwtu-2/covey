@@ -163,6 +163,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   ChatThread get t => widget.thread;
   ChatClient get client => t.client;
+  bool get _projectSettings => t.info['project_settings'] == true;
 
   /// Reads this chat aloud while Read aloud is on for chats (Settings or the menu).
   ChatReader? _reader;
@@ -375,6 +376,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     super.didChangeDependencies();
     // ModalRoute.of rebuilds this when another screen or a dialog covers the chat or leaves.
     t.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
+    _followHandoff();
   }
 
   @override
@@ -391,6 +393,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       old.thread.removeListener(_changed);
       widget.thread.addListener(_changed);
       widget.thread.start();
+      _followHandoff();
     }
   }
 
@@ -673,9 +676,33 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   String _lastStatus = '';
+  bool _handoffScheduled = false;
+
+  void _followHandoff() {
+    final thread = t;
+    final next = '${thread.info['next'] ?? ''}';
+    if (_handoffScheduled ||
+        next.isEmpty ||
+        next == thread.id ||
+        widget.onOpenChat == null) {
+      return;
+    }
+    _handoffScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handoffScheduled = false;
+      if (!mounted ||
+          t != thread ||
+          t.info['next'] != next ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        return;
+      }
+      widget.onOpenChat?.call({'id': next, 'cwd': thread.info['cwd']});
+    });
+  }
 
   void _changed() {
     if (!mounted) return;
+    _followHandoff();
     // A turn that ends while the chat is open has been seen.
     final status = t.status;
     if (status != 'sleeping') _woke = false;
@@ -1845,7 +1872,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           if (!narrow) ?_linkChip(),
           IconButton(
             key: const ValueKey('chat-alerts-btn'),
-            tooltip: 'Alerts for this chat',
+            tooltip: _projectSettings
+                ? 'Alerts for this project'
+                : 'Alerts for this chat',
             visualDensity: VisualDensity.compact,
             icon: Icon(
               _alertsSubscribed(info)
@@ -1997,7 +2026,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final me = widget.selfId ?? '';
     if (info['alerts_set'] == true) {
       final list = (info['alerts_to'] as List?) ?? const [];
-      return me.isNotEmpty ? list.contains(me) : list.isNotEmpty;
+      return (t.host == null && list.contains('self')) ||
+          (me.isNotEmpty && list.contains(me));
     }
     return t.host == null || (me.isNotEmpty && '${info['origin'] ?? ''}' == me);
   }
@@ -2294,7 +2324,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
                   child: Text(
-                    'Alerts for this chat',
+                    _projectSettings
+                        ? 'Alerts for this project'
+                        : 'Alerts for this chat',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -2305,7 +2337,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                   child: Text(
-                    'These devices receive chat alerts. Questions also go to the device operating the chat.',
+                    _projectSettings
+                        ? 'These devices receive alerts from chats in this project. Questions also go to the device operating the chat.'
+                        : 'These devices receive chat alerts. Questions also go to the device operating the chat.',
                     style: TextStyle(fontSize: 13, color: p.muted),
                   ),
                 ),
@@ -4790,6 +4824,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Future<void> _pickInteraction() async {
     final cur = '${t.info['interaction'] ?? ''}';
+    final project = _projectSettings;
     final device = widget.deviceMode?.call(t.host) ?? '';
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -4798,6 +4833,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (project)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Interaction mode for this project',
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
+              ),
             for (final (v, title, sub) in const [
               (
                 '',
@@ -4837,7 +4880,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       ),
     );
-    if (picked != null && picked != cur) {
+    if (picked != null && (picked != cur || project)) {
       await _configure({'interaction': picked});
     }
   }
@@ -4875,9 +4918,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final picked = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (c) => ModeSheet(modes: modes, mode: mode),
+      builder: (c) => ModeSheet(
+        modes: modes,
+        mode: mode,
+        title: _projectSettings
+            ? 'Project permissions for ${t.info['provider_name'] ?? 'this agent'}'
+            : 'Permissions',
+      ),
     );
-    if (picked != null && picked != mode) await _configure({'mode': picked});
+    if (picked != null && (picked != mode || _projectSettings)) {
+      await _configure({'mode': picked});
+    }
   }
 }
 
@@ -5131,10 +5182,16 @@ class _ModelSheetState extends State<ModelSheet> {
 
 /// Picks a permission mode; YOLO is marked in the danger colour.
 class ModeSheet extends StatelessWidget {
-  const ModeSheet({super.key, required this.modes, required this.mode});
+  const ModeSheet({
+    super.key,
+    required this.modes,
+    required this.mode,
+    this.title = 'Permissions',
+  });
 
   final List<Map> modes;
   final String mode;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -5145,10 +5202,7 @@ class ModeSheet extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              'Permissions',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
           ),
           for (final m in modes)
             ListTile(

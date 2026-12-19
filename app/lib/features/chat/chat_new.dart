@@ -21,7 +21,11 @@ import 'chat_limits_panel.dart'
 import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, isYoloMode;
 import 'folder_chat_tile.dart'
-    show isHomeDirectory, isQuickChatPath, kQuickChatFolderKey;
+    show
+        isHomeDirectory,
+        isQuickChatPath,
+        kQuickChatFolderKey,
+        normalizeFolderPath;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
@@ -717,8 +721,21 @@ class _NewChatSheetState extends State<NewChatSheet> {
       if (m is Map) m,
   ];
 
+  String? get _projectMode {
+    if (isQuick || cwd == null) return null;
+    final dir = normalizeFolderPath(cwd!).replaceFirst(
+      RegExp(r'^/data/user/0/com\.termux(?=/|$)'),
+      '/data/data/com.termux',
+    );
+    final projects = overview?['project_permission_modes'];
+    final modes = projects is Map ? projects[dir] : null;
+    return modes is Map ? modes[provider] as String? : null;
+  }
+
   /// The chosen mode if the picked agent offers it, else its YOLO mode, else its first mode.
   String get _mode {
+    final shared = _projectMode;
+    if (shared != null) return shared;
     final modes = _modes(provider);
     if (modes.isEmpty) return '';
     if (modes.any((m) => '${m['id'] ?? ''}' == mode)) return mode;
@@ -742,10 +759,17 @@ class _NewChatSheetState extends State<NewChatSheet> {
     final current = _mode;
     final m = modes.firstWhere(
       (m) => '${m['id'] ?? ''}' == current,
-      orElse: () => modes.first,
+      orElse: () => {'id': current},
     );
     final label = explicitModeLabel(m);
     final yolo = isYoloMode(m.isEmpty ? {'id': current} : m);
+    if (_projectMode != null) {
+      return Chip(
+        key: const ValueKey('new-chat-mode'),
+        visualDensity: VisualDensity.compact,
+        label: Text('Project · $label'),
+      );
+    }
     return ActionChip(
       key: const ValueKey('new-chat-mode'),
       visualDensity: VisualDensity.compact,

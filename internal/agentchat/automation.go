@@ -533,6 +533,10 @@ func (m *Manager) deliver(s *Session, text string) {
 	s.update(func(i *Info) { i.TurnRetries, i.RetryNote = 0, "" })
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	if err := m.applyProjectMode(ctx, s, d); err != nil {
+		s.fail(err)
+		return
+	}
 	if name, args, ok := slashCommand(text); ok {
 		if c, ok := d.(commander); ok {
 			handled, err := c.command(ctx, name, args)
