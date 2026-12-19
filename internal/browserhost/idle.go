@@ -1,11 +1,10 @@
-// Keeps Covey's headless Linux browsers from starving the device: they run in a systemd scope with a low CPU weight and a CPU cap (a page renders WebGL on the CPU through SwiftShader), and the agent stops them once no agent has used one for IdleAfter.
+// Stops Covey's headless Linux browsers once no agent has used one for IdleAfter, so a page left open (a Flutter or WebGL preview) does not keep rendering for hours.
 package browserhost
 
 import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -17,13 +16,6 @@ import (
 // A page left open (a Flutter or WebGL preview) keeps rendering, on the CPU without a GPU; the
 // next browser action starts the browser again (sign-ins stay in its profile).
 const IdleAfter = 20 * time.Minute
-
-// cpuWeight is the headless browser's cgroup CPU weight (systemd's default is 100), so agents'
-// builds and tests come first when the CPU is busy.
-const cpuWeight = 20
-
-// cpuQuota caps a headless browser at a quarter of the CPUs (at least one).
-func cpuQuota() int { return max(100, runtime.NumCPU()*25) }
 
 func usedPath(state string) string { return filepath.Join(state, "browser-used") }
 
@@ -37,20 +29,6 @@ func MarkUsed(state string) {
 	if os.Chtimes(p, now, now) != nil {
 		_ = os.WriteFile(p, nil, 0o600)
 	}
-}
-
-// scoped runs a headless browser in its own systemd user scope with a low CPU weight and a CPU
-// cap. Its renderer and GPU processes stay there (the main process may move to its own app
-// scope; it does little work). Without a systemd user manager the command is unchanged.
-func scoped(dir, bin string, args []string, env []string) (string, []string) {
-	sr, err := exec.LookPath("systemd-run")
-	if err != nil || envOf(env, "XDG_RUNTIME_DIR") == "" {
-		return bin, args
-	}
-	unit := "covey-browser-" + filepath.Base(dir) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	pre := []string{"--user", "--scope", "--collect", "--quiet", "--unit=" + unit,
-		"-p", "CPUWeight=" + strconv.Itoa(cpuWeight), "-p", "CPUQuota=" + strconv.Itoa(cpuQuota()) + "%", "--", bin}
-	return sr, append(pre, args...)
 }
 
 // ownBrowser is the PID in dir's pid file when that process is still Covey's headless browser

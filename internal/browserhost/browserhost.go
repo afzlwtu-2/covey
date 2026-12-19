@@ -213,6 +213,26 @@ func start(ctx context.Context, dir, bin string, visible, accounts bool, extra [
 		return "", err
 	}
 	_ = os.Remove(filepath.Join(profile, "DevToolsActivePort"))
+	env := desktopEnv(os.Environ())
+	headless := !visible || !hasDisplay(env)
+	args := launchArgs(profile, headless, envOf(env, "WAYLAND_DISPLAY") != "", accounts, extra)
+	MarkUsed(filepath.Dir(dir))
+	addr, _, err := launch(ctx, dir, bin, args, env)
+	if err != nil && errors.Is(err, errNoPort) {
+		err = fmt.Errorf("%s did not open its DevTools port; see %s", filepath.Base(bin), filepath.Join(dir, "browser.log"))
+	}
+	return addr, err
+}
+
+// gpuFlags make Chromium render on the device's GPU (an Intel iGPU through Mesa, or a
+// discrete card). Headless Chromium otherwise draws WebGL and pages on the CPU through
+// SwiftShader: a Flutter preview left open drew 566-750% CPU that way (2026-12-19). A
+// full-window WebGL animation measured 627% CPU on SwiftShader and 57% on the ProBook's Iris
+// Xe with these flags. Without a usable GPU Chromium falls back to SwiftShader by itself.
+var gpuFlags = []string{"--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"}
+
+// launchArgs is the browser's command line after the binary.
+func launchArgs(profile string, headless, wayland, accounts bool, extra []string) []string {
 	args := []string{"--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile,
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking"}
 	if !accounts {
@@ -220,30 +240,14 @@ func start(ctx context.Context, dir, bin string, visible, accounts bool, extra [
 		// cookies, which the desktop keyring encrypts.
 		args = append(args, "--password-store=basic")
 	}
-	env := desktopEnv(os.Environ())
-	headless := !visible || !hasDisplay(env)
+	args = append(args, gpuFlags...)
 	if headless {
 		args = append(args, "--headless=new", "--window-size=1280,900")
-	} else if envOf(env, "WAYLAND_DISPLAY") != "" {
+	} else if wayland {
 		args = append(args, "--ozone-platform-hint=auto")
 	}
 	args = append(args, extra...)
-	args = append(args, "about:blank")
-	MarkUsed(filepath.Dir(dir))
-	if headless {
-		if sbin, sargs := scoped(dir, bin, args, env); sbin != bin {
-			addr, exited, err := launch(ctx, dir, sbin, sargs, env)
-			if !exited {
-				return addr, err
-			}
-			// systemd-run could not make the scope (no user manager on the bus): start it plainly.
-		}
-	}
-	addr, _, err := launch(ctx, dir, bin, args, env)
-	if err != nil && errors.Is(err, errNoPort) {
-		err = fmt.Errorf("%s did not open its DevTools port; see %s", filepath.Base(bin), filepath.Join(dir, "browser.log"))
-	}
-	return addr, err
+	return append(args, "about:blank")
 }
 
 var errNoPort = errors.New("no DevTools port")

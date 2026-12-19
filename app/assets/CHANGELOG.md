@@ -5,7 +5,9 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
-- **Agents' browser no longer slows the laptop down**: a page an agent left open in Covey's headless browser (an app preview that animates) kept drawing on the CPU, because the headless browser has no GPU, and could take most of the processor for hours. The headless browser now runs with a low CPU priority and at most a quarter of the CPUs, and Covey closes it after 20 minutes without agent use; the next browser action starts it again with its sign-ins.
+- **Agents' browser draws on the GPU**: Covey's headless browser drew pages on the CPU, so a page an agent left open (an app preview that animates) could take most of the processor for hours. It now uses the laptop's graphics chip, as a normal browser window does: an animated test page went from about six cores to about half of one. Covey also closes a headless browser after 20 minutes without agent use; the next browser action starts it again with its sign-ins.
+- **Covey's agent no longer uses a full core while a chat works**: a loop that keeps the device reachable woke itself again on every check while any chat was working, so covey-core sat at 100% CPU for as long as an agent worked.
+- **No stray connections on networks that filter the relay**: on Jazz mobile data the relay's plain port-80 connection is redirected to the carrier's block page. Covey followed that redirect and kept every refused connection open (32 after a network change). It now refuses the redirect, closes the connection and tries the encrypted relay address next.
 
 ## 0.3.8
 

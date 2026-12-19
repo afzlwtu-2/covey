@@ -1,4 +1,4 @@
-// Tests that the idle sweep stops only Covey's own headless browser after IdleAfter without use, never a visible one or a process that reused the PID, and that headless launches get a CPU-capped systemd scope.
+// Tests that the idle sweep stops only Covey's own headless browser after IdleAfter without use, never a visible one or a process that reused the PID, and that every launch asks for GPU rendering.
 package browserhost
 
 import (
@@ -18,7 +18,8 @@ func fakeBrowser(t *testing.T, dir string, flags ...string) *exec.Cmd {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"-c", "sleep 60", "sh"}, flags...)
+	// "; :" keeps sh in place: a lone command is exec-replaced, and its command line with it.
+	args := append([]string{"-c", "sleep 60; :", "sh"}, flags...)
 	cmd := exec.Command("sh", args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -83,18 +84,16 @@ func TestStopIdleKeepsVisibleAndForeignProcesses(t *testing.T) {
 	}
 }
 
-func TestScopedCapsHeadlessBrowser(t *testing.T) {
-	if _, err := exec.LookPath("systemd-run"); err != nil {
-		t.Skip("no systemd-run")
-	}
-	bin, args := scoped("/s/browser", "/usr/bin/chromium", []string{"--headless=new", "about:blank"}, []string{"XDG_RUNTIME_DIR=/run/user/1"})
-	joined := strings.Join(args, " ")
-	if filepath.Base(bin) != "systemd-run" || !strings.Contains(joined, "--scope") ||
-		!strings.Contains(joined, "CPUWeight="+strconv.Itoa(cpuWeight)) || !strings.Contains(joined, "CPUQuota="+strconv.Itoa(cpuQuota())+"%") ||
-		!strings.HasSuffix(joined, "-- /usr/bin/chromium --headless=new about:blank") {
-		t.Fatalf("scoped: %s %s", bin, joined)
-	}
-	if b, a := scoped("/s/browser", "/usr/bin/chromium", []string{"x"}, nil); b != "/usr/bin/chromium" || len(a) != 1 {
-		t.Fatalf("without a user manager: %s %v", b, a)
+func TestLaunchArgsUseTheGPU(t *testing.T) {
+	for _, headless := range []bool{true, false} {
+		joined := strings.Join(launchArgs("/s/browser/profile", headless, true, false, nil), " ")
+		for _, f := range gpuFlags {
+			if !strings.Contains(joined, f) {
+				t.Errorf("headless=%v: %s missing from %s", headless, f, joined)
+			}
+		}
+		if strings.Contains(joined, "--headless") != headless || !strings.HasSuffix(joined, "about:blank") {
+			t.Errorf("headless=%v: %s", headless, joined)
+		}
 	}
 }
