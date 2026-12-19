@@ -72,6 +72,9 @@ func (m *mcpBrowsers) closeAll() {
 func (e *mcpEnv) browser(ctx context.Context, device string, opts *browserhost.Options) (*mcpBrowser, error) {
 	e.browsers.mu.Lock()
 	defer e.browsers.mu.Unlock()
+	if device == "" {
+		browserhost.MarkUsed(e.state) // the agent stops a headless browser nobody used for a while
+	}
 	if b := e.browsers.open[device]; b != nil {
 		if _, err := b.cdp.Tabs(ctx); err == nil && (opts == nil || *opts == b.opts) {
 			return b, nil

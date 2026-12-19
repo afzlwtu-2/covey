@@ -673,7 +673,8 @@ Package browserhost finds or starts the browser an agent drives over the Chrome 
 - `accounts.go` — The owner's signed-in browser profile for agents: finding Chromium's, Chrome's, Edge's or Brave's last-used profile, copying it (without caches) into Covey's state becau… · AccountsSource, Profiles, AccountsSources, FindAccounts
 - `browserhost.go` — Options choose the browser Covey starts on Linux. · Options, Endpoint, EndpointWith, Running, Stop, Find
 - `firefox.go` — Firefox sign-ins for agents: Firefox has no CDP, so Covey reads its profile's cookies (cookies.sqlite, plain values), loads them into a Chromium with its own profile, an… · FirefoxProfile, FirefoxProfiles, Cookie, FirefoxRunning, SyncResult, SyncFirefox
-- tests: `accounts_test.go`, `firefox_test.go`
+- `idle.go` — Keeps Covey's headless Linux browsers from starving the device: they run in a systemd scope with a low CPU weight and a CPU cap (a page renders WebGL on the CPU through… · MarkUsed, StopIdle, StopWhenIdle
+- tests: `accounts_test.go`, `firefox_test.go`, `idle_test.go`
 
 ### `internal/cdp/`
 
@@ -1251,4 +1252,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1033 files indexed, 101 without a descriptive header._
+_1035 files indexed, 101 without a descriptive header._

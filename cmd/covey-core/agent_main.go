@@ -4,6 +4,7 @@ import (
 	"context"
 	"covey/internal/agentchat"
 	"covey/internal/auth"
+	"covey/internal/browserhost"
 	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/filesproviders"
@@ -638,6 +639,7 @@ func runAgent() error {
 		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
+	go browserhost.StopWhenIdle(ctx, *state)
 	// Find paired devices on a new network at once instead of after a failed dial; also
 	// once at start, since peers may still hold this agent's address on an older network.
 	onLANChange(func(l liveLAN) { rediscoverPeers(ctx, s, id, *state, l.Interface, l.CIDR) })

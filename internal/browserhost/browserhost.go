@@ -82,6 +82,7 @@ func EndpointWith(ctx context.Context, state string, o Options) (string, error) 
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	MarkUsed(state)
 	dir := o.dir(state)
 	if !o.Accounts {
 		if addr, ok := running(ctx, dir); ok {
@@ -220,36 +221,65 @@ func start(ctx context.Context, dir, bin string, visible, accounts bool, extra [
 		args = append(args, "--password-store=basic")
 	}
 	env := desktopEnv(os.Environ())
-	if !visible || !hasDisplay(env) {
+	headless := !visible || !hasDisplay(env)
+	if headless {
 		args = append(args, "--headless=new", "--window-size=1280,900")
 	} else if envOf(env, "WAYLAND_DISPLAY") != "" {
 		args = append(args, "--ozone-platform-hint=auto")
 	}
 	args = append(args, extra...)
 	args = append(args, "about:blank")
+	MarkUsed(filepath.Dir(dir))
+	if headless {
+		if sbin, sargs := scoped(dir, bin, args, env); sbin != bin {
+			addr, exited, err := launch(ctx, dir, sbin, sargs, env)
+			if !exited {
+				return addr, err
+			}
+			// systemd-run could not make the scope (no user manager on the bus): start it plainly.
+		}
+	}
+	addr, _, err := launch(ctx, dir, bin, args, env)
+	if err != nil && errors.Is(err, errNoPort) {
+		err = fmt.Errorf("%s did not open its DevTools port; see %s", filepath.Base(bin), filepath.Join(dir, "browser.log"))
+	}
+	return addr, err
+}
+
+var errNoPort = errors.New("no DevTools port")
+
+// launch starts bin and waits for its DevTools port; exited says it ended before opening one.
+func launch(ctx context.Context, dir, bin string, args, env []string) (string, bool, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	logf, _ := os.OpenFile(filepath.Join(dir, "browser.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return "", true, err
 	}
 	if logf != nil {
 		_ = logf.Close()
 	}
 	_ = os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
-	go func() { _ = cmd.Wait() }()
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if addr, ok := running(ctx, dir); ok {
-			return addr, nil
+			return addr, false, nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", false, ctx.Err()
+		case <-done:
+			if addr, ok := running(ctx, dir); ok {
+				return addr, false, nil
+			}
+			_ = os.Remove(filepath.Join(dir, "pid"))
+			return "", true, errNoPort
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	return "", fmt.Errorf("%s did not open its DevTools port; see %s", filepath.Base(bin), filepath.Join(dir, "browser.log"))
+	return "", false, errNoPort
 }

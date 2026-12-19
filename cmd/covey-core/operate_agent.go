@@ -140,6 +140,7 @@ func operateHooks(state string, grants *opgrant.Store, ex *exposer) *server.Oper
 		},
 		Profiles: func() any { return browserhost.Profiles() },
 		BrowserDone: func(opts url.Values) {
+			browserhost.MarkUsed(state)
 			if o := browserOptions(opts); o.Accounts && o.Browser == "firefox" {
 				firefoxWriteBack.after(state, 20*time.Second)
 			}

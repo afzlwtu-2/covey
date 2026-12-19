@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Agents' browser no longer slows the laptop down**: a page an agent left open in Covey's headless browser (an app preview that animates) kept drawing on the CPU, because the headless browser has no GPU, and could take most of the processor for hours. The headless browser now runs with a low CPU priority and at most a quarter of the CPUs, and Covey closes it after 20 minutes without agent use; the next browser action starts it again with its sign-ins.
+
 ## 0.3.8
 
 - **Phones with Root or Shizuku stay reachable over the relay**: Covey now gives itself Android's unrestricted battery use, as the Allow button does. Without it, a phone woken over the relay lost its network again seconds later and other devices saw it as unreachable. On phones without either, tap Allow under Networks → Agent service.
