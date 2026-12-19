@@ -30,6 +30,7 @@ import 'agent_tiles.dart'
 import 'agents_style.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
+import 'chat_processes.dart';
 import 'chat_device_stats.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
@@ -1678,15 +1679,59 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       );
     }
     // Running steps and queued messages show above the composer; agents that only count
-    // their background work (without items) show the count here.
-    if (background > 0 && runningItems(t.items).isEmpty) {
+    // their background work (without items) show the count here, with the processes the
+    // chat started (shells, browsers, servers): one line, a tap lists them with their use.
+    final showBackground = background > 0 && runningItems(t.items).isEmpty;
+    final processes = chatProcessCount(info);
+    final hasProcessCount = info.containsKey('processes');
+    if (showBackground || hasProcessCount) {
+      final text = [
+        if (showBackground) backgroundSummary(info, DateTime.now()),
+        if (hasProcessCount) processCountLabel(processes),
+      ].join(' · ');
       out.add(
-        _banner(
-          p,
-          backgroundSummary(info, DateTime.now()),
-          p.working,
-          p.working.withValues(alpha: 0.08),
-          Icons.hourglass_top,
+        Material(
+          color: (showBackground ? p.working : p.muted).withValues(alpha: 0.08),
+          child: InkWell(
+            key: const ValueKey('chat-processes'),
+            onTap: hasProcessCount
+                ? () => unawaited(
+                    showChatProcesses(context, client, t.host, t.id),
+                  )
+                : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      showBackground ? Icons.hourglass_top : Icons.memory,
+                      size: 16,
+                      color: showBackground ? p.working : p.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: showBackground ? p.working : p.muted,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    if (hasProcessCount)
+                      Icon(Icons.chevron_right, size: 18, color: p.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       );
     }

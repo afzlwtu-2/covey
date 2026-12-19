@@ -271,6 +271,9 @@ type Info struct {
 	// BackgroundTasks names them with when each started (Claude Code).
 	Background      int              `json:"background,omitempty"`
 	BackgroundTasks []BackgroundTask `json:"background_tasks,omitempty"`
+	// Processes counts what the chat started that still runs or waits to be collected: shells,
+	// browsers, servers and zombies, not the agent or its MCP servers (processes.go).
+	Processes int `json:"processes"`
 	// LostWork: the agent's previous process ended while background tasks still ran, so they
 	// stopped. The next message tells the agent, which resumes them (lost_work.go).
 	LostWork *LostWork `json:"lost_work,omitempty"`

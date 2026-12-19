@@ -167,6 +167,7 @@ func (d *acpDriver) start(ctx context.Context) error {
 		return err
 	}
 	d.cmd, d.stdin, d.rpc = cmd, stdin, conn
+	d.s.setProcRoot(cmd)
 	go func() { <-closed; close(d.closed) }()
 	var init struct {
 		Caps acpCaps `json:"agentCapabilities"`

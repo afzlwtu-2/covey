@@ -117,6 +117,7 @@ func TestWatchedChatQuestionChimesOnce(t *testing.T) {
 	}{
 		{"question in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true, Here: true}, 1},
 		{"approval in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestPermission, Watched: true, Here: true}, 1},
+		{"credential PIN in front", agentchat.Attention{Info: info, Waiting: true, Request: "secret", Watched: true, Here: true}, 1},
 		{"finished in front", agentchat.Attention{Info: info, Watched: true, Here: true}, 0},
 		{"watched from another device", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true}, 0},
 	} {

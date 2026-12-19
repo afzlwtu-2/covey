@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -54,6 +55,8 @@ type Session struct {
 	dir string
 
 	quiet bool // Covey's own check chat (see CreateRequest.quiet)
+
+	procRoot atomic.Pointer[procRoot] // the agent process Covey started (processes.go)
 
 	mu   sync.Mutex
 	info Info

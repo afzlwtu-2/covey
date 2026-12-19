@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"covey/internal/chatprocs"
 	"covey/internal/hubstore"
 	"covey/internal/sysstats"
 	"crypto/rand"
@@ -74,6 +75,8 @@ type Manager struct {
 	sysOnce  sync.Once
 	sys      *sysstats.Sampler // `GET /v1/chat/system`: this device's CPU, RAM and GPU use
 	Launcher *Launcher
+	// procSampler turns process scans into CPU use for `GET …/processes`.
+	procSampler chatprocs.Sampler
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
 	OnAttention func(Attention)
 	// OnNotice is called for refilled limits, paused loops, failovers and warm-ups.
@@ -228,6 +231,7 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runQuotas(ctx)
 	go m.runQuotaWatch(ctx)
 	go m.runSecrets(ctx)
+	go m.runProcessCounts(ctx)
 	m.alertLostAll()
 	// Only the chats that were looping when the previous agent stopped: a loop turned on
 	// after this start has its own continue (and a chat moving to another sign-in none).

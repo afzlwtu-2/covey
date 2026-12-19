@@ -7,11 +7,12 @@ import '../../core/bridge.dart';
 import '../device_alerts.dart' show readHiddenDevices;
 import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
+import 'chat_processes.dart';
 import 'chat_client.dart';
 import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
 import 'chat_new.dart' show NewChatSheet, OpenChat;
 import 'chat_thread.dart' show ChatThreadView;
-import 'folder_chat_tile.dart' show isQuickChatInfo;
+import 'folder_chat_tile.dart' show chatBackgroundCount, isQuickChatInfo;
 import 'provider_mark.dart';
 
 class QuickAgentChats extends StatefulWidget {
@@ -549,6 +550,8 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
         : '${info['title']}';
     final activity = '${info['activity'] ?? ''}';
     final updated = (info['updated'] as num?)?.toInt() ?? 0;
+    final processes = stale ? 0 : chatProcessCount(info);
+    final background = stale ? 0 : chatBackgroundCount(info);
     final detail = [
       switch (status) {
         _ when stale && (status == 'working' || status == 'starting') =>
@@ -557,6 +560,8 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
         'error' => 'Stopped with an error',
         _ when running && activity.isNotEmpty => activity,
         _ when running => 'Working',
+        _ when background > 0 =>
+          background == 1 ? 'Background' : 'Background · $background',
         _ => '${info['provider_name'] ?? info['provider'] ?? ''}',
       },
       if (manyHosts) _hostName(host),
@@ -587,17 +592,23 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
               ? p.danger
               : status == 'waiting'
               ? p.warning
-              : (running ? p.working : null),
+              : (running || background > 0 ? p.working : null),
         ),
       ),
-      trailing: Text(
-        updated > 0
-            ? agentsRelativeTime(
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (updated > 0)
+            Text(
+              agentsRelativeTime(
                 DateTime.fromMillisecondsSinceEpoch(updated),
                 now,
-              )
-            : '',
-        style: theme.textTheme.bodySmall,
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          if (processes > 0) ChatProcessBadge(count: processes),
+        ],
       ),
       onTap: onTap ?? () => _open(host, '${info['id']}'),
     );

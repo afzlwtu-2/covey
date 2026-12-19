@@ -979,6 +979,26 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing);
       final sheet = tester.widget<NewChatSheet>(find.byType(NewChatSheet));
       expect(sheet.cwd, '/home/u/other');
+      final folder = find.byKey(const ValueKey('new-chat-folder'));
+      expect(
+        find.descendant(of: folder, matching: find.text('/home/u/other')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(folder);
+      await tester.tap(folder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folder-pick-quick')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: folder, matching: find.text('Quick Chat')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('New chat in other'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: folder, matching: find.text('/home/u/other')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('new-chat-close')));
       await tester.pumpAndSettle();
       // Closing New chat returns cleanly to the opened chat in the main pane.

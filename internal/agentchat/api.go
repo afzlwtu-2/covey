@@ -560,6 +560,22 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "answered"}, m.Answer(r.PathValue("id"), a))
 	})
+	// The processes the chat started (shells, browsers, servers, zombies) and their use.
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/processes", func(w http.ResponseWriter, r *http.Request) {
+		u, err := m.Processes(r.PathValue("id"))
+		reply(w, u, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/processes/stop", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PID   int    `json:"pid"`
+			Start uint64 `json:"start_ticks"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		u, err := m.StopProcess(r.PathValue("id"), req.PID, req.Start)
+		reply(w, u, err)
+	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/typing", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]string{"status": "ok"}, m.OwnerTyping(r.PathValue("id")))
 	})
@@ -835,12 +851,15 @@ func fail(w http.ResponseWriter, err error) {
 		code, status = "signin_busy", http.StatusConflict
 	case errors.Is(err, ErrConflict):
 		code, status = "lease_ended", http.StatusConflict
+	case errors.Is(err, ErrProcessRefused):
+		code, status = "process_refused", http.StatusConflict
 	}
 	msg := err.Error()
 	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+": ")
 	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+"\n")
 	msg = strings.TrimPrefix(msg, ErrBusy.Error()+": ")
 	msg = strings.TrimPrefix(msg, ErrConflict.Error()+": ")
+	msg = strings.TrimPrefix(msg, ErrProcessRefused.Error()+": ")
 	httputil.WriteError(w, status, code, msg)
 }
 

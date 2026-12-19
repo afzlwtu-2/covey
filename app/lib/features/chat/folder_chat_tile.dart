@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
+import 'chat_processes.dart';
 import 'provider_mark.dart';
 
 /// Sentinel key identifying the always-pinned Quick Chat folder (isolated /tmp/chat-id-xxxxxxx chats).
@@ -218,6 +219,7 @@ class FolderChatSummary {
     required this.workingCount,
     required this.waitingCount,
     this.backgroundCount = 0,
+    this.processCount = 0,
     required this.chatCount,
   });
 
@@ -234,6 +236,9 @@ class FolderChatSummary {
 
   /// Chats between turns whose agent still runs background shells or subagents.
   final int backgroundCount;
+
+  /// Processes the folder's chats started that still run (shells, browsers, servers).
+  final int processCount;
   final int chatCount;
 
   static FolderChatSummary fromChats(
@@ -261,7 +266,9 @@ class FolderChatSummary {
     var working = 0;
     var waiting = 0;
     var background = 0;
+    var processes = 0;
     for (final c in chats) {
+      processes += chatProcessCount(c);
       final st = '${c['status'] ?? ''}';
       if (st == 'working' ||
           st == 'starting' ||
@@ -296,6 +303,7 @@ class FolderChatSummary {
       workingCount: working,
       waitingCount: waiting,
       backgroundCount: background,
+      processCount: processes,
       chatCount: chats.length,
     );
   }
@@ -622,6 +630,11 @@ class FolderChatTile extends StatelessWidget {
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                      if (summary.processCount > 0)
+                        ChatProcessBadge(
+                          count: summary.processCount,
+                          where: 'chats here',
+                        ),
                       if (onNewChat != null && !isLent)
                         IconButton(
                           tooltip: isQuickChat
@@ -629,7 +642,7 @@ class FolderChatTile extends StatelessWidget {
                               : 'New chat in $folderName',
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints.tightFor(
-                            width: 28,
+                            width: 32,
                             height: 32,
                           ),
                           padding: EdgeInsets.zero,
@@ -802,6 +815,8 @@ class FolderChatsHeader extends StatelessWidget {
         'Working now'
       else if (summary.backgroundCount > 0)
         'Background work running'
+      else if (summary.processCount > 0)
+        '${processCountLabel(summary.processCount)} running'
       else if (summary.lastWorkedMs > 0)
         formatLastWorkedAgo(summary.lastWorkedMs, now),
     ].join(' · ');

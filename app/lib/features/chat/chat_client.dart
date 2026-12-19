@@ -675,6 +675,33 @@ class ChatClient {
     await request('POST', host, '/sessions/$id/config', body: change) as Map,
   );
 
+  /// What chat [id] started that still runs, with CPU and memory use (chat_processes.dart).
+  Future<Map<String, dynamic>> processes(String? host, String id) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'GET',
+          host,
+          '/sessions/$id/processes',
+          timeout: const Duration(seconds: 20),
+        ) as Map,
+      );
+
+  /// Stops one of chat [id]'s processes and what it started; returns the list afterwards.
+  Future<Map<String, dynamic>> stopProcess(
+    String? host,
+    String id,
+    int pid,
+    int startTicks,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/sessions/$id/processes/stop',
+      body: {'pid': pid, 'start_ticks': startTicks},
+      timeout: const Duration(seconds: 20),
+    ) as Map,
+  );
+
   Future<void> action(String? host, String id, String name) =>
       request('POST', host, '/sessions/$id/$name', body: const {});
 

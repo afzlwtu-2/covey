@@ -5,6 +5,9 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- **See what a chat is running**. Projects and Agents → Quick chats show background process counts. Tap the count inside a chat to see shells, headless browsers, browser windows and other jobs with CPU and memory use. Stop a job from the same list. Ended processes waiting for their parent to collect them appear there too.
+- **Start in the folder you tapped**. The + on a Projects tile opens a new chat with that tile's folder selected.
+
 - **Agents' browser draws on the GPU**: Covey's headless browser drew pages on the CPU, so a page an agent left open (an app preview that animates) could take most of the processor for hours. It now uses the laptop's graphics chip, as a normal browser window does: an animated test page went from about six cores to about half of one. Covey also closes a headless browser after 20 minutes without agent use; the next browser action starts it again with its sign-ins.
 - **Questions always reach you**: a chat still showing under the New chat screen or a dialog counted as "being watched", so its question got no notification and no chime (Covey then picked the recommended answer after two minutes). A chat counts as watched only while its screen is in front, and a question or approval in the chat you are looking at now chimes once.
 - **Covey's agent no longer uses a full core while a chat works**: a loop that keeps the device reachable woke itself again on every check while any chat was working, so covey-core sat at 100% CPU for as long as an agent worked.

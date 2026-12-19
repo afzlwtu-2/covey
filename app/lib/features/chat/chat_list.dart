@@ -17,6 +17,7 @@ import '../device_alerts.dart';
 import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_processes.dart';
 import 'chat_keys.dart';
 import 'chat_limits_panel.dart';
 import 'chat_new.dart';
@@ -118,7 +119,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   final _openedAt = DateTime.now();
 
   /// A new chat being written in the main pane (wide screens): its device and folder.
-  ({String? host, String? cwd, bool quick})? _composing;
+  ({String? host, String? cwd, bool quick, Key key})? _composing;
 
   /// The project folder (`host|cwd`) of the chat the owner is working in (or last opened),
   /// kept pinned above other folders without jumping on background activity.
@@ -1594,7 +1595,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (_client == null) return;
     final targetHost = host;
     setState(() {
-      _composing = (host: targetHost, cwd: quick ? null : cwd, quick: quick);
+      _composing = (
+        host: targetHost,
+        cwd: quick ? null : cwd,
+        quick: quick,
+        key: UniqueKey(),
+      );
       if (quick) {
         _lastActiveFolderKey = _quickKeyFor(targetHost);
       } else if (cwd != null && cwd.isNotEmpty) {
@@ -1943,7 +1949,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             child: Padding(
               padding: const EdgeInsets.only(top: 16),
               child: NewChatSheet(
-                key: ValueKey('compose|${c.host}|${c.cwd}|${c.quick}'),
+                key: c.key,
                 client: _client!,
                 host: _host(c.host),
                 cwd: c.cwd,
@@ -2410,11 +2416,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final (hostId, rawPath) = _parseFolderKey(key);
     final isQuick = rawPath == kQuickChatFolderKey;
-    final cwd = isQuick
-        ? ''
-        : (chats.isNotEmpty
-              ? '${chats.first.info['cwd'] ?? rawPath}'
-              : rawPath);
+    final cwd = isQuick ? '' : rawPath;
     final name = isQuick
         ? 'Quick Chat'
         : (cwd.isEmpty ? 'No folder' : _tail(cwd));
@@ -2493,20 +2495,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           : () => unawaited(_returnFolderLoan(hostId, loan)),
       onNewChat: _client == null
           ? null
-          : () => wide
-                ? _compose(
-                    host: hostId,
-                    cwd: isQuick || cwd.isEmpty ? null : cwd,
-                    quick: isQuick,
-                  )
-                : unawaited(
-                    _newChat(
-                      wide: false,
-                      host: hostId,
-                      localProject: isQuick || cwd.isEmpty ? null : cwd,
-                      quick: isQuick,
-                    ),
-                  ),
+          : () => unawaited(
+              _newChat(
+                wide: wide,
+                host: hostId,
+                localProject: cwd,
+                quick: isQuick,
+              ),
+            ),
       onTogglePin: (_client == null || isQuick || cwd.isEmpty)
           ? null
           : () => unawaited(_togglePinFolder(hostId, cwd)),
@@ -2533,11 +2529,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final (hostId, rawPath) = _parseFolderKey(key);
     final isQuick = rawPath == kQuickChatFolderKey;
-    final cwd = isQuick
-        ? ''
-        : (chats.isNotEmpty
-              ? '${chats.first.info['cwd'] ?? rawPath}'
-              : rawPath);
+    final cwd = isQuick ? '' : rawPath;
     final name = isQuick
         ? 'Quick Chat'
         : (cwd.isEmpty ? 'No folder' : _tail(cwd));
@@ -2559,20 +2551,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         onBack: () => setState(() => _openFolderKey = null),
         onNewChat: _client == null
             ? null
-            : () => wide
-                  ? _compose(
-                      host: hostId,
-                      cwd: isQuick || cwd.isEmpty ? null : cwd,
-                      quick: isQuick,
-                    )
-                  : unawaited(
-                      _newChat(
-                        wide: false,
-                        host: hostId,
-                        localProject: isQuick || cwd.isEmpty ? null : cwd,
-                        quick: isQuick,
-                      ),
-                    ),
+            : () => unawaited(
+                _newChat(
+                  wide: wide,
+                  host: hostId,
+                  localProject: cwd,
+                  quick: isQuick,
+                ),
+              ),
         onTogglePin: (_client == null || isQuick || cwd.isEmpty)
             ? null
             : () => unawaited(_togglePinFolder(hostId, cwd)),
@@ -3022,6 +3008,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             : '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
       if (background > 0) '$background in background',
+      if (chatProcessCount(info) > 0) processCountLabel(chatProcessCount(info)),
       if (info['lost_work'] != null) 'background work stopped',
       if (lastRunMs > 0) 'Run ${formatWorkedDuration(lastRunMs)}',
       if (totalWorkedMs > 0 && totalWorkedMs != lastRunMs)

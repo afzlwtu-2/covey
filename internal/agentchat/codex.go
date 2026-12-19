@@ -131,6 +131,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 		return d.exitError(err)
 	}
 	d.cmd, d.stdin, d.rpc = cmd, stdin, conn
+	d.s.setProcRoot(cmd)
 	go func() { <-closed; close(d.closed) }()
 
 	var models struct {

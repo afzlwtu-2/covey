@@ -128,6 +128,7 @@ func (d *claudeDriver) start(ctx context.Context) error {
 		return err
 	}
 	d.cmd, d.stdin = cmd, stdin
+	d.s.setProcRoot(cmd)
 	go d.read(stdout)
 	go func() {
 		_ = cmd.Wait()
