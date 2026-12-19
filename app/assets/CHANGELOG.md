@@ -5,9 +5,10 @@ these notes after an update and when a newer release is offered.
 
 ## 0.3.10
 
-- Open chats follow sign-in handoffs automatically, including when an agent hits its usage limit.
+- Open chats (app and terminal `covey agents`) follow sign-in handoffs automatically, including when an agent hits its usage limit.
 - Projects share alert subscriptions and interaction mode across their chats. Project permissions are saved for each agent type and shown when starting a chat.
 - Enter a requested credential PIN from an authorized paired device, including when the credential is stored on another paired device.
+- Home → Quick terminals → Workspace shows running detached Termux background processes and active tmux workspaces on Android.
 
 ## 0.3.9
 

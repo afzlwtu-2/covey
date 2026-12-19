@@ -270,3 +270,97 @@ func lastFrame(s string) string {
 	frames := strings.Split(s, "\x1b[H")
 	return strings.ReplaceAll(stripANSI(frames[len(frames)-1]), "\r\n", "\n")
 }
+
+func TestChatScreenFollowsHandoff(t *testing.T) {
+	state, err := os.MkdirTemp("/tmp", "covey-chat-handoff-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(state) })
+	t.Setenv("COVEY_CHAT_ID", "")
+	t.Setenv("COVEY_SECRET_GRANT", "")
+	f1 := &fakeChat{changed: make(chan struct{})}
+	f1.push(agentchat.Events{
+		Info:  &agentchat.Info{ID: "c1", Provider: "codex", Title: "Old chat", Cwd: "/home/u/proj", Status: agentchat.StatusIdle},
+		Items: []agentchat.Item{{ID: "u1", Kind: agentchat.KindUser, Text: "Original message"}},
+	})
+	f2 := &fakeChat{changed: make(chan struct{})}
+	f2.push(agentchat.Events{
+		Info:  &agentchat.Info{ID: "c2", Provider: "agy", Title: "Continued chat", Cwd: "/home/u/proj", Status: agentchat.StatusIdle},
+		Items: []agentchat.Item{{ID: "a2", Kind: agentchat.KindText, Text: "Continued on replacement agent."}},
+	})
+	serveEvents := func(w http.ResponseWriter, r *http.Request, fc *fakeChat) {
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+		fc.mu.Lock()
+		ch, seq := fc.changed, int64(len(fc.log))
+		fc.mu.Unlock()
+		if after > 0 && after >= seq && wait > 0 {
+			select {
+			case <-ch:
+				time.Sleep(20 * time.Millisecond)
+			case <-time.After(time.Duration(wait) * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(fc.events(after))
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, agentchat.Prefix)
+		switch {
+		case path == "/mode":
+			_ = json.NewEncoder(w).Encode(map[string]string{"mode": "attended"})
+		case path == "/sessions/c1/events":
+			serveEvents(w, r, f1)
+		case path == "/sessions/c2/events":
+			serveEvents(w, r, f2)
+		case strings.HasSuffix(path, "/read"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	ln, err := net.Listen("unix", chatSocket(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { srv.Close() })
+
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	shown := &syncBuffer{}
+	ui := &aiUI{c: newChatClient(state, 30), in: bufio.NewReader(pr), out: shown, width: 60, height: 24, home: "/home/u", color: true}
+	sio := screenIO{enter: func() error { return nil }, leave: func() {}, size: func() (int, int) { return 60, 24 }}
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Contains(lastFrame(shown.String()), want) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("the screen never showed %q:\n%s", want, lastFrame(shown.String()))
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ui.chatScreen(sio, chatOpen{info: agentchat.Info{ID: "c1"}}, nil)
+		done <- err
+	}()
+	waitFor("Original message")
+	f1.push(agentchat.Events{Info: &agentchat.Info{ID: "c1", Provider: "codex", Title: "Old chat", Cwd: "/home/u/proj", Status: agentchat.StatusSleeping, Next: "c2"}})
+	waitFor("Continued on replacement agent.")
+	_, _ = pw.Write([]byte("\x1b"))
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("leaving: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Esc did not leave the chat")
+	}
+}

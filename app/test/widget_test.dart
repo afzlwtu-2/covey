@@ -7750,6 +7750,45 @@ void registerRelayScreenTests() {
     // Off, Limited and Trusted are explained on the screen.
     expect(find.byKey(const ValueKey('relay-class-help')), findsOneWidget);
   });
+
+  testWidgets(
+    'Quick terminals Workspace row shows running background processes at 360 dp',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final core = _WorkspaceRunningCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(const ValueKey('home-open-terminal'));
+      expect(tile, findsOneWidget);
+      expect(
+        find.descendant(of: tile, matching: find.text('4 processes running')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tile, matching: find.text('This device')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _WorkspaceRunningCore extends FakeCore {
+  @override
+  Future<Map<String, dynamic>> runtimeStatus({
+    bool includeResources = false,
+  }) async => {
+    ...await super.runtimeStatus(includeResources: includeResources),
+    'workspace': {
+      'running': true,
+      'background_count': 4,
+      'processes': ['panel', 'kingdomd', 'rok-bootstrap-server', 'native-replay-server'],
+      'tmux_running': false,
+    },
+  };
 }
 
 class _DesktopOffCore extends FakeCore {

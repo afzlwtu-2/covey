@@ -284,6 +284,22 @@ func (ui *aiUI) followChat(ctx context.Context, s *chatSession, open chatOpen, g
 			v.connErr = ""
 			before, first := v.info.Status, !v.loaded
 			v.apply(ev)
+			if nextID := v.info.Next; nextID != "" && nextID != v.info.ID {
+				// Follow a sign-in or failover handoff to the replacement chat in place.
+				v.info = agentchat.Info{ID: nextID, Cwd: v.info.Cwd}
+				v.seq = 0
+				v.items = nil
+				v.ver = map[string]int{}
+				v.cache = map[string]cachedItem{}
+				v.expanded = map[string]bool{}
+				v.loaded, v.gone, v.more, v.loadingOlder, v.slowOlder = false, false, false, false, false
+				v.follow, v.anchor, v.anchorOff, v.top, v.sel = true, "", 0, 0, ""
+				v.dockReq, v.dockQ = "", 0
+				v.resetDock(nil)
+				s.draw()
+				s.mu.Unlock()
+				continue
+			}
 			// A chat the owner sees has been read: when it opens unread, and when a turn ends
 			// while it is on screen.
 			ended := before != v.info.Status && (v.info.Status == agentchat.StatusIdle || v.info.Status == agentchat.StatusWaiting)

@@ -204,7 +204,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `MulticastWindowTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `StaleAgentsTest.kt`, `TermuxPathsTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `MulticastWindowTest.kt`, `NetworkStateTest.kt`, `RomanHindiTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `StaleAgentsTest.kt`, `TermuxPathsTest.kt`, `WorkspaceProcessesTest.kt`
 
 ### `app/android/app/src/test/kotlin/com/termux/app/`
 
@@ -1264,4 +1264,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1042 files indexed, 101 without a descriptive header._
+_1043 files indexed, 101 without a descriptive header._

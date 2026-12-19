@@ -86,9 +86,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ## What's new in 0.3.10
 
-- Open chats follow a sign-in handoff to the chat that continues the work.
+- Open chats (app and terminal `covey agents`) follow a sign-in handoff to the chat that continues the work.
 - Project chats share alert subscriptions and interaction mode. Each agent type has its own project permission mode.
 - Authorized paired devices can enter a PIN for a credential requested in a remote chat.
+- Home → Quick terminals → Workspace shows running detached Termux background processes on Android.
 
 ## What's new in 0.3.9
 

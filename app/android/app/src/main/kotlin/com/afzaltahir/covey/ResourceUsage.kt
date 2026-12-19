@@ -12,7 +12,45 @@ import java.util.concurrent.TimeUnit
 
 /** Samples only this Android UID, when the visible Home screen requests status. */
 internal class ResourceUsage {
-    private data class ProcessSample(val name: String, val start: Long, val cpuMs: Double)
+    private data class ProcessSample(
+        val name: String,
+        val start: Long,
+        val cpuMs: Double,
+        val state: Char = 'S',
+    )
+
+    companion object {
+        private val coveyExes = setOf(
+            "libcovey_core.so",
+            "libcovey_tailnet.so",
+            "libcovey_wg.so",
+            "libcovey_sync.so",
+            "sshd",
+        )
+
+        /** True when a same-UID process is a user/background Termux workspace process. */
+        internal fun isWorkspaceProcess(
+            name: String,
+            exe: String,
+            cwd: String,
+            cmdline: String,
+            envHasChatId: Boolean,
+            state: Char,
+            termuxRoots: List<String>,
+        ): Boolean {
+            if (state == 'Z' || envHasChatId) return false
+            val exeBase = exe.substringAfterLast('/')
+            if (exeBase in coveyExes || name in coveyExes) return false
+            if (name.startsWith("libcovey_") || name.startsWith("agent_")) return false
+            if ((name == "adb" || exeBase == "adb") && cmdline.contains("fork-server")) {
+                return false
+            }
+            return termuxRoots.any { root ->
+                exe == root || exe.startsWith("$root/") ||
+                    cwd == root || cwd.startsWith("$root/")
+            }
+        }
+    }
 
     private val uid = Process.myUid()
     private val pid = Process.myPid()
@@ -280,6 +318,48 @@ internal class ResourceUsage {
         )
     }
 
+    /** Lists detached/background Termux processes running under this app's UID (no root needed). */
+    fun workspaceProcesses(filesDir: File): Map<String, Any> {
+        val roots = linkedSetOf(
+            TermuxPaths.prefix(filesDir).path,
+            TermuxPaths.home(filesDir).path,
+            "/data/data/com.termux/files/usr",
+            "/data/data/com.termux/files/home",
+            "/data/user/0/com.termux/files/usr",
+            "/data/user/0/com.termux/files/home",
+        ).toList()
+        val names = mutableListOf<String>()
+        for ((childPid, sample) in readProcesses().entries.sortedBy { it.key }) {
+            if (sample.state == 'Z' || sample.name.startsWith("libcovey_") || sample.name.startsWith("agent_")) {
+                continue
+            }
+            val exe = runCatching { Os.readlink("/proc/$childPid/exe") }.getOrDefault("")
+            val cwd = runCatching { Os.readlink("/proc/$childPid/cwd") }.getOrDefault("")
+            val cmdline = runCatching {
+                File("/proc/$childPid/cmdline").readBytes()
+                    .toString(Charsets.UTF_8)
+                    .replace('\u0000', ' ')
+            }.getOrDefault("")
+            val hasChatId = runCatching {
+                File("/proc/$childPid/environ").readBytes()
+                    .toString(Charsets.ISO_8859_1)
+                    .split('\u0000')
+                    .any { it.startsWith("COVEY_CHAT_ID=") && it.length > "COVEY_CHAT_ID=".length }
+            }.getOrDefault(false)
+            if (isWorkspaceProcess(sample.name, exe, cwd, cmdline, hasChatId, sample.state, roots)) {
+                val label = exe.substringAfterLast('/').ifEmpty { sample.name }
+                names.add(label)
+            }
+        }
+        val tmuxRunning = TerminalService.keepingWorkspace
+        return mapOf(
+            "running" to (names.isNotEmpty() || tmuxRunning),
+            "background_count" to names.size,
+            "processes" to names.take(6),
+            "tmux_running" to tmuxRunning,
+        )
+    }
+
     private fun readProcesses(): Map<Int, ProcessSample> {
         val result = mutableMapOf<Int, ProcessSample>()
         for (entry in File("/proc").list().orEmpty()) {
@@ -292,11 +372,12 @@ internal class ResourceUsage {
                 val end = stat.lastIndexOf(')')
                 if (start < 0 || end <= start) continue
                 val fields = stat.substring(end + 1).trim().split(' ')
+                val state = fields.getOrNull(0)?.firstOrNull() ?: 'S'
                 val user = fields.getOrNull(11)?.toLongOrNull() ?: continue
                 val kernel = fields.getOrNull(12)?.toLongOrNull() ?: continue
                 val started = fields.getOrNull(19)?.toLongOrNull() ?: continue
                 val name = stat.substring(start + 1, end).filterNot { it.isISOControl() }
-                result[childPid] = ProcessSample(name, started, (user + kernel) * 1000.0 / ticksPerSecond)
+                result[childPid] = ProcessSample(name, started, (user + kernel) * 1000.0 / ticksPerSecond, state)
             } catch (_: Exception) {
                 // A process may exit or be hidden by Android before the read.
             }

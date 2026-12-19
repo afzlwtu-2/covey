@@ -465,6 +465,42 @@ class _HomeDashboardState extends State<HomeDashboard>
     return v.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
   }
 
+  Widget _workspaceSubtitle(ThemeData theme) {
+    final ws = _map('workspace');
+    final bgCount = (ws['background_count'] as num?)?.toInt() ?? 0;
+    final tmuxRunning = ws['tmux_running'] == true;
+    final running =
+        widget.localTerminalTabs > 0 || bgCount > 0 || tmuxRunning;
+    if (!running) {
+      return const Text('This device');
+    }
+    final activeStyle = TextStyle(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+    );
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        if (widget.localTerminalTabs > 0)
+          Text(
+            widget.localTerminalTabs == 1
+                ? '1 tab open'
+                : '${widget.localTerminalTabs} tabs open',
+            style: activeStyle,
+          )
+        else if (tmuxRunning && bgCount == 0)
+          Text('Running', style: activeStyle),
+        if (bgCount > 0)
+          Text(
+            bgCount == 1 ? '1 process running' : '$bgCount processes running',
+            style: activeStyle,
+          ),
+        const Text('This device'),
+      ],
+    );
+  }
+
   Future<void> _openTailnetSettings() async {
     await Navigator.push(
       context,
@@ -716,11 +752,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                       key: const ValueKey('home-open-terminal'),
                       leading: const Icon(Icons.terminal),
                       title: Text(localTerminalName),
-                      subtitle: Text(switch (widget.localTerminalTabs) {
-                        0 => 'This device',
-                        1 => 'This device · 1 tab open',
-                        final n => 'This device · $n tabs open',
-                      }),
+                      subtitle: _workspaceSubtitle(theme),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: open,
                     ),

@@ -2344,6 +2344,7 @@ class MainActivity : FlutterActivity() {
                 "wifi_direct" to (caps["wifi_direct"] == true),
                 "hotspot_ap" to (caps["hotspot_ap"] == true),
             ),
+            "workspace" to resourceUsage.workspaceProcesses(filesDir),
         )
     }
 
