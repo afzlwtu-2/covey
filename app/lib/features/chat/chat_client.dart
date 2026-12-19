@@ -1682,6 +1682,9 @@ class ChatThread extends ChangeNotifier {
   static const _localPrefetchPages = 2;
 
   Map<String, dynamic> info = {};
+
+  /// A successor first reported after this chat's initial snapshot.
+  String? liveSuccessor;
   final List<Map<String, dynamic>> items = [];
   final Map<String, Map<String, dynamic>> _index = {};
   bool more = false;
@@ -1829,7 +1832,15 @@ class ChatThread extends ChangeNotifier {
     }
     if (ev['info'] is Map) {
       final previous = info['commands'];
+      final hadInfo = info.isNotEmpty;
+      final previousNext = info['next'];
       info = Map<String, dynamic>.from(ev['info'] as Map);
+      final next = info['next'];
+      if (next != previousNext) {
+        liveSuccessor = hadInfo && next is String && next.isNotEmpty
+            ? next
+            : null;
+      }
       // The agent sends the slash commands only when they change (or on a reset).
       if (ev['reset'] != true &&
           !info.containsKey('commands') &&

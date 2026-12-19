@@ -227,6 +227,7 @@ func pullTar(ctx context.Context, stream io.ReadCloser, codec, peer string, m pr
 	tr := tar.NewReader(r)
 
 	started := time.Now()
+	var lastProgress time.Time
 	var complete int64
 	filesDone := 0
 	buf := make([]byte, 256<<10)
@@ -300,6 +301,12 @@ func pullTar(ctx context.Context, stream io.ReadCloser, codec, peer string, m pr
 					f.Close()
 					return receipt, errors.New("staging write failed (check free space)")
 				}
+				if progress != nil && time.Since(lastProgress) >= 250*time.Millisecond {
+					lastProgress = time.Now()
+					mib, ms := rateMiB(complete+written, started)
+					progress(Progress{File: clean, CopiedBytes: complete + written, VerifiedBytes: complete,
+						TotalBytes: m.Bytes, MiBPerSecond: mib, ElapsedMillis: ms, Method: "tar"})
+				}
 			}
 			if re == io.EOF {
 				break
@@ -328,6 +335,7 @@ func pullTar(ctx context.Context, stream io.ReadCloser, codec, peer string, m pr
 		complete += exp.Size
 		filesDone++
 		if progress != nil {
+			lastProgress = time.Now()
 			mib, ms := rateMiB(complete, started)
 			progress(Progress{File: clean, VerifiedBytes: complete, TotalBytes: m.Bytes, MiBPerSecond: mib, ElapsedMillis: ms, Method: "tar"})
 		}

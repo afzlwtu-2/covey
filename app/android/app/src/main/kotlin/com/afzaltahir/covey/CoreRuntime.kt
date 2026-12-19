@@ -279,7 +279,7 @@ object CoreRuntime {
                                             "elapsed_ms" to obj.optLong("elapsed_ms", 0L),
                                             "method" to obj.optString("method"),
                                             "transport" to obj.optString("transport"),
-                                        ))
+                                        ) + if (obj.has("copied_bytes")) mapOf("copied_bytes" to obj.optLong("copied_bytes")) else emptyMap())
                                         return@forEachLine
                                     }
                                     if (obj.optBoolean("route_switched", false)) {

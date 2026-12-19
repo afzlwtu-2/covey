@@ -1348,13 +1348,18 @@ class MainActivity : FlutterActivity() {
                 "localFiles" -> {
                     val operation = call.argument<String>("operation") ?: ""
                     val arguments = call.argument<Map<String, Any?>>("arguments") ?: emptyMap()
+                    val progressId = call.argument<Int>("progressId")
                     if (operation == "open-in-termux" && termuxBackup.restoring) {
                         result.error("termux_busy", "Terminal Home is being restored.", null)
                         return@setMethodCallHandler
                     }
                     worker.execute {
                         try {
-                            val value = LocalFiles(this, ::checksum).execute(operation, arguments)
+                            val value = LocalFiles(this, ::checksum).execute(operation, arguments) { copied, total ->
+                                if (progressId != null) runOnUiThread {
+                                    transferSink?.success(mapOf("progress_id" to progressId, "copied_bytes" to copied, "total_bytes" to total))
+                                }
+                            }
                             runOnUiThread { result.success(value) }
                         } catch (e: Exception) { runOnUiThread { result.error("local_files_failed", e.message, null) } }
                     }
@@ -1830,6 +1835,7 @@ class MainActivity : FlutterActivity() {
                 "execute" -> {
                     val args = call.argument<List<String>>("arguments") ?: emptyList()
                     val input = call.argument<String>("input") ?: ""
+                    val progressId = call.argument<Int>("progressId")
                     val transfer = call.argument<Boolean>("transfer") ?: false
                     val pullLan = if (transfer && call.argument<Boolean>("resumablePull") == true) lan::pullLan else null
                     val parallelProbe = !transfer && call.argument<Boolean>("parallelProbe") == true
@@ -1855,7 +1861,9 @@ class MainActivity : FlutterActivity() {
                                     applicationContext, args, input, parallelProbe, pullLan,
                                     if (pullLan != null) tailnet::pullNetwork else null
                                 ) { progress ->
-                                    runOnUiThread { transferSink?.success(progress) }
+                                    runOnUiThread {
+                                        transferSink?.success(if (progressId == null) progress else progress + ("progress_id" to progressId))
+                                    }
                                 }
                                 runOnUiThread { result.success(output) }
                             } catch (e: Exception) {

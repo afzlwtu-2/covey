@@ -94,6 +94,40 @@ func TestShouldUseTarSingleLargeFileFalse(t *testing.T) {
 	}
 }
 
+func TestTarReportsBytesBeforeVerifyingLargeFile(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	const bytesToCopy = 512 << 10
+	if err := os.WriteFile(filepath.Join(dir, "large"), make([]byte, bytesToCopy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	provider, err := filesproviders.NewNative("shared", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provider.Close()
+	allow := func(int64) error { return nil }
+	manifest, err := files.Manifest(ctx, provider, "large", allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := WriteTar(ctx, provider, "large", "none", &archive, allow); err != nil {
+		t.Fatal(err)
+	}
+	var updates []Progress
+	_, err = PullTar(ctx, io.NopCloser(&archive), "none", "peer", manifest, filepath.Join(t.TempDir(), "large"), func(p Progress) {
+		updates = append(updates, p)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) < 2 || updates[0].CopiedBytes <= 0 || updates[0].CopiedBytes >= bytesToCopy ||
+		updates[0].VerifiedBytes != 0 || updates[len(updates)-1].VerifiedBytes != bytesToCopy {
+		t.Fatalf("expected partial copy progress followed by verification, got %+v", updates)
+	}
+}
+
 func TestInterruptedTarContinuesFromStagedFileOffset(t *testing.T) {
 	data := []byte("file partly received through tar")
 	const checkpoint = 12

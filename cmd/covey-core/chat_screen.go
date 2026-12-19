@@ -282,9 +282,9 @@ func (ui *aiUI) followChat(ctx context.Context, s *chatSession, open chatOpen, g
 		default:
 			backoff = time.Second
 			v.connErr = ""
-			before, first := v.info.Status, !v.loaded
+			before, first, previousNext := v.info.Status, !v.loaded, v.info.Next
 			v.apply(ev)
-			if nextID := v.info.Next; nextID != "" && nextID != v.info.ID {
+			if nextID := v.info.Next; !first && nextID != "" && nextID != previousNext && nextID != v.info.ID {
 				// Follow a sign-in or failover handoff to the replacement chat in place.
 				v.info = agentchat.Info{ID: nextID, Cwd: v.info.Cwd}
 				v.seq = 0

@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Copy a selection between file manager panes or drag selected items onto a destination folder. Copies show the current item and bytes transferred.
+- Opening an earlier project chat keeps it on screen. A handoff that arrives while the chat is open still follows the replacement. Removing a chat returns to its group after the removal succeeds.
+
 ## 0.3.10
 
 - Open chats (app and terminal `covey agents`) follow sign-in handoffs automatically, including when an agent hits its usage limit.

@@ -139,6 +139,43 @@ abstract interface class CoreBridge {
   Future<void> shutdown();
 }
 
+typedef TransferProgressCallback = void Function(Map<String, dynamic>);
+
+extension FileTransferCommands on CoreBridge {
+  Future<dynamic> runFileTransfer(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) {
+    final core = this;
+    if (core is LocalCore) return core._run(arguments, onProgress: onProgress);
+    return _withProgress(onProgress, () => run(arguments));
+  }
+
+  Future<dynamic> localFileTransfer(
+    String operation,
+    Map<String, dynamic> arguments,
+    TransferProgressCallback onProgress,
+  ) {
+    final core = this;
+    if (core is LocalCore) {
+      return core._localFiles(operation, arguments, onProgress: onProgress);
+    }
+    return _withProgress(onProgress, () => localFiles(operation, arguments));
+  }
+
+  Future<dynamic> _withProgress(
+    TransferProgressCallback onProgress,
+    Future<dynamic> Function() execute,
+  ) async {
+    final subscription = transferProgress.listen(onProgress);
+    try {
+      return await execute();
+    } finally {
+      unawaited(subscription.cancel());
+    }
+  }
+}
+
 class LocalTerminalLink {
   const LocalTerminalLink(this.frames, this.send, this.close);
 
@@ -272,6 +309,8 @@ class LocalCore implements CoreBridge {
   static const _alertOpenChannel = EventChannel('dev.covey/alert_open');
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final _progress = StreamController<Map<String, dynamic>>.broadcast();
+  final _fileProgress = <int, TransferProgressCallback>{};
+  int _nextProgressId = 0;
   StreamSubscription<dynamic>? _nativeEvents;
   StreamSubscription<dynamic>? _nativeProgress;
   @override
@@ -413,12 +452,19 @@ class LocalCore implements CoreBridge {
   Future<dynamic> localFiles(
     String operation,
     Map<String, dynamic> arguments,
-  ) async {
+  ) => _localFiles(operation, arguments);
+
+  Future<dynamic> _localFiles(
+    String operation,
+    Map<String, dynamic> arguments, {
+    TransferProgressCallback? onProgress,
+  }) async {
     if (Platform.isLinux) {
-      final result = await run([
-        'local-files',
-        operation,
-      ], input: jsonEncode(arguments));
+      final result = await _run(
+        ['local-files', operation],
+        input: jsonEncode(arguments),
+        onProgress: onProgress,
+      );
       if (operation == 'open') {
         await Process.start('xdg-open', [
           (result as Map)['path'] as String,
@@ -428,10 +474,10 @@ class LocalCore implements CoreBridge {
       return result;
     }
     try {
-      return await channel.invokeMethod('localFiles', {
+      return await _withNativeProgress('localFiles', {
         'operation': operation,
         'arguments': arguments,
-      });
+      }, onProgress);
     } on PlatformException catch (e) {
       DebugTrace.logError('LocalFiles', '$operation failed', error: e.message);
       rethrow;
@@ -1195,7 +1241,13 @@ class LocalCore implements CoreBridge {
       _nativeProgress ??= transferChannel.receiveBroadcastStream().listen((
         value,
       ) {
-        _progress.add(Map<String, dynamic>.from(value as Map));
+        final event = Map<String, dynamic>.from(value as Map);
+        final id = event.remove('progress_id');
+        if (id is int) {
+          _fileProgress[id]?.call(event);
+        } else {
+          _progress.add(event);
+        }
       });
       // Hot-sync Go core assets in the background so first launch does not stall Home UI.
       unawaited(syncGoBinariesFromAssets(automatic: true));
@@ -1381,7 +1433,14 @@ class LocalCore implements CoreBridge {
   }
 
   @override
-  Future<dynamic> run(List<String> arguments, {String? input}) async {
+  Future<dynamic> run(List<String> arguments, {String? input}) =>
+      _run(arguments, input: input);
+
+  Future<dynamic> _run(
+    List<String> arguments, {
+    String? input,
+    TransferProgressCallback? onProgress,
+  }) async {
     final op = _cliOp(arguments);
     final localSyncControl =
         op == 'sync-local' &&
@@ -1469,13 +1528,13 @@ class LocalCore implements CoreBridge {
         arguments.contains('--approve-sync');
     if (Platform.isAndroid) {
       try {
-        final result = await channel.invokeMethod<String>('execute', {
+        final result = await _withNativeProgress<String>('execute', {
           'arguments': args,
           'input': input ?? '',
           'transfer': transfer,
           'resumablePull': op == 'pull' || op == 'pull-tar',
           'parallelProbe': parallelProbe,
-        });
+        }, onProgress);
         return jsonDecode(result!);
       } catch (e) {
         if (op == 'finish' &&
@@ -1499,7 +1558,14 @@ class LocalCore implements CoreBridge {
       turn = _exclusive = Completer<void>();
     }
     try {
-      return await _runProcess(args, input, op, parallelProbe, transfer);
+      return await _runProcess(
+        args,
+        input,
+        op,
+        parallelProbe,
+        transfer,
+        onProgress,
+      );
     } finally {
       if (turn != null) {
         _exclusive = null;
@@ -1511,12 +1577,31 @@ class LocalCore implements CoreBridge {
   /// The tail of an exclusive operation, if one runs.
   Completer<void>? _exclusive;
 
+  Future<T?> _withNativeProgress<T>(
+    String method,
+    Map<String, dynamic> arguments,
+    TransferProgressCallback? onProgress,
+  ) async {
+    if (onProgress == null) return channel.invokeMethod<T>(method, arguments);
+    final id = ++_nextProgressId;
+    _fileProgress[id] = onProgress;
+    try {
+      return await channel.invokeMethod<T>(method, {
+        ...arguments,
+        'progressId': id,
+      });
+    } finally {
+      _fileProgress.remove(id);
+    }
+  }
+
   Future<dynamic> _runProcess(
     List<String> args,
     String? input,
     String op,
     bool parallelProbe,
     bool transfer,
+    TransferProgressCallback? onProgress,
   ) async {
     final syncEngine = File(
       '${File(Platform.resolvedExecutable).parent.path}/covey-sync',
@@ -1551,7 +1636,11 @@ class LocalCore implements CoreBridge {
                     obj['route_switched'] == true ||
                     obj.containsKey('transfer_state') ||
                     obj['ssh_output'] == true) {
-                  _progress.add(obj);
+                  if (onProgress != null) {
+                    onProgress(obj);
+                  } else if (op != 'local-files') {
+                    _progress.add(obj);
+                  }
                   return;
                 }
               } catch (_) {
@@ -1588,7 +1677,7 @@ class LocalCore implements CoreBridge {
       return jsonDecode(out);
     } finally {
       if (!parallelProbe) _active = null;
-      if (transfer && !_progress.isClosed) {
+      if (transfer && onProgress == null && !_progress.isClosed) {
         _progress.add({'transfer_state': 'finished'});
       }
     }

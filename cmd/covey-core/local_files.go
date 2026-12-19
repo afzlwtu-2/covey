@@ -237,7 +237,10 @@ func copyLocalFile(ctx context.Context, source *filesproviders.Native, sourcePat
 		defer close(writerDone)
 		writer.CloseWithError(transfer.WriteTar(pipeCtx, source, sourcePath, "none", writer, allow, excludes...))
 	}()
-	receipt, err := transfer.PullTar(pipeCtx, reader, "none", "local-files", manifest, filepath.Join(destination, targetName), nil)
+	events := json.NewEncoder(os.Stderr)
+	receipt, err := transfer.PullTar(pipeCtx, reader, "none", "local-files", manifest, filepath.Join(destination, targetName), func(p transfer.Progress) {
+		_ = events.Encode(p)
+	})
 	cancel()
 	<-writerDone
 	if err != nil {

@@ -110,7 +110,10 @@ class _FakeClient extends ChatClient {
 
   /// Answers c2's events too (the tmux keys test opens it).
   bool keysTest = false;
+  bool savedHandoff = false;
   Completer<dynamic>? handoff;
+  bool rejectRemove = false;
+  final removed = <String>[];
 
   /// Adds a quick chat (no project folder) to this device's chats.
   bool quickChat = false;
@@ -122,6 +125,7 @@ class _FakeClient extends ChatClient {
 
   Map<String, dynamic> get info => {
     ...extra,
+    if (savedHandoff) 'next': 'c2',
     'id': 'c1',
     'provider': 'claude',
     'provider_name': 'Claude Code',
@@ -342,7 +346,7 @@ class _FakeClient extends ChatClient {
                     'provider': 'codex',
                     'provider_name': 'Codex',
                     'title': 'Old chat',
-                    'cwd': '/home/u/other',
+                    'cwd': savedHandoff ? '/home/u/proj' : '/home/u/other',
                     'status': 'sleeping',
                     'updated': 1000,
                     'in_terminal': ?c2InTerminal,
@@ -478,7 +482,7 @@ class _FakeClient extends ChatClient {
               'provider': 'codex',
               'provider_name': 'Codex',
               'title': 'Old chat',
-              'cwd': '/home/u/other',
+              'cwd': savedHandoff ? '/home/u/proj' : '/home/u/other',
               'status': 'idle',
               'updated': 1000,
             },
@@ -495,6 +499,11 @@ class _FakeClient extends ChatClient {
         final pending = handoff;
         handoff = null;
         return pending?.future ?? Completer<dynamic>().future;
+      case ('DELETE', '/sessions/c2'):
+        if (rejectRemove) throw StateError('Could not remove chat');
+        removed.add('c2');
+        // Keep returning the old overview to exercise the stale list on reentry.
+        return const {'status': 'ok'};
       case ('POST', '/accounts/agy-login'):
         if ((body as Map)['provider'] == 'codex') {
           return {
@@ -934,6 +943,79 @@ void main() {
   );
 
   for (final width in [360.0, 1400.0]) {
+    testWidgets('removing a group chat returns to the group at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..keysTest = true
+        ..savedHandoff = true
+        ..status = 'idle'
+        ..rejectRemove = true;
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openFolder(tester, 'null|/home/u/proj');
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-row-c2')),
+          matching: find.text('Old chat'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c2')), findsOneWidget);
+
+      Future<void> removeChat() async {
+        await tester.tap(find.byKey(const ValueKey('chat-menu')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Remove from Covey'));
+        await tester.tap(find.text('Remove from Covey'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+      }
+
+      await removeChat();
+      expect(find.byKey(const ValueKey('null|c2')), findsOneWidget);
+      client.rejectRemove = false;
+      await removeChat();
+      expect(client.removed, ['c2']);
+      expect(find.byKey(const ValueKey('null|c2')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('opening an earlier project chat stays there at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final update = Completer<dynamic>();
+      final client = _FakeClient()
+        ..keysTest = true
+        ..savedHandoff = true
+        ..status = 'idle'
+        ..handoff = update;
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openFolder(tester, 'null|/home/u/proj');
+      await tester.tap(find.byKey(const ValueKey('chat-chain-c2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('null|c2')), findsNothing);
+      update.complete({'seq': 6, 'info': client.info});
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('an open chat follows a failover at width $width', (
       tester,
     ) async {

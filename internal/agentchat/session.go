@@ -54,6 +54,9 @@ type Session struct {
 	m   *Manager
 	dir string
 
+	journalMu      sync.Mutex
+	journalRemoved bool
+
 	quiet bool // Covey's own check chat (see CreateRequest.quiet)
 
 	procRoot atomic.Pointer[procRoot] // the agent process Covey started (processes.go)
@@ -776,6 +779,11 @@ func (s *Session) historyPageLocked(end int, focus bool, target int) ([]Item, bo
 
 // save writes the description and appends items that changed since the last save.
 func (s *Session) save() error {
+	s.journalMu.Lock()
+	defer s.journalMu.Unlock()
+	if s.journalRemoved {
+		return nil
+	}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -845,6 +853,17 @@ func (s *Session) save() error {
 	s.m.rememberModels(info)
 	b, _ := json.MarshalIndent(info, "", " ")
 	return writeAtomic(filepath.Join(s.dir, "info.json"), b)
+}
+
+// removeJournal serializes deletion with a save already picked up by the flusher.
+func (s *Session) removeJournal() error {
+	s.journalMu.Lock()
+	defer s.journalMu.Unlock()
+	if err := os.RemoveAll(s.dir); err != nil {
+		return err
+	}
+	s.journalRemoved = true
+	return nil
 }
 
 // compact rewrites the journal with only the latest version of each item.

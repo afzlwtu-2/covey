@@ -172,7 +172,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         return Ref("downloads", id)
     }
 
-    private fun stageUpload(source: Ref, exclusions: List<String>): Map<String, String> {
+    private fun stageUpload(source: Ref, exclusions: List<String>, onProgress: (Long, Long) -> Unit): Map<String, String> {
         check(source.path.isNotEmpty()) { "Select a file or folder" }
         if (source.kind != "saf") {
             val file = internal(source)
@@ -183,7 +183,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         val folder = internal(stage)
         check(folder.mkdir()) { "Cannot create private upload staging" }
         try {
-            val copy = copy(source, stage, false, exclusions)
+            val copy = copy(source, stage, false, exclusions, onProgress = onProgress)
             val name = copy["name"] as String
             return mapOf("path" to File(folder, name).path, "stage" to stage.path)
         } catch (e: Exception) {
@@ -242,7 +242,14 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         }
     }
 
-    private fun copy(source: Ref, target: Ref, move: Boolean, exclusions: List<String>, requestedName: String? = null): Map<String, Any?> {
+    private fun copy(
+        source: Ref,
+        target: Ref,
+        move: Boolean,
+        exclusions: List<String>,
+        requestedName: String? = null,
+        onProgress: (Long, Long) -> Unit,
+    ): Map<String, Any?> {
         check(!move || source.path.isNotEmpty()) { "A storage root cannot be moved" }
         val excluded = exclusions.map { clean(it).also { value -> check(value.isNotEmpty()) { "Cannot exclude the selected root" } } }
         check(excluded.size <= 256) { "Too many exclusions" }
@@ -260,6 +267,28 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         var documentRenameSupported = true
         val documents = mutableMapOf<String, Uri>()
         val hashes = mutableMapOf<String, String>()
+        val buffer = ByteArray(256 * 1024)
+        var transferred = 0L
+        var lastProgress = android.os.SystemClock.elapsedRealtime()
+        onProgress(0L, bytes)
+        fun copyBytes(ref: Ref, output: java.io.OutputStream): Long {
+            var copied = 0L
+            read(ref).use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    copied += count
+                    transferred += count
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (transferred == bytes || now - lastProgress >= 250) {
+                        onProgress(transferred, bytes)
+                        lastProgress = now
+                    }
+                }
+            }
+            return copied
+        }
         try {
             if (isPosix(target.kind)) {
                 val parent = internal(target); stageFile = File(parent, stageName)
@@ -291,9 +320,9 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
                     documents[node.relative] = doc!!
                 }
                 if (isDirectory) continue
-                var copied = 0L
-                if (file != null) FileOutputStream(file).use { output -> copied = read(node.ref).use { it.copyTo(output, 256 * 1024) }; output.fd.sync() }
-                else resolver.openOutputStream(doc!!, "w")!!.use { output -> copied = read(node.ref).use { it.copyTo(output, 256 * 1024) } }
+                val copied = if (file != null) FileOutputStream(file).use { output ->
+                    copyBytes(node.ref, output).also { output.fd.sync() }
+                } else resolver.openOutputStream(doc!!, "w")!!.use { output -> copyBytes(node.ref, output) }
                 check(copied == (node.entry["size"] as Number).toLong()) { "Source changed during copy" }
                 val expected = checksum(read(node.ref))
                 val actual = checksum(if (file != null) file.inputStream() else resolver.openInputStream(doc!!) ?: error("Cannot reread completed destination"))
@@ -491,7 +520,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         }
     }
 
-    fun execute(operation: String, args: Map<*, *>): Any? = when (operation) {
+    fun execute(operation: String, args: Map<*, *>, onProgress: (Long, Long) -> Unit = { _, _ -> }): Any? = when (operation) {
         "roots" -> roots()
         "list" -> mapOf("entries" to list(ref(args)))
         "stat" -> stat(ref(args))
@@ -507,8 +536,8 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         "restore" -> restoreFromTrash((args["id"] as? String) ?: (args["path"] as? String) ?: "")
         "delete" -> deletePermanent(ref(args))
         "empty-trash" -> mapOf("removed" to emptyTrash())
-        "transfer" -> copy(ref(args["source"] as Map<*, *>), ref(args["target"] as Map<*, *>), args["move"] == true, (args["excludes"] as? List<*>)?.map { it as String } ?: emptyList())
-        "upload-source" -> stageUpload(ref(args), (args["excludes"] as? List<*>)?.map { it as String } ?: emptyList())
+        "transfer" -> copy(ref(args["source"] as Map<*, *>), ref(args["target"] as Map<*, *>), args["move"] == true, (args["excludes"] as? List<*>)?.map { it as String } ?: emptyList(), onProgress = onProgress)
+        "upload-source" -> stageUpload(ref(args), (args["excludes"] as? List<*>)?.map { it as String } ?: emptyList(), onProgress)
         "finish-upload" -> finishStagedUpload(
             ref(args), uploadStage(args["stage"] as String), args["move"] == true,
             (args["excludes"] as? List<*>)?.map { it as String } ?: emptyList(),
@@ -517,7 +546,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
             val source = File(args["source_path"] as String).canonicalFile
             val root = File(context.filesDir, "covey/downloads").canonicalFile
             check(source.path.startsWith(root.path + File.separator)) { "Only verified private downloads may be imported" }
-            copy(Ref("downloads", source.relativeTo(root).path), ref(args["target"] as Map<*, *>), args["evict_staging"] == true, emptyList(), args["name"] as? String)
+            copy(Ref("downloads", source.relativeTo(root).path), ref(args["target"] as Map<*, *>), args["evict_staging"] == true, emptyList(), args["name"] as? String, onProgress)
         }
         "preview" -> {
             val ref = ref(args); val entry = stat(ref); check(entry["kind"] == "file") { "Select a file" }

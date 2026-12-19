@@ -1328,6 +1328,9 @@ func (m *Manager) Delete(id string) error {
 	s.stopDriver()
 	m.resolved(s)
 	m.endChatUnlock(s)
+	if err := s.removeJournal(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	delete(m.sessions, id)
 	m.mu.Unlock()
@@ -1337,5 +1340,5 @@ func (m *Manager) Delete(id string) error {
 	if info.Quick || isQuickChatDir(info.Cwd, m.Launcher.environ()) {
 		_ = os.RemoveAll(info.Cwd)
 	}
-	return os.RemoveAll(s.dir)
+	return nil
 }

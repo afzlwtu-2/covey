@@ -1,5 +1,11 @@
 # Implementation status
 
+**Unreleased · File manager selections, transfer progress and project chat navigation.**
+
+- Two disposable Waydroid profiles on direct Ethernet verified the Copy selected button and touch-dragging the same two files into a remote Termux Home folder. The sender used Standard mode at 360 dp portrait. The displayed byte count advanced and independent XXH64 checks matched both completed copies. Widget tests cover selected grid dragging between peer panes and the single-file Copy or Move chooser.
+- Portrait Waydroid opened a saved predecessor in a Projects group, kept its original timeline visible, and returned to the same group after removal. The surviving chat stayed in the group and the removed chat journal was gone. Widget tests cover saved history, live failover, failed removal, and successful removal with a stale overview at 360 and 1400 dp.
+- The Go suite passed, with follow-up race tests and vet covering journal removal and TAR byte progress. Flutter analysis and all 479 tests passed. The final dialog layout also passed focused tests and a 360 dp Waydroid check with no runtime errors.
+
 **2026-12-19 · 0.3.10 · In-place handoff following, shared project chat settings, remote credential PIN, and Android Workspace running-process status.**
 
 - Go checks (`scripts/check.sh`, full `go test -race ./...` on `4898da4`) passed across the repository, including `TestProjectChatSettingsAreSharedAndPersisted`, `TestRemoteOperatorCanUnlockTheCredentialRequestedByAHostedChat`, and `TestChatScreenFollowsHandoff` (terminal `covey agents` following `info.Next` in place).

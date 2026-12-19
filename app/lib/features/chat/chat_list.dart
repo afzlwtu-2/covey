@@ -110,6 +110,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   int _quotaWatch = 0;
 
   ChatThread? _thread;
+  final _removedChats = <(String?, String)>{};
 
   /// Devices whose overview shows what the agent remembered, until it is read live.
   final _remembered = <String?>{};
@@ -776,7 +777,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       final all = _listed(e.key);
       if (!all && !_started.contains(e.key)) continue;
       for (final s in (e.value['sessions'] as List?) ?? const []) {
-        if (s is Map && (all || s['mine'] == true)) {
+        if (s is Map &&
+            (all || s['mine'] == true) &&
+            !_removedChats.contains((e.key, '${s['id']}'))) {
           out.add(_Chat(_host(e.key), Map<String, dynamic>.from(s)));
         }
       }
@@ -1298,6 +1301,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final client = _client!;
     final id = '${info['id']}';
+    if (_removedChats.contains((host, id))) return;
     var cwd = '${info['cwd'] ?? ''}';
     if (cwd.isEmpty) {
       for (final c in _chats) {
@@ -1364,7 +1368,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 focusComposer: _focusOnOpen.remove(thread),
                 fallbackKnownModels: _fallbackKnownModels(),
                 onClose: () => Navigator.pop(c),
-                onDeleted: () => Navigator.pop(c),
+                onDeleted: () => _chatRemoved(thread),
                 onOpenChat: (info) =>
                     _openHandoff(thread.host, info, wide: false),
               ),
@@ -1388,7 +1392,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (onBack != null) unawaited(route.popped.then((_) => onBack()));
     unawaited(
       Navigator.of(context).push(route).whenComplete(() {
-        _lastChat = '${current.value.host}|${current.value.id}';
+        if (!_removedChats.contains((current.value.host, current.value.id))) {
+          _lastChat = '${current.value.host}|${current.value.id}';
+        }
         current.value.dispose();
         current.dispose();
         if (identical(_routeThread, current)) {
@@ -1405,6 +1411,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   String? get _currentKey {
     final t = _routeThread?.value ?? _thread;
     return t == null ? null : '${t.host}|${t.id}';
+  }
+
+  void _chatRemoved(ChatThread thread) {
+    final id = (thread.host, thread.id);
+    setState(() {
+      _removedChats.add(id);
+      if (_lastChat == '${thread.host}|${thread.id}') _lastChat = null;
+      if (identical(_thread, thread)) {
+        _thread = null;
+        thread.dispose();
+      }
+    });
+    if (identical(_routeThread?.value, thread)) _closeChat();
+    unawaited(_refresh(force: true));
   }
 
   /// Chats in the order they were started, like tmux's window numbers: steady while their
@@ -1992,11 +2012,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           _saveLayout();
         },
         onOpenChat: (info) => _openHandoff(t.host, info, wide: true),
-        onDeleted: () {
-          _thread?.dispose();
-          setState(() => _thread = null);
-          unawaited(_refresh(force: true));
-        },
+        onDeleted: () => _chatRemoved(t),
       );
     }
     // Nothing open: the agents to start a chat with, right away.

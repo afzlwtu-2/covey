@@ -1,6 +1,5 @@
 // Tests how Roman Urdu is heard: the saved mode (Automatic, Offline only, Online only) survives a round trip, Live passes it to Android with each listen, and an offline-only listen without Android's Hindi pack explains what to do.
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';

@@ -32,6 +32,7 @@ type StreamSource interface {
 }
 type Progress struct {
 	File          string  `json:"file"`
+	CopiedBytes   int64   `json:"copied_bytes,omitempty"`
 	VerifiedBytes int64   `json:"verified_bytes"`
 	TotalBytes    int64   `json:"total_bytes"`
 	MiBPerSecond  float64 `json:"mib_per_second"`

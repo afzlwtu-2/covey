@@ -383,6 +383,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void didUpdateWidget(ChatThreadView old) {
     super.didUpdateWidget(old);
     if (old.thread != widget.thread) {
+      _removingChat = false;
       old.thread.removeView(this);
       widget.thread.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
       _earlierAutoPaused = false;
@@ -677,12 +678,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   String _lastStatus = '';
   bool _handoffScheduled = false;
+  bool _removingChat = false;
 
   void _followHandoff() {
     final thread = t;
-    final next = '${thread.info['next'] ?? ''}';
-    if (_handoffScheduled ||
-        next.isEmpty ||
+    final next = thread.liveSuccessor;
+    if (_removingChat ||
+        _handoffScheduled ||
+        next == null ||
         next == thread.id ||
         widget.onOpenChat == null) {
       return;
@@ -691,8 +694,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handoffScheduled = false;
       if (!mounted ||
+          _removingChat ||
           t != thread ||
-          t.info['next'] != next ||
+          t.liveSuccessor != next ||
           !(ModalRoute.of(context)?.isCurrent ?? true)) {
         return;
       }
@@ -1461,34 +1465,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     ),
   );
 
-  /// Loop, failover and background-work state.
+  /// Loop, retry and background-work state.
   List<Widget> _stateBanners(AgentsPalette p) {
     final info = t.info;
     final out = <Widget>[];
-    final next = '${info['next'] ?? ''}';
-    final from = '${info['from'] ?? ''}';
     final background = (info['background'] as num?)?.toInt() ?? 0;
-    if (next.isNotEmpty) {
-      out.add(
-        _banner(
-          p,
-          'The work continues in a new chat of this group (see Working).',
-          p.primary,
-          p.primary.withValues(alpha: 0.10),
-          Icons.swap_horiz,
-        ),
-      );
-    } else if (from.isNotEmpty) {
-      out.add(
-        _banner(
-          p,
-          'Took over from an earlier chat of this group.',
-          p.muted,
-          p.subtle,
-          Icons.swap_horiz,
-        ),
-      );
-    }
     // Why a loop stopped is a notice at the end of the chat; no second copy up here.
     final retrying = (info['retrying'] as num?)?.toInt() ?? 0;
     if (retrying > 0) {
@@ -2667,6 +2648,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           );
         }
       case 'delete':
+        if (_removingChat) return;
+        final thread = t;
+        _removingChat = true;
         final ok = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
@@ -2686,10 +2670,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ],
           ),
         );
-        if (ok == true) {
-          await _run(() => client.delete(t.host, t.id));
-          widget.onDeleted?.call();
+        if (!mounted || t != thread) return;
+        if (ok != true) {
+          _removingChat = false;
+          _followHandoff();
+          return;
         }
+        try {
+          await client.delete(thread.host, thread.id);
+        } catch (e) {
+          if (mounted && t == thread) {
+            _removingChat = false;
+            setState(() => _notice = agentsErrorText(e));
+          }
+          return;
+        }
+        if (mounted && t == thread) widget.onDeleted?.call();
     }
   }
 

@@ -39,10 +39,11 @@ class _FakeNewChatClient extends ChatClient {
       creates.add(body);
       return {'id': 'c-new', 'title': 'New chat'};
     }
-    if (path == '/hub/store')
+    if (path == '/hub/store') {
       return {
         'status': {'exists': false},
       };
+    }
     return const {};
   }
 }

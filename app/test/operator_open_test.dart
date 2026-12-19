@@ -17,6 +17,7 @@ class _Events extends ChatClient {
     int wait = 25,
     bool focus = false,
     bool mobileHistory = false,
+    bool shown = false,
   }) async {
     if (!await _it.moveNext()) throw StateError('done');
     return _it.current;

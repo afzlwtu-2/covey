@@ -43,3 +43,24 @@ func TestJournalWriteFailureIsRetried(t *testing.T) {
 		t.Fatalf("journal after a failed write: %+v", items)
 	}
 }
+
+func TestDeletedChatCannotBeSavedAgain(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "removed", Title: "journal"})
+	m.mu.Lock()
+	m.sessions[s.info.ID] = s
+	m.mu.Unlock()
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Delete(s.Info().ID); err != nil {
+		t.Fatal(err)
+	}
+	// A flusher may still hold the old session after it checked whether it was live.
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
+		t.Fatalf("deleted chat journal was recreated: %v", err)
+	}
+}
