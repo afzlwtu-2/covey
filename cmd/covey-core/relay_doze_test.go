@@ -220,3 +220,31 @@ func TestActivityWakeHoldsByFeaturePath(t *testing.T) {
 		t.Fatal("expected noteActivity with wake hold to kick relay loop")
 	}
 }
+
+// The relay loop calls busyNow when kicked. A working chat must not make busyNow kick again,
+// or the loop spins at full CPU for as long as the chat works.
+func TestWorkingChatDoesNotKickRelayLoopFromBusyNow(t *testing.T) {
+	a := newActivity()
+	a.setBusyCheck(func() bool { return true })
+	for range 3 {
+		if !a.busyNow() {
+			t.Fatal("a working chat should keep the device busy")
+		}
+		_ = a.busyUntil(defaultDozeIdle)
+	}
+	select {
+	case <-a.kick:
+		t.Fatal("busyNow kicked the relay loop: the loop would spin")
+	default:
+	}
+	if time.Until(time.Unix(0, a.holdUntil.Load())) < agentChatWakeHold-2*time.Second {
+		t.Fatal("a working chat should keep the trailing post-turn hold fresh")
+	}
+	// A real change in local busy work still wakes the loop.
+	a.extendHold(time.Hour)
+	select {
+	case <-a.kick:
+	default:
+		t.Fatal("extending the hold should wake the relay loop")
+	}
+}

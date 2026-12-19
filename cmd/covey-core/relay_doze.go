@@ -127,23 +127,31 @@ func (a *relayActivity) setBusyCheck(fn func() bool) {
 	a.busyCheck.Store(&fn)
 }
 
-// extendHold extends the device's active wake window to at least now+d.
+// extendHold extends the device's active wake window to at least now+d and wakes the relay
+// loop so it sees the new hold.
 func (a *relayActivity) extendHold(d time.Duration) {
+	if a.raiseHold(d) {
+		a.touch()
+		a.kickBusy()
+	}
+}
+
+// raiseHold moves the wake window to at least now+d without waking the relay loop and says
+// whether it moved.
+func (a *relayActivity) raiseHold(d time.Duration) bool {
 	if d <= 0 {
-		return
+		return false
 	}
 	target := time.Now().Add(d).UnixNano()
 	for {
 		cur := a.holdUntil.Load()
 		if cur >= target {
-			break
+			return false
 		}
 		if a.holdUntil.CompareAndSwap(cur, target) {
-			break
+			return true
 		}
 	}
-	a.touch()
-	a.kickBusy()
 }
 
 // noteActivity records an authenticated peer request and extends the wake hold for active
@@ -161,7 +169,10 @@ func (a *relayActivity) busyNow() bool {
 	}
 	if fn := a.busyCheck.Load(); fn != nil && (*fn)() {
 		// While an agent chat is actively working, keep the trailing post-turn hold fresh too.
-		a.extendHold(agentChatWakeHold)
+		// No kick: the relay loop calls busyNow when kicked, and a kick here would make it spin
+		// at full CPU for as long as a chat works (seen 2026-12-19: 100-130% on the laptop).
+		a.raiseHold(agentChatWakeHold)
+		a.touch()
 		return true
 	}
 	if until := a.holdUntil.Load(); until > 0 && time.Now().UnixNano() < until {

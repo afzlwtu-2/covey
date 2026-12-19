@@ -1138,7 +1138,7 @@ Package relay is the covey-relay transport: authenticated byte streams joined by
 
 - `conn.go` — wsConn is a net.Conn over binary WebSocket messages with ordinary deadline semantics: an expired read deadline interrupts Read but keeps the stream open. · wsConn, newWSConn, deadline, makeDeadline, isClosed
 - `relay.go` — Endpoint is one relay. · Endpoint, Signer, NewSigner, SignGrant, ServerError, Client, DNSCache, Info, FetchInfo, ResolveHost +10
-- tests: `dns_cache_test.go`, `relay_test.go`, `reliability_test.go`, `wake_test.go`
+- tests: `dns_cache_test.go`, `redirect_test.go`, `relay_test.go`, `reliability_test.go`, `wake_test.go`
 
 ### `internal/transport/tailnet/`
 
@@ -1252,4 +1252,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1035 files indexed, 101 without a descriptive header._
+_1036 files indexed, 101 without a descriptive header._

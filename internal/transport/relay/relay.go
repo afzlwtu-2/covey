@@ -207,12 +207,28 @@ func (c *Client) httpClient() *http.Client {
 	if c.HTTPClient != nil {
 		return c.HTTPClient
 	}
-	return &http.Client{Transport: &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         c.dialContext,
-		TLSHandshakeTimeout: 10 * time.Second,
-		ForceAttemptHTTP2:   false, // WebSocket upgrade needs HTTP/1.1
-	}}
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			DialContext:         c.dialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			ForceAttemptHTTP2:   false, // WebSocket upgrade needs HTTP/1.1
+			// Every dial gets its own transport and an upgrade takes the connection over, so
+			// a pooled connection is never reused: one kept after a refused upgrade stays
+			// open for the life of the process.
+			DisableKeepAlives: true,
+		},
+		CheckRedirect: noRedirect,
+	}
+}
+
+// noRedirect refuses redirects: a relay never sends one, but a mobile carrier's filter
+// answers plain-HTTP port 80 with a redirect to its block page (Jazz's
+// filter.ncnd.jazz.com.pk). Following it dialled that host, saved its addresses as a relay
+// host's, and left the connections open; refusing it fails the ws:// attempt at once so
+// the wss:// fallback is tried.
+func noRedirect(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("relay %s answered with a redirect (a network filter or captive portal?)", req.URL.Host)
 }
 
 // lastGoodIPs remembers each relay host's last resolved addresses (process-wide).
