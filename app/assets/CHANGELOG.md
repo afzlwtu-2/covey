@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.9
 
 - **See what a chat is running**. Projects and Agents → Quick chats show background process counts. Tap the count inside a chat to see shells, headless browsers, browser windows and other jobs with CPU and memory use. Stop a job from the same list. Ended processes waiting for their parent to collect them appear there too.
 - **Start in the folder you tapped**. The + on a Projects tile opens a new chat with that tile's folder selected.

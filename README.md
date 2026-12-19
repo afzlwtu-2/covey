@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.9
+
+- Projects and Quick chats show background process counts. Open a chat's process list to view CPU and memory use or stop a job.
+- The + on a Projects tile opens New chat in that tile's folder.
+- Headless Chromium uses the GPU on Linux. Covey also fixes a busy relay loop and closes connections redirected by carrier filters.
+- Agent questions and PIN requests chime in the open chat and notify when the chat is covered.
+
 ## What's new in 0.3.8
 
 - **Retries after a service error really happen**: a chat whose agent stopped on an error such as "API Error: 424" now gets its "continue" even when the agent's process ended or Covey restarted.
