@@ -67,6 +67,11 @@ func chatAlert(state string, a agentchat.Attention) {
 	operator := a.OperatorTarget()
 	mobileAction := runtime.GOOS == "android" && a.Waiting
 	if a.Watched && operator == "" && !mobileAction {
+		if a.Waiting && a.Here {
+			// The chat is in front but the owner may be reading another window or typing:
+			// one chime for a question or approval, without a notification (owner, 2026-12-19).
+			watchedChatChime(state)
+		}
 		return
 	}
 	kind := alerts.KindDone
@@ -134,6 +139,10 @@ func chatAlert(state string, a agentchat.Attention) {
 	}
 	sendChatAlert(state, alert, here, away)
 }
+
+// watchedChatChime plays the chat chime once on this device (a desktop; Android's app has
+// its own notification path). A variable for tests.
+var watchedChatChime = desktopChimeOnce
 
 // chatTargets splits a chat's alert subscribers into this device and paired devices.
 func chatTargets(info agentchat.Info) (here bool, away []string) {

@@ -693,6 +693,7 @@ class ChatClient {
     int wait = 25,
     bool focus = false,
     bool mobileHistory = false,
+    bool shown = true,
   }) async => Map<String, dynamic>.from(
     await request(
       'GET',
@@ -701,7 +702,9 @@ class ChatClient {
       query: {
         'after': '$after',
         'wait': '$wait',
-        ..._active,
+        // Watched only while the chat's screen is in front (not under another screen or
+        // a dialog) and the owner is active: a watched chat gets no notification.
+        'active': shown && ChatPresence.active ? '1' : '0',
         if (focus) 'focus': '1',
         // Another device's chat opens with its recent part only (saves its data); the
         // rest loads with "Load earlier messages".
@@ -1676,6 +1679,27 @@ class ChatThread extends ChangeNotifier {
   int _seq = 0;
   bool _focus = false;
 
+  /// The views showing this chat, and whether each is on the screen in front. The chat
+  /// counts as watched only while one is, so a chat left under the New chat screen, a
+  /// dialog or another page still alerts the owner (2026-12-19: a question in a chat under
+  /// New chat went unannounced).
+  final Map<Object, bool> _views = {};
+  bool get shownInFront => _views.values.any((v) => v);
+
+  /// [view] shows this chat; [inFront] says its screen is the one in front.
+  void setView(Object view, bool inFront) {
+    final was = shownInFront;
+    _views[view] = inFront;
+    if (was != shownInFront) client.interruptPolls();
+  }
+
+  /// [view] no longer shows this chat.
+  void removeView(Object view) {
+    final was = shownInFront;
+    _views.remove(view);
+    if (was != shownInFront) client.interruptPolls();
+  }
+
   /// Focus mode: only the conversation (no tool runs, commands or thoughts). The agent leaves
   /// the rest out of what it sends, so a remote chat also uses less data.
   bool get focus => _focus;
@@ -1737,6 +1761,7 @@ class ChatThread extends ChangeNotifier {
           wait: _seq == 0 ? 0 : 25,
           focus: _focus,
           mobileHistory: mobileRemote,
+          shown: shownInFront,
         );
         if (_disposed) return;
         _apply(ev);

@@ -263,6 +263,9 @@ func desktopAlert(state string, a alerts.Alert) {
 	}
 }
 
+// desktopChimeOnce plays Covey's chime once without a notification.
+func desktopChimeOnce(state string) { go desktopChime(state, 1, nil) }
+
 // desktopChime plays Covey's chime times times (2 s apart), stopping immediately when cancelled
 // (notification dismissed/clicked, KindClear, or a hardware keyboard key press when repeating).
 func desktopChime(state string, times int, onKeyStop func()) {

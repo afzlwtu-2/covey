@@ -370,9 +370,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // ModalRoute.of rebuilds this when another screen or a dialog covers the chat or leaves.
+    t.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
+  }
+
+  @override
   void didUpdateWidget(ChatThreadView old) {
     super.didUpdateWidget(old);
     if (old.thread != widget.thread) {
+      old.thread.removeView(this);
+      widget.thread.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
       _earlierAutoPaused = false;
       unawaited(_endLive());
       _reader?.stop();
@@ -638,6 +647,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       unawaited(f.local.discard());
     }
     t.removeListener(_changed);
+    t.removeView(this);
     ReadAloud.instance.config.removeListener(_readAloudChanged);
     _reader?.stop();
     final live = _live;

@@ -11,3 +11,5 @@ import (
 func desktopAlert(string, alerts.Alert) {}
 
 func desktopRing(ring.Event) {}
+
+func desktopChimeOnce(string) {}

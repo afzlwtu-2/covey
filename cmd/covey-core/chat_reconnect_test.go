@@ -101,3 +101,33 @@ func TestChatAlertsGoOnlyToTheChatsSubscribers(t *testing.T) {
 		t.Fatalf("subscribed tablet: %+v", q)
 	}
 }
+
+// A question or approval in a chat the owner has in front here still chimes once (they may be
+// typing or reading another window), with no notification; a finished turn stays quiet.
+func TestWatchedChatQuestionChimesOnce(t *testing.T) {
+	var chimes int
+	prev := watchedChatChime
+	watchedChatChime = func(string) { chimes++ }
+	defer func() { watchedChatChime = prev }()
+	info := agentchat.Info{ID: "c1", ProviderName: "Claude Code"}
+	for _, tc := range []struct {
+		name string
+		a    agentchat.Attention
+		want int
+	}{
+		{"question in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true, Here: true}, 1},
+		{"approval in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestPermission, Watched: true, Here: true}, 1},
+		{"finished in front", agentchat.Attention{Info: info, Watched: true, Here: true}, 0},
+		{"watched from another device", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true}, 0},
+	} {
+		chimes = 0
+		state := t.TempDir()
+		chatAlert(state, tc.a)
+		if chimes != tc.want {
+			t.Errorf("%s: %d chimes, want %d", tc.name, chimes, tc.want)
+		}
+		if entries, _ := os.ReadDir(alerts.OutboxDir(state)); len(entries) != 0 {
+			t.Errorf("%s: a watched chat sent an alert", tc.name)
+		}
+	}
+}
