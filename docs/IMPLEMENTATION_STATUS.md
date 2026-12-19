@@ -1,5 +1,15 @@
 # Implementation status
 
+**2026-12-19 · 0.3.10 · In-place handoff following, shared project chat settings, remote credential PIN, and Android Workspace running-process status.**
+
+- Go checks (`scripts/check.sh`, full `go test -race ./...` on `4898da4`) passed across the repository, including `TestProjectChatSettingsAreSharedAndPersisted`, `TestRemoteOperatorCanUnlockTheCredentialRequestedByAHostedChat`, and `TestChatScreenFollowsHandoff` (terminal `covey agents` following `info.Next` in place).
+- Flutter analysis and focused widget tests passed (`an open chat follows a failover at width 360/1400` in `app/test/agent_chats_test.dart`, and `Quick terminals Workspace row shows running background processes at 360 dp` in `app/test/widget_test.dart`).
+- Kotlin unit tests (`:app:testDebugUnitTest --tests com.afzaltahir.covey.WorkspaceProcessesTest`) passed offline, verifying same-UID Termux process classification while excluding Covey services, `sshd`, `adb fork-server`, zombies, and agent-chat (`COVEY_CHAT_ID`) processes.
+- Portrait Waydroid at 360 dp verified project alerts, project interaction mode, and per-agent project permissions sheets (`codex-project-settings`, released and deleted) and verified Home → Quick terminals → Workspace displaying `2 processes running · This device` for detached `com.termux` background processes with zero runtime errors or clipping (`agy-workspace-check`, stopped, released, and deleted).
+- Signed arm64 APK `artifacts/android-arm64/covey-0.3.10-arm64-v8a.apk` (`98.09 MiB`, `2003010`, XXH64 `c6f76226d06c0f3c`) and Linux release bundle built and verified at `2026-12-19T12:53:34Z`.
+- Installs: ProBook installed at `2026-12-19T12:53:57Z` (rollback `.release-0.3.10.rollback.2e4O5q`, `covey-restart-0310.service` queued to restart detached when chats are idle; 0.3.9 live `covey-core agent` observed at 1.6% CPU over 2h28m). POCO X6 Pro (`10.118.157.116:5555`) installed at `2026-12-19T12:54:24Z` (`versionCode=2003010`, `user,com.termux,10434` Doze allowlist intact). Vivo V50 (`10.118.157.218:5555`) installed at `2026-12-19T12:54:37Z` (`versionCode=2003010`, `user,com.termux,10381` Doze allowlist intact).
+- Global rules (`~/.afzl-covey/AGENTS.md`), phone Hub rules (synced to both `termux.covey` and `termux-vivo.covey` with verified XXH64), and `AGENTS.md` updated to prohibit releasing, building a release, or installing builds on devices until all open requests are closed and the owner explicitly authorizes a release or build.
+
 **2026-12-19 · 0.3.9 · Chat processes, project folder selection, alerts and relay CPU.**
 
 - Go checks passed, including the race suite. Focused tests cover the relay wake loop, carrier redirect rejection and connection closure, GPU launch flags, desktop chime and Android alert routing, job grouping and CPU sampling, and refusing to stop the agent, another chat's job or a stale PID.
