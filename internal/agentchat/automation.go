@@ -522,14 +522,19 @@ func (m *Manager) deliver(s *Session, text string) {
 	if s.Info().QuotaWait != 0 {
 		s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" }) // a turn starts: its end decides
 	}
-	if err := m.ensureLive(s); err != nil {
+	s.busy.Lock()
+	if err := m.ensureLiveLocked(s); err != nil {
+		s.busy.Unlock()
 		return
 	}
 	d := s.driver()
+	if d != nil {
+		s.setStatus(StatusWorking, "Thinking")
+	}
+	s.busy.Unlock()
 	if d == nil {
 		return
 	}
-	s.setStatus(StatusWorking, "Thinking")
 	s.update(func(i *Info) { i.TurnRetries, i.RetryNote = 0, "" })
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

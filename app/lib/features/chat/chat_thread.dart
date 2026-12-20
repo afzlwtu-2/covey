@@ -2137,7 +2137,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// and Files show theirs; none for a chat on this device.
   Widget? _linkChip() {
     final host = t.host;
-    if (host == null) return null;
+    if (host == null || !t.loaded || t.error != null) return null;
     return PeerLinkBadge(
       key: const ValueKey('chat-link'),
       core: widget.core,

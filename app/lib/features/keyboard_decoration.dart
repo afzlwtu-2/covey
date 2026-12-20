@@ -11,7 +11,8 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import '../core/ui_helpers.dart' show EnterSubmitField, plainError;
+import '../core/ui_helpers.dart'
+    show EnterSubmitField, plainError, showCoveyNotice;
 import 'appearance.dart';
 import 'covey_keyboard.dart' show CoveyKeyboardService;
 import 'keyboard_skin.dart';
@@ -2915,6 +2916,13 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
                     subtitle: const Text('Paste a skin or choose its file'),
                     onTap: () => Navigator.pop(ctx, 'import'),
                   ),
+                  if (skins.containsKey(d.skin))
+                    ListTile(
+                      key: const ValueKey('decor-skin-export'),
+                      leading: const Icon(Icons.file_download_outlined),
+                      title: const Text('Export selected skin…'),
+                      onTap: () => Navigator.pop(ctx, 'export'),
+                    ),
                   ListTile(
                     key: const ValueKey('decor-skin-guide'),
                     leading: const Icon(Icons.copy_outlined),
@@ -2937,6 +2945,28 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
       _useSkin(id.isEmpty ? null : _skinStore.skins.value[id]);
     } else if (action == 'import') {
       await _importSkin();
+    } else if (action == 'export') {
+      if (_skinStore.skins.value[d.skin] case final skin?) {
+        try {
+          final saved = await _skinStore.export(skin, widget.core);
+          if (saved != null && mounted) {
+            final root = '${widget.core.downloads}/';
+            showCoveyNotice(
+              context,
+              saved.startsWith(root)
+                  ? 'Saved to Covey Downloads/${saved.substring(root.length)}'
+                  : 'Exported ${skin.id}.json',
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            showCoveyNotice(
+              context,
+              'Could not export the skin. ${plainError(e)}',
+            );
+          }
+        }
+      }
     } else if (action == 'guide') {
       await _copyGuide();
     }

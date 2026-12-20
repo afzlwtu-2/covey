@@ -117,6 +117,7 @@ class _FakeClient extends ChatClient {
 
   /// Adds a quick chat (no project folder) to this device's chats.
   bool quickChat = false;
+  bool remoteVault = false;
 
   /// Answers the POCO's usage limits when completed (null: answer at once).
   Completer<dynamic>? phoneQuota;
@@ -489,6 +490,28 @@ class _FakeClient extends ChatClient {
             'items': [
               {'id': 'u9', 'kind': 'user', 'text': 'old hello'},
             ],
+          };
+        }
+        return Completer<dynamic>().future;
+      case ('GET', '/hub/store') when host == 'phone' && remoteVault:
+        return {
+          'status': {'exists': true},
+          'can_unlock_chat': true,
+        };
+      case ('POST', '/hub/store/unlock') when host == 'phone' && remoteVault:
+        return {'ticket': 'pre-start-ticket'};
+      case ('GET', '/sessions/q1/events') when quickChat:
+        if (query?['after'] == '0') {
+          return {
+            'seq': 1,
+            'reset': true,
+            'info': {
+              'id': 'q1',
+              'title': 'Quick question',
+              'provider': 'claude',
+              'status': 'sleeping',
+              'quick': true,
+            },
           };
         }
         return Completer<dynamic>().future;
@@ -2726,6 +2749,104 @@ void main() {
     expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
     expect(find.text('Quick question'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'Agents New chat opens the Projects workspace with recent chats',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()..quickChat = true;
+      await tester.pumpWidget(_agentsApp(client));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('quick-chat-new')));
+      await tester.pumpAndSettle();
+      final sidebar = find.byKey(const ValueKey('quick-chats-sidebar'));
+      final composer = find.byType(NewChatSheet);
+      expect(
+        find.byKey(const ValueKey('agents-sidebar-resize')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('sidebar-limits')), findsOneWidget);
+      expect(find.byKey(const ValueKey('agent-history')), findsOneWidget);
+      expect(find.byKey(const ValueKey('recent-chat-search')), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        tester.getTopLeft(composer).dx,
+        greaterThan(tester.getTopRight(sidebar).dx),
+      );
+      expect(tester.widget<NewChatSheet>(composer).quick, isTrue);
+      expect(
+        find.descendant(of: sidebar, matching: find.text('Quick question')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sidebar, matching: find.text('Fruit chat')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('chat-row-q1')));
+      await tester.pumpAndSettle();
+      expect(composer, findsNothing);
+      expect(sidebar, findsOneWidget);
+      expect(find.byKey(const ValueKey('null|q1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+      await tester.pumpAndSettle();
+      final start = find.byKey(const ValueKey('new-chat-start'));
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect((client.creates.single as Map)['quick'], isTrue);
+      expect(composer, findsNothing);
+      expect(sidebar, findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('recent-chats-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
+      expect(sidebar, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('New chat can unlock credentials on its selected remote host', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()..remoteVault = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NewChatSheet(
+            client: client,
+            host: const ChatHost(null, 'This device'),
+            hosts: const [
+              ChatHost(null, 'This device'),
+              ChatHost('phone', 'Laptop'),
+            ],
+            quick: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laptop').last);
+    await tester.pumpAndSettle();
+    final unlock = find.byKey(const ValueKey('new-chat-unlock'));
+    await tester.ensureVisible(unlock);
+    await tester.tap(unlock);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('hub-pin')), '246810');
+    await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
+    await tester.pumpAndSettle();
+    expect(find.text('Credentials unlocked for this chat'), findsOneWidget);
+    expect(client.calls, contains('POST phone/hub/store/unlock'));
   });
 
   testWidgets('agents: seats of one account, add a seat and move one', (

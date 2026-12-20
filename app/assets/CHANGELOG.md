@@ -5,6 +5,11 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- Agents opens New chat in the same split layout as Projects on wide screens, with recent chats in the sidebar.
+- Agents and owned-seat limits work when Android has no LAN. Remote chats show a route after they connect.
+- An idle chat can give up its seat without restarting Covey. The Seat Hub can wake a sleeping phone over the relay to read a due 5-hour window.
+- Pick a paired device for a new chat or project, then unlock credentials for that chat. Agent Hub Manage access also lets a paired device unlock the whole store for a limited time.
+- Spill Wings keeps its lighting without lines across keycaps. Export the selected skin as JSON from the skin picker.
 - Copy a selection between file manager panes or drag selected items onto a destination folder. Copies show the current item and bytes transferred.
 - Opening an earlier project chat keeps it on screen. A handoff that arrives while the chat is open still follows the replacement. Removing a chat returns to its group after the removal succeeds.
 

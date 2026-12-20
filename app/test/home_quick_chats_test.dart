@@ -187,6 +187,7 @@ class _QuickClient extends _Client {
       };
     }
     if (path == '' && host == null) return {'sessions': list};
+    if (path == '/quota') return {'quotas': []};
     // The open chat's reads and long polls wait (no timer is left pending).
     return Completer<dynamic>().future;
   }
@@ -405,20 +406,14 @@ void main() {
         find.descendant(of: side, matching: find.text('Quick question 1')),
         findsOneWidget,
       );
-      ListTile tile(String id) => tester.widget<ListTile>(
-        find.descendant(
-          of: side,
-          matching: find.byKey(ValueKey('home-quick-chat-$id')),
-        ),
-      );
-      expect(tile('q7').selected, isTrue);
+      expect(find.byKey(const ValueKey('null|q7')), findsOneWidget);
       await tester.tap(
         find.descendant(of: side, matching: find.text('Quick question 3')),
       );
       await tester.pump();
       await _settleIo(tester);
-      expect(tile('q3').selected, isTrue);
-      expect(tile('q7').selected, isFalse);
+      expect(find.byKey(const ValueKey('null|q3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('null|q7')), findsNothing);
       expect(tester.takeException(), isNull);
 
       // On a phone the chat keeps the whole screen.
@@ -426,6 +421,7 @@ void main() {
       await tester.pump();
       await _settleIo(tester);
       expect(find.byKey(const ValueKey('quick-chats-sidebar')), findsNothing);
+      expect(find.byKey(const ValueKey('null|q3')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await _settleIo(tester);
     },

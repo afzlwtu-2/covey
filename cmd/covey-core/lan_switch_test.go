@@ -24,11 +24,26 @@ import (
 )
 
 func TestLANListenPortsPreferWellKnown(t *testing.T) {
-	if got := lanListenPorts(0); len(got) != 2 || got[0] != defaultLANPort || got[1] != 0 {
+	if got := lanListenPorts(0, false); len(got) != 2 || got[0] != defaultLANPort || got[1] != 0 {
 		t.Fatalf("port 0 must try %d then a random port, got %v", defaultLANPort, got)
 	}
-	if got := lanListenPorts(9100); len(got) != 1 || got[0] != 9100 {
+	if got := lanListenPorts(9100, false); len(got) != 1 || got[0] != 9100 {
 		t.Fatalf("an explicit port is used as given, got %v", got)
+	}
+}
+
+func TestAndroidPrimaryLoopbackLeavesAppPortFree(t *testing.T) {
+	dp, err := direct.NewCIDR("lo", "127.0.0.1/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary, err := listenLAN(context.Background(), dp, lanListenPorts(defaultLANPort, true), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer primary.Close()
+	if primary.Addr().(*net.TCPAddr).Port == defaultLANPort {
+		t.Fatal("the no-LAN primary listener took the app's loopback port")
 	}
 }
 

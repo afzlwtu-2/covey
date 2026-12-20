@@ -9,26 +9,34 @@ import '../../core/ui_helpers.dart' show showCoveyPrompt;
 import '../../core/formatters.dart' show workspaceName;
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_new.dart' show ChatDeviceField;
 
 /// Shows New Project and returns the device and folder of the project it created.
 Future<({String? host, String path})?> showNewProjectSheet(
   BuildContext context, {
   required ChatClient client,
   String? host,
+  List<ChatHost> hosts = const [],
 }) => showModalBottomSheet<({String? host, String path})>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => NewProjectSheet(client: client, host: host),
+  builder: (_) => NewProjectSheet(client: client, host: host, hosts: hosts),
 );
 
 class NewProjectSheet extends StatefulWidget {
-  const NewProjectSheet({super.key, required this.client, this.host});
+  const NewProjectSheet({
+    super.key,
+    required this.client,
+    this.host,
+    this.hosts = const [],
+  });
 
   final ChatClient client;
 
   /// The device the project is made on: this one (null) unless a caller names another.
   final String? host;
+  final List<ChatHost> hosts;
 
   @override
   State<NewProjectSheet> createState() => _NewProjectSheetState();
@@ -65,6 +73,8 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
     final host = _host;
     setState(() {
       _loaded = false;
+      _roots = const [];
+      _targets = const [];
       _slow = false;
       _error = null;
     });
@@ -204,7 +214,25 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              const SizedBox(height: 8),
+              if (widget.hosts.length > 1) ...[
+                ChatDeviceField(
+                  key: const ValueKey('new-project-device'),
+                  devices: widget.hosts,
+                  selected: _host,
+                  onChanged: _busy
+                      ? null
+                      : (host) {
+                          if (host == null || host.id == _host) return;
+                          setState(() {
+                            _host = host.id;
+                            _workspace = null;
+                            _sub = null;
+                          });
+                          unawaited(_load());
+                        },
+                ),
+                const SizedBox(height: 8),
+              ],
               if (!_loaded && _slow)
                 const Padding(
                   padding: EdgeInsets.all(16),

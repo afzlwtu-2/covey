@@ -36,12 +36,41 @@ class OpenChat {
   final Map<String, dynamic> info;
 }
 
+class ChatDeviceField extends StatelessWidget {
+  const ChatDeviceField({
+    super.key,
+    required this.devices,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<ChatHost> devices;
+  final String? selected;
+  final ValueChanged<ChatHost?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<ChatHost>(
+    initialValue: devices.where((host) => host.id == selected).firstOrNull,
+    isExpanded: true,
+    decoration: const InputDecoration(labelText: 'Device'),
+    items: [
+      for (final host in devices)
+        DropdownMenuItem(
+          value: host,
+          child: Text(host.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: onChanged,
+  );
+}
+
 /// New chat on this device: pick the agent (a sign-in here or a seat of the Hub, borrowed when the chat starts), the folder and the permissions, then write the first message.
 class NewChatSheet extends StatefulWidget {
   const NewChatSheet({
     super.key,
     required this.client,
     required this.host,
+    this.hosts = const [],
     this.cwd,
     this.quick = false,
     this.provider,
@@ -57,6 +86,7 @@ class NewChatSheet extends StatefulWidget {
 
   /// The device the chat runs on: the one in hand, or the one whose project folder it opens.
   final ChatHost host;
+  final List<ChatHost> hosts;
   final String? cwd;
   final bool quick;
   final String? provider;
@@ -85,7 +115,8 @@ class NewChatSheet extends StatefulWidget {
 }
 
 class _NewChatSheetState extends State<NewChatSheet> {
-  ChatHost get host => widget.host;
+  late ChatHost host = widget.host;
+  int _hostLoad = 0;
   Map<String, dynamic>? overview;
   String? provider;
   String? cwd;
@@ -122,6 +153,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// The device's credential store (null: none, or an older Covey) and the unlock the owner
   /// gave for the chat this sheet starts.
   Map? hubStore;
+  bool hubReadDenied = false;
   String? hubTicket;
 
   /// The seat Hub this device borrows from, its accounts as last read, and why they could
@@ -143,6 +175,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   @override
   void didUpdateWidget(covariant NewChatSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (host != widget.host) return;
     if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
       quotas = widget.quotas;
       quotasLoading = false;
@@ -161,11 +194,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   Future<void> _load() async {
     final forHost = host;
+    final load = ++_hostLoad;
+    bool current() => mounted && load == _hostLoad;
     final fetchQuotasUpfront = host != widget.host || quotas.isEmpty;
     setState(() {
       overview = null;
       error = null;
       hubStore = null;
+      hubReadDenied = false;
       hubTicket = null;
       if (fetchQuotasUpfront) quotasLoading = true;
     });
@@ -174,28 +210,34 @@ class _NewChatSheetState extends State<NewChatSheet> {
           .hubStore(forHost.id)
           .then((r) {
             final st = r['status'];
-            if (mounted &&
-                host == forHost &&
-                st is Map &&
-                st['exists'] == true) {
-              setState(() => hubStore = st);
+            if (current() && st is Map && st['exists'] == true) {
+              setState(() {
+                hubStore = st;
+                hubReadDenied = r['can_unlock_chat'] == false;
+              });
             }
           })
-          .catchError((_) {}),
+          .catchError((Object e) {
+            if (current() &&
+                e is ChatError &&
+                e.code == 'hub_access_required') {
+              setState(() => hubReadDenied = true);
+            }
+          }),
     );
 
     var quotaStarted = false;
     void fetchQuotas() {
       if (quotaStarted) return;
       quotaStarted = true;
-      if (mounted && host == forHost && !quotasLoading) {
+      if (current() && !quotasLoading) {
         setState(() => quotasLoading = true);
       }
       unawaited(
         widget.client
             .quotaRead(forHost.id)
             .then((q) {
-              if (!mounted || host != forHost) return;
+              if (!current()) return;
               setState(() {
                 if (q.quotas.isNotEmpty || quotas.isEmpty) quotas = q.quotas;
                 if (q.profileGroups.isNotEmpty) profileGroups = q.profileGroups;
@@ -203,7 +245,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
               });
             })
             .catchError((_) {
-              if (mounted && host == forHost) {
+              if (current()) {
                 setState(() => quotasLoading = false);
               }
             }),
@@ -214,7 +256,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
     try {
       final o = await widget.client.overview(forHost.id);
-      if (!mounted || host != forHost) return;
+      if (!current()) return;
       final available = _providers(o).where((p) => p['available'] == true);
       final rawGroups = [
         for (final g in (o['profile_groups'] as List?) ?? const [])
@@ -259,13 +301,36 @@ class _NewChatSheetState extends State<NewChatSheet> {
       );
       if (missingQuota) fetchQuotas();
     } catch (e) {
-      if (mounted && host == forHost) {
+      if (current()) {
         setState(() {
           error = agentsErrorText(e);
           quotasLoading = false;
         });
       }
     }
+  }
+
+  void _changeHost(ChatHost? selected) {
+    if (selected == null || selected == host) return;
+    setState(() {
+      host = selected;
+      cwd = null;
+      isQuick = widget.quick;
+      provider = widget.provider;
+      account = '';
+      mode = '';
+      plan.clear();
+      fallback = null;
+      choices.clear();
+      quotas = selected == widget.host ? widget.quotas : const [];
+      profileGroups = selected == widget.host ? widget.profileGroups : const [];
+      quotasLoading = false;
+      _hub = null;
+      _hubRaw = const [];
+      _hubError = null;
+    });
+    unawaited(_load());
+    unawaited(_loadHub());
   }
 
   List<String> get _effectiveProfileGroups =>
@@ -575,9 +640,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// failure (the link may still be coming up) is retried once before it is mentioned.
   Future<void> _loadHub({bool retried = false}) async {
     if (host.id != null) return;
+    final load = _hostLoad;
+    bool current() => mounted && load == _hostLoad;
     try {
       final ref = hubRefOf(SeatHub(await widget.client.seatHub()));
-      if (ref == null || !mounted) return;
+      if (ref == null || !current()) return;
       setState(() {
         _hub = ref;
         _hubRaw = HubSeatsCache.of(ref);
@@ -591,7 +658,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
           if (a is Map) a,
       ];
       HubSeatsCache.put(ref, list);
-      if (mounted) {
+      if (current()) {
         setState(() {
           _hubRaw = list;
           _hubError = null;
@@ -606,12 +673,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
       }
     } catch (e) {
       final hub = _hub;
-      if (!retried && !isLastingChatError(e) && mounted) {
+      if (!retried && !isLastingChatError(e) && current()) {
         await Future<void>.delayed(const Duration(seconds: 3));
-        if (mounted) return _loadHub(retried: true);
+        if (current()) return _loadHub(retried: true);
         return;
       }
-      if (mounted && hub != null) {
+      if (current() && hub != null) {
         setState(() => _hubError = hubReadErrorText(hub.name, e));
       }
     }
@@ -844,6 +911,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Widget _credentialsRow(AgentsPalette p) {
     final open = hubTicket != null;
     final deviceOpen = hubStore?['unlocked'] == true;
+    final device = host.id == null ? 'this device' : host.name;
     return Material(
       color: p.subtle.withValues(alpha: 0.6),
       borderRadius: BorderRadius.circular(14),
@@ -858,7 +926,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
           open
               ? 'Credentials unlocked for this chat'
               : deviceOpen
-              ? 'Credentials open on this device'
+              ? 'Credentials open on $device'
               : 'Credentials locked',
         ),
         subtitle: Text(
@@ -878,6 +946,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
               return;
             }
             final forHost = host;
+            final forLoad = _hostLoad;
             await showHubPinSheet(
               context,
               title: 'Unlock credentials for this chat',
@@ -889,8 +958,15 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   pin: pin,
                   ticket: true,
                 );
-                if (mounted && host == forHost) {
-                  setState(() => hubTicket = '${r['ticket']}');
+                final ticket = r['ticket'];
+                if (ticket is! String || ticket.isEmpty) {
+                  throw ChatError(
+                    'hub_ticket',
+                    'Could not unlock credentials for this chat.',
+                  );
+                }
+                if (mounted && _hostLoad == forLoad) {
+                  setState(() => hubTicket = ticket);
                 }
               },
               fingerprint: forHost.id == null,
@@ -967,6 +1043,15 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 ],
               ),
               const SizedBox(height: 14),
+              if (widget.cwd == null && widget.hosts.length > 1) ...[
+                ChatDeviceField(
+                  key: const ValueKey('new-chat-device'),
+                  devices: widget.hosts,
+                  selected: host.id,
+                  onChanged: busy ? null : _changeHost,
+                ),
+                const SizedBox(height: 12),
+              ],
               _label(
                 p,
                 planOn
@@ -1049,7 +1134,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   onTap: o == null ? null : _pickFolder,
                 ),
               ),
-              if (hubStore != null) ...[
+              if (hubReadDenied) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'To enter a credential PIN from here, allow Agent Hub Read or Manage on ${host.name}.',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ] else if (hubStore != null) ...[
                 const SizedBox(height: 8),
                 _credentialsRow(p),
               ],

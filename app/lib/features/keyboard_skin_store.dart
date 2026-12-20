@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../core/bridge.dart' show LocalCore;
+import '../core/bridge.dart' show CoreBridge, LocalCore;
 import 'keyboard_skin.dart';
 
 /// One file in the skin folder as last read: its size and time decide whether to read again.
@@ -97,6 +97,23 @@ class KeyboardSkinStore {
 
   /// The format guide, for an AI agent writing a skin.
   Future<String> guide() => _bundle.loadString(guideAsset, cache: false);
+
+  /// Exports the resolved skin, including a user's replacement of a bundled one.
+  Future<String?> export(KeyboardSkin skin, CoreBridge core) async {
+    final downloads = Directory(core.downloads);
+    await downloads.create(recursive: true);
+    final folder = await downloads.createTemp('${skin.id}-');
+    final file = File('${folder.path}/${skin.id}.json');
+    var keepLocalFile = false;
+    try {
+      await file.writeAsString(skin.source);
+      final saved = await core.saveDownload(file.path);
+      keepLocalFile = saved == file.path;
+      return saved;
+    } finally {
+      if (!keepLocalFile) await folder.delete(recursive: true);
+    }
+  }
 
   /// Reads the bundled examples once and the skin folder again where files changed. Never
   /// throws; unusable files are listed in [problems].

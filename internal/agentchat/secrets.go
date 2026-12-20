@@ -206,13 +206,8 @@ type UnlockReply struct {
 	Ticket string          `json:"ticket,omitempty"`
 }
 
-// HubUnlock unlocks the store (see UnlockRequest). peer is the paired device asking.
-func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string) (UnlockReply, error) {
-	return m.unlockCredentials(ctx, req, peer, peer)
-}
-
 // actor identifies who supplied the PIN. grantPeer identifies where the agent runs.
-func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, actor, grantPeer string) (UnlockReply, error) {
+func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, actor, grantPeer string, allowTimedStore bool) (UnlockReply, error) {
 	st := m.Secrets()
 	if req.Device != "" {
 		if grantPeer != "" {
@@ -238,7 +233,7 @@ func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, acto
 		m.hubNotify()
 		return out, nil
 	}
-	if actor != "" && (req.Chat == "" && !req.Ticket || req.Terminal || req.Recovery != "") {
+	if actor != "" && (req.Chat == "" && !req.Ticket && !allowTimedStore || req.Terminal || req.Recovery != "" || req.NewPIN != "") {
 		return UnlockReply{}, errLocalOnly
 	}
 	key, until := "", time.Time{}
@@ -656,7 +651,7 @@ func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
 			}
 			out, err := m.unlockCredentials(r.Context(), UnlockRequest{
 				Chat: id, PIN: req.PIN, Device: req.Device, Recovery: req.Recovery, NewPIN: req.NewPIN,
-			}, peer, "")
+			}, peer, "", false)
 			reply(w, out, err)
 		case http.MethodDelete:
 			send(w, map[string]any{"status": m.HubLock(id, "")})
@@ -672,6 +667,7 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		st := m.Secrets()
 		chat := r.URL.Query().Get("chat")
 		out := map[string]any{"status": st.Status(), "inbox": st.InboxDir(), "files": m.secretFiles()}
+		out["can_unlock_chat"] = peerOf(r) == "" || r.Header.Get(HubAccessHeader) == "read" || r.Header.Get(HubAccessHeader) == "manage"
 		if chat != "" {
 			out["chat_unlocked"] = st.Allowed(grantKey(peerOf(r), chat))
 		}
@@ -703,7 +699,10 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		out, err := m.HubUnlock(r.Context(), req, peerOf(r))
+		peer := peerOf(r)
+		timedStore := peer != "" && req.Chat == "" && !req.Ticket &&
+			r.Header.Get(HubAccessHeader) == "manage" && req.Minutes > 0 && req.Minutes <= 480
+		out, err := m.unlockCredentials(r.Context(), req, peer, peer, timedStore)
 		reply(w, out, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/hub/store/lock", func(w http.ResponseWriter, r *http.Request) {

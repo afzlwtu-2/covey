@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/debug_trace.dart';
 import '../../core/formatters.dart' show pathLeaf, workspaceKey, workspaceName;
-import '../../core/ui_helpers.dart' show showCoveyNotice;
+import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
 import 'agent_tiles.dart' show mergeKnownModels;
@@ -53,16 +53,42 @@ class AgentChatsTab extends StatefulWidget {
     this.onOpenTerminal,
     this.client,
     this.pollEvery = const Duration(seconds: 4),
-  });
+  }) : recent = false,
+       initialChat = null,
+       initialSnapshot = null,
+       initialOverviews = const {},
+       initialHidden = const {};
+
+  /// The same chat workspace, opened from the Agents tab's Quick chats card.
+  const AgentChatsTab.recent({
+    super.key,
+    required this.core,
+    required this.peers,
+    required this.client,
+    this.selfId,
+    this.initialChat,
+    this.initialSnapshot,
+    this.initialOverviews = const {},
+    this.initialHidden = const {},
+  }) : recent = true,
+       onOpenTerminal = null,
+       pollEvery = const Duration(seconds: 4);
 
   final CoreBridge core;
   final List peers;
   final String? selfId;
   final void Function(Map<String, dynamic> peer)? onOpenTerminal;
 
-  /// Overrides the socket client (tests).
+  /// The Agents tab's existing connection, or a socket client supplied by tests.
   final ChatClient? client;
   final Duration pollEvery;
+  final bool recent;
+  final ChatOpenRequest? initialChat;
+  final ChatSnapshot? initialSnapshot;
+  final Map<String?, Map<String, dynamic>> initialOverviews;
+  final Set<String> initialHidden;
+
+  static bool usesSidebar(double width) => width >= 900;
 
   @override
   State<AgentChatsTab> createState() => _AgentChatsTabState();
@@ -196,8 +222,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Widget _searchBox({required double horizontal}) => Padding(
     padding: EdgeInsets.fromLTRB(horizontal, 2, horizontal, 4),
     child: AgentsSearchField(
-      key: const ValueKey('projects-search'),
-      hint: 'Search projects and chats',
+      key: ValueKey(widget.recent ? 'recent-chat-search' : 'projects-search'),
+      hint: widget.recent ? 'Search chats' : 'Search projects and chats',
       onChanged: (v) => setState(() => _query = v),
     ),
   );
@@ -243,7 +269,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _newProject({required bool wide}) async {
     final client = _client;
     if (client == null) return;
-    final made = await showNewProjectSheet(context, client: client);
+    final made = await showNewProjectSheet(
+      context,
+      client: client,
+      hosts: _hosts,
+    );
     if (made == null || !mounted) return;
     unawaited(_refresh(force: true));
     if (wide) {
@@ -414,13 +444,29 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     } else {
       _clientError = 'Agent chats need the Covey agent on this device.';
     }
+    if (widget.recent) {
+      _hidden = widget.initialHidden;
+      if (widget.initialSnapshot case final snapshot?) _showSnapshot(snapshot);
+      final hosts = _hosts.map((host) => host.id).toSet();
+      _overviews.addEntries(
+        widget.initialOverviews.entries.where((e) => hosts.contains(e.key)),
+      );
+      _remembered.removeAll(widget.initialOverviews.keys);
+      if (_client case final client?) {
+        final initial = widget.initialChat;
+        if (initial == null) {
+          _compose(quick: true);
+        } else {
+          _thread = ChatThread(client, initial.host, initial.id);
+        }
+      }
+    } else {
+      chatOpenRequests.addListener(_takeOpenRequest);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
+    }
     unawaited(_start());
     unawaited(_loadLayout());
     _keys.attach();
-    chatOpenRequests.addListener(_takeOpenRequest);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _takeOpenRequest();
-    });
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
@@ -496,7 +542,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   @override
   void dispose() {
     _quotaWatch++;
-    chatOpenRequests.removeListener(_takeOpenRequest);
+    if (!widget.recent) chatOpenRequests.removeListener(_takeOpenRequest);
     _poll?.cancel();
     _clock?.cancel();
     _thread?.dispose();
@@ -926,8 +972,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     unawaited(_refresh(force: true));
   }
 
-  bool _wide(BoxConstraints c) => c.maxWidth >= 900;
-
   /// Opens the chat a tapped notification is about.
   void _takeOpenRequest() {
     final r = chatOpenRequests.value;
@@ -1313,7 +1357,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
     final was = _currentKey;
     if (was != null && was != '$host|$id') _lastChat = was;
-    if (wide) {
+    if (wide || widget.recent) {
       if (_thread?.id == id && _thread?.host == host) {
         if (_composing != null || cwd.isNotEmpty) {
           setState(() {
@@ -1368,7 +1412,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 focusComposer: _focusOnOpen.remove(thread),
                 fallbackKnownModels: _fallbackKnownModels(),
                 onClose: () => Navigator.pop(c),
-                onDeleted: () => _chatRemoved(thread),
+                onDeleted: () => _chatRemoved(thread.host, thread.id),
                 onOpenChat: (info) =>
                     _openHandoff(thread.host, info, wide: false),
               ),
@@ -1413,17 +1457,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return t == null ? null : '${t.host}|${t.id}';
   }
 
-  void _chatRemoved(ChatThread thread) {
-    final id = (thread.host, thread.id);
+  void _chatRemoved(String? host, String id) {
+    bool matches(ChatThread? thread) =>
+        thread?.host == host && thread?.id == id;
+    final closeRoute = matches(_routeThread?.value);
+    final closeRecent = widget.recent && !_lastWide && matches(_thread);
     setState(() {
-      _removedChats.add(id);
-      if (_lastChat == '${thread.host}|${thread.id}') _lastChat = null;
-      if (identical(_thread, thread)) {
+      _removedChats.add((host, id));
+      if (_lastChat == '$host|$id') _lastChat = null;
+      if (matches(_thread)) {
+        _thread!.dispose();
         _thread = null;
-        thread.dispose();
       }
     });
-    if (identical(_routeThread?.value, thread)) _closeChat();
+    if (closeRoute) _closeChat();
+    if (closeRecent) unawaited(Navigator.maybePop(context));
     unawaited(_refresh(force: true));
   }
 
@@ -1511,7 +1559,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       return;
     }
     if (_composing != null) {
-      setState(() => _composing = null);
+      _closeComposer();
       return;
     }
     final t = _thread;
@@ -1613,20 +1661,29 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
   void _compose({String? host, String? cwd, bool quick = false}) {
     if (_client == null) return;
+    final quickChat = quick || widget.recent;
     final targetHost = host;
     setState(() {
       _composing = (
         host: targetHost,
-        cwd: quick ? null : cwd,
-        quick: quick,
+        cwd: quickChat ? null : cwd,
+        quick: quickChat,
         key: UniqueKey(),
       );
-      if (quick) {
+      if (quickChat) {
         _lastActiveFolderKey = _quickKeyFor(targetHost);
       } else if (cwd != null && cwd.isNotEmpty) {
         _noteActiveFolder(targetHost, cwd);
       }
     });
+  }
+
+  void _closeComposer() {
+    if (widget.recent && _thread == null) {
+      unawaited(Navigator.maybePop(context));
+    } else {
+      setState(() => _composing = null);
+    }
   }
 
   Future<void> _newChat({
@@ -1637,7 +1694,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) async {
     final client = _client;
     if (client == null) return;
-    if (wide) {
+    if (wide || widget.recent) {
       _compose(host: host, cwd: localProject, quick: quick);
       return;
     }
@@ -1649,6 +1706,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (_) => NewChatSheet(
         client: client,
         host: targetHost,
+        hosts: localProject == null ? _hosts : const [],
         cwd: quick ? null : localProject,
         quick: quick,
         quotas: _quotasForHost(targetHost.id),
@@ -1794,7 +1852,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ),
     );
     final client = _client;
-    if (v == null || client == null) return;
+    if (v == null || client == null || !mounted) return;
     try {
       switch (v) {
         case 'workspace':
@@ -1808,7 +1866,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         case 'cancel' || 'stop':
           await client.action(c.host.id, c.id, v);
         case 'delete':
+          final confirmed = await showCoveyConfirm(
+            context,
+            title: 'Remove this chat from Covey?',
+            message: 'The agent stops. You can resume its saved session from History.',
+            confirmLabel: 'Remove',
+            destructive: true,
+          );
+          if (!confirmed || !mounted) return;
           await client.delete(c.host.id, c.id);
+          if (mounted) _chatRemoved(c.host.id, c.id);
+          return;
       }
     } catch (e) {
       if (mounted) {
@@ -1916,9 +1984,16 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Widget _layout(AgentsPalette p) {
     return LayoutBuilder(
       builder: (context, c) {
-        final wide = _wide(c);
+        final wide = AgentChatsTab.usesSidebar(c.maxWidth);
         _lastWide = wide;
-        if (!wide) return _list(p, wide: false);
+        if (!wide) {
+          return widget.recent
+              ? _mainPane(p, compact: true)
+              : _list(p, wide: false);
+        }
+        final sidebarWidth = _sidebarWidth
+            .clamp(220.0, max(220.0, c.maxWidth - 560))
+            .toDouble();
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
@@ -1929,11 +2004,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             child: Row(
               children: [
                 SizedBox(
-                  width: _sidebarWidth.clamp(
-                    220.0,
-                    max(220.0, c.maxWidth - 560),
+                  width: sidebarWidth,
+                  child: _sidebar(
+                    p,
+                    compactHeader:
+                        sidebarWidth < 285 ||
+                        MediaQuery.textScalerOf(context).scale(18) > 20,
                   ),
-                  child: _sidebar(p),
                 ),
                 PaneResizeHandle(
                   key: const ValueKey('agents-sidebar-resize'),
@@ -1956,7 +2033,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// The wide screen's right side: New chat, the open chat, or an overview.
-  Widget _mainPane(AgentsPalette p) {
+  Widget _mainPane(AgentsPalette p, {bool compact = false}) {
     final c = _composing;
     final t = _thread;
     if (c != null) {
@@ -1972,6 +2049,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 key: c.key,
                 client: _client!,
                 host: _host(c.host),
+                hosts: c.cwd == null ? _hosts : const [],
                 cwd: c.cwd,
                 quick: c.quick,
                 quotas: _quotasForHost(_host(c.host).id),
@@ -1989,7 +2067,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   unawaited(_refresh(force: true));
                   _open(open.host, open.info, wide: true);
                 },
-                onClose: () => setState(() => _composing = null),
+                onClose: widget.recent && t == null && !compact
+                    ? null
+                    : _closeComposer,
               ),
             ),
           ),
@@ -2006,13 +2086,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         deviceMode: _deviceMode,
         focusComposer: _focusOnOpen.remove(t),
         fallbackKnownModels: _fallbackKnownModels(),
+        onClose: compact ? () => Navigator.pop(context) : null,
         stepWidth: _stepWidth,
         onStepWidth: (w) {
           _stepWidth = w;
           _saveLayout();
         },
         onOpenChat: (info) => _openHandoff(t.host, info, wide: true),
-        onDeleted: () => _chatRemoved(t),
+        onDeleted: () => _chatRemoved(t.host, t.id),
       );
     }
     // Nothing open: the agents to start a chat with, right away.
@@ -2041,6 +2122,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       key: const ValueKey('start'),
                       client: _client!,
                       host: _host(null),
+                      hosts: _hosts,
+                      quick: widget.recent,
+                      onClose: widget.recent && compact
+                          ? () => Navigator.pop(context)
+                          : null,
                       quotas: _quotasForHost(null),
                       profileGroups: _quotaHost == null
                           ? _profileGroups
@@ -2104,15 +2190,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// The wide screen's sidebar: one New chat, the device filter, chats that need you, then
   /// project Folder Tiles (tap to drill into that folder's chats), and the tab's tools below.
-  Widget _sidebar(AgentsPalette p) {
+  Widget _sidebar(AgentsPalette p, {required bool compactHeader}) {
     // Rows keep their place while chats work: newest started first, never by last
     // activity, so two working chats do not swap places under the pointer. The current
     // working folder sits cleanly at the top while remaining stable.
-    final chats = _chatsByStart.reversed.toList();
+    final chats = widget.recent ? _chats : _chatsByStart.reversed.toList();
     final waiting = chats
         .where((c) => c.status == 'waiting' && _chatMatches(c))
         .toList();
-    final (:groups, :order) = _groupedChats(chats);
+    final (:groups, :order) = widget.recent
+        ? (groups: const <String, List<_Chat>>{}, order: const <String>[])
+        : _groupedChats(chats);
+    final recentMatches = widget.recent
+        ? chats.where((c) => c.status != 'waiting' && _chatMatches(c))
+        : const <_Chat>[];
     final openFolder =
         _openFolderKey != null && groups.containsKey(_openFolderKey)
         ? _openFolderKey
@@ -2124,12 +2215,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+            padding: widget.recent
+                ? const EdgeInsets.fromLTRB(2, 12, 6, 6)
+                : const EdgeInsets.fromLTRB(16, 12, 10, 6),
             child: Row(
               children: [
+                if (widget.recent)
+                  BackButton(
+                    key: const ValueKey('recent-chats-back'),
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
                 Expanded(
                   child: Text(
-                    'Projects',
+                    widget.recent ? 'Recent chats' : 'Projects',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -2137,29 +2237,47 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   ),
                 ),
-                Builder(
-                  builder: (anchor) => IconButton(
-                    key: const ValueKey('project-button'),
-                    tooltip: 'New or borrowed project',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(
-                      Icons.create_new_folder_outlined,
-                      size: 19,
+                if (!widget.recent)
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      key: const ValueKey('project-button'),
+                      tooltip: 'New or borrowed project',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 19,
+                      ),
+                      onPressed: _client == null
+                          ? null
+                          : () => unawaited(_projectMenu(anchor, wide: true)),
                     ),
-                    onPressed: _client == null
-                        ? null
-                        : () => unawaited(_projectMenu(anchor, wide: true)),
                   ),
-                ),
-                Tooltip(
-                  message: 'New project (Ctrl+N)',
-                  child: FilledButton.tonalIcon(
+                if (widget.recent && compactHeader)
+                  IconButton.filledTonal(
                     key: const ValueKey('agent-new-chat'),
+                    tooltip: 'New chat (Ctrl+N)',
                     onPressed: _client == null ? null : _compose,
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New project'),
+                  )
+                else
+                  Tooltip(
+                    message: widget.recent
+                        ? 'New chat (Ctrl+N)'
+                        : 'New project (Ctrl+N)',
+                    child: FilledButton.tonalIcon(
+                      key: const ValueKey('agent-new-chat'),
+                      style: widget.recent
+                          ? FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            )
+                          : null,
+                      onPressed: _client == null ? null : _compose,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(widget.recent ? 'New chat' : 'New project'),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -2187,7 +2305,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ]);
               },
               child: ListView(
-                key: const ValueKey('agent-chats'),
+                key: ValueKey(
+                  widget.recent ? 'quick-chats-sidebar' : 'agent-chats',
+                ),
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
                   if (openFolder != null)
@@ -2205,19 +2325,29 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                       for (final c in waiting) ..._rows(p, c, wide: true),
                     ],
-                    for (final k in order)
-                      if (_folderMatches(k, groups[k]!))
-                        _folderTile(p, k, groups[k]!, wide: true),
-                    if (_query.trim().isNotEmpty &&
-                        !order.any((k) => _folderMatches(k, groups[k]!)))
-                      _noMatch(p),
+                    if (widget.recent) ...[
+                      for (final c in recentMatches) ..._rows(p, c, wide: true),
+                      if (_query.trim().isNotEmpty &&
+                          waiting.isEmpty &&
+                          recentMatches.isEmpty)
+                        _noMatch(p),
+                    ] else ...[
+                      for (final k in order)
+                        if (_folderMatches(k, groups[k]!))
+                          _folderTile(p, k, groups[k]!, wide: true),
+                      if (_query.trim().isNotEmpty &&
+                          !order.any((k) => _folderMatches(k, groups[k]!)))
+                        _noMatch(p),
+                    ],
                   ],
                   if (chats.isEmpty && order.length <= 1 && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
                       child: Text(
-                        'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
-                        'on this device or a paired one, without a terminal.',
+                        widget.recent
+                            ? 'No recent chats'
+                            : 'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                                  'on this device or a paired one, without a terminal.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: p.muted),
                       ),
@@ -2843,7 +2973,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Widget _noMatch(AgentsPalette p) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
     child: Text(
-      'No project or chat matches "${_query.trim()}".',
+      widget.recent
+          ? 'No chat matches "${_query.trim()}".'
+          : 'No project or chat matches "${_query.trim()}".',
       textAlign: TextAlign.center,
       style: TextStyle(color: p.muted),
     ),
@@ -3006,7 +3138,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final info = c.info;
     final status = c.status;
-    final selected = wide && _thread?.id == c.id && _thread?.host == c.host.id;
+    final selected =
+        wide &&
+        _composing == null &&
+        _thread?.id == c.id &&
+        _thread?.host == c.host.id;
     final running = status == 'working' || status == 'starting';
     final now = DateTime.now();
     final background = (info['background'] as num?)?.toInt() ?? 0;

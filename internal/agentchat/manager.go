@@ -571,6 +571,10 @@ func titleFrom(prompt string) string {
 func (m *Manager) ensureLive(s *Session) error {
 	s.busy.Lock()
 	defer s.busy.Unlock()
+	return m.ensureLiveLocked(s)
+}
+
+func (m *Manager) ensureLiveLocked(s *Session) error {
 	s.mu.Lock()
 	if s.drv != nil {
 		select {

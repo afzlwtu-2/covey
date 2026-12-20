@@ -1016,7 +1016,7 @@ extension on _AgentHubScreenState {
           '$_plainCount plain ${_plainCount == 1 ? 'file' : 'files'} still in ${markdownFolderLabel('${_hub?['secrets_dir'] ?? ''}')}',
       ].join(' · '),
       actions: [
-        if (local)
+        if (local || _hub?['can_unlock_store'] == true)
           IconButton(
             key: const ValueKey('hub-lock-toggle'),
             tooltip: open || chats > 0 ? 'Lock now' : 'Unlock',
@@ -1024,18 +1024,22 @@ extension on _AgentHubScreenState {
               open || chats > 0 ? Icons.lock_outline : Icons.lock_open,
             ),
             onPressed: () async {
-              if (open || chats > 0) {
-                await widget.client.hubLock(_host);
-              } else {
-                await unlockHubDevice(
-                  context,
-                  client: widget.client,
-                  host: _host,
-                  hostName: _hostName,
-                  initialMinutes: 60,
-                );
+              try {
+                if (open || chats > 0) {
+                  await widget.client.hubLock(_host);
+                } else {
+                  await unlockHubDevice(
+                    context,
+                    client: widget.client,
+                    host: _host,
+                    hostName: _hostName,
+                    initialMinutes: 60,
+                  );
+                }
+                if (mounted) await _load();
+              } catch (e) {
+                if (mounted) _snack(hubErrorText(e));
               }
-              await _load();
             },
           ),
         if (local)

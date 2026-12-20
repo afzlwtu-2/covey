@@ -100,6 +100,47 @@ void main() {
     expect(made?.host, isNull);
   });
 
+  testWidgets('New Project opens its chat on the chosen paired device', (
+    tester,
+  ) async {
+    final client = _ProjectsClient();
+    ({String? host, String path})? made;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => made = await showNewProjectSheet(
+                context,
+                client: client,
+                hosts: const [
+                  ChatHost(null, 'This device'),
+                  ChatHost('laptop', 'Laptop'),
+                ],
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-project-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laptop').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('new-project-name')),
+      'shop',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-project-create')));
+    await tester.pumpAndSettle();
+    expect(made?.host, 'laptop');
+    expect(made?.path, '/home/u/@Projects/shop');
+  });
+
   testWidgets('a workspace folder added by path becomes the chosen workspace', (
     tester,
   ) async {

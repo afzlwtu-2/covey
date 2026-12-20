@@ -1,4 +1,4 @@
-// Quick agent chats: the latest chats on this and followed devices (Home), or only Quick chats without a project folder (Agents tab), shown at once from the agent's snapshot and refreshed while visible; a tap opens the chat.
+// The Home and Agents chat cards show cached recent chats and open the shared chat workspace.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,9 +9,8 @@ import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_processes.dart';
 import 'chat_client.dart';
-import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
+import 'chat_list.dart' show AgentChatsTab, ChatOpenRequest, chatOpenRequests;
 import 'chat_new.dart' show NewChatSheet, OpenChat;
-import 'chat_thread.dart' show ChatThreadView;
 import 'folder_chat_tile.dart' show chatBackgroundCount, isQuickChatInfo;
 import 'provider_mark.dart';
 
@@ -71,15 +70,6 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   Timer? _retry;
   int _retries = 0;
 
-  /// Bumped on every rebuild, so an open chat page's sidebar follows the list.
-  final _rev = ValueNotifier(0);
-
-  @override
-  void setState(VoidCallback fn) {
-    super.setState(fn);
-    _rev.value++;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -124,7 +114,6 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _retry?.cancel();
-    // _rev is left to the collector: an open chat page may still listen to it.
     if (widget.client == null) _client?.close();
     super.dispose();
   }
@@ -250,19 +239,10 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
       for (final p in widget.peers.whereType<Map>())
         if (p['status'] == 'paired' && p['id'] != widget.selfId) '${p['id']}',
     };
-    final snap = _snap;
-    final overviews = <String?, Map<String, dynamic>>{
-      ...?snap?.overviews,
-      for (final e in _remote.entries)
-        if (snap?.overviewAt(e.key) case final at
-            when at == null || e.value.at.isAfter(at))
-          e.key: e.value.body,
-      null: ?_local,
-    };
-    final following = snap?.following ?? const {};
-    final started = snap?.started ?? const {};
+    final following = _snap?.following ?? const {};
+    final started = _snap?.started ?? const {};
     final out = <(String?, Map<String, dynamic>)>[];
-    for (final e in overviews.entries) {
+    for (final e in _overviews.entries) {
       final host = e.key;
       if (host != null && (!paired.contains(host) || _hidden.contains(host))) {
         continue;
@@ -285,9 +265,18 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     return out;
   }
 
+  Map<String?, Map<String, dynamic>> get _overviews => {
+    ...?_snap?.overviews,
+    for (final e in _remote.entries)
+      if (_snap?.overviewAt(e.key) case final at
+          when at == null || e.value.at.isAfter(at))
+        e.key: e.value.body,
+    null: ?_local,
+  };
+
   void _open(String? host, String id) {
     if (widget.quickOnly) {
-      unawaited(_openQuick(host, id));
+      unawaited(_openRecentWorkspace(ChatOpenRequest(host, id)));
       return;
     }
     chatOpenRequests.value = ChatOpenRequest(
@@ -311,9 +300,15 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   }
 
   Future<void> _newQuick() async {
+    if (AgentChatsTab.usesSidebar(MediaQuery.sizeOf(context).width)) {
+      await _openRecentWorkspace();
+      return;
+    }
     final open = await _pickNewQuick();
     if (open == null || !mounted) return;
-    await _openQuick(open.host, '${open.info['id']}');
+    await _openRecentWorkspace(
+      ChatOpenRequest(open.host, '${open.info['id']}'),
+    );
   }
 
   Future<OpenChat?> _pickNewQuick() async {
@@ -326,149 +321,43 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
       builder: (_) => NewChatSheet(
         client: client,
         host: const ChatHost(null, 'This device'),
+        hosts: [
+          const ChatHost(null, 'This device'),
+          for (final p in widget.peers.whereType<Map>())
+            if (p['status'] == 'paired' && p['id'] != widget.selfId)
+              ChatHost.peer(p),
+        ],
         quick: true,
         fallbackKnownModels: _knownModels(),
       ),
     );
   }
 
-  Future<void> _openQuick(String? host, String id) async {
+  Future<void> _openRecentWorkspace([ChatOpenRequest? initialChat]) async {
     final client = _client;
     if (client == null) return;
-    final current = ValueNotifier(ChatThread(client, host, id));
-    void show(String? h, String nextID) {
-      final was = current.value;
-      if (was.host == h && was.id == nextID) return;
-      current.value = ChatThread(client, h, nextID);
-      was.dispose();
-    }
-
-    final route = MaterialPageRoute<void>(
-      builder: (context) => Scaffold(
-        resizeToAvoidBottomInset: false,
-        backgroundColor: Colors.transparent,
-        body: LayoutBuilder(
-          builder: (context, c) {
-            final chat = _openChatView(current, client);
-            // Wide screens keep the Quick chats beside the open one, like Projects.
-            if (c.maxWidth < 900 || !widget.quickOnly) return chat;
-            final p = AgentsPalette.of(context);
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 290,
-                  child: Material(
-                    color: p.screen,
-                    child: SafeArea(
-                      right: false,
-                      child: ListenableBuilder(
-                        listenable: Listenable.merge([current, _rev]),
-                        builder: (context, _) =>
-                            _sidebar(p, current.value, show),
-                      ),
-                    ),
-                  ),
-                ),
-                Container(width: 1, color: p.border),
-                Expanded(child: chat),
-              ],
-            );
-          },
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          resizeToAvoidBottomInset: false,
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            bottom: false,
+            child: AgentChatsTab.recent(
+              core: widget.core,
+              peers: widget.peers,
+              selfId: widget.selfId,
+              client: client,
+              initialChat: initialChat,
+              initialSnapshot: _snap,
+              initialOverviews: _overviews,
+              initialHidden: _hidden,
+            ),
+          ),
         ),
       ),
     );
-    await Navigator.of(context).push(route);
-    await route.completed;
-    current.value.dispose();
-    current.dispose();
     if (mounted) unawaited(_load());
-  }
-
-  /// The open quick chat, switched in place when another one is picked.
-  Widget _openChatView(ValueNotifier<ChatThread> current, ChatClient client) =>
-      ValueListenableBuilder<ChatThread>(
-        valueListenable: current,
-        builder: (context, thread, _) => ChatThreadView(
-          key: ValueKey('${thread.host}|${thread.id}'),
-          core: widget.core,
-          thread: thread,
-          selfId: widget.selfId,
-          hostName: _hostName,
-          deviceMode: (host) {
-            final data = host == null
-                ? _local
-                : _remote[host]?.body ?? _snap?.overviews[host];
-            return data?['mode'] as String?;
-          },
-          fallbackKnownModels: _knownModels(),
-          onClose: () => Navigator.pop(context),
-          onDeleted: () => Navigator.pop(context),
-          onOpenChat: (info) {
-            final nextID = '${info['id']}';
-            if (nextID == thread.id) return;
-            current.value = ChatThread(client, thread.host, nextID);
-            thread.dispose();
-          },
-        ),
-      );
-
-  /// Every Quick chat beside the open one on wide screens, with New; a tap switches to it.
-  Widget _sidebar(
-    AgentsPalette p,
-    ChatThread open,
-    void Function(String? host, String id) show,
-  ) {
-    final theme = Theme.of(context);
-    final now = DateTime.now();
-    final chats = _allChats;
-    final manyHosts = chats.any((c) => c.$1 != null);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text('Quick chats', style: theme.textTheme.titleMedium),
-              ),
-              TextButton.icon(
-                key: const ValueKey('quick-sidebar-new'),
-                onPressed: () => unawaited(_newQuickIn(show)),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('New'),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            key: const ValueKey('quick-chats-sidebar'),
-            children: [
-              for (final (host, info) in chats)
-                _row(
-                  p,
-                  theme,
-                  host,
-                  info,
-                  now,
-                  manyHosts,
-                  selected: host == open.host && '${info['id']}' == open.id,
-                  onTap: () => show(host, '${info['id']}'),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// A new Quick chat started from the open chat page opens beside the others.
-  Future<void> _newQuickIn(void Function(String? host, String id) show) async {
-    final open = await _pickNewQuick();
-    if (open == null || !mounted) return;
-    show(open.host, '${open.info['id']}');
   }
 
   @override
@@ -536,10 +425,8 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     String? host,
     Map<String, dynamic> info,
     DateTime now,
-    bool manyHosts, {
-    bool selected = false,
-    VoidCallback? onTap,
-  }) {
+    bool manyHosts,
+  ) {
     final at = host == null ? null : _at(host);
     // A device not heard from lately: its chat may have finished long ago.
     final stale = at != null && now.difference(at) > _staleAfter;
@@ -568,8 +455,6 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     ].where((s) => s.isNotEmpty).join(' · ');
     return ListTile(
       key: ValueKey('home-quick-chat-${info['id']}'),
-      selected: selected,
-      selectedTileColor: p.primary.withValues(alpha: 0.10),
       leading: ProviderMark(
         providerId: '${info['provider']}',
         size: 24,
@@ -610,7 +495,7 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
           if (processes > 0) ChatProcessBadge(count: processes),
         ],
       ),
-      onTap: onTap ?? () => _open(host, '${info['id']}'),
+      onTap: () => _open(host, '${info['id']}'),
     );
   }
 }

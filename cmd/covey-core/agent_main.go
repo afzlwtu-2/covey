@@ -149,18 +149,23 @@ func runAgent() error {
 		}
 	}
 	var androidRoute androidAgentRoute
+	loopbackRoute := androidAgentRoute{Interface: "lo", CIDR: "127.0.0.1/8"}
 	if watchAndroid {
 		next, err := readAndroidAgentRoute(*state)
-		if err != nil {
-			return err
-		}
-		if err := next.useNetwork(); err != nil {
-			return err
+		if err != nil || next.useNetwork() != nil {
+			next = loopbackRoute
+			_ = next.useNetwork()
 		}
 		androidRoute = next
 		activeIface, activeCIDR = next.Interface, next.CIDR
 	}
 	p, err := direct.NewCIDR(activeIface, activeCIDR)
+	if err != nil && watchAndroid {
+		androidRoute = loopbackRoute
+		_ = androidRoute.useNetwork()
+		activeIface, activeCIDR = androidRoute.Interface, androidRoute.CIDR
+		p, err = direct.NewCIDR(activeIface, activeCIDR)
+	}
 	if err != nil {
 		return err
 	}
@@ -345,7 +350,7 @@ func runAgent() error {
 			primaryLn = nil
 			return true
 		}
-		newLn, lerr := listenLAN(pctx, dp, lanListenPorts(*port), release)
+		newLn, lerr := listenLAN(pctx, dp, lanListenPorts(*port, watchAndroid && dp.Address.IsLoopback()), release)
 		if lerr != nil {
 			pcancel()
 			return nil, nil, false, "", lerr
@@ -379,6 +384,14 @@ func runAgent() error {
 	}
 
 	ln, curP, discoveryOK, discoveryError, err := bindPrimary(activeIface, activeCIDR)
+	if err != nil && watchAndroid && !p.Address.IsLoopback() {
+		androidRoute = loopbackRoute
+		_ = androidRoute.useNetwork()
+		ln, curP, discoveryOK, discoveryError, err = bindPrimary(androidRoute.Interface, androidRoute.CIDR)
+		if err == nil {
+			p = curP
+		}
+	}
 	if err != nil {
 		return err
 	}

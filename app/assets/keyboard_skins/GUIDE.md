@@ -23,6 +23,7 @@ about as much as a built-in effect. It is plain text, so an AI agent can write o
 - `<id>` is the file name without `.json`: lowercase letters, digits and `-`, at most 40
   characters. Importing a skin whose id exists replaces it.
 - Choose it under Skin. Decorations must be on (the screen turns them on when you choose).
+- To share the selected skin as a JSON file, open Skin and choose **Export selected skin**.
 
 ## The file
 
@@ -31,7 +32,7 @@ about as much as a built-in effect. It is plain text, so an AI agent can write o
   "covey_keyboard_skin": 1,
   "id": "spill-wings",
   "name": "Spill wings",
-  "description": "Clear dripping keycaps lit from below; wings of light flap up and down.",
+  "description": "Wings of light flap up and down across keys lit from below.",
   "colors": { "key": "#0b0f14", "border": "#1d2a33", "label": "#e6fbff" },
   "border_width": 1.2,
   "key_radius": 6,
@@ -41,23 +42,7 @@ about as much as a built-in effect. It is plain text, so an AI agent can write o
     "border": { "gradient": "bottom" },
     "fill": { "strength": 0.3, "from": "bottom", "reach": 0.65 }
   },
-  "texture": {
-    "scope": "key",
-    "layers": [
-      {
-        "paths": [
-          "M -0.05 0.32 C 0.15 0.22 0.25 0.42 0.38 0.34 L 0.38 0.78 A 0.06 0.06 0 0 0 0.5 0.78 L 0.5 0.33 C 0.7 0.26 0.85 0.4 1.05 0.3"
-        ],
-        "vary": true,
-        "stroke": "white",
-        "width": 1.0,
-        "alpha": 0.35,
-        "lit": 0.65,
-        "fade": "down",
-        "glow": 3
-      }
-    ]
-  }
+  "texture": { "scope": "key", "layers": [] }
 }
 ```
 
@@ -73,7 +58,7 @@ about as much as a built-in effect. It is plain text, so an AI agent can write o
 | `border_width` | number | Optional key border width in dp, 0–4. |
 | `key_radius` | number | Optional key corner radius in dp, 0–16. |
 | `light` | object | Optional animated light (below). Replaces the chosen Effect. |
-| `texture` | object | Optional keycap texture (below). Replaces the chosen Key texture. |
+| `texture` | object | Optional keycap texture (below). An empty layer list switches off the chosen Key texture. |
 | `speed` | number | Optional default animation speed, 0.25–3 (the user can change it). |
 | `brightness` | number | Optional default brightness, 0.1–1. |
 
@@ -212,8 +197,7 @@ the agent:
 The app bundles these skins; their files sit next to this guide in the Covey source
 (`app/assets/keyboard_skins/`) and make good starting points:
 
-- `spill-wings.json`: clear dripping keycaps lit from below, wings of light flapping up and
-  down (key-scope texture with `vary`, `fill`, bottom border gradient).
+- `spill-wings.json`: wings of light flapping across keys lit from below (fill and bottom border gradient).
 - `spider-web.json`: one web across the whole keyboard (board-scope texture) with a slow
   breathing light.
 - `aurora-ripple.json`: drifting rainbow (`hue`) with a ring from every key press (`ripple`,

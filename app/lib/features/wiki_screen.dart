@@ -1215,7 +1215,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'On mobile data',
-                        'With no local network, the agent keeps running for your Covey relay, Tailscale and WireGuard, '
+                        'With no local network, the local agent still serves Agents and owned-seat limits. '
+                            'It keeps running for your Covey relay, Tailscale and WireGuard, '
                             'so paired devices still reach the phone through the relay. If the agent stops on its own, '
                             'for example when the phone’s power manager ends it, Covey starts it again after a few seconds, '
                             'waiting up to a minute between attempts. This works the same on Standard, Shizuku and Root.',
@@ -2172,7 +2173,10 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Unlock, or the chat menu) until it stops, or when an agent asks: the chat shows '
                             'Enter PIN and followed devices get a notification. The PIN goes to Covey only, '
                             'never into the conversation, the agent\'s input or the journal. Three wrong PINs '
-                            'start a wait that doubles each time (30 s up to an hour).',
+                            'start a wait that doubles each time (30 s up to an hour). A paired phone with '
+                            'Agent Hub Read or Manage can enter the PIN for a chat on the laptop. With '
+                            'Manage it can also open the laptop’s Credentials store for a timed session. '
+                            'The same permissions and speed apply across all Android privilege tiers.',
                       ),
                       (
                         'Terminal agents',

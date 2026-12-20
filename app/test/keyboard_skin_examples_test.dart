@@ -24,6 +24,10 @@ void main() {
         File('${dir.path}/$name').readAsStringSync(),
       );
       expect('${skin.id}.json', name);
+      if (skin.id == 'spill-wings') {
+        expect(skin.texture?.layers, isEmpty);
+        expect(skin.light?.fill, isNotNull);
+      }
       final light = skin.light!;
       final c = SkinKeyContext()
         ..x = 0.3

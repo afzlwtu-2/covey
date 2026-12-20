@@ -179,7 +179,11 @@ func (m *Manager) Handler() http.Handler {
 		m.apiDirs(w, r)
 	})
 	// The Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
-	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
+	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) {
+		hub := m.Hub()
+		hub.CanUnlockStore = r.Header.Get(PeerHeader) == "" || r.Header.Get(HubAccessHeader) == "manage"
+		send(w, hub)
+	})
 	m.secretRoutes(mux)
 	m.migrateRoutes(mux)
 	m.hubMCPRoutes(mux)

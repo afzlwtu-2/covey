@@ -318,9 +318,6 @@ func (m *Manager) assignmentRoutes(mux *http.ServeMux) {
 		}
 		b, err := m.heldByHub(r.Header.Get(PeerHeader), req)
 		if err == nil {
-			err = m.heldSeatInChat(b)
-		}
-		if err == nil {
 			err = m.releaseSignin(r.Context(), b.Provider, b.Local, b.ID)
 		}
 		reply(w, struct{}{}, err)

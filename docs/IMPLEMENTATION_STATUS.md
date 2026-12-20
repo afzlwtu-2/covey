@@ -1,5 +1,12 @@
 # Implementation status
 
+**Unreleased · Agents workspace, mobile connectivity, seat ownership, remote PIN and keyboard skins.**
+
+- Vivo's two mobile-data screenshots showed the local-agent error on Agents and a green LAN chip in the remote Projects chat. An isolated Android agent on portrait Waydroid started with loopback as its only eligible interface, kept the app loopback port, and served the accounts and quota endpoints. The chat route chip now waits for a successful connection.
+- Portrait Waydroid showed both a Quick chat and a project chat beside the Agents composer at 960 dp. The sidebar stayed visible after opening the project chat. At 360 dp, two disposable profiles verified a new chat PIN ticket, the Unlock action in the Projects composer for a paired host, and a five-minute Credentials Manager unlock on that host. All disposable profiles were released.
+- The 360 dp skin picker exported Spill Wings through Android's document picker. The saved JSON matched the bundled skin byte for byte. The preview showed the animated lighting with no key texture. Widget tests also cover exporting an imported skin.
+- Flutter analysis and all 483 tests passed. The Go check and race suite cover parking an idle Codex process during a seat move, protected active work, remote timed unlock authorization, the due-reset scheduler requesting a wake, and the relay push wake path with a fake gateway. Physical 4G and overnight Firebase delivery await deployment verification.
+
 **Unreleased · File manager selections, transfer progress and project chat navigation.**
 
 - Two disposable Waydroid profiles on direct Ethernet verified the Copy selected button and touch-dragging the same two files into a remote Termux Home folder. The sender used Standard mode at 360 dp portrait. The displayed byte count advanced and independent XXH64 checks matched both completed copies. Widget tests cover selected grid dragging between peer panes and the single-file Copy or Move chooser.

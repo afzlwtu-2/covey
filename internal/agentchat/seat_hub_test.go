@@ -4,13 +4,58 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"covey/internal/netgw"
 )
+
+func TestScheduledHubRefreshWakesAnAsleepSeatOwner(t *testing.T) {
+	ctx := context.Background()
+	hub, _, phone := assignmentPeers(t)
+	writeFile(t, filepath.Join(phone.signinDir("claude", "work"), ".credentials.json"),
+		`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}`)
+	if _, _, err := phone.handoverToHub(ctx, "claude", "work", "dubai"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if err := hub.storeSeatQuota("claude", "work", "poco", "Vivo", Quota{
+		Provider: "claude", Updated: now, Limits: []Limit{{Window: "5h", UsedPercent: 70, ResetsAt: now - 60}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hub.PeerKnownOS = func(string) string { return "android" }
+	var calls []string
+	hub.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
+		switch path {
+		case Prefix + "/seat-hub/read-held":
+			if netgw.IsNoPushWake(ctx) {
+				calls = append(calls, "try awake owner")
+				return errors.New("phone asleep")
+			}
+			calls = append(calls, "wake and refresh")
+			*out.(*hubSeatReading) = hubSeatReading{Held: true,
+				Quota: Quota{Provider: "claude", Updated: now, Limits: []Limit{{Window: "5h"}}}}
+		case Prefix + "/seat-hub/run-warmup":
+			calls = append(calls, "warm refreshed window")
+			*out.(*hubWarmupResult) = hubWarmupResult{Warmed: now, Quota: &Quota{
+				Provider: "claude", Updated: now, Limits: []Limit{{Window: "5h", ResetsAt: now + 18000}},
+			}}
+		default:
+			return errors.New("unexpected peer request")
+		}
+		return nil
+	}
+	hub.hubWarmupTick(ctx)
+	if got := strings.Join(calls, ", "); got != "try awake owner, wake and refresh, warm refreshed window" {
+		t.Fatalf("scheduled calls: %s", got)
+	}
+}
 
 // hubPair makes a Hub ("dubai") and a device ("poco") that follows it.
 func hubPair(t *testing.T, devicePath ...string) (hub, poco *Manager) {

@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"covey/internal/netgw"
 )
 
 // HubProfile is the Hub-wide configuration shared by every seat of one (provider, account)
@@ -265,10 +267,13 @@ func (m *Manager) rankProfileHolders(provider string, seats []string, preferredR
 	return held, freeSeat
 }
 
-// hubRefreshProfile lets the Hub decide which online seat-owning device of a profile queries
-// the provider's official CLI for fresh limits. If all owning devices are offline, it returns
-// the last reported limits (with Offline: true) without disturbing any offline device.
 func (m *Manager) hubRefreshProfile(ctx context.Context, provider, seatName, account, requester string) (hubSeatReading, error) {
+	return m.readHubProfile(ctx, provider, seatName, account, requester, false)
+}
+
+// A scheduled read near a reset first tries awake seat owners. If none can
+// answer, the usual relay dial sends an FCM wake to the phone's registered token.
+func (m *Manager) readHubProfile(ctx context.Context, provider, seatName, account, requester string, scheduled bool) (hubSeatReading, error) {
 	fam := loginFamily(provider)
 	label, seats := m.hubProfileSeats(fam, seatName, account)
 	held, freeSeat := m.rankProfileHolders(fam, seats, requester)
@@ -277,10 +282,15 @@ func (m *Manager) hubRefreshProfile(ctx context.Context, provider, seatName, acc
 		return hubSeatReading{Held: false, FreeSeat: freeSeat, Quota: q}, nil
 	}
 	var lastErr error
-	for _, c := range held {
+	read := func(ctx context.Context, c seatCandidate) (hubSeatReading, error) {
 		req := hubSeatRequest{Provider: fam, Name: c.name, Lease: c.lease}
 		var reading hubSeatReading
-		probeCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		wait := 25 * time.Second
+		// Allow for the relay's FCM wake, reconnection, and the provider's CLI read.
+		if scheduled {
+			wait = 2 * time.Minute
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, wait)
 		err := m.PeerJSON(probeCtx, c.holder, http.MethodPost, Prefix+"/seat-hub/read-held", req, &reading)
 		cancel()
 		if err == nil && reading.Held {
@@ -291,7 +301,32 @@ func (m *Manager) hubRefreshProfile(ctx context.Context, provider, seatName, acc
 			reading.ByName = firstNonEmpty(reading.ByName, m.deviceName(c.holder))
 			return reading, nil
 		}
+		return hubSeatReading{}, err
+	}
+	for _, c := range held {
+		readCtx := ctx
+		if scheduled {
+			readCtx = netgw.NoPushWake(ctx)
+		}
+		reading, err := read(readCtx, c)
+		if err == nil && reading.Held && (!scheduled || reading.Quota.Error == "" && len(reading.Quota.Limits) > 0) {
+			return reading, nil
+		}
 		lastErr = err
+	}
+	if scheduled {
+		for _, c := range held {
+			if m.PeerKnownOS != nil {
+				if os := m.PeerKnownOS(c.holder); os != "" && os != "android" {
+					continue
+				}
+			}
+			reading, err := read(ctx, c)
+			if err == nil && reading.Held && reading.Quota.Error == "" && len(reading.Quota.Limits) > 0 {
+				return reading, nil
+			}
+			lastErr = err
+		}
 	}
 	// All owning devices were unreachable/offline: return the last reported limits cleanly
 	// so non-owning devices still see the last known limits, who read them and reset times.
@@ -377,11 +412,10 @@ func (m *Manager) runHubDispatchedWarmup(ctx context.Context, b heldBorrow, wind
 	if err := m.denyProviderRun(); err != nil {
 		return hubWarmupResult{}, err
 	}
-	if window == "" && !m.Settings().WarmupsEnabled() {
-		// Manual triggers still pass window="" or specific window; respect device warm-up switch
-		// for automatic dispatches (which always pass a specific window name).
-	}
-	if window != "" && !m.Settings().WarmupsEnabled() {
+	set := m.Settings()
+	// The Hub selects one owner for an assigned profile. The Android default
+	// disables local autonomous pings, but an explicit off also declines Hub pings.
+	if window != "" && set.Warmups != nil && !*set.Warmups {
 		return hubWarmupResult{}, fmt.Errorf("%w: warm-ups are disabled on this device", ErrBadRequest)
 	}
 	p, err := m.provider(b.Provider)
@@ -411,7 +445,6 @@ func (m *Manager) runHubDispatchedWarmup(ctx context.Context, b heldBorrow, wind
 	if len(targets) == 0 {
 		return hubWarmupResult{}, fmt.Errorf("%w: no free 5-hour window to start", ErrBadRequest)
 	}
-	set := m.Settings()
 	receipts := map[string]int64{}
 	var latest Quota
 	for _, w := range targets {
@@ -491,15 +524,29 @@ func (m *Manager) hubWarmupTick(ctx context.Context) time.Duration {
 		}
 		q := m.custodyQuota(pi.provider, pi.repSeat)
 		needsRead := len(q.Limits) == 0 || q.Stale
+		resetDue := len(q.Limits) == 0
 		for _, l := range q.Limits {
-			if strings.HasPrefix(l.Window, "5h") && l.ResetsAt > 0 && l.ResetsAt <= now {
+			if !strings.HasPrefix(l.Window, "5h") {
+				continue
+			}
+			if l.ResetsAt > now && (next == 0 || l.ResetsAt < next) {
+				next = l.ResetsAt
+			}
+			if l.ResetsAt > 0 && l.ResetsAt <= now {
 				needsRead = true
+				resetDue = true
 			}
 		}
 		if needsRead {
-			if reading, err := m.hubRefreshProfile(ctx, pi.provider, pi.repSeat, pi.account, ""); err == nil && !reading.Offline && len(reading.Quota.Limits) > 0 {
-				q = reading.Quota
+			readCtx := ctx
+			if !resetDue {
+				readCtx = netgw.NoPushWake(ctx)
 			}
+			reading, err := m.readHubProfile(readCtx, pi.provider, pi.repSeat, pi.account, "", resetDue)
+			if err != nil || reading.Offline || reading.Quota.Error != "" || len(reading.Quota.Limits) == 0 {
+				continue
+			}
+			q = reading.Quota
 		}
 		now = time.Now().Unix()
 		_, receipts, _ := m.hubWarmups(pi.provider, pi.repSeat)

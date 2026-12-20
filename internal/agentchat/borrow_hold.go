@@ -257,6 +257,11 @@ func (m *Manager) releaseSignin(ctx context.Context, provider, name, expected st
 		current = filepath.Join(dir, ".no-credential")
 	}
 	parked := filepath.Join(dir, returningSignin)
+	if b.Assigned {
+		if err := m.parkIdleSeatChats(*b); err != nil {
+			return err
+		}
+	}
 	if m.signinBusy(provider, name, dir) {
 		return fmt.Errorf("%w: close chats and terminal agents using this sign-in before returning it", ErrBusy)
 	}

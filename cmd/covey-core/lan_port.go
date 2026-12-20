@@ -20,7 +20,12 @@ const defaultLANPort = 8731
 // used as given. Port 0 (the Android app's main agent) used to mean a new random port on
 // every rebind, which left each paired device with dead cached ports; it now means "the
 // well-known port, or a random one only when that is taken".
-func lanListenPorts(requested int) []int {
+func lanListenPorts(requested int, separateLoopback bool) []int {
+	if separateLoopback {
+		// The Android app keeps a separate, stable loopback listener across LAN
+		// changes. The primary listener must not take that listener's port.
+		return []int{0}
+	}
 	if requested > 0 {
 		return []int{requested}
 	}

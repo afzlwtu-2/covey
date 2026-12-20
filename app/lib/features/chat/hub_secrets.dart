@@ -94,6 +94,7 @@ Future<bool> showHubPinSheet(
   required String title,
   String? subtitle,
   bool durations = false,
+  bool timedOnly = false,
   int initialMinutes = 5,
   String action = 'Unlock',
   required Future<void> Function(String pin, int minutes) submit,
@@ -108,6 +109,7 @@ Future<bool> showHubPinSheet(
       title: title,
       subtitle: subtitle,
       durations: durations,
+      timedOnly: timedOnly,
       initialMinutes: initialMinutes,
       action: action,
       submit: submit,
@@ -123,6 +125,7 @@ class _PinSheet extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.durations,
+    required this.timedOnly,
     required this.initialMinutes,
     required this.action,
     required this.submit,
@@ -135,6 +138,7 @@ class _PinSheet extends StatefulWidget {
   final String title;
   final String? subtitle;
   final bool durations;
+  final bool timedOnly;
   final int initialMinutes;
   final String action;
   final Future<void> Function(String pin, int minutes) submit;
@@ -345,7 +349,7 @@ class _PinSheetState extends State<_PinSheet> {
               if (widget.durations) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Keep credentials open on this device',
+                  'Keep credentials open',
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
                 const SizedBox(height: 6),
@@ -354,12 +358,13 @@ class _PinSheetState extends State<_PinSheet> {
                   runSpacing: 6,
                   children: [
                     for (final (m, label) in hubDurations)
-                      ChoiceChip(
-                        key: ValueKey('hub-for-$m'),
-                        label: Text(label),
-                        selected: _minutes == m,
-                        onSelected: (_) => setState(() => _minutes = m),
-                      ),
+                      if (!widget.timedOnly || m > 0)
+                        ChoiceChip(
+                          key: ValueKey('hub-for-$m'),
+                          label: Text(label),
+                          selected: _minutes == m,
+                          onSelected: (_) => setState(() => _minutes = m),
+                        ),
                   ],
                 ),
               ],
@@ -426,6 +431,7 @@ Future<bool> unlockHubDevice(
       'On ${hostName == 'This device' ? 'this device' : hostName}. Agents in every '
       'chat there can read them until it locks.',
   durations: true,
+  timedOnly: host != null,
   initialMinutes: initialMinutes,
   submit: (pin, m) => client.hubUnlock(host, pin: pin, minutes: m),
   fingerprint: host == null,

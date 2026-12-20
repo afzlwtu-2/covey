@@ -400,7 +400,7 @@ void main() {
       final skin = KeyboardSkin.parse(text);
       expect(skin.id, 'spill-wings');
       expect(skin.name, 'Spill wings');
-      expect(skin.description, startsWith('Clear dripping keycaps'));
+      expect(skin.description, startsWith('Wings of light'));
       expect(skin.source, text);
       expect(skin.colors.keys, ['key', 'border', 'label']);
       expect(skin.colors['key']!.value, const Color(0xFF0B0F14));
@@ -417,17 +417,7 @@ void main() {
       expect(light.fill!.reach, 0.65);
       final texture = skin.texture!;
       expect(texture.scope, 'key');
-      expect(texture.layers, hasLength(1));
-      final layer = texture.layers.single;
-      expect(layer.paths, hasLength(1));
-      expect(layer.vary, isTrue);
-      expect(layer.stroke, SkinColor.white);
-      expect(layer.width, 1.0);
-      expect(layer.alpha, 0.35);
-      expect(layer.lit, 0.65);
-      expect(layer.fade, 'down');
-      expect(layer.glow, 3);
-      expect(layer.fill, isNull);
+      expect(texture.layers, isEmpty);
 
       final c = SkinKeyContext()
         ..x = 0.5
@@ -537,8 +527,8 @@ void main() {
         'light.fill.reach must be a number from 0.1 to 1',
       );
       expect(
-        skinError(skinWith(', "texture": {"layers": []}')),
-        'texture.layers must list 1 to 8 layers',
+        skinError(skinWith(', "texture": {}')),
+        'texture.layers must list up to 8 layers',
       );
       expect(
         skinError(

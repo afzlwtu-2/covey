@@ -24,9 +24,9 @@ func TestSeatInAChatsSigninsStaysWithItsOwner(t *testing.T) {
 		return err
 	}
 
-	// An idle (open, not working) chat lists the seat in its Sign-ins rotation only.
+	// An active chat lists the seat in its Sign-ins rotation only.
 	laptop.mu.Lock()
-	laptop.sessions["c1"] = &Session{m: laptop, info: Info{ID: "c1", Title: "Fix login", Status: StatusIdle,
+	laptop.sessions["c1"] = &Session{m: laptop, info: Info{ID: "c1", Title: "Fix login", Status: StatusWorking,
 		Provider: "claude", Plan: &Plan{Targets: []Target{{Provider: "claude"}, {Provider: "codex", Account: b.Local}}}}}
 	laptop.mu.Unlock()
 
@@ -70,14 +70,14 @@ func TestSeatInAChatsSigninsStaysWithItsOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The chat goes to sleep with nothing scheduled: the report clears and the seat can move.
+	// The chat finishes but stays open: the report clears and the seat can move.
 	hub.PeerJSON = online
 	laptop.mu.Lock()
-	laptop.sessions["c1"].info.Status = StatusSleeping
+	laptop.sessions["c1"].info.Status = StatusIdle
 	laptop.mu.Unlock()
 	laptop.reportSeatChats(ctx)
 	if hub.seatInChat("codex", "work") {
-		t.Fatal("a sleeping chat still pins the seat")
+		t.Fatal("an idle chat still pins the seat")
 	}
 	if err := take(); err != nil {
 		t.Fatalf("an unused seat did not move: %v", err)
@@ -93,7 +93,8 @@ func TestChatHoldsSignins(t *testing.T) {
 		want bool
 	}{
 		{Info{Status: StatusWorking}, true},
-		{Info{Status: StatusIdle}, true},
+		{Info{Status: StatusIdle, Live: true}, false},
+		{Info{Status: StatusIdle, Background: 1}, true},
 		{Info{Status: StatusSleeping}, false},
 		{Info{Status: StatusSleeping, Loop: true}, true},
 		{Info{Status: StatusSleeping, QuotaWait: 1}, true},
@@ -103,5 +104,32 @@ func TestChatHoldsSignins(t *testing.T) {
 		if got := chatHoldsSignins(c.info); got != c.want {
 			t.Errorf("%+v: got %v", c.info.Status, got)
 		}
+	}
+}
+
+func TestAssignedSeatMovesWithAnIdleAgentStillOpen(t *testing.T) {
+	ctx := context.Background()
+	hub, laptop, phone := assignmentPeers(t)
+	writeFile(t, filepath.Join(laptop.signinDir("codex", "work"), "auth.json"),
+		`{"tokens":{"access_token":"a","refresh_token":"r"}}`)
+	_, loan, err := laptop.handoverToHub(ctx, "codex", "work", "dubai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := laptop.Create(CreateRequest{Provider: "codex", Account: loan.Local, Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, laptop, chat.ID, "an idle running agent", func(i Info, _ []Item) bool {
+		return i.Status == StatusIdle && i.Live
+	})
+	if _, err := phone.acquireSignin(ctx, Borrow{Provider: "codex", Name: "work", Peer: "dubai", Assign: true}); err != nil {
+		t.Fatalf("idle seat did not move: %v", err)
+	}
+	if got := laptop.mustInfo(t, chat.ID); got.Live || got.Status != StatusSleeping {
+		t.Fatalf("the old idle chat did not become resumable: %+v", got)
+	}
+	if hub.leases()["codex/work"].Holder != "poco" {
+		t.Fatal("the requesting phone does not own the seat")
 	}
 }

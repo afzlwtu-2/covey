@@ -275,8 +275,7 @@ void main() {
               child: MarkdownViewerScreen(
                 title: 'note.md',
                 load: () async => (
-                  text:
-                      '`dubai` is configured as a Hub (`role: "cloud"`, `backup: probook`).',
+                  text: '`dubai` is configured as a Hub (`role: "cloud"`, `backup: probook`).',
                   truncated: false,
                 ),
               ),
@@ -498,6 +497,39 @@ void main() {
     expect(client.unlocks.last, {'pin': '246810', 'minutes': 5});
   });
 
+  testWidgets('Manage can unlock a laptop from the Agent Hub for a time', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _StoreClient()..remoteManage = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentHubScreen(
+          client: client,
+          host: 'laptop',
+          hosts: const [
+            ChatHost(null, 'This device'),
+            ChatHost('laptop', 'Laptop'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-section-credentials')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-lock-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hub-for-0')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('hub-pin')), '246810');
+    await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST laptop/hub/store/unlock'));
+    expect(client.unlocks.single, {'pin': '246810', 'minutes': 60});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('set-up wizard: PIN twice, recovery key typed back, import', (
     tester,
   ) async {
@@ -610,6 +642,7 @@ void main() {
 class _StoreClient extends _HubClient {
   bool exists = true;
   bool open = false;
+  bool remoteManage = false;
   int terminals = 0;
   final unlocks = <Map>[];
 
@@ -633,6 +666,7 @@ class _StoreClient extends _HubClient {
           'count': 2,
           'terminals': terminals,
         };
+        hub['can_unlock_store'] = remoteManage;
         return hub;
       case '/hub/secrets':
         calls.add('$method ${host ?? ''}$path');

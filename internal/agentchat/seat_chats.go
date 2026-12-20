@@ -1,4 +1,4 @@
-// Seats a chat uses stay put: a seat in an open chat's sign-ins (its current sign-in or its Sign-ins rotation) never moves to another device; the owner refuses while online and reports those seats to the Hub, which refuses while the owner is offline (owner rule 2026-12-17).
+// Active chats protect the seats in their sign-ins and report them to the Hub while they work or have scheduled work.
 package agentchat
 
 import (
@@ -28,14 +28,14 @@ type seatChatsEntry struct {
 	At    int64    `json:"at"`
 }
 
-// chatHoldsSignins: a chat whose agent is open, or that resumes by itself (loop, usage-limit
-// wait, retry). A sleeping chat with nothing scheduled claims its seat again when reopened.
+// A chat with active or scheduled work holds its sign-ins. An idle chat may
+// resume on the same sign-in later, reacquiring the seat if it moved.
 func chatHoldsSignins(info Info) bool {
-	if info.Live || info.Loop || info.QuotaWait > 0 || info.Retrying > 0 {
+	if info.Background > 0 || info.Loop || info.QuotaWait > 0 || info.Retrying > 0 {
 		return true
 	}
 	switch info.Status {
-	case StatusStarting, StatusIdle, StatusWorking, StatusWaiting:
+	case StatusStarting, StatusWorking, StatusWaiting:
 		return true
 	}
 	return false
@@ -73,8 +73,40 @@ func (m *Manager) chatUsingSignin(provider, local string) string {
 	return ""
 }
 
-// heldSeatInChat refuses to give up an owned seat that an open chat here uses.
-func (m *Manager) heldSeatInChat(b heldBorrow) error {
+// parkIdleSeatChats stops the warmed-up processes of idle Covey chats before
+// releasing their sign-in. The session and its history remain resumable.
+// releaseSignin holds borrowActionMu, which prevents a new provider from taking
+// the credentials while they are being parked.
+func (m *Manager) parkIdleSeatChats(b heldBorrow) error {
+	if title := m.chatUsingSignin(b.Provider, b.Local); title != "" {
+		return fmt.Errorf("%w: a chat on %s uses this seat (%s)", ErrBusy, m.deviceNameSelf(), title)
+	}
+	m.mu.Lock()
+	var sessions []*Session
+	for _, s := range m.sessions {
+		info := s.Info()
+		if info.Account == b.Local && loginFamily(info.Provider) == loginFamily(b.Provider) {
+			sessions = append(sessions, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		// A chat starting now may be waiting on borrowActionMu.
+		if !s.busy.TryLock() {
+			return ErrBusy
+		}
+		s.mu.Lock()
+		busy := chatHoldsSignins(s.info) || len(s.queue) != 0
+		s.mu.Unlock()
+		if !busy {
+			s.stopDriver()
+		}
+		s.busy.Unlock()
+		if busy {
+			return ErrBusy
+		}
+	}
+	// A rotation can start on a different account while the idle process stops.
 	if title := m.chatUsingSignin(b.Provider, b.Local); title != "" {
 		return fmt.Errorf("%w: a chat on %s uses this seat (%s)", ErrBusy, m.deviceNameSelf(), title)
 	}

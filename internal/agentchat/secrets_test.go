@@ -25,6 +25,30 @@ type hubCall struct {
 	hubLevel string
 }
 
+func TestRemoteManageMayUnlockStoreForALimitedTime(t *testing.T) {
+	m, _ := newTestManager(t)
+	c := &hubCall{t: t, h: m.Handler(), hubLevel: "read"}
+	if code, _ := c.do("POST", "/hub/store/setup", "", UnlockRequest{PIN: "246810"}); code != 200 {
+		t.Fatalf("setup: %d", code)
+	}
+	open := UnlockRequest{PIN: "246810", Minutes: 5}
+	if code, _ := c.do("POST", "/hub/store/unlock", "phone", open); code != http.StatusForbidden {
+		t.Fatalf("remote Read opened the entire store: %d", code)
+	}
+	c.hubLevel = "manage"
+	for _, req := range []UnlockRequest{{PIN: open.PIN}, {PIN: open.PIN, Minutes: 481}, {PIN: open.PIN, Minutes: 5, Terminal: true}} {
+		if code, _ := c.do("POST", "/hub/store/unlock", "phone", req); code != http.StatusForbidden {
+			t.Fatalf("unbounded or out-of-scope remote unlock: %d", code)
+		}
+	}
+	if code, _ := c.do("POST", "/hub/store/unlock", "phone", open); code != 200 {
+		t.Fatalf("remote timed Manage unlock: %d", code)
+	}
+	if status := m.Secrets().Status(); !status.Unlocked || status.Until == 0 {
+		t.Fatal("the store did not receive a timed unlock")
+	}
+}
+
 func (c *hubCall) do(method, path, peer string, in any) (int, map[string]any) {
 	c.t.Helper()
 	var body *bytes.Reader

@@ -1424,8 +1424,8 @@ SkinTexture _parseTexture(Object? raw, _PathBudget budget) {
   final m = _object(raw, 'texture');
   final scope = _optChoice(m, 'scope', const ['key', 'board'], 'texture.scope');
   final rawLayers = m['layers'];
-  if (rawLayers is! List || rawLayers.isEmpty || rawLayers.length > 8) {
-    throw const FormatException('texture.layers must list 1 to 8 layers');
+  if (rawLayers is! List || rawLayers.length > 8) {
+    throw const FormatException('texture.layers must list up to 8 layers');
   }
   final layers = <SkinTextureLayer>[];
   for (var li = 0; li < rawLayers.length; li++) {

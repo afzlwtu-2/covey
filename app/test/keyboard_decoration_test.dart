@@ -19,6 +19,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _Core extends LocalCore {
+  _Core({this.testDownloads});
+
+  final Directory? testDownloads;
+  String? exported;
+
+  @override
+  String get downloads => testDownloads?.path ?? super.downloads;
+
+  @override
+  Future<String?> saveDownload(String path) async => exported = path;
+
   final settings = <String, dynamic>{};
   @override
   Future<Map<String, dynamic>> appSettings({
@@ -1318,7 +1329,9 @@ void main() {
   testWidgets('the decoration screen imports and chooses a skin at 360 dp', (
     tester,
   ) async {
-    final core = _Core();
+    final downloads = Directory.systemTemp.createTempSync('covey-skin-export-');
+    addTearDown(() => downloads.deleteSync(recursive: true));
+    final core = _Core(testDownloads: downloads);
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -1391,6 +1404,12 @@ void main() {
     expect(service.decor.value.enabled, isTrue);
     expect(find.text('Skin: Spill wings'), findsOneWidget);
     expect(keyboardDecorSummary(service.decor.value), 'Spill wings skin');
+    await tester.tap(row);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('decor-skin-export')));
+    await io(() => core.exported != null);
+    expect(File(core.exported!).uri.pathSegments.last, 'spill-wings.json');
+    expect(File(core.exported!).readAsStringSync(), example.trim());
 
     // The skin's light and texture replace the chosen ones, so those rows say so.
     final effect = find.byKey(const ValueKey('decor-effect'));

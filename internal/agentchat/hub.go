@@ -64,8 +64,9 @@ type Hub struct {
 	// SecretsDir is where the plaintext credentials live (shown, not opened).
 	SecretsDir string `json:"secrets_dir,omitempty"`
 	// Store is the encrypted credential store (secrets.go).
-	Store    hubstore.Status `json:"store"`
-	Warnings []string        `json:"warnings,omitempty"`
+	Store          hubstore.Status `json:"store"`
+	CanUnlockStore bool            `json:"can_unlock_store,omitempty"`
+	Warnings       []string        `json:"warnings,omitempty"`
 	// Migration is whether the rules moved into ~/.afzl-covey and each agent's rules link.
 	Migration HubMigration `json:"migration"`
 }
