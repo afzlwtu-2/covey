@@ -100,6 +100,26 @@ List<Map> chatLimitsOf(Map info, [List<Map> fallback = const []]) {
   return byWindow.values.toList();
 }
 
+/// Limits for the model shown in the composer. Account details show every bucket.
+/// Keep the model groups in sync with agentchat.LimitAppliesToModel for terminal chats.
+List<Map> chatModelLimits(Map info, List<Map> limits) {
+  final resolved = '${info['resolved_model'] ?? ''}'.trim();
+  final model = (resolved.isEmpty ? '${info['model'] ?? ''}' : resolved)
+      .trim()
+      .toLowerCase();
+  return limits.where((limit) {
+    final window = '${limit['window'] ?? ''}';
+    final separator = window.indexOf('·');
+    if (separator < 0) return true;
+    final group = window.substring(separator + 1).trim().toLowerCase();
+    if (model.isEmpty || model == 'default') return group.isEmpty;
+    if (group == 'other models') {
+      return !model.contains('gemini') && !model.contains('argon');
+    }
+    return model.contains(group);
+  }).toList();
+}
+
 /// Where the chat's context counts as full: the agent's own auto-compact point (Claude Code
 /// compacts 1M-token models at 400k), else the model's window.
 double chatContextLimit(Map? usage) {

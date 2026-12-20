@@ -1,5 +1,11 @@
 # Implementation status
 
+**0.3.11 · Neon quota and composer contrast.**
+
+- The live RoK Antigravity chat on the ProBook reported 14.43% used in its Gemini weekly window and 100% used for other models. The composer now chooses the tightest window that applies to the selected or resolved model. Full account details retain every quota bucket.
+- Send uses a white circle with a black arrow in dark mode and a black circle with a white arrow in light mode. The progress indicator uses the same foreground as the arrow.
+- The 360 dp portrait Waydroid fixture showed `wk 86`, `5h 43` and the dark-mode Send button with no runtime errors. Its disposable profile was released. All 99 focused chat, usage and keyboard decoration tests passed, including light and dark Send regression tests.
+
 **Unreleased · Refresh and remove grouped chats.**
 
 - Read-only checks on the ProBook found two saved chats whose handoff targets had been removed. Version 0.3.10 follows the old target on open. The current app keeps an explicitly selected older chat open and removes a stale row when its host confirms the chat is gone.

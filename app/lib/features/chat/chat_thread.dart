@@ -2167,7 +2167,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// day, week, month) have left. Hovering or long-pressing shows full context and reset
   /// details; tapping opens the usage card.
   Widget? _usageGauge(AgentsPalette p, {required bool wide}) {
-    final limits = _limits(t.info);
+    final limits = chatModelLimits(t.info, _limits(t.info));
     final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
     final limit = chatContextLimit(usage);
@@ -2176,7 +2176,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (limits.isEmpty && limit <= 0 && !signedOut) {
       return null;
     }
-    // One ring per window kind (5h, week, month): the tightest model group of each.
+    // One figure per window length, using the tightest limit that applies to this model.
     final main = <String, Map>{};
     for (final l in limits) {
       final base = _windowName('${l['window'] ?? ''}'.split('·').first.trim());
@@ -4348,7 +4348,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             onTap: () => unawaited(_pickRetry()),
           ),
         ];
-        final sendBg = Color.lerp(
+        final liveBg = Color.lerp(
           p.primary,
           Colors.black,
           p.dark ? 0.42 : 0.18,
@@ -4563,7 +4563,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                       key: const ValueKey('chat-live'),
                                       tooltip: 'Live: talk hands-free',
                                       icon: Icons.graphic_eq,
-                                      background: sendBg,
+                                      background: liveBg,
                                       onPressed: () => unawaited(_startLive()),
                                     ),
                                   )
@@ -4584,7 +4584,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                         tooltip: 'Send',
                                         icon: Icons.arrow_upward,
                                         busy: _sending,
-                                        background: sendBg,
+                                        background: p.dark
+                                            ? Colors.white
+                                            : Colors.black,
+                                        foreground: p.dark
+                                            ? Colors.black
+                                            : Colors.white,
                                         border: plain
                                             ? p.primary.withValues(alpha: 0.9)
                                             : Colors.transparent,
@@ -4608,7 +4613,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
-  /// A round composer button (Send, Stop): a dark fill so it reads on every theme.
+  /// A round composer action with a contrasting icon or progress indicator.
   Widget _roundButton(
     AgentsPalette p, {
     required Key key,
@@ -4616,6 +4621,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     required IconData icon,
     required Color background,
     required VoidCallback? onPressed,
+    Color foreground = Colors.white,
     Color border = Colors.transparent,
     bool busy = false,
   }) => Tooltip(
@@ -4631,17 +4637,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           dimension: 38,
           child: Center(
             child: busy
-                ? const SizedBox.square(
+                ? SizedBox.square(
                     dimension: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: foreground,
                     ),
                   )
                 : Icon(
                     icon,
                     size: 20,
-                    color: onPressed == null ? p.tertiary : Colors.white,
+                    color: onPressed == null ? p.tertiary : foreground,
                   ),
           ),
         ),

@@ -148,6 +148,36 @@ void main() {
     expect(chatLimitsOf({}), isEmpty);
   });
 
+  test(
+    'composer uses the resolved model and preserves account-wide limits',
+    () {
+      const limits = <Map>[
+        {'window': 'day'},
+        {'window': 'week · Gemini'},
+        {'window': 'week · Argon'},
+        {'window': 'week · other models'},
+        {'window': '5h · Opus'},
+      ];
+      Iterable<Object?> windows(String model, {String? resolved}) =>
+          chatModelLimits({
+            'model': model,
+            'resolved_model': ?resolved,
+          }, limits).map((l) => l['window']);
+
+      expect(windows('default', resolved: 'Gemini-4-Neon'), [
+        'day',
+        'week · Gemini',
+      ]);
+      expect(windows('argon'), ['day', 'week · Argon']);
+      expect(windows('claude-opus'), [
+        'day',
+        'week · other models',
+        '5h · Opus',
+      ]);
+      expect(windows('default'), ['day']);
+    },
+  );
+
   testWidgets('a usage ring shows its number and caption', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

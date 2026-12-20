@@ -659,17 +659,19 @@ class _FakeCore extends LocalCore {
   }
 }
 
-Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
-  home: Scaffold(
-    body: AgentChatsTab(
-      core: core ?? LocalCore(),
-      peers: const [
-        {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
-      ],
-      client: client,
-    ),
-  ),
-);
+Widget _app(_FakeClient client, {LocalCore? core, ThemeData? theme}) =>
+    MaterialApp(
+      theme: theme,
+      home: Scaffold(
+        body: AgentChatsTab(
+          core: core ?? LocalCore(),
+          peers: const [
+            {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
+          ],
+          client: client,
+        ),
+      ),
+    );
 
 Widget _agentsApp(_FakeClient client) => MaterialApp(
   home: Scaffold(
@@ -731,6 +733,58 @@ Future<void> _openChatRow(
 void main() {
   _signinsSheetMain();
   _agentsDevicesMain();
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'Neon composer shows its weekly quota and contrasting Send in ${brightness.name}',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final client = _FakeClient()
+          ..status = 'idle'
+          ..items = []
+          ..extra = {
+            'model': 'gemini-4-neon',
+            'limits': [],
+            'account_limits': [
+              {'window': 'week · Gemini', 'used_percent': 14.43},
+              {'window': '5h · Gemini', 'used_percent': 56.69},
+              {'window': 'week · other models', 'used_percent': 100},
+            ],
+          };
+        await tester.pumpWidget(
+          _app(client, theme: ThemeData(brightness: brightness)),
+        );
+        await tester.pumpAndSettle();
+        await _openChatRow(tester, 'c1');
+        expect(find.text('wk 86'), findsOneWidget);
+        expect(find.text('wk 0'), findsNothing);
+        expect(find.text('5h 43'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('chat-input')),
+          'Continue',
+        );
+        await tester.pump();
+        final send = find.byKey(const ValueKey('chat-send'));
+        final arrow = find.descendant(
+          of: send,
+          matching: find.byIcon(Icons.arrow_upward),
+        );
+        final dark = brightness == Brightness.dark;
+        expect(
+          tester.widget<Material>(send).color,
+          dark ? Colors.white : Colors.black,
+        );
+        expect(
+          tester.widget<Icon>(arrow).color,
+          dark ? Colors.black : Colors.white,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   _composerBreathingMain();
   testWidgets(
     'composer shows the runtime model while the picker keeps aliases',
