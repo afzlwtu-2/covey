@@ -5,12 +5,15 @@
 - The live RoK Antigravity chat on the ProBook reported 14.43% used in its Gemini weekly window and 100% used for other models. The composer now chooses the tightest window that applies to the selected or resolved model. Full account details retain every quota bucket.
 - Send uses a white circle with a black arrow in dark mode and a black circle with a white arrow in light mode. The progress indicator uses the same foreground as the arrow.
 - The 360 dp portrait Waydroid fixture showed `wk 86`, `5h 43` and the dark-mode Send button with no runtime errors. Its disposable profile was released. All 99 focused chat, usage and keyboard decoration tests passed, including light and dark Send regression tests.
+- Flutter analysis, all 493 Flutter tests and the full Go race suite passed. The local release script verified the signed arm64 APK and the Linux bundle at `2026-12-20T06:59:50Z` (APK XXH64 `292adca87c1a4ffa`, version code `2003011`).
+- The ProBook bundle was installed at `2026-12-20T07:00:23Z` with rollback directory `.release-0.3.11.rollback.sVYwJa`. The agent and open window remain on the previous build until `covey-restart-0311.service` finds the chats idle.
+- The Vivo V50 install was verified at `2026-12-20T07:00:42Z` with its Doze allowlist entry preserved. The POCO reaches ADB over direct Wi-Fi and is operating this chat. Its 0.3.11 install is queued with `phones-idle`.
 
 **Unreleased · Refresh and remove grouped chats.**
 
 - Read-only checks on the ProBook found two saved chats whose handoff targets had been removed. Version 0.3.10 follows the old target on open. The current app keeps an explicitly selected older chat open and removes a stale row when its host confirms the chat is gone.
 - Group refresh reads the device hosting the group and keeps the displayed rows until it answers. The removal confirmation counts the group members, including folded predecessors. Removing chats keeps the group open. Single-chat refresh interrupts the current poll and keeps the timeline until the refreshed messages arrive.
-- Flutter analysis and all 490 tests passed. Widget and Unix-socket tests cover missing and already-removed chats, preserved selections, group refresh at 360 and 1400 dp, and immediate timeline refresh. A disposable 360 dp portrait Waydroid debug fixture verified the group, stale-row recovery, earlier timeline, chat actions, both removal confirmations and the empty group. The ProBook app still runs the installed release.
+- Flutter analysis and all 490 tests passed. Widget and Unix-socket tests cover missing and already-removed chats, preserved selections, group refresh at 360 and 1400 dp, and immediate timeline refresh. A disposable 360 dp portrait Waydroid debug fixture verified the group, stale-row recovery, earlier timeline, chat actions, both removal confirmations and the empty group. These checks used the debug fixture before the 0.3.11 release.
 
 **Unreleased · Agents workspace, mobile connectivity, seat ownership, remote PIN and keyboard skins.**
 
