@@ -352,6 +352,7 @@ class ChatClient {
       'Covey on that device is too old for agent chats; update it first.',
     'peer_unreachable' => 'Cannot reach that device right now.',
     'too_old' => 'Covey on that device is too old for this; update it first.',
+    'chat_gone' => 'This chat is no longer on its device.',
     _ => message.isEmpty ? code : message,
   };
 
@@ -440,21 +441,6 @@ class ChatClient {
           in (res is Map ? res['pinned_folders'] as List? : null) ?? const [])
         if ('$p'.trim().isNotEmpty) '$p',
     ];
-  }
-
-  /// Deletes all chats belonging to [path] (or all Quick Chats when [quick] is true) on [host].
-  Future<int> deleteFolderChats(
-    String? host, {
-    String? path,
-    bool quick = false,
-  }) async {
-    final res = await request(
-      'POST',
-      host,
-      '/folders/delete',
-      body: {'path': path ?? '', 'quick': quick},
-    );
-    return res is Map ? ((res['deleted'] as num?)?.toInt() ?? 0) : 0;
   }
 
   /// Sends a message; [files] are paths [upload] returned. While the agent works the message
@@ -705,8 +691,13 @@ class ChatClient {
   Future<void> action(String? host, String id, String name) =>
       request('POST', host, '/sessions/$id/$name', body: const {});
 
-  Future<void> delete(String? host, String id) =>
-      request('DELETE', host, '/sessions/$id');
+  Future<void> delete(String? host, String id) async {
+    try {
+      await request('DELETE', host, '/sessions/$id');
+    } on ChatError catch (e) {
+      if (e.code != 'chat_gone') rethrow;
+    }
+  }
 
   /// How many items a chat on another device loads at once.
   static const kRemoteChatPage = 30;
@@ -1706,6 +1697,7 @@ class ChatThread extends ChangeNotifier {
 
   bool loaded = false;
   String? error;
+  bool gone = false;
   int _seq = 0;
   bool _focus = false;
 
@@ -1783,6 +1775,7 @@ class ChatThread extends ChangeNotifier {
         await Future<void>.delayed(const Duration(seconds: 2));
         continue;
       }
+      final generation = _timelineGeneration;
       try {
         final ev = await client.events(
           host,
@@ -1794,6 +1787,8 @@ class ChatThread extends ChangeNotifier {
           shown: shownInFront,
         );
         if (_disposed) return;
+        if (generation != _timelineGeneration) continue;
+        gone = false;
         _apply(ev);
         backoff = 1;
         if (error != null) {
@@ -1802,14 +1797,17 @@ class ChatThread extends ChangeNotifier {
         }
       } catch (e) {
         if (_disposed) return;
+        if (generation != _timelineGeneration) continue;
         // The owner came or went: poll again at once, saying so.
         if (e is ChatError && e.code == 'interrupted') continue;
-        error = e.toString();
-        notifyListeners();
-        if (e is ChatError && e.code == 'chat_gone') {
+        gone = e is ChatError && e.code == 'chat_gone';
+        error = gone ? 'This chat is no longer on its device.' : e.toString();
+        if (gone) {
           _running = false;
+          notifyListeners();
           return;
         }
+        notifyListeners();
         await Future<void>.delayed(Duration(seconds: backoff));
         backoff = (backoff * 2).clamp(1, 10);
       }
@@ -1944,8 +1942,13 @@ class ChatThread extends ChangeNotifier {
     }
   }
 
-  /// Re-reads everything (after the agent restarted or the link came back).
-  void resync() => _seq = 0;
+  /// Re-reads the timeline immediately, keeping the current messages until it answers.
+  void resync() {
+    _seq = 0;
+    _timelineGeneration++;
+    client.interruptPolls();
+    start();
+  }
 
   @override
   void dispose() {

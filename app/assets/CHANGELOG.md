@@ -11,7 +11,8 @@ these notes after an update and when a newer release is offered.
 - Pick a paired device for a new chat or project, then unlock credentials for that chat. Agent Hub Manage access also lets a paired device unlock the whole store for a limited time.
 - Spill Wings keeps its lighting without lines across keycaps. Export the selected skin as JSON from the skin picker.
 - Copy a selection between file manager panes or drag selected items onto a destination folder. Copies show the current item and bytes transferred.
-- Opening an earlier project chat keeps it on screen. A handoff that arrives while the chat is open still follows the replacement. Removing a chat returns to its group after the removal succeeds.
+- Earlier project chats stay open when selected. If a chat has already been removed, Covey clears its stale row and returns to the group.
+- Refresh chats from the group header or the open chat menu. Remove one chat from its row menu, or remove the chats in a folder after reviewing the count.
 
 ## 0.3.10
 

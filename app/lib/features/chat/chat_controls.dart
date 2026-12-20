@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show formatBytesHuman, shortPath;
-import '../../core/ui_helpers.dart' show EnterSubmitField;
+import '../../core/ui_helpers.dart' show EnterSubmitField, showCoveyConfirm;
 import 'agent_tiles.dart'
     show
         TargetModelChips,
@@ -41,6 +41,28 @@ import 'chat_limits_panel.dart'
 import 'chat_thread.dart' show McpSheet;
 import 'chat_usage_panel.dart'
     show chatContextLimit, chatContextUsed, chatDuration, chatTokens;
+import 'folder_chat_tile.dart' show isQuickChatInfo;
+
+Future<bool> confirmChatRemoval(
+  BuildContext context,
+  Map<String, dynamic> info,
+) {
+  final title = '${info['title'] ?? ''}'.trim();
+  return showCoveyConfirm(
+    context,
+    title: 'Remove this chat from Covey?',
+    message: [
+      if (title.isNotEmpty) title,
+      if (isQuickChatInfo(info))
+        'The chat, its attachments and its temporary folder will be removed.'
+      else
+        'The chat and its attachments will be removed. Any running agent will stop. '
+            'You can resume the saved agent session from History.',
+    ].join('\n\n'),
+    confirmLabel: 'Remove',
+    destructive: true,
+  );
+}
 
 /// The default number of automatic retries after a temporary service error.
 const kDefaultRetries = 6;

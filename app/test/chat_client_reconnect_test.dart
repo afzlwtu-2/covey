@@ -1,4 +1,5 @@
 // Tests ChatClient reconnect and wake-hook retries when chat.sock binds slightly after app resume.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,6 +22,64 @@ void main() {
       tempDir.deleteSync(recursive: true);
     }
   });
+
+  test(
+    'refresh interrupts the current poll and keeps the timeline until reset',
+    () async {
+      final sockPath = '${tempDir.path}/chat.sock';
+      final server = await HttpServer.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
+      );
+      final polling = Completer<void>();
+      final refreshing = Completer<void>();
+      final reply = Completer<void>();
+      var snapshots = 0;
+      server.listen((req) async {
+        if (req.uri.queryParameters['after'] != '0') {
+          if (!polling.isCompleted) polling.complete();
+          return;
+        }
+        final seq = ++snapshots;
+        if (seq == 2) {
+          refreshing.complete();
+          await reply.future;
+        }
+        req.response.write(
+          jsonEncode({
+            'seq': seq,
+            'reset': true,
+            'items': [
+              {'id': 'reply', 'text': 'Snapshot $seq'},
+            ],
+          }),
+        );
+        await req.response.close();
+      });
+      final client = ChatClient(sockPath);
+      final thread = ChatThread(client, null, 'chat');
+      final applied = Completer<void>();
+      thread.addListener(() {
+        if (thread.byId('reply')?['text'] == 'Snapshot 2') applied.complete();
+      });
+      const deadline = Duration(seconds: 3);
+      try {
+        thread.start();
+        await polling.future.timeout(deadline);
+        thread.resync();
+        await refreshing.future.timeout(deadline);
+        expect(thread.items.single['text'], 'Snapshot 1');
+        reply.complete();
+        await applied.future.timeout(deadline);
+        expect(thread.items.single['text'], 'Snapshot 2');
+      } finally {
+        if (!reply.isCompleted) reply.complete();
+        thread.dispose();
+        client.close();
+        await server.close(force: true);
+      }
+    },
+  );
 
   test('POST wakes Android agent hook and succeeds once chat.sock binds', () async {
     final sockPath = '${tempDir.path}/chat.sock';

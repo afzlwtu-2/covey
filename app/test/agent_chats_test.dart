@@ -113,6 +113,11 @@ class _FakeClient extends ChatClient {
   bool savedHandoff = false;
   Completer<dynamic>? handoff;
   bool rejectRemove = false;
+  bool missingC2 = false;
+  bool alreadyRemovedC2 = false;
+  bool showC2 = true;
+  Completer<void>? holdOverview;
+
   final removed = <String>[];
 
   /// Adds a quick chat (no project folder) to this device's chats.
@@ -326,6 +331,7 @@ class _FakeClient extends ChatClient {
           ],
         };
       case ('GET', ''):
+        await holdOverview?.future;
         return {
           'host': 'box',
           'home': '/home/u',
@@ -342,16 +348,17 @@ class _FakeClient extends ChatClient {
           'sessions': host == null
               ? [
                   {...info, 'models': null, 'modes': null},
-                  {
-                    'id': 'c2',
-                    'provider': 'codex',
-                    'provider_name': 'Codex',
-                    'title': 'Old chat',
-                    'cwd': savedHandoff ? '/home/u/proj' : '/home/u/other',
-                    'status': 'sleeping',
-                    'updated': 1000,
-                    'in_terminal': ?c2InTerminal,
-                  },
+                  if (showC2)
+                    {
+                      'id': 'c2',
+                      'provider': 'codex',
+                      'provider_name': 'Codex',
+                      'title': 'Old chat',
+                      'cwd': savedHandoff ? '/home/u/proj' : '/home/u/other',
+                      'status': 'sleeping',
+                      'updated': 1000,
+                      'in_terminal': ?c2InTerminal,
+                    },
                   if (quickChat)
                     {
                       'id': 'q1',
@@ -522,9 +529,15 @@ class _FakeClient extends ChatClient {
         final pending = handoff;
         handoff = null;
         return pending?.future ?? Completer<dynamic>().future;
+      case ('GET', '/sessions/c2/events') when missingC2:
+        throw ChatError('chat_gone', 'no such chat');
+      case ('DELETE', '/sessions/c1'):
       case ('DELETE', '/sessions/c2'):
+        if (path.endsWith('/c2') && alreadyRemovedC2) {
+          throw ChatError('chat_gone', 'no such chat');
+        }
         if (rejectRemove) throw StateError('Could not remove chat');
-        removed.add('c2');
+        removed.add(path.split('/').last);
         // Keep returning the old overview to exercise the stale list on reentry.
         return const {'status': 'ok'};
       case ('POST', '/accounts/agy-login'):
@@ -1011,6 +1024,95 @@ void main() {
       expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('a missing chat returns to its group at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..savedHandoff = true
+        ..status = 'idle'
+        ..missingC2 = true;
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openFolder(tester, 'null|/home/u/proj');
+      await tester.tap(find.byKey(const ValueKey('chat-row-c2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('folder-back')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsNothing);
+      expect(find.byKey(const ValueKey('null|c2')), findsNothing);
+      expect(
+        find.text('This chat is no longer on its device.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('null|c1')), findsOneWidget);
+      expect(
+        client.calls.where((c) => c == 'GET /sessions/c2/events'),
+        hasLength(1),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('folder refresh keeps rows until it answers at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()..status = 'idle';
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openFolder(tester, 'null|/home/u/other');
+      client.calls.clear();
+      final pending = Completer<void>();
+      client.holdOverview = pending;
+      client.showC2 = false;
+      final refresh = find.byKey(const ValueKey('refresh-folder-chats'));
+      await tester.tap(refresh);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('chat-row-c2')), findsOneWidget);
+      expect(tester.widget<IconButton>(refresh).onPressed, isNull);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(client.calls.where((c) => c == 'GET '), hasLength(1));
+      expect(client.calls, isNot(contains('GET phone')));
+      expect(find.text('No chats in this folder.'), findsOneWidget);
+      expect(tester.widget<IconButton>(refresh).onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'group removal counts folded chats and stays in the folder at width $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final client = _FakeClient()
+          ..savedHandoff = true
+          ..status = 'idle'
+          ..alreadyRemovedC2 = true;
+        await tester.pumpWidget(_app(client));
+        await tester.pumpAndSettle();
+        await _openFolder(tester, 'null|/home/u/proj');
+        await tester.tap(find.byTooltip('Manage proj'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove chats in this folder…'));
+        await tester.pumpAndSettle();
+        expect(find.text('Remove 2 chats from Covey?'), findsOneWidget);
+        expect(client.removed, isEmpty);
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        expect(client.removed, ['c1']);
+        expect(client.calls, contains('DELETE /sessions/c2'));
+        expect(find.text('No chats in this folder.'), findsOneWidget);
+        expect(find.textContaining('Could not finish removing'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets('opening an earlier project chat stays there at width $width', (
       tester,
@@ -3071,10 +3173,8 @@ void main() {
         findsOneWidget,
       );
       await _openFolder(tester, 'phone|/data/home/app');
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('chat-device-p1'))).data,
-        'POCO',
-      );
+      expect(find.text('app · POCO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-device-p1')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
       expect(
@@ -3110,10 +3210,8 @@ void main() {
       expect(find.text('Started from here'), findsOneWidget);
       expect(find.text('Phone chat'), findsNothing);
       await _openFolder(tester, 'phone|/data/home/app');
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('chat-device-p2'))).data,
-        'POCO',
-      );
+      expect(find.text('app · POCO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-device-p2')), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/bridge.dart';
 import '../../core/formatters.dart' show shortPath;
 import '../../core/ui_helpers.dart'
-    show EnterSubmitField, handleEnterSubmitKey, plainError;
+    show EnterSubmitField, handleEnterSubmitKey, plainError, showCoveyNotice;
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
@@ -64,6 +64,7 @@ class ChatThreadView extends StatefulWidget {
     required this.hostName,
     this.onClose,
     this.onDeleted,
+    this.onMissing,
     this.deviceMode,
     this.stepWidth,
     this.onStepWidth,
@@ -96,6 +97,7 @@ class ChatThreadView extends StatefulWidget {
   final String? Function(String? host)? deviceMode;
   final VoidCallback? onClose;
   final VoidCallback? onDeleted;
+  final VoidCallback? onMissing;
 
   /// The width of the step viewer beside the chat (wide screens), kept by the caller.
   final double? stepWidth;
@@ -706,6 +708,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   void _changed() {
     if (!mounted) return;
+    if (t.gone && !_removingChat && widget.onMissing != null) {
+      final thread = t;
+      scheduleMicrotask(() {
+        if (mounted && t == thread && t.gone && !_removingChat) {
+          widget.onMissing?.call();
+        }
+      });
+      return;
+    }
     _followHandoff();
     // A turn that ends while the chat is open has been seen.
     final status = t.status;
@@ -1770,6 +1781,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       _ => p.muted,
     };
     final narrow = MediaQuery.sizeOf(context).width < 600;
+    final title = '${info['title'] ?? 'Chat'}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
       child: Row(
@@ -1805,14 +1817,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${info['title'] ?? 'Chat'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: p.foreground,
+                Tooltip(
+                  message: title,
+                  excludeFromSemantics: true,
+                  child: Text(
+                    title,
+                    maxLines: narrow ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.foreground,
+                    ),
                   ),
                 ),
                 Text(
@@ -1943,7 +1959,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   Icons.terminal,
                   'Copy command to continue in a terminal',
                 ),
-              _menuItem(p, 'refresh', Icons.refresh, 'Reload'),
+              _menuItem(p, 'refresh', Icons.refresh, 'Refresh chat'),
               if (info['live'] == true)
                 _menuItem(
                   p,
@@ -2651,29 +2667,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (_removingChat) return;
         final thread = t;
         _removingChat = true;
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('Remove this chat from Covey?'),
-            content: const Text(
-              'The agent stops. Its own saved session stays, so you can resume it again from History.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('Remove'),
-              ),
-            ],
-          ),
-        );
+        final ok = await confirmChatRemoval(context, thread.info);
         if (!mounted || t != thread) return;
         if (ok != true) {
           _removingChat = false;
-          _followHandoff();
+          _changed();
           return;
         }
         try {
@@ -2681,7 +2679,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         } catch (e) {
           if (mounted && t == thread) {
             _removingChat = false;
-            setState(() => _notice = agentsErrorText(e));
+            showCoveyNotice(
+              context,
+              'Could not remove the chat. ${agentsErrorText(e)}',
+            );
           }
           return;
         }

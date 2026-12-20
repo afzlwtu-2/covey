@@ -1,5 +1,11 @@
 # Implementation status
 
+**Unreleased · Refresh and remove grouped chats.**
+
+- Read-only checks on the ProBook found two saved chats whose handoff targets had been removed. Version 0.3.10 follows the old target on open. The current app keeps an explicitly selected older chat open and removes a stale row when its host confirms the chat is gone.
+- Group refresh reads the device hosting the group and keeps the displayed rows until it answers. The removal confirmation counts the group members, including folded predecessors. Removing chats keeps the group open. Single-chat refresh interrupts the current poll and keeps the timeline until the refreshed messages arrive.
+- Flutter analysis and all 490 tests passed. Widget and Unix-socket tests cover missing and already-removed chats, preserved selections, group refresh at 360 and 1400 dp, and immediate timeline refresh. A disposable 360 dp portrait Waydroid debug fixture verified the group, stale-row recovery, earlier timeline, chat actions, both removal confirmations and the empty group. The ProBook app still runs the installed release.
+
 **Unreleased · Agents workspace, mobile connectivity, seat ownership, remote PIN and keyboard skins.**
 
 - Vivo's two mobile-data screenshots showed the local-agent error on Agents and a green LAN chip in the remote Projects chat. An isolated Android agent on portrait Waydroid started with loopback as its only eligible interface, kept the app loopback port, and served the accounts and quota endpoints. The chat route chip now waits for a successful connection.

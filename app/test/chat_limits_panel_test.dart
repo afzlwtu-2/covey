@@ -923,7 +923,6 @@ void main() {
       addTearDown(tester.view.reset);
       final now = DateTime.fromMillisecondsSinceEpoch(1_700_000_000_000);
       var pinnedTapped = 0;
-      var deletedTapped = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -961,7 +960,6 @@ void main() {
                     onTap: () {},
                     onNewChat: () {},
                     onTogglePin: () => pinnedTapped++,
-                    onDeleteFolder: () => deletedTapped++,
                   ),
                 ],
               ),
@@ -984,9 +982,9 @@ void main() {
 
       await tester.tap(find.byTooltip('Manage covey'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete folder chats…'));
+      expect(find.text('Remove chats in this folder…'), findsNothing);
+      await tester.tap(find.text('Pin folder'));
       await tester.pumpAndSettle();
-      expect(deletedTapped, 1);
 
       // NewChatSheet with only home in recent defaults to Quick Chat and sends quick: true.
       final client = _FakeNewChatClient(

@@ -342,7 +342,6 @@ class FolderChatTile extends StatelessWidget {
     this.onReturnProject,
     this.onNewChat,
     this.onTogglePin,
-    this.onDeleteFolder,
   });
 
   final Key tileKey;
@@ -367,7 +366,6 @@ class FolderChatTile extends StatelessWidget {
   final VoidCallback? onReturnProject;
   final VoidCallback? onNewChat;
   final VoidCallback? onTogglePin;
-  final VoidCallback? onDeleteFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -421,8 +419,7 @@ class FolderChatTile extends StatelessWidget {
         onInspect != null ||
         onBorrow != null ||
         onReturnProject != null ||
-        (!isLent && onNewChat != null) ||
-        (onDeleteFolder != null && summary.chatCount > 0);
+        (!isLent && onNewChat != null);
 
     final stats = <Widget>[
       if (summary.lastRunMs > 0)
@@ -669,7 +666,6 @@ class FolderChatTile extends StatelessWidget {
                               if (v == 'return') onReturnProject?.call();
                               if (v == 'new') onNewChat?.call();
                               if (v == 'pin') onTogglePin?.call();
-                              if (v == 'delete') onDeleteFolder?.call();
                             },
                             itemBuilder: (_) => [
                               if (onInspect != null && !isQuickChat)
@@ -706,17 +702,6 @@ class FolderChatTile extends StatelessWidget {
                                   value: 'pin',
                                   child: Text(
                                     isPinned ? 'Unpin folder' : 'Pin folder',
-                                  ),
-                                ),
-                              if (onDeleteFolder != null &&
-                                  summary.chatCount > 0)
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text(
-                                    isQuickChat
-                                        ? 'Clear quick chats…'
-                                        : 'Delete folder chats…',
-                                    style: TextStyle(color: p.danger),
                                   ),
                                 ),
                             ],
@@ -790,6 +775,7 @@ class FolderChatsHeader extends StatelessWidget {
     this.onNewChat,
     this.onTogglePin,
     this.onDeleteFolder,
+    this.refreshButton,
   });
 
   final String folderName;
@@ -803,12 +789,14 @@ class FolderChatsHeader extends StatelessWidget {
   final VoidCallback? onNewChat;
   final VoidCallback? onTogglePin;
   final VoidCallback? onDeleteFolder;
+  final Widget? refreshButton;
 
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final meta = [
-      '${summary.chatCount} ${summary.chatCount == 1 ? 'chat' : 'chats'}',
+      if (summary.chatCount > 0)
+        '${summary.chatCount} ${summary.chatCount == 1 ? 'chat' : 'chats'}',
       if (summary.allChatsTotalMs > 0)
         'All ${formatWorkedDuration(summary.allChatsTotalMs)}',
       if (summary.workingCount > 0)
@@ -860,16 +848,17 @@ class FolderChatsHeader extends StatelessWidget {
                       color: p.foreground,
                     ),
                   ),
-                  Text(
-                    meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: p.muted,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  if (meta.isNotEmpty)
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: p.muted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -885,6 +874,7 @@ class FolderChatsHeader extends StatelessWidget {
               icon: const Icon(Icons.add),
               onPressed: onNewChat,
             ),
+          ?refreshButton,
           if (hasMenu)
             PopupMenuButton<String>(
               tooltip: 'Manage $folderName',
@@ -906,8 +896,8 @@ class FolderChatsHeader extends StatelessWidget {
                     value: 'delete',
                     child: Text(
                       isQuickChat
-                          ? 'Clear quick chats…'
-                          : 'Delete folder chats…',
+                          ? 'Remove quick chats…'
+                          : 'Remove chats in this folder…',
                       style: TextStyle(color: p.danger),
                     ),
                   ),
