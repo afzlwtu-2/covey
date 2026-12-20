@@ -3,8 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.11
 
+- The chat composer shows the quota for its model. Neon uses Gemini’s weekly window.
+- Send has a white circle with a black arrow in dark mode and a black circle with a white arrow in light mode.
 - Agents opens New chat in the same split layout as Projects on wide screens, with recent chats in the sidebar.
 - Agents and owned-seat limits work when Android has no LAN. Remote chats show a route after they connect.
 - An idle chat can give up its seat without restarting Covey. The Seat Hub can wake a sleeping phone over the relay to read a due 5-hour window.

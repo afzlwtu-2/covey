@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.11
+
+- The chat composer shows the selected model's quota and uses a high-contrast Send button.
+- Projects keeps older chats open when selected and clears stale rows. Refresh chats from the group header and remove chats from the row or group menu.
+- Agents shares the wider chat workspace with Projects. Android can show local accounts and usage limits without a LAN connection.
+- Copy multiple selected files with progress and export the selected keyboard skin as JSON.
+
 ## What's new in 0.3.10
 
 - Open chats (app and terminal `covey agents`) follow a sign-in handoff to the chat that continues the work.
