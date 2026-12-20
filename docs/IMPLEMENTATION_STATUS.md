@@ -1,13 +1,18 @@
 # Implementation status
 
+**Unreleased · Composer actions.**
+
+- Live uses the same contrasting fill, glyph colors and keyboard border as Send. The spinner remains in the Send slot through the prompt request, and an empty composer without Live has a disabled Send button. Stop uses a contrasting icon on red. End Live mode is available in the active panel.
+- At 360 dp portrait, the existing Waydroid preview showed Live and Send in light and dark modes, the working Stop button, and the separate active Live panel. Flutter analysis and 104 focused tests passed. Developer tools reported no runtime errors in the final check. The disposable profile was released.
+
 **0.3.11 · Neon quota and composer contrast.**
 
 - The live RoK Antigravity chat on the ProBook reported 14.43% used in its Gemini weekly window and 100% used for other models. The composer now chooses the tightest window that applies to the selected or resolved model. Full account details retain every quota bucket.
 - Send uses a white circle with a black arrow in dark mode and a black circle with a white arrow in light mode. The progress indicator uses the same foreground as the arrow.
 - The 360 dp portrait Waydroid fixture showed `wk 86`, `5h 43` and the dark-mode Send button with no runtime errors. Its disposable profile was released. All 99 focused chat, usage and keyboard decoration tests passed, including light and dark Send regression tests.
 - Flutter analysis, all 493 Flutter tests and the full Go race suite passed. The local release script verified the signed arm64 APK and the Linux bundle at `2026-12-20T06:59:50Z` (APK XXH64 `292adca87c1a4ffa`, version code `2003011`).
-- The ProBook bundle was installed at `2026-12-20T07:00:23Z` with rollback directory `.release-0.3.11.rollback.sVYwJa`. The agent and open window remain on the previous build until `covey-restart-0311.service` finds the chats idle.
-- The Vivo V50 install was verified at `2026-12-20T07:00:42Z` with its Doze allowlist entry preserved. The POCO reaches ADB over direct Wi-Fi and is operating this chat. Its 0.3.11 install is queued with `phones-idle`.
+- The ProBook bundle was installed at `2026-12-20T07:00:23Z` with rollback directory `.release-0.3.11.rollback.sVYwJa`. The restart unit waited for active chats to go idle before restarting the agent and reopening the window.
+- The Vivo V50 install was verified at `2026-12-20T07:00:42Z` with its Doze allowlist entry preserved. The POCO X6 Pro installed over direct Wi-Fi ADB at `2026-12-20T07:40:09Z`. The detached job verified POCO and the ProBook restart by `2026-12-20T07:40:19Z`.
 
 **Unreleased · Refresh and remove grouped chats.**
 

@@ -1927,8 +1927,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ? 'Lock credentials for this chat'
                     : 'Unlock credentials for this chat',
               ),
-              if (liveVoiceSupported && _live != null)
-                _menuItem(p, 'live', Icons.graphic_eq, 'End Live mode'),
               _menuItem(
                 p,
                 'read-aloud',
@@ -2619,8 +2617,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openUsage();
       case 'alerts':
         await _openAlerts();
-      case 'live':
-        await (_live == null ? _startLive() : _endLive());
       case 'read-aloud':
         await _toggleReadAloud();
       case 'hub':
@@ -4348,11 +4344,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             onTap: () => unawaited(_pickRetry()),
           ),
         ];
-        final liveBg = Color.lerp(
-          p.primary,
-          Colors.black,
-          p.dark ? 0.42 : 0.18,
-        )!;
         return Padding(
           padding: EdgeInsets.fromLTRB(_chatInset(10), 4, _chatInset(10), 8),
           child: Column(
@@ -4542,6 +4533,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                 tooltip: 'Stop',
                                 icon: Icons.stop,
                                 background: p.danger,
+                                foreground: p.dark
+                                    ? Colors.black
+                                    : Colors.white,
                                 onPressed: () => unawaited(
                                   _run(
                                     () => client.action(t.host, t.id, 'cancel'),
@@ -4551,54 +4545,58 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                             ),
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _input,
-                            builder: (context, v, _) =>
-                                v.text.trim().isEmpty &&
-                                    _files.isEmpty &&
-                                    liveVoiceSupported &&
-                                    !blocked
-                                ? Padding(
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: _roundButton(
-                                      p,
-                                      key: const ValueKey('chat-live'),
-                                      tooltip: 'Live: talk hands-free',
-                                      icon: Icons.graphic_eq,
-                                      background: liveBg,
-                                      onPressed: () => unawaited(_startLive()),
-                                    ),
-                                  )
-                                : working &&
-                                      v.text.trim().isEmpty &&
-                                      _files.isEmpty
-                                ? const SizedBox.shrink()
-                                : Padding(
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: KeyboardLitBorder(
-                                      radius: 19,
-                                      active: true,
-                                      borderColor: p.border,
-                                      center: const Offset(0.92, -0.2),
-                                      builder: (context, plain) => _roundButton(
-                                        p,
-                                        key: const ValueKey('chat-send'),
-                                        tooltip: 'Send',
-                                        icon: Icons.arrow_upward,
-                                        busy: _sending,
-                                        background: p.dark
-                                            ? Colors.white
-                                            : Colors.black,
-                                        foreground: p.dark
-                                            ? Colors.black
-                                            : Colors.white,
-                                        border: plain
-                                            ? p.primary.withValues(alpha: 0.9)
-                                            : Colors.transparent,
-                                        onPressed: blocked
-                                            ? null
-                                            : () => unawaited(_send()),
-                                      ),
-                                    ),
+                            builder: (context, v, _) {
+                              final empty =
+                                  v.text.trim().isEmpty && _files.isEmpty;
+                              final live =
+                                  empty &&
+                                  !_sending &&
+                                  !blocked &&
+                                  liveVoiceSupported;
+                              if (working && empty && !_sending && !live) {
+                                return const SizedBox.shrink();
+                              }
+                              final canSend = !blocked && !empty;
+                              final active = live || canSend || _sending;
+                              return Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: KeyboardLitBorder(
+                                  radius: 19,
+                                  active: active,
+                                  borderColor: p.border,
+                                  center: const Offset(0.92, -0.2),
+                                  builder: (context, plain) => _roundButton(
+                                    p,
+                                    key: live
+                                        ? const ValueKey('chat-live')
+                                        : const ValueKey('chat-send'),
+                                    tooltip: live
+                                        ? 'Live: talk hands-free'
+                                        : 'Send',
+                                    icon: live
+                                        ? Icons.graphic_eq
+                                        : Icons.arrow_upward,
+                                    busy: _sending,
+                                    background: p.dark
+                                        ? Colors.white
+                                        : Colors.black,
+                                    foreground: p.dark
+                                        ? Colors.black
+                                        : Colors.white,
+                                    border: plain
+                                        ? (active
+                                              ? p.primary.withValues(alpha: 0.9)
+                                              : p.border)
+                                        : Colors.transparent,
+                                    onPressed: live
+                                        ? () => unawaited(_startLive())
+                                        : canSend
+                                        ? () => unawaited(_send())
+                                        : null,
                                   ),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -4628,11 +4626,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     message: tooltip,
     child: Material(
       key: key,
-      color: onPressed == null ? p.subtle : background,
+      color: onPressed == null && !busy ? p.subtle : background,
       shape: CircleBorder(side: BorderSide(color: border, width: 1.5)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onPressed,
+        onTap: busy ? null : onPressed,
         child: SizedBox.square(
           dimension: 38,
           child: Center(

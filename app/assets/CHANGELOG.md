@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Live and Send share the same high-contrast button. Stop keeps its red fill with a legible icon.
+- The composer keeps showing progress until a message is sent. End Live mode is in the Live panel.
+
 ## 0.3.11
 
 - The chat composer shows the quota for its model. Neon uses Gemini’s weekly window.

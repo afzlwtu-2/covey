@@ -15,6 +15,7 @@ import 'package:covey/features/chat/agents_tab.dart';
 import 'package:covey/features/chat/hub_seats.dart';
 import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
+import 'package:covey/features/chat/live_voice.dart' show debugLiveEars;
 import 'package:covey/features/appearance.dart' show AmoledStyleConfig;
 import 'package:covey/features/circuit_theme.dart' show circuitTheme;
 import 'package:covey/features/keyboard_decoration.dart';
@@ -113,6 +114,7 @@ class _FakeClient extends ChatClient {
   bool savedHandoff = false;
   Completer<dynamic>? handoff;
   bool rejectRemove = false;
+  Completer<void>? pendingPrompt;
   bool missingC2 = false;
   bool alreadyRemovedC2 = false;
   bool showC2 = true;
@@ -587,6 +589,9 @@ class _FakeClient extends ChatClient {
       case ('POST', '/sessions'):
         creates.add(body);
         return {...info, 'id': 'c1'};
+      case ('POST', '/sessions/c1/prompt'):
+        await pendingPrompt?.future;
+        return {'status': 'ok'};
       case ('GET', '/sessions/c1/files'):
         final q = query?['q'] ?? '';
         return {
@@ -736,11 +741,14 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'Neon composer shows its weekly quota and contrasting Send in ${brightness.name}',
+      'Neon composer shows its quota and contrasting Live and Send in ${brightness.name}',
       (tester) async {
         tester.view.physicalSize = const Size(360, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
+        debugLiveEars = () =>
+            throw StateError('The test does not use the microphone');
+        addTearDown(() => debugLiveEars = null);
         final client = _FakeClient()
           ..status = 'idle'
           ..items = []
@@ -762,25 +770,43 @@ void main() {
         expect(find.text('wk 0'), findsNothing);
         expect(find.text('5h 43'), findsOneWidget);
 
-        await tester.enterText(
-          find.byKey(const ValueKey('chat-input')),
-          'Continue',
-        );
-        await tester.pump();
+        final input = find.byKey(const ValueKey('chat-input'));
+        final live = find.byKey(const ValueKey('chat-live'));
         final send = find.byKey(const ValueKey('chat-send'));
-        final arrow = find.descendant(
-          of: send,
-          matching: find.byIcon(Icons.arrow_upward),
-        );
         final dark = brightness == Brightness.dark;
-        expect(
-          tester.widget<Material>(send).color,
-          dark ? Colors.white : Colors.black,
+        final fill = dark ? Colors.white : Colors.black;
+        final foreground = dark ? Colors.black : Colors.white;
+        void expectAction(Finder button, IconData icon) {
+          expect(tester.widget<Material>(button).color, fill);
+          final mark = find.descendant(of: button, matching: find.byIcon(icon));
+          expect(tester.widget<Icon>(mark).color, foreground);
+        }
+
+        expectAction(live, Icons.graphic_eq);
+        expect(send, findsNothing);
+        await tester.enterText(input, 'Continue');
+        await tester.pump();
+        expectAction(send, Icons.arrow_upward);
+        expect(live, findsNothing);
+
+        final pending = Completer<void>();
+        client.pendingPrompt = pending;
+        await tester.tap(send);
+        await tester.enterText(input, '');
+        await tester.pump();
+        expect(live, findsNothing);
+        final progress = find.descendant(
+          of: send,
+          matching: find.byType(CircularProgressIndicator),
         );
         expect(
-          tester.widget<Icon>(arrow).color,
-          dark ? Colors.black : Colors.white,
+          tester.widget<CircularProgressIndicator>(progress).color,
+          foreground,
         );
+        expect(tester.widget<Material>(send).color, fill);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expectAction(live, Icons.graphic_eq);
         await tester.pumpWidget(const SizedBox());
       },
     );
@@ -1538,8 +1564,18 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Back'), findsOneWidget);
+    final send = find.byKey(const ValueKey('chat-send'));
+    expect(
+      tester
+          .widget<InkWell>(
+            find.descendant(of: send, matching: find.byType(InkWell)),
+          )
+          .onTap,
+      isNull,
+    );
     await tester.enterText(find.byKey(const ValueKey('chat-input')), 'Use Go');
-    await tester.tap(find.byKey(const ValueKey('chat-send')));
+    await tester.pump();
+    await tester.tap(send);
     await tester.pumpAndSettle();
     expect(client.bodies['POST /sessions/c1/prompt'], {'text': 'Use Go'});
     // /permissions opens the modes instead of going to the agent; YOLO then shows.
@@ -1548,6 +1584,7 @@ void main() {
       find.byKey(const ValueKey('chat-input')),
       '/permissions',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('chat-send')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /sessions/c1/prompt'], isNull);
