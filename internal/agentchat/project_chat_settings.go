@@ -19,10 +19,9 @@ type projectChatPolicy struct {
 }
 
 type projectChatPolicies struct {
-	mu            sync.Mutex
-	byDir         map[string]projectChatPolicy
-	defaultDevice map[string]string
-	err           error
+	mu    sync.Mutex
+	byDir map[string]projectChatPolicy
+	err   error
 }
 
 func projectChatDir(i Info) string {
@@ -63,7 +62,6 @@ func (m *Manager) projectPermissionModes() map[string]map[string]string {
 
 func (m *Manager) loadProjectChatPolicies() {
 	m.projectChat.byDir = make(map[string]projectChatPolicy)
-	m.projectChat.defaultDevice = make(map[string]string)
 	data, err := os.ReadFile(m.projectChatPolicyFile())
 	if errors.Is(err, os.ErrNotExist) {
 		return
@@ -95,18 +93,16 @@ func (m *Manager) registerChat(s *Session) {
 	s.mu.Lock()
 	if !s.quiet {
 		dir := projectChatDir(s.info)
+		policy := m.projectChat.byDir[dir]
+		// Older project chats cached the first chat's device as a subscription.
+		// Real project edits (including mute) are saved separately in policy.
+		inherited := s.info.ProjectSettings && len(s.info.AlertsTo) == 1 && m.projectChat.err == nil
 		s.info.ProjectSettings = dir != ""
-		if dir != "" {
-			device := m.projectChat.defaultDevice[dir]
-			if device == "" {
-				device = firstNonEmpty(s.info.Origin, SelfDevice)
-				m.projectChat.defaultDevice[dir] = device
-			}
-			if !s.info.AlertsSet {
-				s.info.AlertsTo, s.info.AlertsSet = []string{device}, true
-			}
+		if dir != "" && policy.Alerts == nil && (!s.info.AlertsSet || inherited) {
+			s.info.AlertsTo = []string{firstNonEmpty(s.info.Origin, SelfDevice)}
+			s.info.AlertsSet = true
 		}
-		m.projectChat.byDir[dir].apply(&s.info)
+		policy.apply(&s.info)
 	}
 	id := s.info.ID
 	s.mu.Unlock()

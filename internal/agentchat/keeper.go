@@ -24,6 +24,7 @@ type Notice struct {
 	Title string
 	Body  string
 	Chat  *Info // the chat it is about, if any
+	Here  bool  // the owner is using Covey on this device
 	// Urgent asks for the owner at once: the alert tone repeats until the notification is seen.
 	Urgent bool
 }
@@ -38,6 +39,7 @@ const (
 
 func (m *Manager) notify(n Notice) {
 	if m.OnNotice != nil {
+		n.Here = m.here()
 		m.OnNotice(n)
 	}
 }

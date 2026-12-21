@@ -118,14 +118,19 @@ func chatAlert(state string, a agentchat.Attention) {
 			alert.Prompt = a.Questions[0].Question
 		}
 	}
-	// Only the chat's subscribers hear about it (by default the device that started it); an
-	// open question or approval also reaches the device operating the chat.
+	// Local activity takes precedence over the normal subscription list.
+	// A pending question or approval must still reach the operator.
 	here, away := chatAlertDestinations(a, operator, mobileAction)
 	sendChatAlert(state, alert, here, away)
 }
 
 func chatAlertDestinations(a agentchat.Attention, operator string, mobileAction bool) (bool, []string) {
 	here, away := chatTargets(a.Info)
+	if !a.Waiting && a.Here {
+		// Another chat is in front here. Keep completions local unless
+		// this chat is already visible or its alerts are muted.
+		return !a.Watched && (here || len(away) > 0), nil
+	}
 	if a.Waiting {
 		if operator != "" && !slices.Contains(away, operator) {
 			away = append(away, operator)
@@ -133,7 +138,7 @@ func chatAlertDestinations(a agentchat.Attention, operator string, mobileAction 
 			here = true
 		}
 	}
-	if a.Watched || a.Here && here {
+	if a.Watched || a.Here {
 		// The owner is at this device (or a client shows the chat): the other devices stay
 		// quiet, except a remote operator that still has to answer.
 		away = nil
@@ -242,7 +247,7 @@ func chatNotice(state string, n agentchat.Notice) {
 	if n.Chat != nil {
 		alert.Cwd = n.Chat.Cwd
 		alert.Chat = n.Chat.ID
-		here, away := chatTargets(*n.Chat)
+		here, away := chatAlertDestinations(agentchat.Attention{Info: *n.Chat, Here: n.Here}, "", false)
 		sendChatAlert(state, alert, here, away)
 		return
 	}

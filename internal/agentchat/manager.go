@@ -199,7 +199,6 @@ func NewManager(state string, l *Launcher) *Manager {
 	m.loadProjectChatPolicies()
 	env := m.Launcher.environ()
 	entries, _ := os.ReadDir(m.sessionsDir())
-	var loaded []*Session
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -212,13 +211,8 @@ func NewManager(state string, l *Launcher) *Manager {
 				_ = os.RemoveAll(dir)
 				continue
 			}
-			loaded = append(loaded, s)
+			m.registerChat(s)
 		}
-	}
-	// A project that has never changed its alerts uses its first chat's device.
-	sort.SliceStable(loaded, func(i, j int) bool { return loaded[i].info.Created < loaded[j].info.Created })
-	for _, s := range loaded {
-		m.registerChat(s)
 	}
 	return m
 }

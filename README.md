@@ -433,7 +433,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ## What's new in 0.2.21
 
-- Manage who receives alerts for each chat from its menu. The device that starts the chat is subscribed by default.
+- Each chat defaults to the device that started it. Changing the alert list in a project applies it to every chat in that project. While you use Covey on the host, enabled completion alerts stay there. The chat you are reading finishes quietly.
 - Accounts shows the last warm-up ping. Pings are silent, and refill alerts are opt-in.
 - Matching Codex sign-ins share token refreshes, and compatible fallback models keep the configured reasoning effort. Focusing the message box wakes a sleeping chat.
 - Covey MCP can list, borrow and return projects and agent sign-ins.

@@ -145,3 +145,27 @@ func TestWatchedAndroidChatGetsLocalQuestionAlert(t *testing.T) {
 		t.Fatalf("remote operator alert went to here=%t, away=%v", here, away)
 	}
 }
+
+func TestChatAlertWhileUsingAnotherChatHere(t *testing.T) {
+	phone := agentchat.Info{AlertsSet: true, AlertsTo: []string{"phone"}}
+	for _, tc := range []struct {
+		name  string
+		a     agentchat.Attention
+		local bool
+		peer  string
+	}{
+		{"done", agentchat.Attention{Info: phone, Here: true}, true, ""},
+		{"failed", agentchat.Attention{Info: phone, Failed: true, Here: true}, true, ""},
+		{"idle", agentchat.Attention{Info: phone}, false, "phone"},
+		{"watched", agentchat.Attention{Info: phone, Here: true, Watched: true}, false, ""},
+		{"muted", agentchat.Attention{Info: agentchat.Info{AlertsSet: true}, Here: true}, false, ""},
+		{"question", agentchat.Attention{Info: agentchat.Info{Origin: "tablet"}, Waiting: true, Here: true}, false, "tablet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local, peers := chatAlertDestinations(tc.a, tc.a.OperatorTarget(), false)
+			if local != tc.local || tc.peer == "" && len(peers) != 0 || tc.peer != "" && (len(peers) != 1 || peers[0] != tc.peer) {
+				t.Fatalf("got local=%t peers=%v, want local=%t peer=%q", local, peers, tc.local, tc.peer)
+			}
+		})
+	}
+}

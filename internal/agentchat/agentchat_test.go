@@ -1220,3 +1220,49 @@ func TestProjectChatSettingsAreSharedAndPersisted(t *testing.T) {
 		t.Fatal("removing the last alert subscription was lost on restart")
 	}
 }
+
+func TestProjectChatAlertsFollowEachStarter(t *testing.T) {
+	m := NewManager(t.TempDir(), &Launcher{})
+	dir := t.TempDir()
+	add := func(i Info) {
+		t.Helper()
+		i.Cwd = dir
+		s := newSession(m, i)
+		m.registerChat(s)
+		if err := s.save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(Info{ID: "first", Origin: "phone", Created: 1})
+	add(Info{ID: "local", Created: 2})
+	add(Info{ID: "remote", Origin: "tablet", Created: 3})
+	// Older versions saved the first chat's device even without a project preference.
+	old := newSession(m, Info{ID: "old", Cwd: dir, Created: 4, ProjectSettings: true,
+		AlertsSet: true, AlertsTo: []string{"phone"}})
+	if err := old.save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, manager := range []*Manager{m, NewManager(m.State, &Launcher{})} {
+		for id, want := range map[string]string{"first": "phone", "local": SelfDevice, "remote": "tablet", "old": SelfDevice} {
+			if id == "old" && manager == m {
+				continue
+			}
+			devices, err := manager.ChatAlerts(id, "")
+			if err != nil || len(devices) != 1 || devices[0].Device != want {
+				t.Errorf("%s: got %+v, %v, want %s", id, devices, err, want)
+			}
+		}
+	}
+}
+
+func TestChatNoticesFollowLocalPresence(t *testing.T) {
+	m := NewManager(t.TempDir(), &Launcher{})
+	var got []bool
+	m.OnNotice = func(n Notice) { got = append(got, n.Here) }
+	m.notify(Notice{Kind: NoticeLoop, Chat: &Info{Origin: "phone"}})
+	m.NoteHere()
+	m.notify(Notice{Kind: NoticeFailover, Chat: &Info{Origin: "phone"}})
+	if !slices.Equal(got, []bool{false, true}) {
+		t.Fatalf("local presence on notices: %v", got)
+	}
+}
