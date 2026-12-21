@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.12
+
+- CLI tips, offers, warnings and alerts from Claude Code, Codex, Antigravity and Qwen Code show directly in the chat timeline with clickable links.
+- Quick Chat is pinned back at the top of Projects instead of Agents.
+- The `covey agents` terminal UI lets you pick location (Quick chat, folder browser, search or path), device, agent, sign-in, model, effort, permissions and questions before starting a chat, switch paired devices, view Accounts & limits, open links and manage MCP servers, rules and running processes.
+- Completion alerts route to the chat's starting device, stay local while Covey is active, and play a softer chime respecting system volume. Live and Send share the same high-contrast button.
+
 ## What's new in 0.3.11
 
 - The chat composer shows the selected model's quota and uses a high-contrast Send button.
