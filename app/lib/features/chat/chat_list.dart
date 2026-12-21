@@ -695,7 +695,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final client = _client;
     if (client == null || !_manualRefreshes.add(folderKey)) return;
     setState(() {});
-    final hosts = folderKey != null
+    final isQuickFolder =
+        folderKey != null && _parseFolderKey(folderKey).$2 == kQuickChatFolderKey;
+    final hosts = folderKey != null && !isQuickFolder
         ? [_host(_parseFolderKey(folderKey).$1)]
         : _hosts.where((h) => _listed(h.id) || _started.contains(h.id));
     final missed = await Future.wait([
@@ -1171,13 +1173,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   String? get _currentFolderKey {
     final t = _thread ?? _routeThread?.value;
     if (t != null) {
-      if (isQuickChatInfo(t.info)) return _quickKeyFor(t.host);
+      if (isQuickChatInfo(t.info)) return _quickKeyFor(null);
       final cwd = normalizeFolderPath('${t.info['cwd'] ?? ''}');
       if (cwd.isNotEmpty) return '${t.host}|$cwd';
     }
     final c = _composing;
     if (c != null) {
-      if (c.quick) return _quickKeyFor(c.host);
+      if (c.quick) return _quickKeyFor(null);
       final cwd = normalizeFolderPath(c.cwd ?? '');
       if (cwd.isNotEmpty) return '${c.host}|$cwd';
     }
@@ -1188,7 +1190,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final clean = normalizeFolderPath(cwd);
     if (clean.isEmpty) return;
     _lastActiveFolderKey = isQuickChatPath(clean)
-        ? _quickKeyFor(host)
+        ? _quickKeyFor(null)
         : '$host|$clean';
   }
 
@@ -1238,12 +1240,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final client = _client;
     if (client == null || chats.isEmpty || !_removingGroups.add(key)) return;
     final (host, path) = _parseFolderKey(key);
-    final ids = {for (final chat in chats) chat.id};
+    final unique = <String, _Chat>{
+      for (final chat in chats) '${chat.host.id}|${chat.id}': chat,
+    };
     try {
       final confirmed = await showCoveyConfirm(
         context,
         title:
-            'Remove ${ids.length} ${ids.length == 1 ? 'chat' : 'chats'} from Covey?',
+            'Remove ${unique.length} ${unique.length == 1 ? 'chat' : 'chats'} from Covey?',
         message: path == kQuickChatFolderKey
             ? 'The chats, their attachments and their temporary folders will be removed.'
             : 'This removes the listed chats in $name and their attachments. '
@@ -1252,11 +1256,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         destructive: true,
       );
       if (!confirmed || !mounted) return;
-      final removed = <String>{};
+      final removedByHost = <String?, Set<String>>{};
       try {
-        for (final id in ids) {
-          await client.delete(host, id);
-          removed.add(id);
+        for (final chat in unique.values) {
+          final targetHost = path == kQuickChatFolderKey ? chat.host.id : host;
+          await client.delete(targetHost, chat.id);
+          removedByHost.putIfAbsent(targetHost, () => {}).add(chat.id);
         }
       } catch (e) {
         if (mounted) {
@@ -1266,7 +1271,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           );
         }
       }
-      if (mounted) _chatsRemoved(host, removed);
+      if (mounted) {
+        for (final entry in removedByHost.entries) {
+          _chatsRemoved(entry.key, entry.value);
+        }
+      }
     } finally {
       _removingGroups.remove(key);
     }
@@ -1278,14 +1287,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final groups = <String, List<_Chat>>{};
     final primaryQuickKey = _quickKeyFor(null);
-    // Keep one local entry even before the first quick chat. Peers appear on use.
+    // Keep one shared Quick Chat card at the top across this device and paired devices.
     groups[primaryQuickKey] = [];
     for (final c in chats) {
       if (skipWaiting && c.status == 'waiting') continue;
       final cwd = normalizeFolderPath('${c.info['cwd'] ?? ''}');
       if (isHomeDirectory(cwd, _hostHome(c.host.id))) continue;
       final key = isQuickChatInfo(c.info)
-          ? _quickKeyFor(c.host.id)
+          ? primaryQuickKey
           : '${c.host.id}|$cwd';
       groups.putIfAbsent(key, () => []).add(c);
     }
@@ -1711,7 +1720,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         key: UniqueKey(),
       );
       if (quickChat) {
-        _lastActiveFolderKey = _quickKeyFor(targetHost);
+        _lastActiveFolderKey = _quickKeyFor(null);
       } else if (cwd != null && cwd.isNotEmpty) {
         _noteActiveFolder(targetHost, cwd);
       }
@@ -2638,8 +2647,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         (_workspace == null ||
             workspaceKey(rawWs) != workspaceKey(_workspace!));
     final now = DateTime.now();
+    final members = _folderChatMembers(rawPath, chats);
     final summary = FolderChatSummary.fromChats([
-      for (final c in _folderChatMembers(rawPath, chats)) c.info,
+      for (final c in members) c.info,
     ], now);
     void openFolderList() => setState(() {
       _openFolderKey = key;
@@ -2668,7 +2678,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       onTap: () {
         final last = summary.lastChat;
         if (last != null && _client != null) {
-          _open(hostId, last, wide: wide);
+          final lastId = '${last['id'] ?? ''}';
+          final targetHost = isQuick
+              ? (members
+                    .where((c) => c.id == lastId)
+                    .map((c) => c.host.id)
+                    .firstOrNull ??
+                hostId)
+              : hostId;
+          _open(targetHost, last, wide: wide);
           return;
         }
         openFolderList();
@@ -3161,6 +3179,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final lastRunMs = chatLastRunMs(info, now);
     final totalWorkedMs = chatTotalWorkedMs(info, now);
     final subtitle = [
+      if (isQuickChatInfo(info) && c.host.id != null) c.host.name,
       [
         '${info['provider_name'] ?? info['provider']}',
         if ('${info['account_label'] ?? info['account'] ?? ''}'.isNotEmpty)

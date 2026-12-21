@@ -2950,6 +2950,39 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'Projects shows one Quick Chat card combining local and paired-device quick chats',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _PeerQuickClient();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AgentChatsTab(
+              core: _FakeCore({'laptop': 'on'}),
+              peers: const [
+                {'id': 'laptop', 'name': 'ProBook', 'status': 'paired'},
+              ],
+              client: client,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // Only one Quick Chat tile on top, not one per paired device.
+      expect(find.text('Quick Chat'), findsOneWidget);
+      expect(find.byTooltip('New quick chat'), findsOneWidget);
+      await _openFolder(tester, 'null|__quick__');
+      expect(find.text('Quick question'), findsOneWidget);
+      expect(find.text('Laptop quick'), findsOneWidget);
+      expect(find.textContaining('ProBook'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('CLI tips, offers, warnings and alerts show in the chat thread', (
     tester,
   ) async {
@@ -4942,4 +4975,48 @@ void _composerBreathingMain() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+}
+
+class _PeerQuickClient extends _FakeClient {
+  _PeerQuickClient() {
+    quickChat = true;
+  }
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    final res = await super.request(
+      method,
+      host,
+      path,
+      body: body,
+      query: query,
+      timeout: timeout,
+    );
+    if (method == 'GET' && path == '' && host == 'laptop' && res is Map) {
+      return {
+        ...res,
+        'sessions': [
+          ...(res['sessions'] as List),
+          {
+            'id': 'lq1',
+            'provider': 'codex',
+            'provider_name': 'Codex',
+            'title': 'Laptop quick',
+            'cwd': '/tmp/chat-id-lq1',
+            'quick': true,
+            'status': 'sleeping',
+            'updated': 1500,
+          },
+        ],
+      };
+    }
+    return res;
+  }
 }

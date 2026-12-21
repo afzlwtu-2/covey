@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Projects shows one unified Quick Chat card combining local and paired-device quick chats, with each remote quick chat labelled by its device.
+
 ## 0.3.12
 
 - CLI tips, offers, warnings and alerts from Claude Code, Codex, Antigravity and Qwen Code show in the chat timeline (app and terminal `covey agents`) with clickable links.
