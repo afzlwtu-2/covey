@@ -12,13 +12,14 @@ import (
 
 // chatCmd is what a key asks the screen to do with the agent.
 type chatCmd struct {
-	op     string // back, send, cancel, answer, config, queued, edit-queued, cli
-	text   string
-	now    bool
-	answer agentchat.Answer
-	config agentchat.ConfigRequest
-	item   string
-	remove bool
+	op      string // back, send, cancel, answer, config, queued, edit-queued, cli, open-url, fetch-mcp, toggle-mcp, fetch-instructions, fetch-processes, stop-proc, fetch-limits
+	text    string
+	now     bool
+	answer  agentchat.Answer
+	config  agentchat.ConfigRequest
+	item    string
+	remove  bool
+	enabled bool
 }
 
 // tline is one timeline line: its segments and the item it belongs to.
@@ -374,6 +375,39 @@ func (v *chatView) itemLines(it agentchat.Item, w int) [][]seg {
 			}
 		}
 		return wrapStyled(styled(text, "2"), w, []seg{{what, "2"}}, []seg{{"  ", ""}})
+	case agentchat.KindNotice:
+		if it.NoticeKind != "" {
+			color := "1;36"
+			if it.NoticeKind == "warning" || it.NoticeKind == "alert" {
+				color = "1;33"
+			}
+			badge := strings.ToUpper(it.NoticeKind) + " "
+			bw := textWidth(badge)
+			md := markdownLines(it.Text, max(w-2, 8), "")
+			if len(md) == 0 {
+				return [][]seg{{{badge, color}}}
+			}
+			var out [][]seg
+			// Re-render first line with room for the badge when it would overflow.
+			if segWidth(md[0])+bw <= w {
+				out = append(out, append([]seg{{badge, color}}, md[0]...))
+				for _, l := range md[1:] {
+					if len(l) == 0 {
+						continue
+					}
+					out = append(out, append([]seg{{"  ", ""}}, l...))
+				}
+			} else {
+				out = append(out, []seg{{badge, color}})
+				for _, l := range md {
+					if len(l) == 0 {
+						continue
+					}
+					out = append(out, append([]seg{{"  ", ""}}, l...))
+				}
+			}
+			return out
+		}
 	case agentchat.KindError:
 		return wrapStyled(styled(strings.TrimSpace(it.Text), "31"), w, []seg{{"✗ ", "1;31"}}, []seg{{"  ", ""}})
 	case agentchat.KindOpen:
@@ -867,10 +901,47 @@ func (v *chatView) submit(req *agentchat.Item) chatCmd {
 			return v.dockAdvance(req)
 		}
 	}
-	if text == "/permissions" || text == "/approvals" {
+	switch text {
+	case "/permissions", "/approvals":
 		v.comp.set("")
 		v.modesMenu()
 		return chatCmd{}
+	case "/model":
+		v.comp.set("")
+		if len(v.info.Models) == 0 {
+			v.msg = "No models to choose from yet."
+			return chatCmd{}
+		}
+		v.modelsMenu()
+		return chatCmd{}
+	case "/effort":
+		v.comp.set("")
+		if len(v.modelEfforts()) == 0 {
+			v.msg = "This model has no effort levels."
+			return chatCmd{}
+		}
+		v.effortsMenu(v.info.Model, v.modelEfforts())
+		return chatCmd{}
+	case "/questions":
+		v.comp.set("")
+		v.interactionsMenu()
+		return chatCmd{}
+	case "/links":
+		v.comp.set("")
+		v.linksMenu()
+		return chatCmd{}
+	case "/mcp":
+		v.comp.set("")
+		return chatCmd{op: "fetch-mcp"}
+	case "/instructions":
+		v.comp.set("")
+		return chatCmd{op: "fetch-instructions"}
+	case "/processes":
+		v.comp.set("")
+		return chatCmd{op: "fetch-processes"}
+	case "/limits", "/quota":
+		v.comp.set("")
+		return chatCmd{op: "fetch-limits"}
 	}
 	v.comp.set("")
 	v.compOff = ""
@@ -1158,6 +1229,27 @@ func (v *chatView) rootMenu() {
 	m.items = append(m.items,
 		menuItem{label: "Loop", right: onOff(v.info.Loop), op: "loop"},
 		menuItem{label: "Failover", right: onOff(v.info.Failover), op: "failover"})
+	if links := extractChatLinks(v.items); len(links) > 0 {
+		right := strconv.Itoa(len(links)) + " links"
+		if len(links) == 1 {
+			right = "1 link"
+		}
+		m.items = append(m.items, menuItem{label: "Links", right: right, op: "links"})
+	}
+	m.items = append(m.items,
+		menuItem{label: "MCP servers", op: "fetch-mcp"},
+		menuItem{label: "Instructions", op: "fetch-instructions"},
+	)
+	procRight := ""
+	if v.info.Processes > 0 {
+		procRight = strconv.Itoa(v.info.Processes) + " running"
+	}
+	m.items = append(m.items, menuItem{label: "Processes", right: procRight, op: "fetch-processes"})
+	limRight := ""
+	if len(v.info.Limits) > 0 {
+		limRight = agentchat.FormatLimits(v.info.Limits, "", v.now(), false)
+	}
+	m.items = append(m.items, menuItem{label: "Usage limits", right: limRight, op: "fetch-limits"})
 	if v.info.CompactNext {
 		m.items = append(m.items, menuItem{label: "Do not compact next", op: "compact"})
 	} else {
@@ -1168,6 +1260,23 @@ func (v *chatView) rootMenu() {
 		m.items = append(m.items, menuItem{label: "Open in " + agentShort(v.info.Provider) + "'s own CLI", op: "cli"})
 	}
 	m.items = append(m.items, menuItem{label: "Back to the list", op: "back"})
+	v.openMenu(m)
+}
+
+func (v *chatView) linksMenu() {
+	links := extractChatLinks(v.items)
+	if len(links) == 0 {
+		v.msg = "No http or https links in this chat yet."
+		return
+	}
+	m := &listMenu{title: "Links"}
+	for _, lk := range links {
+		right := ""
+		if lk.label != lk.url {
+			right = lk.url
+		}
+		m.items = append(m.items, menuItem{label: lk.label, right: right, op: "open-url", url: lk.url})
+	}
 	v.openMenu(m)
 }
 
@@ -1241,17 +1350,33 @@ func (v *chatView) modesMenu() {
 
 func (v *chatView) menuKey(k tkey) chatCmd {
 	m := v.menu
+	move := func(next, dir int) {
+		if len(m.items) == 0 {
+			m.sel = 0
+			return
+		}
+		next = min(max(next, 0), len(m.items)-1)
+		for _, d := range []int{dir, -dir} {
+			for j := next; j >= 0 && j < len(m.items); j += d {
+				if !m.items[j].disabled {
+					m.sel = j
+					return
+				}
+			}
+		}
+		m.sel = next
+	}
 	switch k.name {
 	case "up":
-		m.sel = max(m.sel-1, 0)
+		move(m.sel-1, -1)
 	case "down":
-		m.sel = min(m.sel+1, len(m.items)-1)
+		move(m.sel+1, 1)
 	case "home", "pgup":
-		m.sel = 0
+		move(0, 1)
 	case "end", "pgdn":
-		m.sel = len(m.items) - 1
+		move(len(m.items)-1, -1)
 	case "enter", "right":
-		if m.sel >= 0 && m.sel < len(m.items) {
+		if m.sel >= 0 && m.sel < len(m.items) && !m.items[m.sel].disabled {
 			return v.choose(m.items[m.sel])
 		}
 	case "esc", "left", "tab":
@@ -1259,7 +1384,7 @@ func (v *chatView) menuKey(k tkey) chatCmd {
 	case "ctrl-c":
 		v.menu = nil
 	case "rune":
-		if k.r >= '1' && k.r <= '9' && int(k.r-'1') < len(m.items) {
+		if k.r >= '1' && k.r <= '9' && int(k.r-'1') < len(m.items) && !m.items[int(k.r-'1')].disabled {
 			m.sel = int(k.r - '1')
 			return v.choose(m.items[m.sel])
 		}
@@ -1280,6 +1405,17 @@ func (v *chatView) choose(it menuItem) chatCmd {
 		v.interactionsMenu()
 	case "modes":
 		v.modesMenu()
+	case "links":
+		v.linksMenu()
+	case "open-url":
+		closeAll()
+		return chatCmd{op: "open-url", text: it.url}
+	case "fetch-mcp", "fetch-instructions", "fetch-processes", "fetch-limits":
+		return chatCmd{op: it.op}
+	case "toggle-mcp":
+		return chatCmd{op: "toggle-mcp", item: it.value, enabled: it.enabled}
+	case "stop-proc":
+		return chatCmd{op: "stop-proc", item: it.value}
 	case "model":
 		for _, o := range v.info.Models {
 			if o.ID == it.value && len(o.Efforts) > 1 {
@@ -1361,7 +1497,7 @@ func (v *chatView) click(k tkey) chatCmd {
 	}
 	if v.menu != nil {
 		i := k.y - v.tlY + v.menuTop
-		if k.y >= v.tlY && k.y < v.tlY+v.tlN && i >= 1 && i-1 < len(v.menu.items) {
+		if k.y >= v.tlY && k.y < v.tlY+v.tlN && i >= 1 && i-1 < len(v.menu.items) && !v.menu.items[i-1].disabled {
 			v.menu.sel = i - 1
 			return v.choose(v.menu.items[i-1])
 		}

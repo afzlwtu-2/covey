@@ -32,6 +32,10 @@ covey ai open CHAT [--device NAME]
                     device's with NAME)
 covey ai AGENT [options]
   --account NAME    a Covey sign-in
+  --dir PATH        folder to run in
+  --model NAME      model for a chat
+  --effort LEVEL    reasoning effort
+  --quick           quick temporary chat
   --new             a new session here
   --last            the latest one here
   --resume ID       a saved session
@@ -44,21 +48,28 @@ AGENT: claude codex agy qwen gemini
 opencode (or the start of a name).`
 
 type aiOverview struct {
-	Home        string                     `json:"home"`
-	Host        string                     `json:"host"`
-	Sessions    []agentchat.Info           `json:"sessions"`
-	CLISessions []agentchat.CLISession     `json:"cli_sessions"`
-	Providers   []agentchat.ProviderStatus `json:"providers"`
+	Home          string                     `json:"home"`
+	Host          string                     `json:"host"`
+	Sessions      []agentchat.Info           `json:"sessions"`
+	CLISessions   []agentchat.CLISession     `json:"cli_sessions"`
+	Providers     []agentchat.ProviderStatus `json:"providers"`
+	Recent        []string                   `json:"recent"`
+	PinnedFolders []string                   `json:"pinned_folders"`
+	Quotas        []agentchat.Quota          `json:"quotas"`
 	// New chat's defaults, as the app reads them.
 	KnownModels map[string]agentchat.KnownModels `json:"known_models"`
 	LastChoices map[string]agentchat.LastChoice  `json:"last_choices"`
 	LastProfile *agentchat.LastProfile           `json:"last_profile"`
 	Modes       map[string][]agentchat.Option    `json:"modes"`
 	Accounts    []struct {
-		Provider string `json:"provider"`
-		Account  string `json:"account"`
-		Name     string `json:"name"`
-		Active   bool   `json:"active"`
+		Provider     string `json:"provider"`
+		Account      string `json:"account"`
+		Name         string `json:"name"`
+		Active       bool   `json:"active"`
+		Group        string `json:"group"`
+		BorrowedFrom string `json:"borrowed_from"`
+		LentTo       string `json:"lent_to"`
+		HoldState    string `json:"hold_state"`
 	} `json:"accounts"`
 }
 
@@ -71,6 +82,8 @@ type aiUI struct {
 	width, height int
 	color         bool
 	home, cwd     string
+	device        string // optional initial paired device ID
+	deviceName    string
 	chats         map[string]*chatSession // chats opened on the screen, by device|id
 }
 
@@ -101,16 +114,16 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 		case "-h", "--help", "help":
 			fmt.Fprintln(out, aiUsage)
 			return 0, nil
-		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo", "--ask":
+		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo", "--ask", "--quick":
 			bools[a[2:]] = true
-		case "--account", "--resume", "--device":
+		case "--account", "--resume", "--device", "--dir", "--model", "--effort":
 			if i+1 >= len(args) {
 				return 0, fmt.Errorf("%s needs a value\n%s", a, aiUsage)
 			}
 			i++
 			flags[a[2:]] = args[i]
 		default:
-			if k, v, ok := strings.Cut(a, "="); ok && (k == "--account" || k == "--resume" || k == "--device") {
+			if k, v, ok := strings.Cut(a, "="); ok && (k == "--account" || k == "--resume" || k == "--device" || k == "--dir" || k == "--model" || k == "--effort") {
 				flags[k[2:]] = v
 			} else if strings.HasPrefix(a, "-") {
 				return 0, fmt.Errorf("unknown option %s\n%s", a, aiUsage)
@@ -122,6 +135,17 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 	ui := &aiUI{c: newChatClient(state, 30), in: bufio.NewReader(in), out: out,
 		width: min(max(width, 24), 100), height: max(height, 10), color: color}
 	ui.cwd, _ = os.Getwd()
+	if d := strings.TrimSpace(flags["dir"]); d != "" {
+		if d == "~" || strings.HasPrefix(d, "~/") {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				d = filepath.Join(home, strings.TrimPrefix(d, "~"))
+			}
+		}
+		if abs, err := filepath.Abs(d); err == nil {
+			d = abs
+		}
+		ui.cwd = d
+	}
 	var ov aiOverview
 	if err := ui.c.call("", http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
 		return 0, fmt.Errorf("the Covey agent is not answering on this device: %w", err)
@@ -137,7 +161,14 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 	if len(pos) > 0 && pos[0] == "open" {
 		return 0, ui.openOne(pos[1:], flags["device"], in, out)
 	}
-	if len(pos) == 0 && len(flags) == 0 && !bools["new"] && !bools["last"] && interactive {
+	if len(pos) == 0 && flags["account"] == "" && flags["resume"] == "" && flags["model"] == "" && flags["effort"] == "" && !bools["new"] && !bools["last"] && !bools["quick"] && interactive {
+		if d := flags["device"]; d != "" {
+			id, err := ui.c.resolveDevice(d)
+			if err != nil {
+				return 0, err
+			}
+			ui.device, ui.deviceName = id, d
+		}
 		// No choice made yet: every chat and session, to open one or start a new one, on a
 		// full screen where the terminal allows it.
 		var err error

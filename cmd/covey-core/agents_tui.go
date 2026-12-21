@@ -32,12 +32,14 @@ type aiRow struct {
 // readout.
 func (ui *aiUI) accountLimits() map[string]string { return ui.limitsText(ui.color) }
 
-func (ui *aiUI) limitsText(color bool) map[string]string {
+func (ui *aiUI) limitsText(color bool) map[string]string { return ui.limitsTextFor("", color) }
+
+func (ui *aiUI) limitsTextFor(device string, color bool) map[string]string {
 	var q struct {
 		Quotas []agentchat.Quota `json:"quotas"`
 	}
 	out := map[string]string{}
-	if ui.c.call("", http.MethodGet, agentchat.Prefix+"/quota?accounts=1", nil, &q) != nil {
+	if ui.c.call(device, http.MethodGet, agentchat.Prefix+"/quota?accounts=1", nil, &q) != nil {
 		return out
 	}
 	for _, x := range q.Quotas {

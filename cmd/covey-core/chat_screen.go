@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -169,6 +171,12 @@ func (ui *aiUI) chatScreen(sio screenIO, open chatOpen, cli func(agentchat.Info)
 				break
 			}
 			next, done = run, true
+		case "open-url":
+			if err := openBrowserURL(cmd.text); err != nil {
+				v.msg = err.Error()
+			} else {
+				v.msg = "Opened link."
+			}
 		case "refresh":
 			v.seq = 0
 			if s.interrupt != nil {
@@ -400,6 +408,133 @@ func (ui *aiUI) chatAct(s *chatSession, device, id string, cmd chatCmd) {
 			} else {
 				s.v.comp.set(cmd.text)
 			}
+			s.draw()
+			s.mu.Unlock()
+		}
+	case "fetch-mcp", "toggle-mcp":
+		what = "Could not load MCP servers: "
+		var res agentchat.MCPList
+		if cmd.op == "toggle-mcp" {
+			what = "Could not update MCP server: "
+			err = ui.c.call(device, http.MethodPost, path+"/mcp", map[string]any{"name": cmd.item, "enabled": cmd.enabled}, &res)
+		} else {
+			err = ui.c.call(device, http.MethodGet, path+"/mcp", nil, &res)
+		}
+		if err == nil {
+			s.mu.Lock()
+			m := &listMenu{title: "MCP servers"}
+			for _, sv := range res.Servers {
+				right := sv.Status
+				if len(sv.Tools) > 0 {
+					right = strings.TrimSpace(right + " · " + strconv.Itoa(len(sv.Tools)) + " tools")
+				}
+				it := menuItem{label: sv.Name, right: right, value: sv.Name, enabled: !sv.Enabled}
+				if res.CanToggle {
+					it.op = "toggle-mcp"
+				} else {
+					it.disabled = true
+				}
+				m.items = append(m.items, it)
+			}
+			if len(m.items) == 0 {
+				m.items = append(m.items, menuItem{label: firstNonEmptyString(res.Note, "No MCP servers configured"), disabled: true})
+			}
+			if s.v.menu != nil && s.v.menu.title == "MCP servers" {
+				m.parent = s.v.menu.parent
+				s.v.menu, s.v.menuTop = m, 0
+			} else {
+				s.v.openMenu(m)
+			}
+			s.draw()
+			s.mu.Unlock()
+		}
+	case "fetch-instructions":
+		what = "Could not load instruction files: "
+		var res agentchat.Instructions
+		err = ui.c.call(device, http.MethodGet, path+"/instructions", nil, &res)
+		if err == nil {
+			s.mu.Lock()
+			m := &listMenu{title: "Instructions"}
+			for _, f := range res.Files {
+				right := f.Scope
+				if f.Size > 0 {
+					right = fmt.Sprintf("%s · %d B", f.Scope, f.Size)
+				}
+				m.items = append(m.items, menuItem{label: midPath(s.v.tilde(f.Path), max(s.v.width-20, 16)), right: right, disabled: true})
+			}
+			if len(m.items) == 0 {
+				m.items = append(m.items, menuItem{label: firstNonEmptyString(res.Note, "No rule files found"), disabled: true})
+			}
+			s.v.openMenu(m)
+			s.draw()
+			s.mu.Unlock()
+		}
+	case "fetch-processes", "stop-proc":
+		what = "Could not read background processes: "
+		if cmd.op == "stop-proc" {
+			what = "Could not stop process: "
+			pid, _ := strconv.Atoi(cmd.item)
+			err = ui.c.call(device, http.MethodPost, path+"/processes/stop", map[string]int{"pid": pid}, nil)
+		}
+		if err == nil {
+			var res struct {
+				Processes []struct {
+					PID     int     `json:"pid"`
+					Name    string  `json:"name"`
+					Command string  `json:"command"`
+					CPU     float64 `json:"cpu_percent"`
+					RSS     int64   `json:"rss_bytes"`
+				} `json:"processes"`
+			}
+			err = ui.c.call(device, http.MethodGet, path+"/processes", nil, &res)
+			if err == nil {
+				s.mu.Lock()
+				m := &listMenu{title: "Processes (Enter stops)"}
+				for _, p := range res.Processes {
+					label := firstNonEmptyString(oneLine(p.Command), p.Name, "pid "+strconv.Itoa(p.PID))
+					right := fmt.Sprintf("pid %d", p.PID)
+					if p.RSS > 0 {
+						right += fmt.Sprintf(" · %d MiB", p.RSS>>20)
+					}
+					m.items = append(m.items, menuItem{label: label, right: right, op: "stop-proc", value: strconv.Itoa(p.PID)})
+				}
+				if len(m.items) == 0 {
+					m.items = append(m.items, menuItem{label: "No running background jobs", disabled: true})
+				}
+				if s.v.menu != nil && strings.HasPrefix(s.v.menu.title, "Processes") {
+					m.parent = s.v.menu.parent
+					s.v.menu, s.v.menuTop = m, 0
+				} else {
+					s.v.openMenu(m)
+				}
+				s.draw()
+				s.mu.Unlock()
+			}
+		}
+	case "fetch-limits":
+		what = "Could not load usage limits: "
+		var q struct {
+			Quotas []agentchat.Quota `json:"quotas"`
+		}
+		err = ui.c.call(device, http.MethodGet, agentchat.Prefix+"/quota?accounts=1", nil, &q)
+		if err == nil {
+			s.mu.Lock()
+			m := &listMenu{title: "Usage limits"}
+			for _, x := range q.Quotas {
+				label := firstNonEmptyString(x.Name, agentShort(x.Provider))
+				right := agentchat.FormatLimits(x.Limits, "", time.Now(), false)
+				if right == "" && x.Error != "" {
+					right = oneLine(x.Error)
+				}
+				if x.Active {
+					right = strings.TrimSpace(right + " •")
+				}
+				m.items = append(m.items, menuItem{label: label, right: right, disabled: true})
+			}
+			if len(m.items) == 0 {
+				m.items = append(m.items, menuItem{label: "No usage limits reported yet", disabled: true})
+			}
+			s.v.openMenu(m)
 			s.draw()
 			s.mu.Unlock()
 		}

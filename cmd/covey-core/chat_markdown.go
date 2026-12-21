@@ -2,9 +2,33 @@
 package main
 
 import (
+	"net/url"
 	"strings"
 	"unicode"
 )
+
+// isSafeLink reports whether raw is an http/https URL safe to render as a terminal hyperlink
+// or open in a browser (no control characters, no embedded credentials).
+func isSafeLink(raw string) bool {
+	if raw == "" || len(raw) > 2048 {
+		return false
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
+}
+
+// linkStyle attaches an OSC-8 hyperlink target to an SGR style when href is safe.
+func linkStyle(style, href string) string {
+	if !isSafeLink(href) {
+		return style
+	}
+	return style + "\x00" + href
+}
 
 // srune is one character with its SGR style.
 type srune struct {
@@ -172,19 +196,48 @@ func inline(s, base string) []srune {
 		case r == '[':
 			if j := indexRune(rs, ']', i+1); j > i && j+1 < len(rs) && rs[j+1] == '(' {
 				if k := indexRune(rs, ')', j+2); k > j {
-					text, url := string(rs[i+1:j]), string(rs[j+2:k])
-					out = append(out, styled(text, add(style(), "4"))...)
-					if url != text && !strings.HasPrefix(url, "#") {
-						out = append(out, styled(" ("+url+")", add(base, "2"))...)
+					text, href := string(rs[i+1:j]), string(rs[j+2:k])
+					out = append(out, styled(text, linkStyle(add(style(), "4"), href))...)
+					if href != text && !strings.HasPrefix(href, "#") {
+						out = append(out, styled(" ("+href+")", linkStyle(add(base, "2"), href))...)
 					}
 					i = k
 					continue
 				}
 			}
+		case r == 'h' && (hasPrefixRunes(rs[i:], "https://") || hasPrefixRunes(rs[i:], "http://")):
+			end := i
+			for end < len(rs) && !unicode.IsSpace(rs[end]) && !strings.ContainsRune("<>\"'`", rs[end]) {
+				end++
+			}
+			for end > i && strings.ContainsRune(".,;:!?)]}", rs[end-1]) {
+				if rs[end-1] == ')' && strings.Count(string(rs[i:end]), "(") >= strings.Count(string(rs[i:end]), ")") {
+					break
+				}
+				end--
+			}
+			href := string(rs[i:end])
+			if isSafeLink(href) {
+				out = append(out, styled(href, linkStyle(add(style(), "4;36"), href))...)
+				i = end - 1
+				continue
+			}
 		}
 		out = append(out, srune{r, style()})
 	}
 	return out
+}
+
+func hasPrefixRunes(rs []rune, prefix string) bool {
+	if len(rs) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		if rs[i] != rune(prefix[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

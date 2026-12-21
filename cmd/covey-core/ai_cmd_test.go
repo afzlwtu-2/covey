@@ -271,18 +271,19 @@ func TestAgentsScreen(t *testing.T) {
 		mark = waitFor(mark, "Release notes")
 		keys("\t")
 		mark = waitFor(mark, "Open in Claude Code's own CLI")
-		keys("\x1b[B")
-		keys("\r")
+		keys("5") // 1 New chat, 2 New quick chat, 3 Accounts & limits, 4 Pin folder, 5 Open in CLI
 		mark = waitFor(mark, "Continuing Claude Code")
 		mark = waitFor(mark, "esc clear")
 		keys("\x15") // Ctrl-U clears the search
-		// New chat: Home, Enter, pick Codex in the menu; it starts in this folder as a Covey
-		// chat with the screen's own composer.
+		// New chat: Home, Enter, pick Agent -> Codex in the New chat menu, then Start chat.
 		keys("\x1b[H")
 		keys("\r")
-		mark = waitFor(mark, "New chat in covey")
-		keys("\x1b[B")
-		keys("\r")
+		mark = waitFor(mark, "Start chat")
+		keys("3") // Agent
+		mark = waitFor(mark, "Codex")
+		keys("2") // Codex
+		mark = waitFor(mark, "Start chat")
+		keys("1") // Start chat
 		mark = waitFor(mark, "Codex · covey")
 		mark = waitFor(mark, "Codex…")
 		waitChat(func(c agentchat.Info) bool { return c.Provider == "codex" && c.Cwd == deep })

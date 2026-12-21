@@ -50,20 +50,28 @@ func (e listEntry) selectable() bool { return e.kind != entSection && e.kind != 
 // menuItem is one choice of the menu that Tab opens over the list.
 type menuItem struct {
 	label, right string
-	op           string // new, agent, account, stop, fold, unfold, mode, quit
+	op           string // new, agent, account, stop, fold, unfold, mode, quit, ...
 	dir, agent   string
 	account      string
-	chat         string // the chat to stop
-	mode         string // the interaction mode to switch to
-	value        string // the chat screen's choice (a model, mode or queued message)
+	chat         string // the chat to stop or remove
+	mode         string // the interaction or permission mode
+	value        string // the choice's value (model, effort, device, MCP server, etc.)
+	url          string // safe link to open
+	quick        bool   // start in a temporary Quick Chat folder
+	enabled      bool   // toggle state (e.g. MCP server)
+	disabled     bool   // informational row, cannot be chosen
 	row          *aiRow // the entry to open in its agent's own CLI
 }
 
 type listMenu struct {
-	title  string
-	items  []menuItem
-	sel    int
-	parent *listMenu
+	title       string
+	items       []menuItem
+	sel         int
+	parent      *listMenu
+	searchable  bool
+	placeholder string
+	kind        string // dir-find, dir-browse, new-chat, etc.
+	query       []rune
 }
 
 // listCmd is what a key asks the screen to do beyond moving around.
@@ -100,6 +108,7 @@ type agentList struct {
 	query  []rune
 	open   map[string]bool // folder key → shown open or closed by the owner
 	full   map[string]bool // folder key → every chat shown, not just the newest
+	pinned map[string]bool // pinned folders from the agent
 	sel    string          // key of the selected entry
 	selIdx int
 	top    int
@@ -116,7 +125,16 @@ type agentList struct {
 }
 
 func newAgentList(cwd, home string, color bool) *agentList {
-	return &agentList{cwd: filepath.Clean(cwd), home: home, painter: painter{color: color}, open: map[string]bool{}, full: map[string]bool{}, sel: "new", width: 80, height: 24}
+	return &agentList{cwd: filepath.Clean(cwd), home: home, painter: painter{color: color}, open: map[string]bool{}, full: map[string]bool{}, pinned: map[string]bool{}, sel: "new", width: 80, height: 24}
+}
+
+func (l *agentList) setPinned(dirs []string) {
+	l.pinned = map[string]bool{}
+	for _, d := range dirs {
+		if d = strings.TrimSpace(d); d != "" {
+			l.pinned[filepath.Clean(d)] = true
+		}
+	}
 }
 
 // setData replaces the chats (after a refresh) and keeps the selection where it was.
@@ -242,11 +260,15 @@ func (l *agentList) build() {
 	for _, g := range order {
 		g.total = totals[g.key]
 	}
-	// This folder first, then the most recently used.
+	// This folder first, then pinned folders, then the most recently used.
 	sort.SliceStable(order, func(i, j int) bool {
 		hi, hj := order[i].key == l.cwd, order[j].key == l.cwd
 		if hi != hj {
 			return hi
+		}
+		pi, pj := l.pinned[order[i].key], l.pinned[order[j].key]
+		if pi != pj {
+			return pi
 		}
 		return order[i].updated > order[j].updated
 	})
@@ -396,6 +418,9 @@ func (l *agentList) key(k tkey) listCmd {
 	case "newline", "alt-enter":
 		k.name = "enter"
 	case "paste":
+		if l.menu != nil {
+			return l.menuKey(k, n)
+		}
 		// A paste types into the search, on one line.
 		for _, r := range oneLine(k.text) {
 			l.key(tkey{name: "rune", r: r})
@@ -527,23 +552,100 @@ func (l *agentList) activate(e listEntry) listCmd {
 
 func (l *agentList) menuKey(k tkey, n int) listCmd {
 	m := l.menu
+	move := func(next, dir int) {
+		if len(m.items) == 0 {
+			m.sel = 0
+			return
+		}
+		next = min(max(next, 0), len(m.items)-1)
+		for _, d := range []int{dir, -dir} {
+			for j := next; j >= 0 && j < len(m.items); j += d {
+				if !m.items[j].disabled {
+					m.sel = j
+					return
+				}
+			}
+		}
+		m.sel = next
+	}
 	switch k.name {
 	case "up", "wheelup":
-		m.sel = max(m.sel-1, 0)
+		move(m.sel-1, -1)
 	case "down", "wheeldown":
-		m.sel = min(m.sel+1, len(m.items)-1)
+		move(m.sel+1, 1)
 	case "home", "pgup":
-		m.sel = 0
+		move(0, 1)
 	case "end", "pgdn":
-		m.sel = len(m.items) - 1
+		move(len(m.items)-1, -1)
 	case "enter", "right":
-		if m.sel >= 0 && m.sel < len(m.items) {
+		if k.name == "right" && m.searchable {
+			return listCmd{}
+		}
+		if m.sel >= 0 && m.sel < len(m.items) && !m.items[m.sel].disabled {
 			return listCmd{op: "choose", item: m.items[m.sel]}
 		}
-	case "esc", "left", "tab":
+	case "esc":
+		if m.searchable && len(m.query) > 0 {
+			m.query = nil
+			m.sel = 0
+			return listCmd{op: "menu-filter"}
+		}
+		l.menu, l.top = m.parent, 0
+	case "left", "tab":
+		if k.name == "left" && m.searchable {
+			return listCmd{}
+		}
 		l.menu, l.top = m.parent, 0
 	case "ctrl-c":
 		return listCmd{op: "quit"}
+	case "bs":
+		if m.searchable && len(m.query) > 0 {
+			m.query = m.query[:len(m.query)-1]
+			m.sel = 0
+			return listCmd{op: "menu-filter"}
+		}
+		if m.kind == "dir-browse" {
+			return listCmd{op: "dir-up"}
+		}
+	case "ctrl-u":
+		if m.searchable && len(m.query) > 0 {
+			m.query = nil
+			m.sel = 0
+			return listCmd{op: "menu-filter"}
+		}
+	case "ctrl-w":
+		if m.searchable && len(m.query) > 0 {
+			q := strings.TrimRight(string(m.query), " ")
+			if i := strings.LastIndex(q, " "); i >= 0 {
+				m.query = []rune(q[:i+1])
+			} else {
+				m.query = nil
+			}
+			m.sel = 0
+			return listCmd{op: "menu-filter"}
+		}
+	case "paste":
+		if m.searchable {
+			m.query = append(m.query, []rune(oneLine(k.text))...)
+			m.sel = 0
+			return listCmd{op: "menu-filter"}
+		}
+	case "rune":
+		if m.searchable {
+			if unicode.IsPrint(k.r) {
+				m.query = append(m.query, k.r)
+				m.sel = 0
+				return listCmd{op: "menu-filter"}
+			}
+			return listCmd{}
+		}
+		if k.r >= '1' && k.r <= '9' {
+			idx := int(k.r - '1')
+			if idx < len(m.items) && !m.items[idx].disabled {
+				m.sel = idx
+				return listCmd{op: "choose", item: m.items[idx]}
+			}
+		}
 	}
 	return listCmd{}
 }
@@ -569,7 +671,7 @@ func (l *agentList) click(k tkey) listCmd {
 	}
 	i += l.top
 	if l.menu != nil {
-		if i >= 1 && i-1 < len(l.menu.items) {
+		if i >= 1 && i-1 < len(l.menu.items) && !l.menu.items[i-1].disabled {
 			l.menu.sel = i - 1
 			return listCmd{op: "choose", item: l.menu.items[i-1]}
 		}
@@ -712,6 +814,9 @@ func (l *agentList) folderLine(w int, e listEntry, sel bool) string {
 		right += " · " + age
 	}
 	name, parent := l.groupName(g)
+	if l.pinned[g.key] {
+		name = "★ " + name
+	}
 	room := w - 2 - textWidth(right) - 1
 	if room < 6 {
 		right = count
@@ -844,8 +949,20 @@ func (l *agentList) detail(w int) string {
 		kind = "Covey chat"
 	}
 	who := agentShort(r.agent)
+	var meta []string
 	if acc := firstNonEmptyString(r.chat.AccountLabel, r.chat.Account, r.cli.AccountLabel, r.cli.Account); acc != "" && acc != "default" {
-		who += " (" + acc + ")"
+		meta = append(meta, acc)
+	}
+	if r.kind == "chat" {
+		if m := firstNonEmptyString(r.chat.ResolvedModel, r.chat.Model); m != "" && !isDefaultWord(m) {
+			meta = append(meta, m)
+		}
+		if isYoloMode(r.chat.Mode, r.chat.Mode) {
+			meta = append(meta, "YOLO")
+		}
+	}
+	if len(meta) > 0 {
+		who += " (" + strings.Join(meta, " · ") + ")"
 	}
 	s := kind + " · " + who
 	if r.cwd != "" {
@@ -864,7 +981,14 @@ func (l *agentList) hintLine(w int) string {
 	tab := hint{"tab menu", "tab"}
 	fold := hint{"← → fold", ""}
 	if l.menu != nil {
-		enter, esc, tab, fold = hint{"↵ choose", "enter"}, hint{"esc back", "esc"}, hint{}, hint{}
+		switch {
+		case l.menu.searchable:
+			enter, esc, tab, fold = hint{"↵ choose", "enter"}, hint{"esc back", "esc"}, hint{"type to search", ""}, hint{}
+		case l.menu.kind == "dir-browse":
+			enter, esc, tab, fold = hint{"↵ open", "enter"}, hint{"esc back", "esc"}, hint{"⌫ parent", "bs"}, hint{}
+		default:
+			enter, esc, tab, fold = hint{"↵ choose", "enter"}, hint{"esc back", "esc"}, hint{"1-9 pick", ""}, hint{}
+		}
 	} else {
 		if len(l.query) > 0 {
 			esc = hint{"esc clear", "esc"}
@@ -1026,17 +1150,34 @@ func wrapWidth(msg string, w int) []string {
 	return lines
 }
 
-// stripANSI removes the SGR codes render adds, to measure what is on screen.
+// stripANSI removes the SGR and OSC codes render adds, to measure what is on screen.
 func stripANSI(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
-				j++
+		if s[i] == 0x1b && i+1 < len(s) {
+			if s[i+1] == '[' {
+				j := i + 2
+				for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
+					j++
+				}
+				i = j
+				continue
 			}
-			i = j
-			continue
+			if s[i+1] == ']' {
+				j := i + 2
+				for j < len(s) {
+					if s[j] == 0x07 {
+						break
+					}
+					if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+						j++
+						break
+					}
+					j++
+				}
+				i = j
+				continue
+			}
 		}
 		b.WriteByte(s[i])
 	}

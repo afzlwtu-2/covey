@@ -5,6 +5,9 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- CLI tips, offers, warnings and alerts from Claude Code, Codex, Antigravity and Qwen Code show in the chat timeline (app and terminal `covey agents`) with clickable links.
+- Quick Chat sits at the top of the Projects tab again instead of the Agents tab.
+- The `covey agents` terminal UI lets you pick location (Quick chat, folder browser, folder search or direct path), device, agent, sign-in, model, effort, permissions and questions before starting a chat, switch paired devices, view Accounts & limits, open clickable OSC-8 / chat links, and manage MCP servers, instructions and running processes.
 - Live and Send share the same high-contrast button. Stop keeps its red fill with a legible icon.
 - The composer keeps showing progress until a message is sent. End Live mode is in the Live panel.
 

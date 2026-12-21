@@ -180,7 +180,17 @@ func (c *composer) end(w int) {
 }
 
 // localCommands are slash commands the screen handles itself, as the app does.
-var localCommands = []agentchat.Command{{Name: "permissions", Description: "What the agent may do without asking"}}
+var localCommands = []agentchat.Command{
+	{Name: "model", Description: "Choose the chat's model"},
+	{Name: "effort", Description: "Choose reasoning effort"},
+	{Name: "permissions", Description: "What the agent may do without asking"},
+	{Name: "questions", Description: "Attended or unattended questions"},
+	{Name: "mcp", Description: "List or toggle MCP servers"},
+	{Name: "links", Description: "Open links from this chat"},
+	{Name: "instructions", Description: "Rule files active for this chat"},
+	{Name: "processes", Description: "Running background jobs"},
+	{Name: "limits", Description: "Show usage limits"},
+}
 
 // slashMatches are the commands that start with what is typed ("/co" → /compact), when the
 // text is a single word starting with a slash.

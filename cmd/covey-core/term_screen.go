@@ -310,17 +310,21 @@ func (p painter) paint(ss []seg, w int, inverted bool) string {
 }
 
 func (p painter) sgr(style string, inverted bool, t string) string {
+	codes, href, hasLink := strings.Cut(style, "\x00")
 	if !p.color {
 		return t
 	}
-	codes := style
 	if inverted {
 		codes = strings.Trim(codes+";7", ";")
 	}
-	if codes == "" {
-		return t
+	out := t
+	if codes != "" {
+		out = "\x1b[" + codes + "m" + out + "\x1b[0m"
 	}
-	return "\x1b[" + codes + "m" + t + "\x1b[0m"
+	if hasLink && isSafeLink(href) {
+		out = "\x1b]8;;" + href + "\x1b\\" + out + "\x1b]8;;\x1b\\"
+	}
+	return out
 }
 
 // line is left text and a right-aligned note; the note goes first when there is no room.
@@ -340,6 +344,19 @@ func (p painter) line(w int, left []seg, right, rstyle string, inverted bool) st
 // note on the right.
 func (p painter) menuLine(m *listMenu, w, j int) string {
 	if j == 0 {
+		if m.searchable {
+			lead := m.title + ": "
+			if len(m.query) == 0 {
+				ph := firstNonEmptyString(m.placeholder, "type to search")
+				return p.paint([]seg{{lead, "1"}, {ph, "2"}}, w, false)
+			}
+			q := string(m.query)
+			room := max(w-textWidth(lead)-1, 4)
+			if textWidth(q) > room {
+				q = "…" + tailWidth(q, room-1)
+			}
+			return p.paint([]seg{{lead, "1"}, {q, "1;36"}, {"▏", "2"}}, w, false)
+		}
 		return p.paint([]seg{{m.title, "1"}}, w, false)
 	}
 	i := j - 1
@@ -347,15 +364,23 @@ func (p painter) menuLine(m *listMenu, w, j int) string {
 		return ""
 	}
 	it := m.items[i]
-	label := "  " + it.label
+	lead := "  "
+	if !m.searchable && i < 9 && !it.disabled {
+		lead = strconv.Itoa(i+1) + " "
+	}
+	style := ""
+	if it.disabled {
+		style = "2"
+	}
+	label := it.label
 	right := it.right
-	if room := w - textWidth(label) - 2; right != "" && textWidth(right) > room {
+	if room := w - textWidth(lead) - textWidth(label) - 2; right != "" && textWidth(right) > room {
 		right = fitWidth(right, max(room, 0))
 		if room < 8 {
 			right = ""
 		}
 	}
-	return p.line(w, []seg{{label, ""}}, right, "2", i == m.sel)
+	return p.line(w, []seg{{lead, "2"}, {label, style}}, right, "2", i == m.sel)
 }
 
 func padTo(s string, w int) string {
