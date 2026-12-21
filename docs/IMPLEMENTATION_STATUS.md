@@ -1,5 +1,12 @@
 # Implementation status
 
+**Unreleased · Chat alert routing and volume.**
+
+- On the ProBook, the delivery log confirmed a local completion went to the POCO. The project had no saved alert preference. The oldest chat started on the POCO and the local chat had inherited its subscription.
+- Each project chat now defaults to its own starting device. Saved project lists and mutes still apply. While the owner uses Covey on the host, enabled completions stay there, including when another chat is open. Questions still reach the remote operator.
+- The shared Linux and Android notification chime is 12 dB quieter. Its peak fell from 22,803 to 5,700 in 16-bit samples. No mixer changes. The separate Find Device ring is unchanged.
+- 32 focused Go tests passed, including routing regressions and comparison with the bundled Android sound. No sound played, no device playback checks and no installation.
+
 **Unreleased · Composer actions.**
 
 - Live uses the same contrasting fill, glyph colors and keyboard border as Send. The spinner remains in the Send slot through the prompt request, and an empty composer without Live has a disabled Send button. Stop uses a contrasting icon on red. End Live mode is available in the active panel.

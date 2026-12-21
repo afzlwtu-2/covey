@@ -11,6 +11,10 @@ import (
 
 const rate = 32000
 
+// Keep the shared notification sound about 12 dB below its original level.
+// Android and Linux apply the owner's volume and mute settings at playback.
+const notificationGain = 0.225
+
 // notes are the chime's two bell strikes: start (seconds), pitch (Hz) and loudness.
 var notes = []struct{ at, hz, gain float64 }{
 	{0, 1318.51, 0.55},   // E6
@@ -47,7 +51,7 @@ func WAV() []byte {
 		if left := n - i; left < rate*3/100 {
 			s *= float64(left) / (rate * 3 / 100)
 		}
-		v := int16(math.Max(-1, math.Min(1, s*0.9)) * 32767)
+		v := int16(math.Max(-1, math.Min(1, s*notificationGain)) * 32767)
 		_ = binary.Write(&b, binary.LittleEndian, v)
 	}
 	return b.Bytes()
