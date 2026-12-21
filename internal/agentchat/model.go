@@ -35,13 +35,14 @@ const (
 
 // Item is one entry of a chat: a message, a thought, a tool call, a plan or a request.
 type Item struct {
-	ID      string     `json:"id"`
-	Kind    string     `json:"kind"`
-	Time    int64      `json:"time"` // unix milliseconds
-	Text    string     `json:"text,omitempty"`
-	Tool    *Tool      `json:"tool,omitempty"`
-	Plan    []PlanStep `json:"plan,omitempty"`
-	Request *Request   `json:"request,omitempty"`
+	NoticeKind string     `json:"notice_kind,omitempty"` // CLI notice, warning, alert, tip or offer
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Time       int64      `json:"time"` // unix milliseconds
+	Text       string     `json:"text,omitempty"`
+	Tool       *Tool      `json:"tool,omitempty"`
+	Plan       []PlanStep `json:"plan,omitempty"`
+	Request    *Request   `json:"request,omitempty"`
 	// Streaming is true while the agent is still writing this text or thought.
 	Streaming bool `json:"streaming,omitempty"`
 	// Parent is the item ID of the subagent (agent tool call) this item belongs to.

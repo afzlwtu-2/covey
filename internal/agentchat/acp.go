@@ -162,7 +162,7 @@ func acpInitParams() map[string]any {
 
 func (d *acpDriver) start(ctx context.Context) error {
 	info := d.s.Info()
-	cmd, stdin, conn, closed, err := launchRPC(d.m, d.p, info.Cwd, d.stderr, d.onRequest, d.onNotify)
+	cmd, stdin, conn, closed, err := launchRPC(d.m, d.p, info.Cwd, d.s.cliStderr(d.stderr), d.onRequest, d.onNotify)
 	if err != nil {
 		return err
 	}
@@ -807,13 +807,21 @@ func (c acpToolCall) apply(t *Tool) {
 }
 
 func (d *acpDriver) onNotify(method string, params json.RawMessage) {
-	if method != "session/update" {
-		return
-	}
 	var n struct {
-		Update json.RawMessage `json:"update"`
+		SessionID string          `json:"sessionId"`
+		Update    json.RawMessage `json:"update"`
 	}
 	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	d.mu.Lock()
+	foreign := n.SessionID != "" && d.sessionID != "" && n.SessionID != d.sessionID
+	replay := d.replaying
+	d.mu.Unlock()
+	if method != "session/update" {
+		if !foreign && !replay {
+			d.s.cliEvent(method, params)
+		}
 		return
 	}
 	var u struct {
@@ -840,6 +848,9 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		} `json:"availableCommands"`
 	}
 	if json.Unmarshal(n.Update, &u) != nil {
+		return
+	}
+	if !foreign && !replay && d.s.cliEvent(u.Kind, n.Update) {
 		return
 	}
 	d.m.noteType(d.p.ID, "acp", u.Kind)

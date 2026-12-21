@@ -126,7 +126,7 @@ func startCodex(ctx context.Context, m *Manager, p Provider, dir string, stderr 
 
 func (d *codexDriver) start(ctx context.Context) error {
 	info := d.s.Info()
-	cmd, stdin, conn, closed, err := startCodex(ctx, d.m, d.p, info.Cwd, d.stderr, d.onRequest, d.onNotify)
+	cmd, stdin, conn, closed, err := startCodex(ctx, d.m, d.p, info.Cwd, d.s.cliStderr(d.stderr), d.onRequest, d.onNotify)
 	if err != nil {
 		return d.exitError(err)
 	}
@@ -136,12 +136,14 @@ func (d *codexDriver) start(ctx context.Context) error {
 
 	var models struct {
 		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"displayName"`
-			Description string `json:"description"`
-			Hidden      bool   `json:"hidden"`
-			IsDefault   bool   `json:"isDefault"`
-			Efforts     []struct {
+			Availability *struct{ Message string }                `json:"availabilityNux"`
+			Upgrade      *struct{ UpgradeCopy, ModelLink string } `json:"upgradeInfo"`
+			ID           string                                   `json:"id"`
+			DisplayName  string                                   `json:"displayName"`
+			Description  string                                   `json:"description"`
+			Hidden       bool                                     `json:"hidden"`
+			IsDefault    bool                                     `json:"isDefault"`
+			Efforts      []struct {
 				Effort string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
 			DefaultEffort string   `json:"defaultReasoningEffort"`
@@ -233,6 +235,17 @@ func (d *codexDriver) start(ctx context.Context) error {
 			// than the same login in the CLI.
 			effort := codexStandInEffort(opts, pick, res.Effort, defModel, defEffort)
 			res.Model, res.Effort = pick, effort
+		}
+	}
+	for _, model := range models.Data {
+		if model.Hidden {
+			continue
+		}
+		if model.Availability != nil {
+			d.s.cliNotice("notice", model.Availability.Message, "")
+		}
+		if model.ID == firstNonEmpty(info.Model, res.Model, defModel) && model.Upgrade != nil {
+			d.s.cliNotice("offer", model.Upgrade.UpgradeCopy, model.Upgrade.ModelLink)
 		}
 	}
 	d.s.update(func(i *Info) {
@@ -625,6 +638,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			Window int64 `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
+	if d.s.cliEvent(method, params) {
+		return
+	}
 	d.m.noteType(d.p.ID, "codex", method)
 	if json.Unmarshal(params, &p) != nil {
 		return
@@ -687,9 +703,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			d.s.update(func(i *Info) { i.Limits = limits })
 			d.m.noteLimits(d.p, d.s.Info().Account, limits)
 		}
-	case "warning", "guardianWarning":
+	case "guardianWarning":
 		if p.Message != "" {
-			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: p.Message})
+			d.s.cliNotice("warning", p.Message, "")
 		}
 	case "configWarning", "deprecationNotice":
 		if d.ownConfigWarning(p.Summary) {
@@ -699,7 +715,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			if p.Details != nil && strings.TrimSpace(*p.Details) != "" {
 				text += ": " + strings.TrimSpace(*p.Details)
 			}
-			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
+			d.s.cliNotice("warning", text, "")
 		}
 	case "model/rerouted":
 		if p.ToModel != "" {

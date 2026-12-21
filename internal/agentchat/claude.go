@@ -123,7 +123,7 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = d.stderr
+	cmd.Stderr = d.s.cliStderr(d.stderr)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -504,6 +504,7 @@ type claudeLine struct {
 	// Notices: notification (text, priority), informational (content, level), model refusals
 	// (content, fallback_model), permission_denied (message as a string), session_writes_lost.
 	Text          string   `json:"text"`
+	URL           string   `json:"url"`
 	Priority      string   `json:"priority"`
 	Content       string   `json:"content"`
 	Level         string   `json:"level"`
@@ -549,6 +550,17 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.controlRequest(l)
 	case "system":
 		switch l.Subtype {
+		case "tip", "offer", "alert", "warning", "notice", "announcement", "notification", "informational":
+			if l.Level != "debug" && l.Level != "trace" {
+				kind := l.Subtype
+				if kind == "informational" || kind == "notification" {
+					kind = l.Level
+				}
+				var message string
+				_ = json.Unmarshal(l.Message, &message)
+				d.s.cliNotice(kind, firstNonEmpty(l.Text, l.Content, message, l.Summary), l.URL)
+			}
+			return
 		case "background_tasks_changed", "task_started", "task_updated", "task_notification":
 			d.task(l)
 			return
@@ -599,7 +611,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 			}
 			d.s.update(func(i *Info) { i.Commands = cmds })
 		} else if text := claudeNotice(l); text != "" {
-			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
+			d.s.cliNotice("warning", text, "")
 		}
 	case "stream_event":
 		if l.Parent == nil || *l.Parent == "" {
@@ -762,16 +774,6 @@ func claudeCompactPoint(max, ahead, threshold int64, enabled bool) int64 {
 // claudeNotice is the text a system message shows in the chat, or "" for one that shows nothing.
 func claudeNotice(l claudeLine) string {
 	switch l.Subtype {
-	case "notification":
-		if l.Priority == "low" {
-			return ""
-		}
-		return strings.TrimSpace(l.Text)
-	case "informational":
-		if l.Level != "warning" && l.Level != "notice" {
-			return ""
-		}
-		return strings.TrimSpace(l.Content)
 	case "model_refusal_fallback":
 		return firstNonEmpty(strings.TrimSpace(l.Content), "The model refused; Claude Code switched to "+l.FallbackModel)
 	case "model_refusal_no_fallback":

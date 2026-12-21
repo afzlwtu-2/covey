@@ -3002,6 +3002,55 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         return _answeredRequest(p, it);
       case 'open':
         return _openItem(p, it);
+      case 'notice' when it['notice_kind'] != null:
+        final (label, icon) = switch (it['notice_kind']) {
+          'warning' => ('Warning', Icons.warning_amber_rounded),
+          'alert' => ('Alert', Icons.notifications_outlined),
+          'tip' => ('Tip', Icons.lightbulb_outline),
+          'offer' => ('Offer', Icons.local_offer_outlined),
+          _ => ('Notice', Icons.info_outline),
+        };
+        final urgent = const {'warning', 'alert'}.contains(it['notice_kind']);
+        final accent = urgent ? p.warning : p.primary;
+        return AgentsCard(
+          key: ValueKey("cli-notice-${it['id']}"),
+          padding: const EdgeInsets.all(12),
+          color: urgent ? p.warningBg : p.subtle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 17, color: accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              MarkdownView(
+                data: text,
+                selectable: false,
+                baseStyle: TextStyle(fontSize: 14, color: p.foreground),
+                onLinkTap: (link) {
+                  final uri = Uri.tryParse(link);
+                  if (uri != null &&
+                      uri.host.isNotEmpty &&
+                      uri.userInfo.isEmpty &&
+                      (uri.scheme == 'https' || uri.scheme == 'http')) {
+                    _openLink(link);
+                  }
+                },
+              ),
+            ],
+          ),
+        );
       case 'error':
         final limitError =
             RegExp(

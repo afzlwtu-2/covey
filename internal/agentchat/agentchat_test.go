@@ -644,13 +644,10 @@ func TestClaudeSystemNoticesAndCommandsChanged(t *testing.T) {
 	feed(`{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript"]}`)
 	feed(`{"type":"conversation_reset","new_conversation_id":"n"}`)
 	items := s.Events(context.Background(), 0, 0).Items
-	for _, want := range []string{"Plugin updated", "Careful now", "Bash was denied by a rule", "switched to b", "could not save transcript (ENOSPC)"} {
+	for _, want := range []string{"low one", "just info", "Plugin updated", "Careful now", "Bash was denied by a rule", "switched to b", "could not save transcript (ENOSPC)"} {
 		if !findText(items, KindNotice, want) {
 			t.Fatalf("missing notice %q: %+v", want, items)
 		}
-	}
-	if findText(items, KindNotice, "low one") || findText(items, KindNotice, "just info") {
-		t.Fatalf("quiet messages shown: %+v", items)
 	}
 	if u := m.unknownTypes("claude"); len(u) != 0 {
 		t.Fatalf("unknown types: %v", u)

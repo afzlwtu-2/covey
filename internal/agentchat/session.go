@@ -265,6 +265,19 @@ func (s *Session) upsert(it Item) {
 		it.Tool.Output = "…" + it.Tool.Output[len(it.Tool.Output)-maxOutput:]
 	}
 	s.mu.Lock()
+	// A restart or a second delivery channel can repeat a CLI message.
+	if it.NoticeKind != "" {
+		for j := len(s.items) - 1; j >= 0 && j >= len(s.items)-64; j-- {
+			old := s.items[j]
+			if old.Kind == KindUser && it.NoticeKind != "tip" && it.NoticeKind != "offer" {
+				break
+			}
+			if old.NoticeKind == it.NoticeKind && old.Text == it.Text {
+				s.mu.Unlock()
+				return
+			}
+		}
+	}
 	was := ""
 	if old := s.index[it.ID]; old != nil {
 		if it.Time == 0 || old.Time < it.Time {
