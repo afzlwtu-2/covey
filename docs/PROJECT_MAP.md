@@ -522,6 +522,7 @@ first comment does not describe it yet; adding one improves this map.
 - `TEST_MATRIX.md` — Test evidence and remaining acceptance
 - `THEME_CIRCUIT.md` — Circuit theme — plan and result
 - `THIRD_PARTY_NOTICES.md` — Third-party notices
+- `WAYDROID_TESTING.md` — Multi-instance Waydroid testing for Covey
 - `WHY_COM_TERMUX.md` — Why Covey installs as `com.termux`
 
 ### `internal/actions/`
@@ -1266,4 +1267,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1047 files indexed, 101 without a descriptive header._
+_1048 files indexed, 101 without a descriptive header._
