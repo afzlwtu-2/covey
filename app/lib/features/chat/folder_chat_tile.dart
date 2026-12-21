@@ -131,7 +131,7 @@ int chatBackgroundCount(Map info) {
   return (info['background'] as num?)?.toInt() ?? 0;
 }
 
-/// Orders folder keys stably on the Agents tab so active/working folders never fall back to
+/// Orders folder keys stably on the Projects tab so active/working folders never fall back to
 /// their original creation position:
 ///   1. Quick Chat (always pinned at the very top)
 ///   2. Explicitly pinned folders (in owner's pinned order)
@@ -408,7 +408,7 @@ class FolderChatTile extends StatelessWidget {
         : isBorrowed && summary.chatCount == 0
         ? 'Borrowed from ${loanPeerName ?? 'paired device'} · tap + to start a chat'
         : summary.chatCount == 0 && isQuickChat
-        ? 'Temporary isolated chats (/tmp/chat-id-…)'
+        ? 'Chat without a project'
         : summary.chatCount == 0 && isWorkspace
         ? 'Workspace · tap + to start a chat'
         : summary.chatCount == 0
@@ -419,7 +419,7 @@ class FolderChatTile extends StatelessWidget {
         onInspect != null ||
         onBorrow != null ||
         onReturnProject != null ||
-        (!isLent && onNewChat != null);
+        (!isQuickChat && !isLent && onNewChat != null);
 
     final stats = <Widget>[
       if (summary.lastRunMs > 0)
@@ -549,7 +549,7 @@ class FolderChatTile extends StatelessWidget {
                         child: Tooltip(
                           message: [
                             if (isQuickChat)
-                              'Isolated temporary chats (/tmp/chat-id-…)'
+                              'Each chat has its own temporary folder'
                             else if (fullPath.isNotEmpty)
                               fullPath,
                             if (hostName != null && hostName!.isNotEmpty)
@@ -826,7 +826,7 @@ class FolderChatsHeader extends StatelessWidget {
             child: Tooltip(
               message: [
                 if (isQuickChat)
-                  'Isolated temporary chats (/tmp/chat-id-…)'
+                  'Each chat has its own temporary folder'
                 else if (fullPath.isNotEmpty)
                   fullPath,
                 if (hostName != null && hostName!.isNotEmpty) hostName!,

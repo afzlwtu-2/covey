@@ -2899,110 +2899,108 @@ void main() {
     },
   );
 
-  testWidgets('agents tab: quick chats and the Hub here, not in Projects', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final client = _FakeClient()..quickChat = true;
-    await tester.pumpWidget(_app(client));
-    await tester.pumpAndSettle();
-    expect(find.text('Fruit chat'), findsWidgets);
-    expect(find.text('Quick question'), findsNothing);
-
-    await tester.pumpWidget(_agentsApp(client));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
-    expect(find.text('Quick question'), findsOneWidget);
-    expect(find.text('Fruit chat'), findsNothing);
-    expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
-    expect(find.byKey(const ValueKey('account-codex-gem')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('quick-chat-new')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<NewChatSheet>(find.byType(NewChatSheet)).quick,
-      isTrue,
-    );
-    // Active profile codex-gem is auto-selected with explicit model GPT-6 · high.
-    expect(
-      find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
-      findsOneWidget,
-    );
-    final start = find.byKey(const ValueKey('new-chat-start'));
-    await tester.ensureVisible(start);
-    await tester.tap(start);
-    await tester.pumpAndSettle();
-    expect((client.creates.single as Map)['quick'], isTrue);
-    expect(find.byType(NewChatSheet), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
-    expect(find.text('Quick question'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets(
-    'Agents New chat opens the Projects workspace with recent chats',
-    (tester) async {
-      tester.view.physicalSize = const Size(1400, 900);
+  for (final width in [360.0, 1400.0]) {
+    testWidgets('Projects hosts Quick Chat at width $width', (tester) async {
+      tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final client = _FakeClient()..quickChat = true;
-      await tester.pumpWidget(_agentsApp(client));
+      await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('quick-chat-new')));
+      expect(find.text('Quick question'), findsOneWidget);
+      expect(find.text('Fruit chat'), findsWidgets);
+      expect(find.byTooltip('Manage Quick Chat'), findsNothing);
+      await tester.tap(find.byTooltip('New quick chat'));
       await tester.pumpAndSettle();
-      final sidebar = find.byKey(const ValueKey('quick-chats-sidebar'));
-      final composer = find.byType(NewChatSheet);
       expect(
-        find.byKey(const ValueKey('agents-sidebar-resize')),
+        tester.widget<NewChatSheet>(find.byType(NewChatSheet)).quick,
+        isTrue,
+      );
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('sidebar-limits')), findsOneWidget);
-      expect(find.byKey(const ValueKey('agent-history')), findsOneWidget);
-      expect(find.byKey(const ValueKey('recent-chat-search')), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(
-        tester.getTopLeft(composer).dx,
-        greaterThan(tester.getTopRight(sidebar).dx),
-      );
-      expect(tester.widget<NewChatSheet>(composer).quick, isTrue);
-      expect(
-        find.descendant(of: sidebar, matching: find.text('Quick question')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: sidebar, matching: find.text('Fruit chat')),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.byKey(const ValueKey('chat-row-q1')));
-      await tester.pumpAndSettle();
-      expect(composer, findsNothing);
-      expect(sidebar, findsOneWidget);
-      expect(find.byKey(const ValueKey('null|q1')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
-      await tester.pumpAndSettle();
+      if (width > 700) {
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byKey(const ValueKey('sidebar-limits')), findsOneWidget);
+      }
       final start = find.byKey(const ValueKey('new-chat-start'));
       await tester.ensureVisible(start);
       await tester.tap(start);
       await tester.pumpAndSettle();
       expect((client.creates.single as Map)['quick'], isTrue);
-      expect(composer, findsNothing);
-      expect(sidebar, findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('recent-chats-back')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('quick-chats-card')), findsOneWidget);
-      expect(sidebar, findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
-    },
-  );
+      await tester.pumpWidget(_agentsApp(client));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('quick-chats-card')), findsNothing);
+      expect(find.text('Quick question'), findsNothing);
+      expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('Projects always offers a first quick chat', (tester) async {
+    await tester.pumpWidget(_app(_FakeClient()));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('New quick chat'), findsOneWidget);
+    await _openFolder(tester, 'null|__quick__');
+    expect(find.byTooltip('New quick chat'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('CLI tips, offers, warnings and alerts show in the chat thread', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()
+      ..status = 'idle'
+      ..items = [
+        {'id': 'u1', 'kind': 'user', 'text': 'Check status'},
+        {
+          'id': 'tip1',
+          'kind': 'notice',
+          'notice_kind': 'tip',
+          'text': 'Use /review before committing.',
+        },
+        {
+          'id': 'offer1',
+          'kind': 'notice',
+          'notice_kind': 'offer',
+          'text': 'Extra usage available. [View details](https://example.com/plans)',
+        },
+        {
+          'id': 'warn1',
+          'kind': 'notice',
+          'notice_kind': 'warning',
+          'text': 'Approaching model usage limit.',
+        },
+        {
+          'id': 'alert1',
+          'kind': 'notice',
+          'notice_kind': 'alert',
+          'text': 'Service maintenance at 02:00 UTC.',
+        },
+        {'id': 'a1', 'kind': 'text', 'text': 'All good.'},
+      ];
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await _openFolder(tester, 'null|/home/u/proj');
+    await tester.tap(find.text('Fruit chat').first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final id in ['tip1', 'offer1', 'warn1', 'alert1']) {
+      expect(find.byKey(ValueKey('cli-notice-$id')), findsOneWidget);
+    }
+    expect(find.text('Tip'), findsOneWidget);
+    expect(find.text('Offer'), findsOneWidget);
+    expect(find.text('Warning'), findsOneWidget);
+    expect(find.text('Alert'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('New chat can unlock credentials on its selected remote host', (
     tester,
@@ -4274,7 +4272,7 @@ void _agentsDevicesMain() {
     (tester) async {
       final client = _DevicesClient();
       await open(tester, client);
-      // Quick chats, the Agent Hub row and the Hub card sit above the seats.
+      // The Agent Hub row and the Hub card sit above the seats.
       expect(find.byKey(const ValueKey('agents-hub')), findsOneWidget);
       expect(find.byKey(const ValueKey('hub-card')), findsOneWidget);
       expect(find.text('Seat Hub · backup Tab'), findsOneWidget);

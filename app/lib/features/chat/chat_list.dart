@@ -60,7 +60,7 @@ class AgentChatsTab extends StatefulWidget {
        initialOverviews = const {},
        initialHidden = const {};
 
-  /// The same chat workspace, opened from the Agents tab's Quick chats card.
+  /// The same chat workspace, opened with the recent-chat sidebar.
   const AgentChatsTab.recent({
     super.key,
     required this.core,
@@ -219,7 +219,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   bool _folderMatches(String key, List<_Chat> chats) =>
       _query.trim().isEmpty ||
-      _textMatches(_parseFolderKey(key).$2) ||
+      _textMatches(
+        key.endsWith('|$kQuickChatFolderKey')
+            ? 'Quick Chat'
+            : _parseFolderKey(key).$2,
+      ) ||
       chats.any(_chatMatches);
 
   Widget _searchBox({required double horizontal}) => Padding(
@@ -1274,10 +1278,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }) {
     final groups = <String, List<_Chat>>{};
     final primaryQuickKey = _quickKeyFor(null);
-    // Quick chats (no project folder) live in the Agents tab, not in this projects list.
+    // Keep one local entry even before the first quick chat. Peers appear on use.
+    groups[primaryQuickKey] = [];
     for (final c in chats) {
       if (skipWaiting && c.status == 'waiting') continue;
-      if (isQuickChatInfo(c.info)) continue;
       final cwd = normalizeFolderPath('${c.info['cwd'] ?? ''}');
       if (isHomeDirectory(cwd, _hostHome(c.host.id))) continue;
       final key = isQuickChatInfo(c.info)
@@ -2751,28 +2755,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         ),
       if (chats.isEmpty && isQuick)
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 12),
-          child: Column(
-            children: [
-              Text(
-                'Start an anonymous chat in an isolated /tmp/chat-id-… folder.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: p.muted, fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
-                key: const ValueKey('quick-chat-empty-new'),
-                onPressed: _client == null
-                    ? null
-                    : () => wide
-                          ? _compose(host: hostId, quick: true)
-                          : unawaited(
-                              _newChat(wide: false, host: hostId, quick: true),
-                            ),
-                icon: const Icon(Icons.bolt_rounded, size: 18),
-                label: const Text('New quick chat'),
-              ),
-            ],
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'Use + to start a chat in its own temporary folder.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: p.muted),
           ),
         ),
       for (final c in orderFolderChats(chats, (chat) => chat.info))

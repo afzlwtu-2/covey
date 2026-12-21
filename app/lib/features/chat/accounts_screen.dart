@@ -59,7 +59,7 @@ class AccountsScreen extends StatefulWidget {
   /// menu sit beside the filters.
   final bool embedded;
 
-  /// Shown above the accounts (the Agents tab's Quick chats, Agent Hub and device picker).
+  /// Shown above the accounts (the Agents tab's Hub and device picker).
   final List<Widget> header;
 
   /// The seat Hub this device borrows from: its seats are listed with this device's own, each

@@ -1723,7 +1723,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Accounts, seats and Server Agents',
-                        'The Agents tab starts with Quick chats (chats without a project folder) and the Agent Hub, then a device strip (This device first, then your paired devices) and one card per agent account of the picked device with the limits its seats share. '
+                        'Quick Chat sits at the top of Projects. Use + to start a chat in a temporary folder. The Agents tab starts with the Agent Hub, then a device strip (This device first, then your paired devices) and one card per agent account of the picked device with the limits its seats share. '
                             'Another device shows its agents only when it gave this one Terminal and commands; otherwise its chip is marked and the tab says what to turn on there. '
                             'A seat is one sign-in of that account with its own token: + Seat signs in to the same '
                             'account again, so you can lend one seat to a phone and keep using another here; limits, '
