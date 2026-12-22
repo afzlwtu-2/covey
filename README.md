@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.13
+
+- Edit workspaces from the pencil in Projects: add another workspace home such as `~/@Teresol` beside `~/@Projects`, delete empty workspaces and subworkspaces, or remove a home with its files kept. New chats belong to the workspace of the folder they start in.
+- Projects shows one Quick Chat card for this device and paired devices.
+- Codex chats stop repeating startup notices and read longer rules files. The Agent Hub keeps shared rules files within a size limit.
+- Taking over a seat whose chat is idle on another device is no longer refused at random.
+
 ## What's new in 0.3.12
 
 - CLI tips, offers, warnings and alerts from Claude Code, Codex, Antigravity and Qwen Code show directly in the chat timeline with clickable links.

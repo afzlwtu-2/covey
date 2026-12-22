@@ -3,10 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.13
 
 - The pencil beside the workspace chips in Projects lists every workspace and what it holds. Add another workspace home such as `~/@Teresol` beside `~/@Projects`, delete empty workspaces and subworkspaces, or remove a home from Covey with its files kept.
 - New chats in a workspace folder belong to that workspace, including added homes.
+- Taking over a seat whose chat is idle on another device is no longer refused at random while that chat's agent is closing.
 - Agent Hub `hub_write` caps shared `AGENTS.md` at 8 KiB and `session_start` reports size budgets/warnings for shared (6 KiB), project (12 KiB) and combined (24 KiB) rules files.
 - Codex chats respect already-seen `tui.model_availability_nux` banners, stop repeating startup notices/warnings across turns, and raise Codex's default 32 KiB `project_doc_max_bytes` floor to 64 KiB so shared global + project `AGENTS.md` instructions are not truncated.
 - Projects shows one unified Quick Chat card combining local and paired-device quick chats, with each remote quick chat labelled by its device.
