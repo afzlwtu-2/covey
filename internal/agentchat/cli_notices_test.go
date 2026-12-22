@@ -40,6 +40,32 @@ func TestCLINotices(t *testing.T) {
 			if len(items) != 5 || items[0].NoticeKind != "tip" || items[0].Text != "Try /help" || items[1].NoticeKind != "offer" || items[2].Text != "Check usage\n\nhttps://example.com/usage" || items[3].Text != "Read more" || items[4].NoticeKind != "warning" || items[4].Text != "Approaching rate limit" {
 				t.Fatalf("unexpected notices: %+v", items)
 			}
+			// Identical notices/warnings do not repeat across turns on session wake/restart.
+			s.upsert(Item{ID: "u-turn", Kind: KindUser, Text: "next question"})
+			s.cliNotice("warning", "Approaching rate limit", "")
+			after := s.EventsFocus(context.Background(), 0, 0, false, true).Items
+			if len(after) != 6 {
+				t.Fatalf("duplicate warning was added after user turn: %+v", after)
+			}
 		})
+	}
+}
+
+func TestCodexProjectDocConfigAndStartupNoticeDedup(t *testing.T) {
+	if cfg := codexThreadConfig(32768); cfg == nil || cfg["project_doc_max_bytes"] != minCodexProjectDocMaxBytes {
+		t.Fatalf("expected 32768 to be raised to %d, got %+v", minCodexProjectDocMaxBytes, cfg)
+	}
+	if cfg := codexThreadConfig(65536); cfg != nil {
+		t.Fatalf("expected 65536 to stay untouched, got %+v", cfg)
+	}
+	if cfg := codexThreadConfig(131072); cfg != nil {
+		t.Fatalf("expected 131072 to stay untouched, got %+v", cfg)
+	}
+	m := NewManager(t.TempDir(), &Launcher{})
+	if !m.noteStartupNotice("codex:nux:gpt-6.1-sol:msg") {
+		t.Fatal("first startup notice should be allowed")
+	}
+	if m.noteStartupNotice("codex:nux:gpt-6.1-sol:msg") {
+		t.Fatal("duplicate startup notice should be suppressed")
 	}
 }

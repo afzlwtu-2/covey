@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- Codex chats respect already-seen `tui.model_availability_nux` banners, stop repeating startup notices/warnings across turns, and raise Codex's default 32 KiB `project_doc_max_bytes` floor to 64 KiB so shared global + project `AGENTS.md` instructions are not truncated.
 - Projects shows one unified Quick Chat card combining local and paired-device quick chats, with each remote quick chat labelled by its device.
 
 ## 0.3.12

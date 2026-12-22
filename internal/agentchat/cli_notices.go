@@ -23,6 +23,24 @@ func plainNotice(text string) string {
 	}, text))
 }
 
+// noteStartupNotice reports whether a static startup promo/tip key has not been shown yet
+// during this agent's run, marking it seen so it is not repeated across every new chat.
+func (m *Manager) noteStartupNotice(key string) bool {
+	if m == nil || key == "" {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seenNotices == nil {
+		m.seenNotices = map[string]bool{}
+	}
+	if m.seenNotices[key] {
+		return false
+	}
+	m.seenNotices[key] = true
+	return true
+}
+
 // cliNotice is deliberately separate from attention, approvals and assistant replies.
 func (s *Session) cliNotice(kind, text, link string) {
 	text = plainNotice(text)

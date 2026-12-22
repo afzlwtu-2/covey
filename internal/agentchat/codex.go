@@ -104,6 +104,17 @@ func (d *codexDriver) ownConfigWarning(summary string) bool {
 	return false
 }
 
+const minCodexProjectDocMaxBytes = 65536
+
+// codexThreadConfig raises Codex's 32 KiB default project_doc_max_bytes to 64 KiB when the
+// user's config leaves it below that, so shared global + project AGENTS.md files are not cut off.
+func codexThreadConfig(current int) map[string]any {
+	if current > 0 && current < minCodexProjectDocMaxBytes {
+		return map[string]any{"project_doc_max_bytes": minCodexProjectDocMaxBytes}
+	}
+	return nil
+}
+
 func newCodexDriver(m *Manager, s *Session, p Provider) *codexDriver {
 	return &codexDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
 		pending: map[string]codexPending{}}
@@ -153,7 +164,11 @@ func (d *codexDriver) start(ctx context.Context) error {
 	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
 	var conf struct {
 		Config struct {
-			CompactLimit int64 `json:"model_auto_compact_token_limit"`
+			CompactLimit       int64 `json:"model_auto_compact_token_limit"`
+			ProjectDocMaxBytes int   `json:"project_doc_max_bytes"`
+			TUI                struct {
+				ModelAvailabilityNux map[string]int `json:"model_availability_nux"`
+			} `json:"tui"`
 		} `json:"config"`
 	}
 	if d.rpc.Call(ctx, "config/read", map[string]any{"cwd": info.Cwd}, &conf) == nil {
@@ -185,6 +200,9 @@ func (d *codexDriver) start(ctx context.Context) error {
 	}
 	approval, sandbox, _ := codexPolicy(mode)
 	params := map[string]any{"cwd": info.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
+	if cfg := codexThreadConfig(conf.Config.ProjectDocMaxBytes); cfg != nil {
+		params["config"] = cfg
+	}
 	if info.Model != "" {
 		params["model"] = info.Model
 	}
@@ -237,15 +255,22 @@ func (d *codexDriver) start(ctx context.Context) error {
 			res.Model, res.Effort = pick, effort
 		}
 	}
-	for _, model := range models.Data {
-		if model.Hidden {
-			continue
-		}
-		if model.Availability != nil {
-			d.s.cliNotice("notice", model.Availability.Message, "")
-		}
-		if model.ID == firstNonEmpty(info.Model, res.Model, defModel) && model.Upgrade != nil {
-			d.s.cliNotice("offer", model.Upgrade.UpgradeCopy, model.Upgrade.ModelLink)
+	if info.NativeID == "" {
+		activeModel := firstNonEmpty(info.Model, res.Model, defModel)
+		for _, model := range models.Data {
+			if model.Hidden {
+				continue
+			}
+			if model.Availability != nil && conf.Config.TUI.ModelAvailabilityNux[model.ID] == 0 {
+				if d.m.noteStartupNotice("codex:nux:" + model.ID + ":" + model.Availability.Message) {
+					d.s.cliNotice("tip", model.Availability.Message, "")
+				}
+			}
+			if model.ID == activeModel && model.Upgrade != nil {
+				if d.m.noteStartupNotice("codex:upgrade:" + model.ID + ":" + model.Upgrade.UpgradeCopy) {
+					d.s.cliNotice("offer", model.Upgrade.UpgradeCopy, model.Upgrade.ModelLink)
+				}
+			}
 		}
 	}
 	d.s.update(func(i *Info) {

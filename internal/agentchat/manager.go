@@ -131,9 +131,10 @@ type Manager struct {
 	// selfOS overrides runtime.GOOS in tests.
 	selfOS string
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	saveMu   sync.Mutex
+	mu          sync.Mutex
+	sessions    map[string]*Session
+	seenNotices map[string]bool
+	saveMu      sync.Mutex
 	pending  map[*Session]bool
 	saveWake chan struct{}
 

@@ -269,9 +269,6 @@ func (s *Session) upsert(it Item) {
 	if it.NoticeKind != "" {
 		for j := len(s.items) - 1; j >= 0 && j >= len(s.items)-64; j-- {
 			old := s.items[j]
-			if old.Kind == KindUser && it.NoticeKind != "tip" && it.NoticeKind != "offer" {
-				break
-			}
 			if old.NoticeKind == it.NoticeKind && old.Text == it.Text {
 				s.mu.Unlock()
 				return
