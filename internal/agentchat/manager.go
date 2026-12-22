@@ -492,7 +492,10 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	now := nowMS()
 	ws := strings.TrimSpace(req.Workspace)
 	if ws == "" {
-		ws = InferWorkspace(cwd, m.Workspaces())
+		ws = m.folderWorkspace(cwd)
+		if ws == "" {
+			ws = InferWorkspace(cwd, m.Workspaces())
+		}
 	} else {
 		m.EnsureWorkspace(ws)
 	}

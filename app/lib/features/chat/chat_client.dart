@@ -1281,6 +1281,26 @@ class ChatClient {
     await request('PUT', host, '/workspace-roots', body: {'roots': roots}),
   );
 
+  /// Adds [path] (`~/@Teresol`) to the workspace homes on [host], keeping the others.
+  Future<({List<String> roots, List<Map<String, dynamic>> targets})>
+  addWorkspaceRoot(String? host, String path) async {
+    final now = await projectTargets(host);
+    return saveWorkspaceRoots(host, [
+      for (final r in now.roots)
+        if (r != '@Projects') '~/$r',
+      path,
+    ]);
+  }
+
+  /// Removes a workspace on [host]: an added home is unlinked (its files stay), an empty
+  /// @-folder is deleted and a name without chats is dropped; anything else is refused.
+  Future<void> removeWorkspace(String? host, String workspace) => request(
+    'POST',
+    host,
+    '/workspaces/remove',
+    body: {'workspace': workspace},
+  );
+
   ({List<String> roots, List<Map<String, dynamic>> targets}) _targets(
     Object? res,
   ) {

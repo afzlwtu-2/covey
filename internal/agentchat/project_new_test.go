@@ -2,10 +2,12 @@
 package agentchat
 
 import (
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -133,5 +135,72 @@ func TestNewPhoneOffersAndCreatesProjects(t *testing.T) {
 	dir, err := m.CreateProject("@Projects", "first")
 	if err != nil || dir != filepath.Join(home, "@Projects", "first") {
 		t.Fatalf("%q %v", dir, err)
+	}
+}
+
+func TestRemoveWorkspaceDeletesOnlyEmptyOnesAndUnlinksHomes(t *testing.T) {
+	m, home := newProjectsHome(t)
+	if _, err := m.SaveWorkspaceRoots([]string{"~/@Teresol"}); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(home, rel))
+		return err == nil
+	}
+	// Folders with anything in them, unknown names, ~/@Projects itself and Personal stay.
+	for _, bad := range []string{"", "@Firm", "@Firm/@Sub", "@Projects", "gymfi/@BE", "Nowhere", "../@Teresol", "Personal"} {
+		if err := m.RemoveWorkspace(bad); err == nil {
+			t.Errorf("removed %q", bad)
+		}
+	}
+	if err := os.Remove(filepath.Join(home, "@Projects/@Firm/@Sub/@Deep")); err != nil {
+		t.Fatal(err)
+	}
+	m.sessions["s"] = &Session{m: m, info: Info{ID: "s", Workspace: "Firm/Sub"}}
+	if err := m.RemoveWorkspace("@Firm/@Sub"); err == nil || !exists("@Projects/@Firm/@Sub") {
+		t.Fatalf("a subworkspace with chats was removed: %v", err)
+	}
+	delete(m.sessions, "s")
+	// Over the API, as the app asks for it.
+	rec := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest("POST", Prefix+"/workspaces/remove", strings.NewReader(`{"workspace":"@Firm/@Sub"}`)))
+	if rec.Code != 200 || exists("@Projects/@Firm/@Sub") {
+		t.Fatalf("empty subworkspace kept: %d %s", rec.Code, rec.Body)
+	}
+	// A home is unlinked with its files kept, and the saved name of the same workspace goes too.
+	if err := m.RemoveWorkspace("@Teresol"); err != nil || !exists("@Teresol/camunda") {
+		t.Fatalf("unlink: %v", err)
+	}
+	if got := m.WorkspaceRoots(); !slices.Equal(got, []string{"@Projects"}) {
+		t.Fatalf("roots %v", got)
+	}
+	if got := m.Workspaces(); !slices.Equal(got, []string{"Personal", "Gymfi", "Faisal"}) {
+		t.Fatalf("names %v", got)
+	}
+	// A name with chats stays; the last name removed does not bring the defaults back.
+	m.sessions["g"] = &Session{m: m, info: Info{ID: "g", Workspace: "Gymfi"}}
+	if err := m.RemoveWorkspace("Gymfi"); err == nil {
+		t.Fatal("a workspace with chats was removed")
+	}
+	if _, err := m.SaveWorkspaces([]string{"Faisal"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveWorkspace("faisal"); err != nil || !slices.Equal(m.Workspaces(), []string{"Personal"}) {
+		t.Fatalf("names %v, %v", m.Workspaces(), err)
+	}
+}
+
+func TestChatsInAWorkspaceFolderBelongToIt(t *testing.T) {
+	m, home := newProjectsHome(t)
+	if _, err := m.SaveWorkspaceRoots([]string{"~/@Teresol"}); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]string{
+		"@Projects/@Firm/app": "Firm", "@Projects/@Firm/@Sub/@Deep": "Firm/Sub", "@Teresol/uc/@Designer": "Teresol",
+		"@Projects/mine/app": "", "@Projects": "", "@Teresolish": "",
+	} {
+		if got := m.folderWorkspace(filepath.Join(home, rel)); got != want {
+			t.Errorf("%s is in %q, want %q", rel, got, want)
+		}
 	}
 }

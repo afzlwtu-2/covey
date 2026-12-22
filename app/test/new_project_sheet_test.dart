@@ -153,7 +153,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('new-project-workspace')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add a workspace folder…').last);
+    await tester.tap(find.text('Add workspace home…').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('new-project-root-path')),
@@ -167,7 +167,7 @@ void main() {
     );
     expect(find.text('Teresol'), findsOneWidget);
     // The add entry never stays selected.
-    expect(find.text('Add a workspace folder…'), findsNothing);
+    expect(find.text('Add workspace home…'), findsNothing);
   });
 
   test('other-model windows are left out until shown', () {

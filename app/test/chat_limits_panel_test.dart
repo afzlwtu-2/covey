@@ -970,10 +970,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Quick Chat'), findsOneWidget);
-      expect(
-        find.text('Temporary isolated chats (/tmp/chat-id-…)'),
-        findsOneWidget,
-      );
+      expect(find.text('Chat without a project'), findsOneWidget);
       await tester.tap(find.byTooltip('Manage covey'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pin folder'));

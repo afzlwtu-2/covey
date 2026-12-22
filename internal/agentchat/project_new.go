@@ -1,4 +1,4 @@
-// New projects and workspace roots: ~/@Projects is always a root and every @-folder in it a workspace; the owner can add more roots by path (~/@Teresol), and New Project creates a folder (with Git) in a root, a workspace or a subworkspace.
+// New projects and workspace roots: ~/@Projects is always a root and every @-folder in it a workspace; the owner can add more roots by path (~/@Teresol), New Project creates a folder (with Git) in a root, a workspace or a subworkspace, and an empty workspace can be removed.
 package agentchat
 
 import (
@@ -168,7 +168,120 @@ func (m *Manager) CreateProject(target, name string) (string, error) {
 	return dir, nil
 }
 
-// projectNewRoutes serves New Project and the workspace roots.
+// workspaceName is a workspace as people say it: its folders without the @ (@Firm/@Sub is
+// Firm/Sub). The app names and compares workspaces the same way.
+func workspaceName(ws string) string {
+	parts := strings.Split(strings.TrimSpace(ws), "/")
+	for i, p := range parts {
+		if len(p) > 1 {
+			parts[i] = strings.TrimPrefix(p, "@")
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func sameWorkspace(a, b string) bool {
+	return strings.EqualFold(workspaceName(a), workspaceName(b))
+}
+
+// workspaceOf is the workspace a target is listed as (@Firm/@Sub, @Teresol), "" for ~/@Projects.
+func (t ProjectTarget) workspaceOf() string {
+	if t.Path == defaultWorkspaceRoot {
+		return ""
+	}
+	return strings.TrimPrefix(t.Path, defaultWorkspaceRoot+"/")
+}
+
+// folderWorkspace names the workspace folder dir is in (the innermost one), or "".
+func (m *Manager) folderWorkspace(dir string) string {
+	rel, err := filepath.Rel(filepath.Clean(m.home()), filepath.Clean(dir))
+	if err != nil {
+		return ""
+	}
+	rel = filepath.ToSlash(rel)
+	best := ""
+	for _, t := range m.ProjectTargets() {
+		ws := t.workspaceOf()
+		if ws != "" && len(ws) > len(best) && (rel == t.Path || strings.HasPrefix(rel, t.Path+"/")) {
+			best = ws
+		}
+	}
+	return workspaceName(best)
+}
+
+// RemoveWorkspace removes a workspace the owner no longer wants. An added root is only
+// unlinked (its folder and files stay); an @-folder is deleted when it is empty and refused
+// otherwise; a name is dropped from the saved list. A workspace that still has chats keeps
+// its name, since the chats say they are in it. Personal holds chats without a workspace and
+// always stays.
+func (m *Manager) RemoveWorkspace(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("%w: pick a workspace to remove", ErrBadRequest)
+	}
+	chats := 0
+	for _, s := range m.List() {
+		if sameWorkspace(s.Workspace, name) {
+			chats++
+		}
+	}
+	found := false
+	for _, t := range m.ProjectTargets() {
+		ws := t.workspaceOf()
+		if ws == "" || !sameWorkspace(ws, name) {
+			continue
+		}
+		found = true
+		if t.Parent == "" {
+			s := m.Settings()
+			s.WorkspaceRoots = slices.DeleteFunc(slices.Clone(s.WorkspaceRoots), func(r string) bool { return r == t.Path })
+			if err := m.SaveSettings(s); err != nil {
+				return err
+			}
+			continue
+		}
+		if chats > 0 {
+			return fmt.Errorf("%w: %s still has chats; move or delete them first", ErrBadRequest, workspaceName(ws))
+		}
+		dir := filepath.Join(m.home(), filepath.FromSlash(t.Path))
+		if entries, err := os.ReadDir(dir); err != nil {
+			return errors.Join(ErrBadRequest, err)
+		} else if len(entries) > 0 {
+			return fmt.Errorf("%w: ~/%s is not empty; move or delete what is in it first", ErrBadRequest, t.Path)
+		}
+		// Remove (never RemoveAll) also refuses a folder that got a file since the check.
+		if err := os.Remove(dir); err != nil {
+			return fmt.Errorf("%w: ~/%s could not be deleted: %v", ErrBadRequest, t.Path, err)
+		}
+	}
+	saved := m.Workspaces()
+	if !slices.ContainsFunc(saved, func(w string) bool { return sameWorkspace(w, name) }) {
+		if !found {
+			return fmt.Errorf("%w: there is no workspace %s on this device", ErrBadRequest, workspaceName(name))
+		}
+		return nil
+	}
+	if sameWorkspace(name, "Personal") {
+		if found {
+			return nil
+		}
+		return fmt.Errorf("%w: Personal holds chats without a workspace, so it stays", ErrBadRequest)
+	}
+	if chats > 0 {
+		if found {
+			return nil
+		}
+		return fmt.Errorf("%w: %s still has chats; move or delete them first", ErrBadRequest, workspaceName(name))
+	}
+	left := slices.DeleteFunc(slices.Clone(saved), func(w string) bool { return sameWorkspace(w, name) })
+	if len(left) == 0 {
+		left = []string{"Personal"} // an empty list would bring the default names back
+	}
+	_, err := m.SaveWorkspaces(left)
+	return err
+}
+
+// projectNewRoutes serves New Project, the workspace roots and removing a workspace.
 func (m *Manager) projectNewRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+Prefix+"/projects/targets", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"roots": m.WorkspaceRoots(), "targets": m.ProjectTargets()})
@@ -186,6 +299,19 @@ func (m *Manager) projectNewRoutes(mux *http.ServeMux) {
 			return
 		}
 		send(w, map[string]any{"roots": roots, "targets": m.ProjectTargets()})
+	})
+	mux.HandleFunc("POST "+Prefix+"/workspaces/remove", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Workspace string `json:"workspace"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if err := m.RemoveWorkspace(req.Workspace); err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"workspaces": m.Workspaces(), "roots": m.WorkspaceRoots()})
 	})
 	mux.HandleFunc("POST "+Prefix+"/projects/new", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

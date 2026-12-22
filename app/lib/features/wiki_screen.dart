@@ -1713,6 +1713,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'notification channel, no privileged sound control.',
                       ),
                       (
+                        'Workspaces and workspace homes',
+                        '~/@Projects is always a workspace home: each @ folder directly in it is a workspace, and each '
+                            '@ folder in a workspace is a subworkspace. In Projects, tap the pencil beside the workspace chips to '
+                            'see them all. Add workspace home adds another folder in your home, such as ~/@Work, on any '
+                            'device; it shows as a workspace and its @ folders as subworkspaces. New workspace adds a name '
+                            'to group chats under, without a folder. The bin deletes an empty workspace (its folder too, '
+                            'never one with files in it). A home’s unlink button only takes it off the list and keeps its '
+                            'files. A workspace with chats or projects has no bin: move or delete them first. The same in '
+                            'Root, Shizuku and Standard.',
+                      ),
+                      (
                         'Borrow a project',
                         'Open the Projects tab and tap Borrow. Choose another device to borrow a folder '
                             'under ~/@Projects over a shared LAN. The verified copy includes working files such as '

@@ -587,6 +587,14 @@ void main() {
         findsNothing,
       );
 
+      // Edit, pinned beside the chips, opens every workspace with what it holds.
+      await tester.tap(find.byKey(const ValueKey('workspaces-edit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('workspaces-sheet')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
       // The empty subworkspace @Firmawares/@Lab has a card titled Lab, badged with the
       // workspace it belongs to, never with its own name.
       final labChip = find.byKey(const ValueKey('workspace-chip-@Firmawares/@Lab'));

@@ -1,5 +1,12 @@
 # Implementation status
 
+**Unreleased · Workspace homes and removing workspaces.**
+
+- `POST /v1/chat/workspaces/remove` (`internal/agentchat/project_new.go`) unlinks an added home with its files kept, deletes an @-folder only when it is empty, and drops a saved name without chats. The overview also sends `workspace_roots`. New chats take the workspace of the folder they start in.
+- The pencil beside the workspace chips in Projects opens `workspaces_sheet.dart`. Go tests cover refusals, chats, unlinking and the API route; widget tests cover the sheet and Add workspace home.
+- At 360 dp portrait on a disposable Waydroid profile with canned data: chips with the pencil, the sheet, the delete confirmation, the list after deleting and the Add workspace home dialog. No runtime errors. Not installed on any device.
+- `~/@Teresol` was added as a home on the ProBook through the installed 0.3.12 API on 2026-12-22; its overview then listed the workspace and its projects.
+
 **Unreleased · Chat alert routing and volume.**
 
 - On the ProBook, the delivery log confirmed a local completion went to the POCO. The project had no saved alert preference. The oldest chat started on the POCO and the local chat had inherited its subscription.

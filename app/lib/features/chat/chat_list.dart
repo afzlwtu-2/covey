@@ -28,6 +28,7 @@ import 'project_inspect_sheet.dart';
 import 'new_project_sheet.dart';
 import 'projects_screen.dart';
 import 'provider_mark.dart';
+import 'workspaces_sheet.dart';
 
 /// The Agents tab.
 /// A chat to open, from a tapped notification: [host] is the paired device it runs on
@@ -304,17 +305,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (seen.add(workspaceKey(w))) out.add(w);
     }
 
-    // Folder workspaces first: the @ folders directly in ~/@Projects (or an added root such
-    // as ~/@Teresol) and their @ subworkspaces. An older Covey also sent plain folders and
-    // deeper @ folders (gymfi/@BE); those are not workspaces.
-    for (final entry in _overviews.entries) {
-      final raw = entry.value['project_workspaces'];
-      if (raw is! List) continue;
-      for (final item in raw) {
-        final w = '$item'.trim();
-        final parts = w.split('/');
-        if (parts.length <= 2 && parts.every((s) => s.startsWith('@'))) add(w);
-      }
+    // Folder workspaces first, then the saved names and those chats are in.
+    for (final overview in _overviews.values) {
+      folderWorkspaces(overview).forEach(add);
     }
 
     final local = _overviews[null]?['workspaces'];
@@ -1957,9 +1950,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       saveKey: const ValueKey('workspace-new-save'),
     );
     if (name == null || name.isEmpty || _client == null) return null;
-    final next = [..._workspaces];
-    if (!next.any((w) => w.toLowerCase() == name.toLowerCase())) {
-      next.add(name);
+    if (!_workspaces.any((w) => workspaceKey(w) == workspaceKey(name))) {
+      // Only this device's names: folder workspaces come from its folders, and one saved
+      // here as a name would outlive its folder.
+      final saved = _overviews[null]?['workspaces'];
+      final next = [
+        for (final w in saved is List && saved.isNotEmpty
+            ? saved
+            : _defaultWorkspaces)
+          '$w',
+        name,
+      ];
       try {
         await _client!.saveWorkspaces(null, next);
       } catch (_) {}
@@ -1973,23 +1974,75 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return name;
   }
 
-  Widget _workspaceStrip(AgentsPalette p, {required double horizontal}) =>
-      WorkspaceChipStrip(
-        items: _workspaces,
-        selected: _workspace,
-        onSelect: (w) => setState(() {
-          _workspace = w;
-          _openFolderKey = null;
-        }),
-        onAdd: _client == null ? null : () => unawaited(_addWorkspaceDialog()),
-        horizontalPadding: horizontal,
-        stripKey: const ValueKey('chat-workspaces'),
-        allKey: const ValueKey('workspace-chip-all'),
-        addKey: const ValueKey('workspace-chip-add'),
-        itemKeyPrefix: 'workspace-chip-',
-        labelOf: workspaceName,
-        height: 40,
-      );
+  /// Chats per workspace ([workspaceKey]) on every device, whatever the filters show.
+  Map<String, int> _workspaceChatCounts() {
+    final counts = <String, int>{};
+    for (final e in _overviews.entries) {
+      for (final s in (e.value['sessions'] as List?) ?? const []) {
+        if (s is! Map || _removedChats.contains((e.key, '${s['id']}'))) continue;
+        final chat = _Chat(_host(e.key), Map<String, dynamic>.from(s));
+        final key = workspaceKey(_chatWorkspace(chat));
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  Future<void> _manageWorkspaces() async {
+    final client = _client;
+    if (client == null) return;
+    await showWorkspacesSheet(
+      context,
+      client: client,
+      hosts: [
+        for (final h in _hosts)
+          if (h.id == null || _listed(h.id)) h,
+      ],
+      overviews: () => _overviews,
+      chatCounts: _workspaceChatCounts,
+      onNew: _addWorkspaceDialog,
+      onChanged: () => _refresh(force: true),
+    );
+    if (!mounted || _workspace == null) return;
+    // The workspace the list was filtered by may be gone.
+    final open = workspaceKey(_workspace!);
+    if (!_workspaces.any((w) => workspaceKey(w) == open)) {
+      setState(() => _workspace = null);
+    }
+  }
+
+  /// The workspace filters, with Edit pinned beside them so it never scrolls out of sight.
+  Widget _workspaceStrip(AgentsPalette p, {required double horizontal}) => Row(
+    children: [
+      Expanded(
+        child: WorkspaceChipStrip(
+          items: _workspaces,
+          selected: _workspace,
+          onSelect: (w) => setState(() {
+            _workspace = w;
+            _openFolderKey = null;
+          }),
+          horizontalPadding: horizontal,
+          stripKey: const ValueKey('chat-workspaces'),
+          allKey: const ValueKey('workspace-chip-all'),
+          itemKeyPrefix: 'workspace-chip-',
+          labelOf: workspaceName,
+          height: 40,
+        ),
+      ),
+      IconButton(
+        key: const ValueKey('workspaces-edit'),
+        tooltip: 'Edit workspaces',
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+        padding: EdgeInsets.zero,
+        icon: Icon(Icons.edit_outlined, size: 18, color: p.muted),
+        onPressed: _client == null
+            ? null
+            : () => unawaited(_manageWorkspaces()),
+      ),
+      SizedBox(width: horizontal / 2),
+    ],
+  );
 
   void _deviceAlerts() {
     unawaited(

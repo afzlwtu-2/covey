@@ -139,7 +139,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
   Future<void> _addWorkspaceRoot() async {
     final path = await showCoveyPrompt(
       context,
-      title: 'Add a workspace folder',
+      title: 'Add workspace home',
       hintText: '~/@Teresol',
       helperText:
           'A folder in your home that holds projects, like ~/@Projects. '
@@ -151,14 +151,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
     final host = _host;
     setState(() => _busy = true);
     try {
-      final extra = [
-        for (final r in _roots)
-          if (r != '@Projects') '~/$r',
-      ];
-      final r = await widget.client.saveWorkspaceRoots(host, [
-        ...extra,
-        path.trim(),
-      ]);
+      final r = await widget.client.addWorkspaceRoot(host, path.trim());
       if (!mounted || _host != host) return;
       final added = r.roots.where((x) => !_roots.contains(x)).firstOrNull;
       _apply(r.roots, r.targets);
@@ -247,7 +240,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                   style: TextStyle(color: p.muted),
                 ),
               if (_loaded && top.isNotEmpty) ...[
-                // Rebuilt from the current choice, so "Add a workspace folder…" never
+                // Rebuilt from the current choice, so "Add workspace home…" never
                 // stays selected.
                 KeyedSubtree(
                   key: ValueKey('ws-$_workspace-${_roots.length}-$_wsReset'),
@@ -268,7 +261,7 @@ class _NewProjectSheetState extends State<NewProjectSheet> {
                         ),
                       const DropdownMenuItem(
                         value: _addRoot,
-                        child: Text('Add a workspace folder…'),
+                        child: Text('Add workspace home…'),
                       ),
                     ],
                     onChanged: _busy
