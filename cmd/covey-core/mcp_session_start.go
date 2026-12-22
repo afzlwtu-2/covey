@@ -19,10 +19,13 @@ import (
 
 // Size budgets the shared rules set for files every session reads.
 const (
-	progressBudget   = 3 << 10
-	indexBudget      = 10 << 10
-	progressHeadMax  = 60
-	progressHeadByte = 6 << 10
+	progressBudget      = 3 << 10
+	indexBudget         = 10 << 10
+	sharedRulesBudget   = 6 << 10
+	projectRulesBudget  = 12 << 10
+	combinedRulesBudget = 24 << 10
+	progressHeadMax     = 60
+	progressHeadByte    = 6 << 10
 )
 
 // projectMarkers make a folder a coding project (AGENTS.md › Scope).
@@ -269,14 +272,38 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 
 	// Rules and memories.
 	hub, _ := e.hubOverview(ctx)
-	rules := map[string]any{"project": ruleFiles(folder)}
+	projRules := ruleFiles(folder)
+	rules := map[string]any{"project": projRules}
+	var totalRuleBytes int64
+	for _, rf := range projRules {
+		sz, _ := rf["bytes"].(int64)
+		totalRuleBytes += sz
+		if sz > projectRulesBudget {
+			p, _ := rf["path"].(string)
+			warnings = append(warnings, fmt.Sprintf("%s is %d bytes (budget %d): keep project rules concise and move step-by-step guides to docs/.", filepath.Base(p), sz, projectRulesBudget))
+		}
+	}
 	if len(hub.Rules) > 0 {
 		agent := clientAgent(e.client)
 		if agent == "" {
 			agent = ancestorAgent(os.Getpid())
 		}
-		rules["shared"] = hub.Rules[0].Path
+		sharedPath := hub.Rules[0].Path
+		rules["shared"] = sharedPath
 		rules["shared_in_your_instructions"] = rulesLinked(hub, agent)
+		if st, err := os.Stat(sharedPath); err == nil {
+			rules["shared_bytes"] = st.Size()
+			totalRuleBytes += st.Size()
+			if st.Size() > sharedRulesBudget {
+				warnings = append(warnings, fmt.Sprintf("shared AGENTS.md is %d bytes (budget %d): keep it to concise policy and move procedures or agent-specific rules into guides/<topic>.md.", st.Size(), sharedRulesBudget))
+			}
+		}
+	}
+	if totalRuleBytes > 0 {
+		rules["total_bytes"] = totalRuleBytes
+		if totalRuleBytes > combinedRulesBudget {
+			warnings = append(warnings, fmt.Sprintf("combined rules use %d bytes (budget %d, safely below Codex's 32 KiB default): move detailed guides out of AGENTS.md into guides/ or docs/.", totalRuleBytes, combinedRulesBudget))
+		}
 	}
 	out["rules"] = rules
 	if len(hub.Memories) > 0 {

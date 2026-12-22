@@ -116,6 +116,14 @@ func TestHubWriteStaysInsideAndKeepsBackup(t *testing.T) {
 	if _, err := m.HubWrite(HubWriteRequest{Path: filepath.Join(hub, "guides", "new.md"), Content: "# New", Create: true}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	// Shared AGENTS.md has a hard 8 KiB cap; guides can be larger.
+	big := strings.Repeat("rule line\n", 900) // ~9000 bytes
+	if _, err := m.HubWrite(HubWriteRequest{Path: filepath.Join(hub, "AGENTS.md"), Content: big}); err == nil {
+		t.Fatal("oversized shared AGENTS.md should be rejected")
+	}
+	if _, err := m.HubWrite(HubWriteRequest{Path: filepath.Join(hub, "guides", "big.md"), Content: big, Create: true}); err != nil {
+		t.Fatalf("large guide should be allowed: %v", err)
+	}
 }
 
 func TestLookPathIn(t *testing.T) {

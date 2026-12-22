@@ -11,8 +11,12 @@ import (
 	"time"
 )
 
-// hubMaxFile caps a hub Markdown file written through Covey.
-const hubMaxFile = 1 << 20
+// hubMaxFile caps a hub Markdown file written through Covey; hubRulesMaxBytes caps the
+// shared AGENTS.md so future agents keep it concise and put details in guides/.
+const (
+	hubMaxFile       = 1 << 20
+	hubRulesMaxBytes = 8 << 10
+)
 
 // HubWriteRequest replaces a hub file's text, or appends to it.
 type HubWriteRequest struct {
@@ -91,6 +95,9 @@ func (m *Manager) HubWrite(req HubWriteRequest) (HubFile, error) {
 	if len(text) > hubMaxFile {
 		return HubFile{}, fmt.Errorf("%w: the file would be over 1 MiB", ErrBadRequest)
 	}
+	if m.isHubRulesPath(path) && len(text) > hubRulesMaxBytes {
+		return HubFile{}, fmt.Errorf("%w: shared AGENTS.md would be %d bytes (limit %d): keep AGENTS.md to concise policy and move detailed procedures or agent-specific rules into guides/<topic>.md", ErrBadRequest, len(text), hubRulesMaxBytes)
+	}
 	mode := os.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
@@ -119,6 +126,19 @@ func (m *Manager) HubWrite(req HubWriteRequest) (HubFile, error) {
 	}
 	f, _ := hubFile(path)
 	return f, nil
+}
+
+// isHubRulesPath reports whether path is the Agent Hub's shared AGENTS.md rules file.
+func (m *Manager) isHubRulesPath(path string) bool {
+	rulesRoot := m.hubPlaces().rules
+	if rulesRoot == "" {
+		return false
+	}
+	r, err := filepath.EvalSymlinks(rulesRoot)
+	if err != nil {
+		r = filepath.Clean(rulesRoot)
+	}
+	return filepath.Clean(path) == r
 }
 
 func (m *Manager) hubEditRoutes(mux interface {

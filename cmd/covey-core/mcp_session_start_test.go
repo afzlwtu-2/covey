@@ -244,3 +244,35 @@ func TestSessionsFind(t *testing.T) {
 		t.Fatalf("bullets: %+v", hits)
 	}
 }
+
+func TestSessionStartRulesSizeBudgets(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	hub := filepath.Join(home, ".afzl-covey")
+	_ = os.MkdirAll(hub, 0o700)
+	_ = os.WriteFile(filepath.Join(hub, "AGENTS.md"), []byte(strings.Repeat("g", sharedRulesBudget+100)), 0o600)
+	proj := filepath.Join(home, "@Projects", "big")
+	_ = os.MkdirAll(filepath.Join(proj, ".git"), 0o700)
+	_ = os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte(strings.Repeat("p", combinedRulesBudget)), 0o600)
+
+	state := shortState(t)
+	set := fakeChatAPI(t, state)
+	set("/v1/chat/hub", `{"rules":[{"name":"AGENTS.md","path":"`+filepath.Join(hub, "AGENTS.md")+`"}]}`)
+	e := &mcpEnv{state: state}
+	res, err := toolSessionStart(context.Background(), e, map[string]any{"folder": proj, "task": "check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := res.(map[string]any)
+	rules := out["rules"].(map[string]any)
+	if rules["shared_bytes"].(int64) <= sharedRulesBudget || rules["total_bytes"].(int64) <= combinedRulesBudget {
+		t.Fatalf("unexpected rule bytes: %+v", rules)
+	}
+	warnings, _ := out["warnings"].([]string)
+	joined := strings.Join(warnings, "\n")
+	for _, want := range []string{"shared AGENTS.md", "AGENTS.md is", "combined rules use"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing warning %q in:\n%s", want, joined)
+		}
+	}
+}
