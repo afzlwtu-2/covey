@@ -135,8 +135,8 @@ type Manager struct {
 	sessions    map[string]*Session
 	seenNotices map[string]bool
 	saveMu      sync.Mutex
-	pending  map[*Session]bool
-	saveWake chan struct{}
+	pending     map[*Session]bool
+	saveWake    chan struct{}
 
 	quotaMu      sync.Mutex
 	quotas       map[string]Quota

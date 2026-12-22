@@ -73,6 +73,9 @@ func (m *Manager) chatUsingSignin(provider, local string) string {
 	return ""
 }
 
+// parkedExitWait is how long a stopped idle agent gets to exit before its seat counts as in use.
+const parkedExitWait = 2 * time.Second
+
 // parkIdleSeatChats stops the warmed-up processes of idle Covey chats before
 // releasing their sign-in. The session and its history remain resumable.
 // releaseSignin holds borrowActionMu, which prevents a new provider from taking
@@ -104,6 +107,14 @@ func (m *Manager) parkIdleSeatChats(b heldBorrow) error {
 		s.busy.Unlock()
 		if busy {
 			return ErrBusy
+		}
+	}
+	// A stopped agent takes a moment to exit; until then it reads as a terminal agent still
+	// using the seat and the move is refused.
+	if len(sessions) > 0 {
+		dir := m.heldBorrowDir(b)
+		for end := time.Now().Add(parkedExitWait); time.Now().Before(end) && m.signinBusy(b.Provider, b.Local, dir); {
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	// A rotation can start on a different account while the idle process stops.
