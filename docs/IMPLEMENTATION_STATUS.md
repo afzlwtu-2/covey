@@ -6,6 +6,7 @@
 - The pencil beside the workspace chips in Projects opens `workspaces_sheet.dart`. Go tests cover refusals, chats, unlinking and the API route; widget tests cover the sheet and Add workspace home.
 - At 360 dp portrait on a disposable Waydroid profile with canned data: chips with the pencil, the sheet, the delete confirmation, the list after deleting and the Add workspace home dialog. No runtime errors.
 - `~/@Teresol` was added as a home on the ProBook through the installed 0.3.12 API on 2026-12-22; its overview then listed the workspace and its projects.
+- Signed 0.3.13 (`2003013`, APK XXH64 `ddb53b5a70d50753`) built at `2026-12-22T13:11:28Z`; ProBook files installed at `13:11:34Z` and the POCO verified at `13:11:46Z`. The Vivo was on mobile data and not updated.
 
 **Unreleased · Chat alert routing and volume.**
 
