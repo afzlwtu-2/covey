@@ -146,7 +146,7 @@ phones() {
   local serials=${PHONES:-}
   if [[ -z "$serials" ]]; then
     local found
-    found=$(timeout 300 python3 scripts/find_phones_adb.py "$state/bin/covey-core" "$state" 2> >(while read -r l; do log "not reachable for ADB: $l"; done) || true)
+    found=$(timeout 300 python3 scripts/find_phones_adb.py "$state/bin/covey-core" "$state" 2> >(while read -r l; do log "not reachable for ADB: $l" >&2; done) || true)
     serials=$( { adb devices | awk 'NR>1 && $2=="device" {print $1}'; echo "$found"; } | awk 'NF' | sort -u)
   fi
   [[ -n "$serials" ]] || { log "no phone reachable over ADB (Covey could not find any on this network); install later with: PHONES=serial $0 phones"; return; }
