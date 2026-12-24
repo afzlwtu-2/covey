@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -214,13 +215,31 @@ func WorkspaceOpenDirectory(ctx context.Context, state, peer string, directory *
 	if err != nil || session == "" {
 		shell, home := ResolveShell(state)
 		if err = startWorkspaceServer(ctx, shell, home, "-c", path); err == nil {
+			awaitWorkspacePane(ctx, state, peer, path)
 			return nil
 		}
 		// Another connection may have created the workspace while this request started.
 		session = "=" + defaultWorkspaceSession()
 	}
-	_, err = runWorkspace(ctx, state, peer, "new-window", "-t", session+":", "-c", path)
+	if _, err = runWorkspace(ctx, state, peer, "new-window", "-t", session+":", "-c", path); err == nil {
+		awaitWorkspacePane(ctx, state, peer, path)
+	}
 	return err
+}
+
+// awaitWorkspacePane waits a moment until a pane is in the folder just opened: tmux answers
+// before the new shell has changed to it, and Files, which asks next, would show no folder.
+func awaitWorkspacePane(ctx context.Context, state, peer, path string) {
+	folder, err := os.Readlink(path)
+	if err != nil {
+		return
+	}
+	for i := 0; i < 20 && ctx.Err() == nil; i++ {
+		if slices.Contains(WorkspaceDirectories(ctx, state, peer).Paths, folder) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 type WorkspacePaths struct {

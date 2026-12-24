@@ -38,6 +38,11 @@ jobs:
             spikes/tsnet/go.sum
             spikes/wireguard/go.sum
 
+      # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox needs, so the browser tests
+      # could not start it.
+      - name: Let Chromium use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Run core Go checks and race tests
         run: bash scripts/check.sh
 

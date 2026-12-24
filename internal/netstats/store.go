@@ -371,7 +371,7 @@ func bootID() string {
 
 // bootTime is when the device started: CLOCK_BOOTTIME (apps on Android cannot read
 // /proc/uptime), then /proc/uptime, else now.
-func bootTime() time.Time {
+var bootTime = func() time.Time {
 	if up, ok := uptime(); ok {
 		return time.Now().Add(-up)
 	}

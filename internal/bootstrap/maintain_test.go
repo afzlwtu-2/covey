@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,14 @@ type maintainEnv struct {
 	self                        string
 }
 
+// thisLinux is the artifact folder of the computer the test runs on.
+func thisLinux() string {
+	if runtime.GOARCH == "arm64" {
+		return "linux-aarch64"
+	}
+	return "linux-x86_64"
+}
+
 func newMaintainEnv(t *testing.T) maintainEnv {
 	t.Helper()
 	root := t.TempDir()
@@ -70,14 +79,14 @@ func newMaintainEnv(t *testing.T) maintainEnv {
 	}
 	e.self = self
 	stubs := filepath.Join(root, "stubs")
-	for _, dir := range []string{stubs, filepath.Join(e.state, "bin"), filepath.Join(e.home, ".config", "systemd", "user"), filepath.Join(e.artifacts, "linux-x86_64")} {
+	for _, dir := range []string{stubs, filepath.Join(e.state, "bin"), filepath.Join(e.home, ".config", "systemd", "user"), filepath.Join(e.artifacts, thisLinux())} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cli := fmt.Sprintf("#!/bin/sh\n# installed build\n%s=1 COVEY_TEST_LOG=%s exec %s \"$@\"\n", fakeCLIEnv, e.log, self)
 	write(t, filepath.Join(e.state, "bin", "covey-core"), cli, 0o755)
-	write(t, filepath.Join(e.artifacts, "linux-x86_64", "covey-core"), strings.Replace(cli, "installed build", "new build", 1), 0o755)
+	write(t, filepath.Join(e.artifacts, thisLinux(), "covey-core"), strings.Replace(cli, "installed build", "new build", 1), 0o755)
 	for _, tool := range []string{"systemd-run", "systemctl"} {
 		write(t, filepath.Join(stubs, tool), "#!/bin/sh\necho \""+tool+" $*\" >> "+e.log+"\n", 0o755)
 	}
@@ -148,7 +157,7 @@ func TestMaintainUpgradesCoreVerifiedAndRestartsOutsideTheAgent(t *testing.T) {
 	if !strings.Contains(string(installed), "new build") {
 		t.Fatalf("covey-core was not replaced: %q", installed)
 	}
-	want, _ := fileXXH64(filepath.Join(e.artifacts, "linux-x86_64", "covey-core"))
+	want, _ := fileXXH64(filepath.Join(e.artifacts, thisLinux(), "covey-core"))
 	if res.CoreXXH64 != want || !res.Restarting {
 		t.Fatalf("result %+v, want XXH64 %s and a restart", res, want)
 	}
@@ -213,6 +222,9 @@ func TestMaintainGhostRemovesOnlyTheDesktopApp(t *testing.T) {
 }
 
 func TestMaintainInstallsTheAppFromThisComputersBundle(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the desktop app is only bundled for Linux x86_64")
+	}
 	if _, err := os.Stat("/bin/bash"); err != nil {
 		t.Skip("needs bash")
 	}

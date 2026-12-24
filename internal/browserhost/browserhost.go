@@ -219,9 +219,23 @@ func start(ctx context.Context, dir, bin string, visible, accounts bool, extra [
 	MarkUsed(filepath.Dir(dir))
 	addr, _, err := launch(ctx, dir, bin, args, env)
 	if err != nil && errors.Is(err, errNoPort) {
-		err = fmt.Errorf("%s did not open its DevTools port; see %s", filepath.Base(bin), filepath.Join(dir, "browser.log"))
+		err = fmt.Errorf("%s did not open its DevTools port%s; see %s", filepath.Base(bin), lastWords(dir), filepath.Join(dir, "browser.log"))
 	}
 	return addr, err
+}
+
+// lastWords is what the browser said when it gave up (": …"), so the error names the cause.
+func lastWords(dir string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, "browser.log"))
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.Contains(line, ":FATAL:") {
+			if i := strings.Index(line, "] "); i >= 0 {
+				line = line[i+2:]
+			}
+			return ": " + strings.ToValidUTF8(line[:min(len(line), 300)], "")
+		}
+	}
+	return ""
 }
 
 // gpuFlags make Chromium render on the device's GPU (an Intel iGPU through Mesa, or a

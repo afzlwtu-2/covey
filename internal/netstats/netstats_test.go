@@ -169,6 +169,9 @@ func TestTerminalIsUIDBytesCoveyDidNotCarry(t *testing.T) {
 	state = t.TempDir()
 	_ = os.MkdirAll(Dir(state), 0o700)
 	now := time.Now().UnixMilli()
+	realBoot := bootTime
+	bootTime = func() time.Time { return time.UnixMilli(now).Add(-time.Hour) } // this computer may have just booted
+	defer func() { bootTime = realBoot }()
 	_ = writeJSON(filepath.Join(Dir(state), "totals.json"), totalsFile{Boot: bootID(), Since: now - int64(time.Hour/time.Millisecond), Created: now})
 	if snap, _ = ReadUID(state, &[2]int64{9000, 9000}); len(snap.Records) != 0 {
 		t.Fatalf("bytes from before counting were counted: %+v", snap.Records)
