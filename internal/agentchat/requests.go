@@ -31,6 +31,7 @@ const (
 	maxTrackedPerPut = 40
 	trackedTitleMax  = 120
 	trackedTextMax   = 2000
+	maxTrackedOption = 4
 	// noteRequests is how many open requests the agent's copy of a message lists.
 	noteRequests = 25
 )
@@ -41,7 +42,9 @@ type TrackedRequest struct {
 	Title  string `json:"title"`
 	Detail string `json:"detail,omitempty"` // the owner's words, or what else matters
 	Status string `json:"status"`
-	Note   string `json:"note,omitempty"` // the latest result, or what blocks it
+	Note   string `json:"note,omitempty"` // the latest result, or the question that blocks it
+	// Options are the answers a blocked request offers the owner as buttons.
+	Options []string `json:"options,omitempty"`
 	// Chat is the chat it was added in, with its title then.
 	Chat      string `json:"chat,omitempty"`
 	ChatTitle string `json:"chat_title,omitempty"`
@@ -75,6 +78,8 @@ type RequestChange struct {
 	Detail *string `json:"detail,omitempty"`
 	Status *string `json:"status,omitempty"`
 	Note   *string `json:"note,omitempty"`
+	// Options replaces the offered answers; they go once the request is not blocked any more.
+	Options *[]string `json:"options,omitempty"`
 	// Remove deletes the request; only the owner can.
 	Remove bool `json:"remove,omitempty"`
 }
@@ -274,6 +279,17 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		if c.Note != nil {
 			r.Note = clipN(strings.TrimSpace(*c.Note), trackedTextMax)
 		}
+		if c.Options != nil {
+			r.Options = nil
+			for _, o := range *c.Options {
+				if o = trackedLine(o); o != "" && !slices.Contains(r.Options, o) && len(r.Options) < maxTrackedOption {
+					r.Options = append(r.Options, o)
+				}
+			}
+		}
+		if r.Status != TrackBlocked {
+			r.Options = nil
+		}
 		r.Updated = now
 	}
 	open, closed := 0, []TrackedRequest{}
@@ -349,7 +365,7 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
-			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner. " +
+			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question they can answer in the panel, options: the answers to offer). " +
 			"Plain questions and chat need no item.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")

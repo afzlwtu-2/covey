@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -121,6 +122,10 @@ class _RequestsPanelState extends State<RequestsPanel> {
   bool _slow = false;
   bool _finished = false;
   int? _open;
+
+  /// What the owner types to answer a blocked request, and the one being sent.
+  final _answers = <int, TextEditingController>{};
+  int? _sending;
   int _asked = 0;
 
   String get _key => '${widget.host}|${widget.id}';
@@ -144,6 +149,60 @@ class _RequestsPanelState extends State<RequestsPanel> {
       unawaited(_load());
     } else if (old.rev != widget.rev) {
       unawaited(_load());
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _answers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Sends the owner's answer to this chat's agent as a message about the request, which then
+  /// waits for the agent instead of the owner.
+  Future<void> _answer(Map<String, dynamic> r, String text) async {
+    final id = (r['id'] as num).toInt();
+    final said = text.trim();
+    if (said.isEmpty || _sending != null) return;
+    setState(() {
+      _sending = id;
+      _error = null;
+    });
+    final note = '${r['note'] ?? ''}'.trim();
+    try {
+      // The list first: the agent may already change it when the message arrives.
+      await widget.client.changeRequest(widget.host, widget.id, {
+        'id': id,
+        'status': 'pending',
+        'note': ['Answer: $said', if (note.isNotEmpty) note].join('\n'),
+      });
+      try {
+        await widget.client.prompt(
+          widget.host,
+          widget.id,
+          'About ${requestMention(r).trim()}: $said',
+        );
+      } catch (_) {
+        await widget.client.changeRequest(widget.host, widget.id, {
+          'id': id,
+          'status': 'blocked',
+          'note': note,
+          'options': r['options'] ?? const [],
+        });
+        rethrow;
+      }
+      _answers[id]?.clear();
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'Could not send your answer. Check the connection.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = null);
     }
   }
 
@@ -441,13 +500,19 @@ class _RequestsPanelState extends State<RequestsPanel> {
                           padding: const EdgeInsets.only(top: 3),
                           child: Text(
                             note,
-                            maxLines: expanded ? null : 2,
-                            overflow: expanded ? null : TextOverflow.ellipsis,
+                            // A question to the owner always shows in full.
+                            maxLines: expanded || status == 'blocked'
+                                ? null
+                                : 2,
+                            overflow: expanded || status == 'blocked'
+                                ? null
+                                : TextOverflow.ellipsis,
                             style: small.copyWith(
                               color: status == 'blocked' ? p.warning : null,
                             ),
                           ),
                         ),
+                      if (status == 'blocked') ..._reply(p, r, id),
                       if (expanded) ...[
                         if (detail.isNotEmpty)
                           Padding(
@@ -507,5 +572,61 @@ class _RequestsPanelState extends State<RequestsPanel> {
         ),
       ),
     );
+  }
+
+  /// The answers a request that needs the owner offers, and a box for their own.
+  List<Widget> _reply(AgentsPalette p, Map<String, dynamic> r, int id) {
+    final box = _answers.putIfAbsent(id, TextEditingController.new);
+    final busy = _sending != null;
+    void send() => unawaited(_answer(r, box.text));
+    return [
+      const SizedBox(height: 8),
+      for (final (i, o) in ((r['options'] as List?) ?? const []).indexed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: OutlinedButton(
+            key: ValueKey('request-option-$id-$i'),
+            style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              minimumSize: const Size.fromHeight(40),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              side: BorderSide(color: p.warning.withValues(alpha: 0.5)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: busy ? null : () => unawaited(_answer(r, '$o')),
+            child: Text(
+              '$o',
+              style: TextStyle(fontSize: 13, color: p.foreground),
+            ),
+          ),
+        ),
+      EnterSubmitField(
+        controller: box,
+        onSubmit: send,
+        builder: (context, focusNode) => TextField(
+          key: ValueKey('request-answer-$id'),
+          controller: box,
+          focusNode: focusNode,
+          enabled: !busy,
+          minLines: 1,
+          maxLines: 4,
+          style: const TextStyle(fontSize: 13),
+          textInputAction: TextInputAction.newline,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Type your answer',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            suffixIcon: IconButton(
+              tooltip: 'Send your answer to the agent',
+              icon: const Icon(Icons.send, size: 18),
+              onPressed: busy ? null : send,
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 }

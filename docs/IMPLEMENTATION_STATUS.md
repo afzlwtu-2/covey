@@ -1,12 +1,16 @@
 # Implementation status
 
+**Unreleased · Answering a request that needs the owner.**
+
+- The first live use (another project, 0.3.14) left a blocked request with no way to respond. Blocked items now carry a question and `options`; the panel sends the answer as a message about the request and moves it to pending, or back to blocked when sending fails. Go and widget tests cover it; the panel and sheet were checked on Waydroid at 1600×900 and 360 dp with canned data.
+
 **0.3.14 · Questions in full, requests per project, auto-compact size, update checks.**
 
 - Question box, answered questions and question notifications carry the whole question. `answer_at`/`answer_held` drive the countdown in the app and `covey agents`; `POST /sessions/{id}/typing` stops it for good.
 - `requests` in the Covey MCP keeps one list per project folder (`internal/agentchat/requests.go`; worktrees count as their project, a Quick chat has its own). Go tests cover adding, duplicates, agents not removing, atomic changes, sibling counts, restart, notes in the agent's copy and the tool against a real chat API. No live agent has used the tool yet.
 - Auto-compact size was checked against Claude Code 2.1.358 and Codex 0.180 without model calls; Antigravity and Qwen Code are compacted by Covey between turns (Go tests only).
 - Waydroid, canned data (`app/tool/chat_requests_preview.dart`): question, several choices, stopped timer, requests sheet, mention, usage card and size sheet at 360 dp portrait; the requests side panel at 1600×900.
-- GitHub's newest release is 0.1.4: every tag from 0.2.0 failed the release workflow's checks, so installed apps correctly found nothing newer. Causes found in the 0.3.13 run: fixtures for x86_64 only (arm64), a test that assumed five minutes of uptime, Chromium without user namespaces on Ubuntu 24.04, and a tmux 3.4 race when opening a folder (a real bug, fixed). The tmux race and the Chromium failure were reproduced on the ProBook (300 of 300 runs pass with tmux 3.4 after the fix). The workflow itself is unverified until GitHub publishes 0.3.14.
+- GitHub's newest release is 0.1.4: every tag from 0.2.0 failed the release workflow's checks, so installed apps correctly found nothing newer. Causes found in the 0.3.13 run: fixtures for x86_64 only (arm64), a test that assumed five minutes of uptime, Chromium without user namespaces on Ubuntu 24.04, and a tmux 3.4 race when opening a folder (a real bug, fixed). The tmux race and the Chromium failure were reproduced on the ProBook (300 of 300 runs pass with tmux 3.4 after the fix). GitHub published 0.3.14 (seen as its latest release at `2026-12-24T13:30:48Z`), so the workflow fixes work.
 - Signed 0.3.14 (`2003014`, APK XXH64 `cc8c3e9fd731973b`) built at `2026-12-24T11:59:25Z`; ProBook files installed at `11:59:37Z` and the POCO verified at `12:00:14Z`. The Vivo was on mobile data and not updated. `v0.3.14` was pushed to GitHub at the same time.
 
 **0.3.13 · Workspace homes and removing workspaces.**

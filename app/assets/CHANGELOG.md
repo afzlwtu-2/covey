@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A request that needs you can be answered where it stands: it shows the agent's question in full with answers to tap and a box for your own. The answer goes to the chat's agent.
+
 ## 0.3.14
 
 - A question from an agent shows in full, in the chat, in its notification and once answered, instead of only its short label.

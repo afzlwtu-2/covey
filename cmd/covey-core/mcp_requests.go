@@ -17,7 +17,7 @@ func requestsTool() mcpTool {
 	return mcpTool{Name: "requests", Description: "The owner's requests in this project, shown to them live in a side panel. " +
 		"Add every separate thing the owner asks for as its own item (one message often holds several; also those sent while you work on something else), " +
 		"with a short plain title they recognize. Set in_progress when you start an item, done only when it is finished and checked (put the result in note), " +
-		"blocked when it needs the owner (say what in note), dropped when they no longer want it. " +
+		"blocked when it needs the owner, who answers from the panel: make note one plain question that says what you need and why, without commit IDs or jargon, and offer the likely answers in options. Their answer comes as a message about that request. Use dropped when they no longer want it. " +
 		"When they report a finished item is still wrong, set that item back to in_progress. The reply is the current list.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"list", "save"}, "description": "list: the open items (all=true: finished ones too). save: add and change items."},
@@ -27,7 +27,9 @@ func requestsTool() mcpTool {
 					"title":  text("What is wanted, in at most about 10 plain words."),
 					"detail": text("What else matters to do it right: the owner's own words, limits, examples."),
 					"status": map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "blocked", "done", "dropped"}},
-					"note":   text("The result, or what blocks it, in one sentence."),
+					"note":   text("The result, or for blocked the question to the owner, in one sentence."),
+					"options": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
+						"description": "blocked: 2 to 4 short answers the owner can tap, such as \"Yes, push it\" and \"Not now\". They can always type their own."},
 				}}},
 			"all":    map[string]any{"type": "boolean", "description": "list: include done and dropped items."},
 			"folder": text("Outside a Covey chat: the project's absolute folder (default: this server's working folder)."),
@@ -60,6 +62,9 @@ func requestRows(l agentchat.RequestList, all bool) []map[string]any {
 		}
 		if r.Note != "" {
 			row["note"] = r.Note
+		}
+		if len(r.Options) > 0 {
+			row["options"] = r.Options
 		}
 		if r.ChatTitle != "" {
 			row["chat"] = r.ChatTitle
@@ -102,6 +107,15 @@ func toolRequests(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 				if v, ok := it[key].(string); ok {
 					*dst = &v
 				}
+			}
+			if list, ok := it["options"].([]any); ok {
+				options := []string{}
+				for _, o := range list {
+					if v, ok := o.(string); ok {
+						options = append(options, v)
+					}
+				}
+				c.Options = &options
 			}
 			changes = append(changes, c)
 		}

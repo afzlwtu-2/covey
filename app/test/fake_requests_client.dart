@@ -36,7 +36,8 @@ class FakeRequestsClient extends ChatClient {
       'id': 3,
       'title': 'Fix the update prompt',
       'status': 'blocked',
-      'note': 'Needs your OK to publish a release',
+      'note': 'May I push the new version to GitHub, so that Covey can offer it on your devices?',
+      'options': ['Yes, push it', 'Not now'],
       'updated': 7,
     },
     {'id': 4, 'title': 'Change auto-compact size', 'status': 'pending'},
@@ -112,6 +113,9 @@ class FakeRequestsClient extends ChatClient {
             {'path': 'README.md'},
           ],
         };
+      case 'POST /sessions/c1/prompt':
+        if (offline) throw StateError('offline');
+        return {'status': 'ok'};
       case 'POST /sessions/c1/typing':
         if (offline) throw StateError('offline');
         return {'status': 'ok'};

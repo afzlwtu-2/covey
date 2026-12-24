@@ -186,7 +186,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chat-requests')));
     await _settle(tester);
     expect(find.byKey(const ValueKey('requests-panel')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('request-3')));
+    await tester.tap(find.text('Fix the update prompt'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('request-mention-3')));
     await _settle(tester);
@@ -195,6 +195,62 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'request #3 (Fix the update prompt) ',
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a request that needs me is answered in the panel', (
+    tester,
+  ) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
+    await _pump(tester, client, width: 1300);
+    // The whole question shows without opening the row.
+    final q = find.textContaining('May I push the new version');
+    expect(tester.widget<Text>(q).maxLines, isNull);
+    // The connection drops: it still needs me, with its answers.
+    client.offline = true;
+    await tester.tap(find.text('Yes, push it'));
+    await _settle(tester);
+    expect(find.textContaining('Could not send your answer'), findsOneWidget);
+    expect(find.text('Needs you'), findsOneWidget);
+    expect(client.list[2]['status'], 'blocked');
+    expect(client.list[2]['options'], ['Yes, push it', 'Not now']);
+    client.offline = false;
+    await tester.tap(find.text('Yes, push it'));
+    await _settle(tester);
+    expect(client.bodies['POST /sessions/c1/prompt'], {
+      'text': 'About request #3 (Fix the update prompt): Yes, push it',
+    });
+    expect(client.list[2]['status'], 'pending');
+    expect(
+      '${client.list[2]['note']}',
+      startsWith('Answer: Yes, push it\nMay I push'),
+    );
+    expect(find.text('Needs you'), findsNothing);
+    expect(find.textContaining('Could not send'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone: my own answer to a request', (tester) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
+    await _pump(tester, client);
+    await tester.tap(find.byKey(const ValueKey('chat-requests')));
+    await _settle(tester);
+    // The box stays above the keyboard.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await _settle(tester);
+    final box = find.byKey(const ValueKey('request-answer-3'));
+    await tester.ensureVisible(box);
+    await tester.pump();
+    expect(tester.getBottomLeft(box).dy, lessThan(500));
+    await tester.enterText(box, 'Only after the tests pass');
+    await tester.tap(find.byTooltip('Send your answer to the agent'));
+    await _settle(tester);
+    expect(client.bodies['POST /sessions/c1/prompt'], {
+      'text':
+          'About request #3 (Fix the update prompt): Only after the tests pass',
+    });
     expect(tester.takeException(), isNull);
   });
 

@@ -1555,7 +1555,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Agents add each request and keep it current through the Covey MCP, also those you send '
                             'while they work, and every chat of the project shares the list, so a handoff or a long '
                             'chat forgets nothing. It stands beside the chat on a wide window; on a phone the chip '
-                            'under the chat\'s title opens it. Tick, reopen or drop a request, or mention it in a '
+                            'under the chat\'s title opens it. One that needs you shows the agent\'s question: tap an answer or type your own, '
+                            'and it goes to the agent. Tick, reopen or drop a request, or mention it in a '
                             'message (Mention in chat, or @ and its number or words) to have it checked again. '
                             'Same on Standard, Shizuku and Root.',
                       ),

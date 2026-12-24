@@ -150,3 +150,22 @@ func TestMessageDuringATurnCarriesTheRequestNote(t *testing.T) {
 		t.Fatal("the echoed message still waits")
 	}
 }
+
+func TestBlockedRequestsOfferAnswers(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.registerChat(newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping}))
+	_, l, body := requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"title":"Build the APK","status":"blocked",
+		"note":"May I push to Forgejo?","options":["Yes, push  it","Yes, push it","","Not now","3","4","5"]}]}`, "")
+	if got := strings.Join(l.Items[0].Options, "|"); got != "Yes, push it|Not now|3|4" {
+		t.Fatalf("options %q in %s", got, body)
+	}
+	// An agent can take the answers back.
+	if _, l, _ = requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"id":1,"note":"Which branch?","options":[]}]}`, ""); len(l.Items[0].Options) != 0 {
+		t.Fatalf("old answers stayed: %+v", l.Items)
+	}
+	_, _, _ = requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"id":1,"options":["main","dev"]}]}`, "")
+	// Answered from the panel: no longer blocked, nothing left to tap.
+	if _, l, _ = requestsCall(t, m, "POST", "/sessions/a/requests", `{"items":[{"id":1,"status":"pending","note":"Which branch?\nAnswer: main"}]}`, "phone"); len(l.Items[0].Options) != 0 || l.Items[0].Status != TrackPending {
+		t.Fatalf("answered: %+v", l.Items)
+	}
+}

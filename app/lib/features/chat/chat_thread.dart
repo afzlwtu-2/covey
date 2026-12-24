@@ -2294,22 +2294,28 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
-          ),
-          child: ListenableBuilder(
-            listenable: t,
-            builder: (_, _) => _requestsPanel(
-              onMention: (r) {
-                Navigator.pop(sheet);
-                _mentionRequest(r);
-              },
+      builder: (sheet) {
+        final keyboard = MediaQuery.viewInsetsOf(sheet).bottom;
+        return Padding(
+          padding: EdgeInsets.only(bottom: keyboard),
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: (MediaQuery.sizeOf(sheet).height - keyboard) * 0.8,
+              ),
+              child: ListenableBuilder(
+                listenable: t,
+                builder: (_, _) => _requestsPanel(
+                  onMention: (r) {
+                    Navigator.pop(sheet);
+                    _mentionRequest(r);
+                  },
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

@@ -54,6 +54,9 @@ func TestRequestsTool(t *testing.T) {
 	if out, err = call(`{"action":"list","all":true}`); err != nil || !strings.Contains(out, "checked on a phone") || !strings.Contains(out, "attended only") {
 		t.Fatalf("all: %s %v", out, err)
 	}
+	if out, err = call(`{"action":"save","items":[{"id":2,"status":"blocked","note":"May I publish it?","options":["Yes","Not now"]}]}`); err != nil || !strings.Contains(out, `"options":["Yes","Not now"]`) {
+		t.Fatalf("options: %s %v", out, err)
+	}
 	for _, bad := range []string{`{"action":"save"}`, `{"action":"save","items":["x"]}`, `{"action":"save","items":[{"id":1,"status":"maybe"}]}`, `{"action":"burn"}`} {
 		if out, err := call(bad); err == nil {
 			t.Errorf("%s accepted: %s", bad, out)
