@@ -33,7 +33,9 @@ type Account struct {
 	Alerts    bool   `json:"alerts"`               // notify when a 5-hour or weekly window is full again
 	// NoMoreSeats: the owner said this profile gets no more seats (its plan allows no more
 	// sign-ins), so the Agents tab offers no "+ Seat" for it.
-	NoMoreSeats   bool   `json:"no_more_seats,omitempty"`
+	NoMoreSeats bool `json:"no_more_seats,omitempty"`
+	// CompactTokens is the profile's auto-compact size here (0: the agent's own).
+	CompactTokens int64  `json:"compact_tokens,omitempty"`
 	Quota         *Quota `json:"quota,omitempty"`
 	LastWarmup    int64  `json:"last_warmup,omitempty"`   // unix seconds
 	WarmupUntil   int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
@@ -694,6 +696,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
 			a.Alerts = boolOr(pref.Alerts, false)
 			a.NoMoreSeats = !boolOr(pref.MoreSeats, true)
+			a.CompactTokens = set.CompactTokens[compactProfileKey(a.Provider, m.profileLabel(a.Provider, a.Account))]
 			explicitGroup := strings.TrimSpace(pref.Group)
 			if custody && m.assignmentHub() {
 				label := seatLabel(a, m.seatMetas()[leaseKey(p.ID, n)])

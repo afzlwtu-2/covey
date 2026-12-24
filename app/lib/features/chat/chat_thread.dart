@@ -28,9 +28,12 @@ import 'accounts_screen.dart' show showSigninDialog;
 import 'agent_tiles.dart'
     show explicitModeLabel, knownModelsForTarget, mergeKnownModels;
 import 'agents_style.dart';
+import 'answer_timer.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_processes.dart';
+import 'chat_requests.dart';
+
 import 'chat_device_stats.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
@@ -39,6 +42,7 @@ import 'chat_pair_editing.dart';
 import 'chat_new.dart' show signinTargets;
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
+import 'compact_size.dart';
 import 'diff_view.dart';
 import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
 import 'live_voice.dart';
@@ -107,6 +111,18 @@ class ChatThreadView extends StatefulWidget {
   State<ChatThreadView> createState() => _ChatThreadViewState();
 }
 
+/// Whether wide windows show the requests beside the chat while any is open; the owner's last
+/// choice, saved in the app settings (`chat_requests_panel`).
+final chatRequestsPanel = ValueNotifier<bool>(true);
+
+Future<void> _saveRequestsPanel(CoreBridge? core, bool on) async {
+  chatRequestsPanel.value = on;
+  if (core == null) return;
+  try {
+    await core.appSettings(update: {'chat_requests_panel': on ? '1' : '0'});
+  } catch (_) {}
+}
+
 /// Focus mode for every chat on this device: only the conversation, no tool runs, commands
 /// or thoughts. Saved in the app settings (`chat_focus_mode`).
 final chatFocusMode = ValueNotifier<bool>(false);
@@ -115,7 +131,9 @@ bool _chatFocusLoaded = false;
 Future<void> _loadChatFocus(CoreBridge core) async {
   if (_chatFocusLoaded) return;
   try {
-    chatFocusMode.value = (await core.appSettings())['chat_focus_mode'] == '1';
+    final saved = await core.appSettings();
+    chatFocusMode.value = saved['chat_focus_mode'] == '1';
+    chatRequestsPanel.value = saved['chat_requests_panel'] != '0';
     _chatFocusLoaded = true;
   } catch (_) {}
 }
@@ -159,6 +177,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// it are the subagents it was opened from.
   final _steps = <String>[];
   late double _stepWidth = widget.stepWidth ?? 520;
+  late bool _stepSized = widget.stepWidth != null;
 
   /// Whether the chat is wide enough to show a step beside it.
   bool _sideBySide = false;
@@ -1154,7 +1173,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   /// Follows an @ before the cursor and asks the chat's device for matching files.
   /// While the owner types (composer or a question's own answer), the agent hears it at most
-  /// every 10 s, so an attended question waits for them instead of answering after 2 minutes.
+  /// every 10 s; the first key while a question counts down stops its timer at once.
   DateTime? _typingSent;
   bool _typingUnsupported = false;
   final _typedText = <Object, String>{};
@@ -1164,18 +1183,45 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final now = text ?? _input.text;
     if (_typedText[key] == now) return; // a caret move, not typing
     _typedText[key] = now;
-    if (_typingUnsupported || now.isEmpty) return;
+    if (now.isEmpty) return;
     final last = _typingSent;
-    if (last != null &&
+    if (!_stopAnswerTimer() &&
+        last != null &&
         DateTime.now().difference(last) < const Duration(seconds: 10)) {
       return;
     }
+    _sendTyping();
+  }
+
+  void _sendTyping() {
+    if (_typingUnsupported) return;
     _typingSent = DateTime.now();
+    final stopped = {..._timerStopped};
     client.typing(t.host, t.id).catchError((Object e) {
       if (e is ChatError && (e.code == 'not_found' || e.code == '404')) {
         _typingUnsupported = true;
       }
+      // The agent never heard it: the timer still runs there, so show it and try again.
+      if (mounted) setState(() => _timerStopped.removeAll(stopped));
     });
+  }
+
+  /// Questions whose timer the owner stopped here, shown so before the agent confirms.
+  final _timerStopped = <String>{};
+
+  /// Marks the open question's timer as stopped; false when none was running.
+  bool _stopAnswerTimer() {
+    final req = t.openRequest;
+    final r = req?['request'];
+    if (r is! Map || ((r['answer_at'] as num?) ?? 0) <= 0) return false;
+    if (_typingUnsupported || !_timerStopped.add('${req!['id']}')) return false;
+    if (mounted) setState(() {});
+    return true;
+  }
+
+  /// The owner picked something or tapped the timer: the question waits for them.
+  void _holdQuestion() {
+    if (_stopAnswerTimer()) _sendTyping();
   }
 
   void _mentionChanged() {
@@ -1209,7 +1255,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final asked = m;
     _mentionTimer = Timer(const Duration(milliseconds: 120), () async {
       try {
-        final hits = await client.files(t.host, t.id, asked.query);
+        final (requests, files) = await (
+          _requestHits(asked.query),
+          client.files(t.host, t.id, asked.query),
+        ).wait;
+        final hits = [...requests, ...files];
         if (!mounted || _mention != asked) return;
         setState(() {
           _mentionHits = hits;
@@ -1223,6 +1273,31 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     });
   }
 
+  /// The requests an @ offers: by number or words of the title, open ones first.
+  Future<List<Map<String, dynamic>>> _requestHits(String query) async {
+    if (chatRequestCounts(t.info) == null) return const [];
+    var all = RequestsPanel.cached(t.host, t.id);
+    if (all.isEmpty) {
+      try {
+        all = await RequestsPanel.load(client, t.host, t.id);
+      } catch (_) {
+        return const [];
+      }
+    }
+    final q = query.toLowerCase();
+    final hits = [
+      for (final r in all)
+        if ('#${r['id']} ${r['title']}'.toLowerCase().contains(q))
+          {'request': r},
+    ];
+    int rank(Map h) => switch ((h['request'] as Map)['status']) {
+      'done' || 'dropped' => 1,
+      _ => 0,
+    };
+    final open = hits.where((h) => rank(h) == 0);
+    return [...open, ...hits.where((h) => rank(h) == 1)].take(4).toList();
+  }
+
   /// Puts the picked path after the @; a folder stays open for its files.
   void _pickMention(Map<String, dynamic> hit) {
     final m = _mention;
@@ -1230,7 +1305,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final path = '${hit['path']}';
     final v = _input.value;
     final end = v.selection.isValid ? v.selection.baseOffset : v.text.length;
-    final insert = path.contains(' ')
+    final insert = hit['request'] is Map
+        ? requestMention(hit['request'] as Map)
+        : path.contains(' ')
         ? '@"$path" '
         : hit['dir'] == true
         ? '@$path'
@@ -1357,12 +1434,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       children: [
         _header(p),
         if (MediaQuery.sizeOf(context).width < 600)
-          if (_linkChip() case final link?)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: _chatInset(10)),
-                child: link,
+          if ([?_linkChip(), ?_requestsChip()] case final chips
+              when chips.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: _chatInset(10)),
+              child: Row(
+                spacing: 8,
+                children: [for (final c in chips) Flexible(child: c)],
               ),
             ),
         // The working line above the composer shows the turn; no bar under the header.
@@ -1410,7 +1488,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           builder: (context, c) {
             _sideBySide = c.maxWidth >= 880;
             final step = _steps.isEmpty ? null : t.byId(_steps.last);
-            if (!_sideBySide || step == null) {
+            // A step the owner opened takes the place of the requests until it is closed.
+            final requests = _requestsShown;
+            if (!_sideBySide || step == null && !requests) {
               // Wide windows use the room, up to a width that keeps lines readable.
               return Center(
                 child: ConstrainedBox(
@@ -1420,32 +1500,39 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               );
             }
             final max = c.maxWidth - 420;
-            final width = _stepWidth.clamp(340.0, max < 340 ? 340.0 : max);
+            // The list needs less room than a step's output until the owner sizes the panel.
+            final width = (step == null && !_stepSized ? 340.0 : _stepWidth)
+                .clamp(340.0, max < 340 ? 340.0 : max);
             return Row(
               children: [
                 Expanded(child: chat),
                 PaneResizeHandle(
                   key: const ValueKey('step-resize'),
                   color: p.border,
-                  onDrag: (dx) => setState(
-                    () => _stepWidth = (width - dx).clamp(
+                  onDrag: (dx) => setState(() {
+                    _stepSized = true;
+                    _stepWidth = (width - dx).clamp(
                       340.0,
                       max < 340 ? 340.0 : max,
-                    ),
-                  ),
+                    );
+                  }),
                   onDragEnd: () => widget.onStepWidth?.call(_stepWidth),
                 ),
                 SizedBox(
                   width: width,
-                  child: _stepPanel(
-                    p,
-                    step,
-                    onClose: () => setState(_steps.clear),
-                    onOpen: (id) => setState(() => _steps.add(id)),
-                    onBack: _steps.length > 1
-                        ? () => setState(_steps.removeLast)
-                        : null,
-                  ),
+                  child: step == null
+                      ? _requestsPanel(
+                          onClose: () => unawaited(_toggleRequests()),
+                        )
+                      : _stepPanel(
+                          p,
+                          step,
+                          onClose: () => setState(_steps.clear),
+                          onOpen: (id) => setState(() => _steps.add(id)),
+                          onBack: _steps.length > 1
+                              ? () => setState(_steps.removeLast)
+                              : null,
+                        ),
                 ),
               ],
             );
@@ -1867,6 +1954,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               child: AgentsPill(label: statusLabel, color: statusColor),
             ),
           if (!narrow) ?_linkChip(),
+          if (!narrow)
+            if (_requestsChip() case final chip?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: chip,
+              ),
           IconButton(
             key: const ValueKey('chat-alerts-btn'),
             tooltip: _projectSettings
@@ -1927,6 +2020,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ? 'Lock credentials for this chat'
                     : 'Unlock credentials for this chat',
               ),
+              if (chatRequestCounts(info)?.open == 0)
+                _menuItem(p, 'requests', Icons.checklist, 'Finished requests'),
               _menuItem(
                 p,
                 'read-aloud',
@@ -2158,6 +2253,91 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       peer: host,
       service: 'chat',
     );
+  }
+
+  /// Opens the owner's requests; nothing while none is open (More has them then).
+  Widget? _requestsChip() {
+    final c = chatRequestCounts(t.info);
+    if (c == null || c.open == 0) return null;
+    return RequestsChip(
+      key: const ValueKey('chat-requests'),
+      open: c.open,
+      blocked: c.blocked,
+      selected: _requestsShown,
+      onTap: () => unawaited(_toggleRequests()),
+    );
+  }
+
+  /// The finished list opened from More, for this visit to the chat only.
+  bool _requestsForced = false;
+
+  bool get _requestsShown {
+    if (!_sideBySide || _steps.isNotEmpty) return false;
+    final c = chatRequestCounts(t.info);
+    return _requestsForced || chatRequestsPanel.value && (c?.open ?? 0) > 0;
+  }
+
+  Future<void> _toggleRequests() async {
+    if (_sideBySide) {
+      final on = !_requestsShown;
+      setState(() {
+        _requestsForced = on;
+        if (on) _steps.clear();
+      });
+      if ((chatRequestCounts(t.info)?.open ?? 0) > 0) {
+        await _saveRequestsPanel(widget.core, on);
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+          ),
+          child: ListenableBuilder(
+            listenable: t,
+            builder: (_, _) => _requestsPanel(
+              onMention: (r) {
+                Navigator.pop(sheet);
+                _mentionRequest(r);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _requestsPanel({
+    VoidCallback? onClose,
+    void Function(Map)? onMention,
+  }) => RequestsPanel(
+    client: client,
+    host: t.host,
+    id: t.id,
+    rev: chatRequestCounts(t.info)?.rev ?? 0,
+    onMention: onMention ?? _mentionRequest,
+    onClose: onClose,
+  );
+
+  /// Puts "request #3 (title)" where the owner is writing; the agent gets its details.
+  void _mentionRequest(Map r) {
+    final v = _input.value;
+    final at = v.selection.isValid ? v.selection.baseOffset : v.text.length;
+    final before = v.text.substring(0, at);
+    final insert =
+        '${before.isEmpty || before.endsWith(' ') || before.endsWith('\n') ? '' : ' '}'
+        '${requestMention(r)}';
+    _input.value = TextEditingValue(
+      text: before + insert + v.text.substring(at),
+      selection: TextSelection.collapsed(offset: at + insert.length),
+    );
+    _focus.requestFocus();
   }
 
   /// One small button with tiny rings: the context used up to where the agent compacts by
@@ -2452,19 +2632,27 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                           ],
                         ),
                       ),
-                      if (_hasUsage(t.info) || !_quotasShowSignin)
+                      if (_hasUsage(t.info) ||
+                          !_quotasShowSignin ||
+                          _canSetCompact)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
                           child: AgentsCard(
                             padding: EdgeInsets.zero,
-                            child: ChatUsagePanel(
-                              info: t.info,
-                              title: 'This chat',
-                              // The limits list below shows its sign-in when the
-                              // device read it; until then the chat's own windows.
-                              limits: _quotasShowSignin
-                                  ? const []
-                                  : _limits(t.info),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ChatUsagePanel(
+                                  info: t.info,
+                                  title: 'This chat',
+                                  // The limits list below shows its sign-in when the
+                                  // device read it; until then the chat's own windows.
+                                  limits: _quotasShowSignin
+                                      ? const []
+                                      : _limits(t.info),
+                                ),
+                                if (_canSetCompact) _compactRow(p, sheet),
+                              ],
                             ),
                           ),
                         ),
@@ -2522,6 +2710,66 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       ),
     );
+  }
+
+  bool get _canSetCompact =>
+      kCompactSizeAgents.contains('${t.info['provider'] ?? ''}');
+
+  Widget _compactRow(AgentsPalette p, BuildContext sheet) => InkWell(
+    key: const ValueKey('usage-compact'),
+    onTap: () => unawaited(
+      showCompactSize(
+        sheet,
+        client: client,
+        host: t.host,
+        provider: '${t.info['provider'] ?? ''}',
+        account: '${t.info['account'] ?? ''}',
+        profile: _profileName,
+        info: t.info,
+        onChat: (tokens) async {
+          final info = await client.configure(t.host, t.id, {
+            'compact_tokens': tokens,
+          });
+          // An older Covey ignores what it does not know and answers all the same.
+          if (((info['compact_tokens'] as num?) ?? 0) != tokens) {
+            throw ChatError('not_found', '');
+          }
+        },
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            Text(
+              'Auto-compact at',
+              style: TextStyle(fontSize: 13, color: p.foreground),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                compactSizeLabel(t.info),
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: p.muted),
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 20, color: p.muted),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// The sign-in's profile as the owner knows it.
+  String get _profileName {
+    final a = '${t.info['account_label'] ?? t.info['account'] ?? ''}'.trim();
+    return a.isEmpty || a == 'default'
+        ? '${t.info['provider_name'] ?? 'this profile'}'
+        : a;
   }
 
   Future<void> _openUsage() => showModalBottomSheet<void>(
@@ -2617,6 +2865,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openUsage();
       case 'alerts':
         await _openAlerts();
+      case 'requests':
+        await _toggleRequests();
       case 'read-aloud':
         await _toggleReadAloud();
       case 'hub':
@@ -3237,7 +3487,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   Widget _answeredRequest(AgentsPalette p, Map<String, dynamic> it) {
     final r = Map<String, dynamic>.from(it['request'] as Map? ?? const {});
     final answered = r['state'] == 'answered';
+    // What was asked, not only its short label.
+    final asked = [
+      for (final q in (r['questions'] as List?) ?? const [])
+        if (q is Map && '${q['question'] ?? ''}'.trim().isNotEmpty)
+          '${q['question']}'.trim(),
+    ].join('\n');
+    final title = asked.isEmpty ? '${r['title']}' : asked;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(
           answered ? Icons.check : Icons.block,
@@ -3248,9 +3506,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         Expanded(
           child: Text(
             answered
-                ? '${r['title']} → ${r['answer'] ?? 'answered'}'
-                : '${r['title']} (no longer needed)',
-            maxLines: 2,
+                ? '$title → ${r['answer'] ?? 'answered'}'
+                : '$title (no longer needed)',
+            maxLines: asked.isEmpty ? 2 : 12,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: p.muted),
           ),
@@ -3952,6 +4210,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (d is Map) d,
     ];
     final detail = '${r['detail'] ?? ''}'.trim();
+    // A question's title is only its short label: the question itself is the headline.
+    final asked = questions.length == 1
+        ? '${questions.first['question'] ?? ''}'.trim()
+        : '';
+    final title = questions.length > 1
+        ? '${questions.length} questions'
+        : '${r['title'] ?? ''}'.trim();
+    final header = asked.isEmpty
+        ? ''
+        : '${questions.first['header'] ?? ''}'.trim();
+    final label = header.isNotEmpty
+        ? header
+        : title != asked
+        ? title
+        : '';
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.55,
@@ -3978,17 +4251,50 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '${r['title'] ?? 'The agent needs you'}',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: p.foreground,
-                    ),
-                  ),
+                  child: questions.isEmpty || questions.length > 1
+                      ? Text(
+                          title.isEmpty ? 'The agent needs you' : title,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: p.foreground,
+                          ),
+                        )
+                      : Text(
+                          label.isEmpty ? 'Question' : label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: p.muted,
+                          ),
+                        ),
                 ),
+                if (questions.isNotEmpty)
+                  AnswerTimer(
+                    key: ValueKey('answer-timer-$id'),
+                    answerAt: (r['answer_at'] as num?)?.toInt() ?? 0,
+                    held:
+                        r['answer_held'] == true || _timerStopped.contains(id),
+                    onStop: _holdQuestion,
+                  ),
               ],
             ),
+            if (asked.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(
+                  asked,
+                  key: const ValueKey('question-text'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: p.foreground,
+                  ),
+                ),
+              ),
             if (detail.isNotEmpty && questions.isEmpty)
               _codeBox(
                 p,
@@ -4061,22 +4367,33 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         return c;
       });
       final multi = q['multi'] == true;
-      if (qs.length > 1 ||
-          '${q['question']}' != '${qs.first['question']}' ||
-          qs.length == 1 && q['header'] != null) {
+      if (qs.length > 1) {
+        final header = '${q['header'] ?? ''}'.trim();
         out.add(
           Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 4),
-            child: Text(
-              [
-                if ('${q['header'] ?? ''}'.isNotEmpty) '${q['header']}',
-                if (qs.length > 1) '${q['question']}',
-              ].join(' · '),
-              style: TextStyle(
-                fontSize: 12,
-                color: p.muted,
-                fontWeight: FontWeight.w600,
-              ),
+            padding: const EdgeInsets.only(top: 14, bottom: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (header.isNotEmpty)
+                  Text(
+                    header,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                Text(
+                  '${q['question'] ?? ''}',
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.35,
+                    color: p.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -4114,6 +4431,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   );
                   return;
                 }
+                _holdQuestion();
                 setState(() {
                   if (multi) {
                     on ? sel.remove(label) : sel.add(label);

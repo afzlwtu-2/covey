@@ -1,0 +1,507 @@
+/// The owner's requests in a chat's project: what they asked for and how far each is, kept current by the agents. The right panel of wide screens, the sheet of phones, and the chip that opens either.
+library;
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'agents_style.dart';
+import 'chat_client.dart';
+
+/// The counts in a chat's description (`requests`), null when nothing was asked yet.
+({int rev, int open, int active, int blocked, int total})? chatRequestCounts(
+  Map info,
+) {
+  final c = info['requests'];
+  if (c is! Map) return null;
+  int n(String k) => (c[k] as num?)?.toInt() ?? 0;
+  if (n('total') == 0) return null;
+  return (
+    rev: n('rev'),
+    open: n('open'),
+    active: n('in_progress'),
+    blocked: n('blocked'),
+    total: n('total'),
+  );
+}
+
+/// What a mention puts into a message; the agent gets the request's details with it.
+String requestMention(Map r) {
+  final title = '${r['title'] ?? ''}'.trim();
+  final short = title.length > 60
+      ? '${title.substring(0, 59).trimRight()}…'
+      : title;
+  return 'request #${r['id']} ($short) ';
+}
+
+/// Opens the requests; the number says how many are not finished.
+class RequestsChip extends StatelessWidget {
+  const RequestsChip({
+    super.key,
+    required this.open,
+    required this.blocked,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final int open;
+  final int blocked;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final color = blocked > 0 ? p.warning : p.primary;
+    final label = open == 1 ? '1 request' : '$open requests';
+    return Tooltip(
+      message: blocked > 0
+          ? '$label open, $blocked waiting for you'
+          : '$label open',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: SizedBox(
+          height: 32,
+          child: Center(
+            widthFactor: 1,
+            child: AgentsPill(
+              icon: Icons.checklist,
+              label: label,
+              color: color,
+              background: selected ? color.withValues(alpha: 0.24) : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class RequestsPanel extends StatefulWidget {
+  const RequestsPanel({
+    super.key,
+    required this.client,
+    required this.host,
+    required this.id,
+    required this.rev,
+    required this.onMention,
+    this.onClose,
+  });
+
+  final ChatClient client;
+  final String? host;
+  final String id;
+
+  /// The list's revision in the chat's description: a new one reads the list again.
+  final int rev;
+  final void Function(Map request) onMention;
+
+  /// Closes the side panel; null in a sheet, which has its own ways.
+  final VoidCallback? onClose;
+
+  /// Last lists by chat, so opening shows them at once and mentions can offer them.
+  static final _cache = <String, List<Map<String, dynamic>>>{};
+  static List<Map<String, dynamic>> cached(String? host, String id) =>
+      _cache['$host|$id'] ?? const [];
+
+  static Future<List<Map<String, dynamic>>> load(
+    ChatClient client,
+    String? host,
+    String id,
+  ) async => _cache['$host|$id'] = await client.requests(host, id);
+
+  @override
+  State<RequestsPanel> createState() => _RequestsPanelState();
+}
+
+class _RequestsPanelState extends State<RequestsPanel> {
+  List<Map<String, dynamic>>? _items;
+  String? _error;
+  bool _slow = false;
+  bool _finished = false;
+  int? _open;
+  int _asked = 0;
+
+  String get _key => '${widget.host}|${widget.id}';
+
+  @override
+  void initState() {
+    super.initState();
+    _items = RequestsPanel._cache[_key];
+    Timer(const Duration(milliseconds: 300), () {
+      if (mounted && _items == null) setState(() => _slow = true);
+    });
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(RequestsPanel old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id || old.host != widget.host) {
+      _items = RequestsPanel._cache[_key];
+      _open = null;
+      unawaited(_load());
+    } else if (old.rev != widget.rev) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() => _run(
+    () => widget.client.requests(widget.host, widget.id),
+    'Could not read the requests. Check the connection.',
+  );
+
+  Future<void> _change(Map<String, dynamic> change) => _run(
+    () => widget.client.changeRequest(widget.host, widget.id, change),
+    'Could not change the request. Check the connection.',
+  );
+
+  /// Only the newest answer counts: a slow older one would bring back an old list.
+  Future<void> _run(
+    Future<List<Map<String, dynamic>>> Function() call,
+    String failed,
+  ) async {
+    final n = ++_asked;
+    final key = _key;
+    try {
+      final items = await call();
+      if (n != _asked || key != _key) return;
+      RequestsPanel._cache[key] = items;
+      if (mounted) {
+        setState(() {
+          _items = items;
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted && n == _asked) setState(() => _error = failed);
+    }
+  }
+
+  Future<void> _remove(Map r) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Remove this request?'),
+        content: Text(
+          '"${r['title']}" leaves the list for every chat of this project.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) await _change({'id': r['id'], 'remove': true});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final items = _items ?? const <Map<String, dynamic>>[];
+    List<Map<String, dynamic>> of(Set<String> s) => [
+      for (final r in items)
+        if (s.contains(r['status'])) r,
+    ];
+    final active = of(const {'in_progress'});
+    final blocked = of(const {'blocked'});
+    final pending = of(const {'pending'});
+    // The newest result first: that is what the owner checks.
+    final finished = of(const {'done', 'dropped'})
+      ..sort(
+        (a, b) => ((b['updated'] as num?) ?? 0).compareTo(
+          (a['updated'] as num?) ?? 0,
+        ),
+      );
+    final open = active.length + blocked.length + pending.length;
+    final done = finished.where((r) => r['status'] == 'done').length;
+    return Material(
+      key: const ValueKey('requests-panel'),
+      color: widget.onClose == null ? Colors.transparent : p.card,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.onClose == null
+            ? MainAxisSize.min
+            : MainAxisSize.max,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              widget.onClose == null ? 0 : 6,
+              4,
+              6,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Requests',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: p.foreground,
+                        ),
+                      ),
+                      if (_items != null)
+                        Text(
+                          [
+                            if (open > 0) '$open open' else 'Nothing open',
+                            if (done > 0) '$done done',
+                          ].join(' · '),
+                          style: TextStyle(fontSize: 12, color: p.muted),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.onClose != null)
+                  IconButton(
+                    key: const ValueKey('requests-close'),
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: widget.onClose,
+                  )
+                else
+                  const SizedBox(height: 44),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                _error!,
+                style: TextStyle(fontSize: 13, color: p.danger),
+              ),
+            ),
+          if (_items == null && _error == null && _slow)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+          if (_items != null && items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: Text(
+                'What you ask for appears here, with its progress. The agent '
+                'adds each request and updates it as it works.',
+                style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+              ),
+            ),
+          Flexible(
+            fit: widget.onClose == null ? FlexFit.loose : FlexFit.tight,
+            child: ListView(
+              shrinkWrap: widget.onClose == null,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+              children: [
+                ..._section(p, 'Needs you', blocked),
+                ..._section(p, 'In progress', active),
+                ..._section(p, 'Pending', pending),
+                if (finished.isNotEmpty) ...[
+                  InkWell(
+                    key: const ValueKey('requests-finished'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => setState(() => _finished = !_finished),
+                    child: SizedBox(
+                      height: 40,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 8),
+                          Text(
+                            'Finished · ${finished.length}',
+                            style: _heading(p),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            _finished ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                            color: p.muted,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_finished)
+                    for (final r in finished) _row(p, r),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static TextStyle _heading(AgentsPalette p) =>
+      TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tertiary);
+
+  List<Widget> _section(
+    AgentsPalette p,
+    String title,
+    List<Map<String, dynamic>> rows,
+  ) => rows.isEmpty
+      ? const []
+      : [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+            child: Text(title, style: _heading(p)),
+          ),
+          for (final r in rows) _row(p, r),
+        ];
+
+  Widget _row(AgentsPalette p, Map<String, dynamic> r) {
+    final id = (r['id'] as num).toInt();
+    final status = '${r['status']}';
+    final closed = status == 'done' || status == 'dropped';
+    final expanded = _open == id;
+    final note = '${r['note'] ?? ''}'.trim();
+    final detail = '${r['detail'] ?? ''}'.trim();
+    final from = '${r['chat_title'] ?? ''}'.trim();
+    final (icon, color, said) = switch (status) {
+      'in_progress' => (
+        Icons.indeterminate_check_box_outlined,
+        p.working,
+        'In progress',
+      ),
+      'blocked' => (Icons.error_outline, p.warning, 'Needs you'),
+      'done' => (Icons.check_box, p.success, 'Done'),
+      'dropped' => (Icons.disabled_by_default_outlined, p.tertiary, 'Dropped'),
+      _ => (Icons.check_box_outline_blank, p.muted, 'Pending'),
+    };
+    final small = TextStyle(fontSize: 12, height: 1.35, color: p.muted);
+    return Padding(
+      key: ValueKey('request-$id'),
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: expanded || status == 'in_progress' || status == 'blocked'
+            ? color.withValues(alpha: 0.07)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => _open = expanded ? null : id),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconButton(
+                key: ValueKey('request-check-$id'),
+                tooltip: closed
+                    ? '$said. Tap to reopen'
+                    : '$said. Tap when done',
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                padding: EdgeInsets.zero,
+                icon: Icon(icon, size: 20, color: color),
+                onPressed: () => unawaited(
+                  _change({'id': id, 'status': closed ? 'pending' : 'done'}),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 10, 10, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${r['title']}',
+                        maxLines: expanded ? null : 2,
+                        overflow: expanded ? null : TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.3,
+                          color: closed ? p.muted : p.foreground,
+                          decoration: status == 'dropped'
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      if (note.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            note,
+                            maxLines: expanded ? null : 2,
+                            overflow: expanded ? null : TextOverflow.ellipsis,
+                            style: small.copyWith(
+                              color: status == 'blocked' ? p.warning : null,
+                            ),
+                          ),
+                        ),
+                      if (expanded) ...[
+                        if (detail.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(detail, style: small),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            [
+                              '#$id',
+                              if (from.isNotEmpty) 'from "$from"',
+                            ].join(' · '),
+                            style: small.copyWith(color: p.tertiary),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: TextButton.icon(
+                                key: ValueKey('request-mention-$id'),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.alternate_email,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  'Mention in chat',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onPressed: () => widget.onMention(r),
+                              ),
+                            ),
+                            TextButton(
+                              key: ValueKey('request-drop-$id'),
+                              onPressed: () => unawaited(
+                                closed
+                                    ? _remove(r)
+                                    : _change({'id': id, 'status': 'dropped'}),
+                              ),
+                              child: Text(closed ? 'Remove' : 'Drop'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

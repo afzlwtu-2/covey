@@ -10,6 +10,7 @@ import '../../core/debug_trace.dart';
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
+import 'compact_size.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
     show
@@ -24,6 +25,7 @@ import 'chat_limits_panel.dart'
         quotaUsedUp,
         resolveProfileGroup,
         showMoveProfileGroupSheet;
+import 'chat_usage_panel.dart' show chatTokens;
 import 'folder_chat_tile.dart' show formatLastWorkedAgo;
 import 'hub_seats.dart';
 import 'provider_mark.dart';
@@ -2336,6 +2338,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (context) => StatefulBuilder(
       builder: (context, setSheet) {
         final now = DateTime.now();
@@ -2361,6 +2364,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
             if (mounted) setState(() => error = agentsErrorText(e));
           }
           setSheet(() {});
+        }
+
+        String compactSaid(Map seat) {
+          final n = (fresh(seat)['compact_tokens'] as num?)?.toInt() ?? 0;
+          return n > 0
+              ? '${chatTokens(n)} in this device\'s chats'
+              : 'The agent\'s own size';
         }
 
         final hubWarmOn =
@@ -2404,6 +2414,26 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   }
                 },
               ),
+              if (kCompactSizeAgents.contains(provider))
+                ListTile(
+                  key: ValueKey('compact-size-$k'),
+                  leading: const Icon(Icons.compress),
+                  title: const Text('Auto-compact size'),
+                  subtitle: Text(compactSaid(seats.first)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await showCompactSize(
+                      context,
+                      client: widget.client,
+                      host: widget.host,
+                      provider: provider,
+                      account: '${seats.first['account'] ?? ''}',
+                      profile: title,
+                    );
+                    await _load();
+                    setSheet(() {});
+                  },
+                ),
               if (canWarm)
                 SwitchListTile(
                   key: ValueKey('warmup-$k'),

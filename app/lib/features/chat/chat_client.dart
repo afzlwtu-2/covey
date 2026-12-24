@@ -661,6 +661,59 @@ class ChatClient {
     await request('POST', host, '/sessions/$id/config', body: change) as Map,
   );
 
+  static List<Map<String, dynamic>> _requestItems(Object? r) => [
+    for (final i in ((r as Map)['items'] as List?) ?? const [])
+      if (i is Map) Map<String, dynamic>.from(i),
+  ];
+
+  /// The owner's requests in the chat's project (chat_requests.dart).
+  Future<List<Map<String, dynamic>>> requests(String? host, String id) async =>
+      _requestItems(await request('GET', host, '/sessions/$id/requests'));
+
+  /// Changes one request (`id`, `status`, `remove`…); returns the whole list.
+  Future<List<Map<String, dynamic>>> changeRequest(
+    String? host,
+    String id,
+    Map<String, dynamic> change,
+  ) async => _requestItems(
+    await request(
+      'POST',
+      host,
+      '/sessions/$id/requests',
+      body: {
+        'items': [change],
+      },
+    ),
+  );
+
+  /// The auto-compact size of every chat on a sign-in's profile, in tokens (0: the agent's).
+  Future<int> profileCompact(
+    String? host,
+    String provider,
+    String account,
+  ) async =>
+      ((await request(
+                'GET',
+                host,
+                '/compact-limit',
+                query: {'provider': provider, 'account': account},
+              ) as Map)['tokens']
+              as num?)
+          ?.toInt() ??
+      0;
+
+  Future<void> setProfileCompact(
+    String? host,
+    String provider,
+    String account,
+    int tokens,
+  ) => request(
+    'POST',
+    host,
+    '/compact-limit',
+    body: {'provider': provider, 'account': account, 'tokens': tokens},
+  );
+
   /// What chat [id] started that still runs, with CPU and memory use (chat_processes.dart).
   Future<Map<String, dynamic>> processes(String? host, String id) async =>
       Map<String, dynamic>.from(

@@ -368,6 +368,28 @@ class MentionList extends StatelessWidget {
   }
 
   Widget _row(AgentsPalette p, int i, Map<String, dynamic> h) {
+    if (h['request'] case final Map r) {
+      return ListTile(
+        key: ValueKey('mention-request-${r['id']}'),
+        dense: true,
+        selected: i == selected,
+        selectedTileColor: p.subtle,
+        visualDensity: VisualDensity.compact,
+        leading: Icon(Icons.checklist, size: 18, color: p.muted),
+        minLeadingWidth: 20,
+        title: Text(
+          '${r['title']}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: p.foreground),
+        ),
+        subtitle: Text(
+          'Request #${r['id']}',
+          style: TextStyle(fontSize: 11.5, color: p.muted),
+        ),
+        onTap: () => onPick(h),
+      );
+    }
     final dir = h['dir'] == true;
     final path = '${h['path']}';
     final trimmed = dir ? path.substring(0, path.length - 1) : path;
