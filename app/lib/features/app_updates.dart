@@ -11,6 +11,43 @@ import '../core/ui_helpers.dart';
 class AppUpdates {
   static bool _checking = false;
 
+  /// When GitHub last answered and when it was last asked, since Covey started.
+  static DateTime? _answered;
+  static DateTime? _asked;
+
+  /// The version the owner already said no to; only a check they start offers it again.
+  static String? _declined;
+
+  /// Covey often stays open for days, so coming back to it checks again: 6 hours after the
+  /// last answer, or 10 minutes after a try that failed (offline at the start).
+  @visibleForTesting
+  static bool due(DateTime now, {DateTime? answered, DateTime? asked}) =>
+      answered != null
+      ? now.difference(answered) >= const Duration(hours: 6)
+      : asked != null && now.difference(asked) >= const Duration(minutes: 10);
+
+  static Future<void> checkOnResume(
+    BuildContext context,
+    CoreBridge? core,
+  ) async {
+    if (due(DateTime.now(), answered: _answered, asked: _asked)) {
+      await check(context, core: core);
+    }
+  }
+
+  @visibleForTesting
+  static void reset() {
+    _answered = null;
+    _asked = null;
+    _declined = null;
+  }
+
+  @visibleForTesting
+  static void age(Duration by) {
+    _answered = _answered?.subtract(by);
+    _asked = _asked?.subtract(by);
+  }
+
   static Future<String?> version() =>
       LocalCore.channel.invokeMethod<String>('appVersion');
 
@@ -23,6 +60,7 @@ class AppUpdates {
   }) async {
     if (_checking) return 'An update check is already in progress.';
     _checking = true;
+    _asked = DateTime.now();
     try {
       if (Platform.isLinux && core != null) {
         return await _checkLinux(context, core, manual);
@@ -31,8 +69,10 @@ class AppUpdates {
         'checkAppUpdate',
         {'manual': manual},
       );
+      _answered = DateTime.now();
       if (!context.mounted) return null;
       if (release == null) return manual ? 'Covey is up to date.' : null;
+      if (!manual && release['version'] == _declined) return null;
       final notes = await _notes(release);
       if (!context.mounted) return null;
       await showDialog<void>(
@@ -49,6 +89,7 @@ class AppUpdates {
               true,
         ),
       );
+      _declined = '${release['version']}';
       return null;
     } on PlatformException catch (error) {
       if (manual) throw error.message ?? 'Could not check for updates.';
@@ -70,11 +111,13 @@ class AppUpdates {
       if (manual) throw 'Could not check for updates: ${plainError(error)}';
       return null;
     }
+    _answered = DateTime.now();
     final available = result['available'];
     if (available is! Map) {
       return manual ? 'Covey ${result['installed']} is up to date.' : null;
     }
     final version = '${available['version']}';
+    if (!manual && version == _declined) return null;
     if (result['installable'] != true) {
       return manual
           ? 'Covey $version is available. ${result['reason'] ?? ''}'.trim()
@@ -103,6 +146,7 @@ class AppUpdates {
         },
       ),
     );
+    _declined = version;
     return null;
   }
 

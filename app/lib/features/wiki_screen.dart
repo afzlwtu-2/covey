@@ -1540,12 +1540,31 @@ class _WikiScreenState extends State<WikiScreen> {
                         'In a chat',
                         'Formatted replies, collapsible thoughts, tool steps with their diffs, the plan, and a '
                             'status with elapsed time. Permissions and questions appear above the message box: allow '
-                            'once, for the chat, or deny; pick one or several options or type your own answer. The '
+                            'once, for the chat, or deny; pick one or several options or type your own answer. In '
+                            'attended mode a countdown shows when Covey picks the recommended answer; typing, '
+                            'picking an option or tapping it stops it for good. The '
                             'row of buttons under the message (icons with a tooltip on a phone, named on a wide '
                             'window: model and effort, permissions, questions, loop, errors) change the model and '
                             'effort and the permission mode, up to YOLO (the agent\'s own '
                             'bypass mode, or Covey approving everything for agents without one). Stop interrupts the '
                             'turn.',
+                      ),
+                      (
+                        'Requests',
+                        'What you asked for in a project, with its status: pending, in progress, needs you or done. '
+                            'Agents add each request and keep it current through the Covey MCP, also those you send '
+                            'while they work, and every chat of the project shares the list, so a handoff or a long '
+                            'chat forgets nothing. It stands beside the chat on a wide window; on a phone the chip '
+                            'under the chat\'s title opens it. Tick, reopen or drop a request, or mention it in a '
+                            'message (Mention in chat, or @ and its number or words) to have it checked again. '
+                            'Same on Standard, Shizuku and Root.',
+                      ),
+                      (
+                        'Auto-compact size',
+                        'Tap the usage rings, then Auto-compact, and choose at what context size the conversation is '
+                            'summarized: for this chat, or for every chat on its profile on that device (also in the '
+                            'profile\'s options in Accounts & limits). Smaller saves usage; the smallest is 70k. '
+                            'Without a choice the agent decides, usually near the model\'s limit.',
                       ),
                       (
                         'Limits',
@@ -1605,7 +1624,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'still and loads earlier messages; End follows again. Enter sends, Alt+Enter or '
                             'Shift+Enter adds a line, / completes slash commands, and messages typed while the '
                             'agent works are queued above the box, where Enter edits, sends now or removes them. A '
-                            'question or permission shows numbered answers; press the number or tap it. The live '
+                            'question or permission shows numbered answers and its countdown; press the number or tap it. The live '
                             'line shows the verb, time, tokens and command, and the settings line the model, '
                             'effort, question mode, YOLO and context use (tap one to change it). Tab opens the '
                             'menu: model, effort, questions, permissions, then loop, failover, compact, rename and '

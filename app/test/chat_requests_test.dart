@@ -1,164 +1,17 @@
 // Tests a chat's question box (the whole question, its countdown and what stops it), the owner's requests (side panel, phone sheet, mention) and the auto-compact size, at phone and desktop widths.
-import 'dart:async';
 
 import 'package:covey/features/chat/answer_timer.dart';
 import 'package:covey/features/chat/chat_client.dart';
-import 'package:covey/features/chat/chat_requests.dart';
 import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/compact_size.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-const _question =
-    'The release failed only in its checks on GitHub. Should I read the failed '
-    'log once, fix what it names, and leave publishing to you?';
-
-class _Client extends ChatClient {
-  _Client() : super('/nonexistent/chat.sock');
-
-  final calls = <String>[];
-  final bodies = <String, Object?>{};
-  Map<String, dynamic> extra = {};
-  List<Map<String, dynamic>> items = [];
-  int profileTokens = 0;
-  bool offline = false;
-  List<Map<String, dynamic>> list = [
-    {
-      'id': 1,
-      'title': 'Show the full question text in the question box',
-      'status': 'done',
-      'note': 'Checked at 360 dp',
-      'updated': 5,
-    },
-    {
-      'id': 2,
-      'title': 'Stop the auto-answer timer when I type or pick an option',
-      'detail': 'Attended mode only.',
-      'status': 'in_progress',
-      'chat_title': 'Question box',
-      'updated': 6,
-    },
-    {
-      'id': 3,
-      'title': 'Fix the update prompt',
-      'status': 'blocked',
-      'note': 'Needs your OK to publish a release',
-      'updated': 7,
-    },
-    {'id': 4, 'title': 'Change auto-compact size', 'status': 'pending'},
-  ];
-
-  Map<String, dynamic> get info => {
-    'id': 'c1',
-    'provider': 'claude',
-    'provider_name': 'Claude Code',
-    'account': 'gymfi',
-    'title': 'Covey work',
-    'cwd': '/home/u/proj',
-    'status': 'idle',
-    'live': true,
-    'usage': {'context_size': 1000000, 'context_used': 120000},
-    ...extra,
-  };
-
-  @override
-  Future<dynamic> request(
-    String method,
-    String? host,
-    String path, {
-    Object? body,
-    Map<String, String>? query,
-    Duration timeout = const Duration(seconds: 40),
-  }) async {
-    final key = '$method $path';
-    calls.add(key);
-    bodies[key] = body;
-    switch (key) {
-      case 'GET /sessions/c1/events':
-        return query?['after'] == '0'
-            ? {'seq': 5, 'reset': true, 'info': info, 'items': items}
-            : Completer<dynamic>().future;
-      case 'GET /sessions/c1/requests':
-        return {'items': list};
-      case 'POST /sessions/c1/requests':
-        final c = ((body as Map)['items'] as List).single as Map;
-        if (c['remove'] == true) {
-          list = [
-            for (final r in list)
-              if (r['id'] != c['id']) r,
-          ];
-        } else {
-          list = [
-            for (final r in list) r['id'] == c['id'] ? {...r, ...c} : r,
-          ];
-        }
-        return {'items': list};
-      case 'GET /sessions/c1/files':
-        return {
-          'files': [
-            {'path': 'README.md'},
-          ],
-        };
-      case 'POST /sessions/c1/typing':
-        if (offline) throw StateError('offline');
-        return {'status': 'ok'};
-      case 'GET /compact-limit':
-        return {'profile': 'gymfi', 'tokens': profileTokens};
-      case 'POST /compact-limit':
-        profileTokens = (body as Map)['tokens'] as int;
-        return {'profile': 'gymfi', 'tokens': profileTokens};
-      case 'POST /sessions/c1/config':
-        extra = {...extra, ...Map<String, dynamic>.from(body as Map)};
-        return info;
-      default:
-        return {'status': 'ok'};
-    }
-  }
-}
-
-Map<String, dynamic> _ask({
-  int left = 65,
-  bool multi = false,
-  bool held = false,
-}) => {
-  'id': 'r1',
-  'kind': 'request',
-  'request': {
-    'kind': 'question',
-    'title': 'Release logs',
-    'state': 'open',
-    if (!held)
-      'answer_at': DateTime.now()
-          .add(Duration(seconds: left))
-          .millisecondsSinceEpoch,
-    if (held) 'answer_held': true,
-    'questions': [
-      {
-        'id': 'q1',
-        'header': 'Release logs',
-        'question': _question,
-        'multi': multi,
-        'options': [
-          {'label': 'Read the log once', 'description': 'One lookup.'},
-          {'label': 'Leave it'},
-        ],
-        'other': true,
-      },
-    ],
-  },
-};
-
-const _counts = {
-  'rev': 1,
-  'open': 3,
-  'in_progress': 1,
-  'blocked': 1,
-  'total': 4,
-};
+import 'fake_requests_client.dart';
 
 Future<ChatThread> _pump(
   WidgetTester tester,
-  _Client client, {
+  FakeRequestsClient client, {
   double width = 360,
 }) async {
   tester.view.physicalSize = Size(width, 800);
@@ -191,7 +44,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-int _typing(_Client c) =>
+int _typing(FakeRequestsClient c) =>
     c.calls.where((k) => k == 'POST /sessions/c1/typing').length;
 
 void main() {
@@ -203,11 +56,11 @@ void main() {
   });
 
   testWidgets('a question shows in full with its countdown', (tester) async {
-    final client = _Client()..items = [_ask()];
+    final client = FakeRequestsClient()..items = [fakeAsk()];
     await _pump(tester, client);
-    expect(find.text(_question), findsOneWidget);
+    expect(find.text(fakeQuestion), findsOneWidget);
     expect(
-      tester.renderObject<RenderBox>(find.text(_question)).size.height,
+      tester.renderObject<RenderBox>(find.text(fakeQuestion)).size.height,
       greaterThan(50),
       reason: 'the question wraps instead of being cut',
     );
@@ -228,7 +81,7 @@ void main() {
   testWidgets('picking an option or tapping the timer stops it', (
     tester,
   ) async {
-    final client = _Client()..items = [_ask(multi: true)];
+    final client = FakeRequestsClient()..items = [fakeAsk(multi: true)];
     await _pump(tester, client);
     await tester.tap(find.text('Read the log once'));
     await tester.pump();
@@ -236,7 +89,7 @@ void main() {
     expect(_typing(client), 1);
     await tester.pumpWidget(const SizedBox());
 
-    final again = _Client()..items = [_ask()];
+    final again = FakeRequestsClient()..items = [fakeAsk()];
     await _pump(tester, again);
     await tester.tap(find.textContaining('Auto-answer in'));
     await tester.pump();
@@ -247,9 +100,9 @@ void main() {
   testWidgets('the countdown goes on when the agent did not hear', (
     tester,
   ) async {
-    final client = _Client()
+    final client = FakeRequestsClient()
       ..offline = true
-      ..items = [_ask()];
+      ..items = [fakeAsk()];
     await _pump(tester, client);
     await tester.tap(find.textContaining('Auto-answer in'));
     await _settle(tester);
@@ -257,29 +110,30 @@ void main() {
   });
 
   testWidgets('a held question and one without a timer', (tester) async {
-    await _pump(tester, _Client()..items = [_ask(held: true)]);
+    await _pump(tester, FakeRequestsClient()..items = [fakeAsk(held: true)]);
     expect(find.text('Waits for you'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    final none = _ask();
+    final none = fakeAsk();
     ((none['request'] as Map)).remove('answer_at');
-    await _pump(tester, _Client()..items = [none]);
+    await _pump(tester, FakeRequestsClient()..items = [none]);
     expect(find.text('Waits for you'), findsNothing);
     expect(find.textContaining('Auto-answer'), findsNothing);
   });
 
   testWidgets('an answered question keeps what was asked', (tester) async {
-    final it = _ask();
+    final it = fakeAsk();
     (it['request'] as Map)
       ..['state'] = 'answered'
       ..['answer'] = 'Read the log once';
-    await _pump(tester, _Client()..items = [it]);
-    expect(find.text('$_question → Read the log once'), findsOneWidget);
+    await _pump(tester, FakeRequestsClient()..items = [it]);
+    expect(find.text('$fakeQuestion → Read the log once'), findsOneWidget);
   });
 
   testWidgets('wide: requests stand beside the chat and can be closed', (
     tester,
   ) async {
-    final client = _Client()..extra = {'requests': _counts};
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
     await _pump(tester, client, width: 1300);
     final panel = find.byKey(const ValueKey('requests-panel'));
     expect(panel, findsOneWidget);
@@ -325,7 +179,8 @@ void main() {
   });
 
   testWidgets('phone: a chip opens the requests as a sheet', (tester) async {
-    final client = _Client()..extra = {'requests': _counts};
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
     await _pump(tester, client);
     expect(find.byKey(const ValueKey('requests-panel')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('chat-requests')));
@@ -344,7 +199,8 @@ void main() {
   });
 
   testWidgets('@ offers requests before files', (tester) async {
-    final client = _Client()..extra = {'requests': _counts};
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
     await _pump(tester, client);
     await tester.enterText(find.byType(TextField).first, 'see @update');
     await _settle(tester);
@@ -357,7 +213,7 @@ void main() {
   });
 
   testWidgets('no requests: no chip and no panel', (tester) async {
-    await _pump(tester, _Client(), width: 1300);
+    await _pump(tester, FakeRequestsClient(), width: 1300);
     expect(find.byKey(const ValueKey('chat-requests')), findsNothing);
     expect(find.byKey(const ValueKey('requests-panel')), findsNothing);
   });
@@ -365,7 +221,7 @@ void main() {
   testWidgets('auto-compact size for the chat and for its profile', (
     tester,
   ) async {
-    final client = _Client();
+    final client = FakeRequestsClient();
     await _pump(tester, client, width: 360);
     await tester.tap(find.byKey(const ValueKey('chat-usage')));
     await _settle(tester);

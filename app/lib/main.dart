@@ -403,6 +403,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, dynamic>? _sharedDraft;
   String? listenerState;
   Timer? networkRefresh;
+  AppLifecycleListener? _resumed;
   Timer? _peerListPoll;
   Timer? incomingPairingExpiry;
   Timer? pairingCompletion;
@@ -451,6 +452,10 @@ class _BridgeHomeState extends State<BridgeHome> {
         );
         if (mounted && (Platform.isAndroid || Platform.isLinux)) {
           unawaited(AppUpdates.check(context, core: widget.core));
+          _resumed = AppLifecycleListener(
+            onResume: () =>
+                unawaited(AppUpdates.checkOnResume(context, widget.core)),
+          );
         }
         if (mounted) {
           unawaited(SshNames.checkOnStart(context, widget.core));
@@ -637,6 +642,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   @override
   void dispose() {
     _errorTimer?.cancel();
+    _resumed?.dispose();
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
     unawaited(_openedAlertEvents?.cancel());

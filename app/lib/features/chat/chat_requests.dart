@@ -408,6 +408,10 @@ class _RequestsPanelState extends State<RequestsPanel> {
                   height: 40,
                 ),
                 padding: EdgeInsets.zero,
+                // Level with the title's first line.
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 icon: Icon(icon, size: 20, color: color),
                 onPressed: () => unawaited(
                   _change({'id': id, 'status': closed ? 'pending' : 'done'}),

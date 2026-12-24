@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A question from an agent shows in full, in the chat, in its notification and once answered, instead of only its short label.
+- Attended questions show a live countdown to the automatic answer. Typing, picking an option or tapping the timer stops it, and the question then waits for you. `covey agents` shows it too.
+- Requests: everything you asked for in a project, with its status (pending, in progress, needs you, done), beside the chat on wide windows and as a sheet on phones. Agents keep it current through the Covey MCP, and it carries over to new chats and handoffs. Tick, reopen or drop a request, or mention it in a message (also with @) to have it looked at again.
+- Auto-compact size: tap the usage rings in a chat, then Auto-compact, to set at what context size it is summarized, for that chat or for every chat on its profile. The profile's options have it too.
+- Covey checks for a new release again when you come back to it after some hours, not only when it starts.
+- Opening a folder in a paired device's terminal waits until the shell is there, so Files shows it at once.
+
 ## 0.3.13
 
 - The pencil beside the workspace chips in Projects lists every workspace and what it holds. Add another workspace home such as `~/@Teresol` beside `~/@Projects`, delete empty workspaces and subworkspaces, or remove a home from Covey with its files kept.

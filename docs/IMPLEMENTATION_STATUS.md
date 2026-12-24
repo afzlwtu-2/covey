@@ -1,5 +1,13 @@
 # Implementation status
 
+**Unreleased · Questions in full, requests per project, auto-compact size, update checks.**
+
+- Question box, answered questions and question notifications carry the whole question. `answer_at`/`answer_held` drive the countdown in the app and `covey agents`; `POST /sessions/{id}/typing` stops it for good.
+- `requests` in the Covey MCP keeps one list per project folder (`internal/agentchat/requests.go`; worktrees count as their project, a Quick chat has its own). Go tests cover adding, duplicates, agents not removing, atomic changes, sibling counts, restart, notes in the agent's copy and the tool against a real chat API. No live agent has used the tool yet.
+- Auto-compact size was checked against Claude Code 2.1.358 and Codex 0.180 without model calls; Antigravity and Qwen Code are compacted by Covey between turns (Go tests only).
+- Waydroid, canned data (`app/tool/chat_requests_preview.dart`): question, several choices, stopped timer, requests sheet, mention, usage card and size sheet at 360 dp portrait; the requests side panel at 1600×900.
+- GitHub's newest release is 0.1.4: every tag from 0.2.0 failed the release workflow's checks, so installed apps correctly found nothing newer. Causes found in the 0.3.13 run: fixtures for x86_64 only (arm64), a test that assumed five minutes of uptime, Chromium without user namespaces on Ubuntu 24.04, and a tmux 3.4 race when opening a folder (a real bug, fixed). The tmux race and the Chromium failure were reproduced on the ProBook (300 of 300 runs pass with tmux 3.4 after the fix). The workflow itself is unverified until the next authorized push.
+
 **0.3.13 · Workspace homes and removing workspaces.**
 
 - `POST /v1/chat/workspaces/remove` (`internal/agentchat/project_new.go`) unlinks an added home with its files kept, deletes an @-folder only when it is empty, and drops a saved name without chats. The overview also sends `workspace_roots`. New chats take the workspace of the folder they start in.

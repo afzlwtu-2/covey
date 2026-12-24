@@ -16,7 +16,7 @@ const kCompactSizeAgents = {'claude', 'codex', 'agy', 'qwen'};
 /// The agent refuses less than this (tokens).
 const kCompactSizeMin = 70000;
 
-const _presets = [100000, 150000, 200000, 300000, 400000, 500000, 700000];
+const _presets = [100000, 200000, 300000, 500000, 700000];
 
 /// "Compacts at 300k" for a chat, from its own setting, its profile's or the agent's.
 String compactSizeLabel(Map info) {
@@ -174,6 +174,7 @@ class _CompactSizeSheetState extends State<CompactSizeSheet> {
     Widget choice(int value, String title, [String? sub]) => ListTile(
       key: ValueKey('compact-$value'),
       dense: true,
+      visualDensity: VisualDensity.compact,
       enabled: !_busy,
       leading: Icon(
         value == current ? Icons.radio_button_checked : Icons.radio_button_off,
