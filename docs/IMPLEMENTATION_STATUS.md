@@ -1,6 +1,6 @@
 # Implementation status
 
-**Unreleased · Questions in full, requests per project, auto-compact size, update checks.**
+**0.3.14 · Questions in full, requests per project, auto-compact size, update checks.**
 
 - Question box, answered questions and question notifications carry the whole question. `answer_at`/`answer_held` drive the countdown in the app and `covey agents`; `POST /sessions/{id}/typing` stops it for good.
 - `requests` in the Covey MCP keeps one list per project folder (`internal/agentchat/requests.go`; worktrees count as their project, a Quick chat has its own). Go tests cover adding, duplicates, agents not removing, atomic changes, sibling counts, restart, notes in the agent's copy and the tool against a real chat API. No live agent has used the tool yet.

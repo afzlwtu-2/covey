@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.14
 
 - A question from an agent shows in full, in the chat, in its notification and once answered, instead of only its short label.
 - Attended questions show a live countdown to the automatic answer. Typing, picking an option or tapping the timer stops it, and the question then waits for you. `covey agents` shows it too.

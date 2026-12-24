@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.14
+
+- Questions from agents show in full, with a live countdown to the automatic answer that stops as soon as you type or pick an option.
+- Requests: everything you asked for in a project with its status, beside the chat on wide windows and as a sheet on phones. Agents keep it current through the Covey MCP; mention a request in a message to have it looked at again.
+- Set the auto-compact size for one chat or for every chat on a profile.
+- Covey checks for a new release again when you come back to it, not only when it starts.
+
 ## What's new in 0.3.13
 
 - Edit workspaces from the pencil in Projects: add another workspace home such as `~/@Teresol` beside `~/@Projects`, delete empty workspaces and subworkspaces, or remove a home with its files kept. New chats belong to the workspace of the folder they start in.
