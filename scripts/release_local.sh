@@ -8,7 +8,7 @@
 #   laptop  install the built bundle in ~/.local/share/covey (rollback kept), grant the GPU
 #           helper CAP_PERFMON; when chats are idle restart the agent and tray and reopen
 #           an open Covey window on the new build
-#   phones  adb install -r on every ADB device (root not needed), then check the version
+#   phones  adb install -r on every ADB device that has Covey (root not needed), then check the version
 #   phones-idle  wait until active Covey chats are idle, then run phones
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
 #      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
@@ -152,6 +152,12 @@ phones() {
   [[ -n "$serials" ]] || { log "no phone reachable over ADB (Covey could not find any on this network); install later with: PHONES=serial $0 phones"; return; }
   for s in $serials; do
     [[ "$(adb -s "$s" shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { log "$s: not arm64, skipped"; continue; }
+    # A TV or test device may be on ADB too: only update devices that already have Covey,
+    # unless PHONES names the device.
+    if [[ -z "${PHONES:-}" ]] && ! adb -s "$s" shell pm path com.termux </dev/null | grep -q '^package:'; then
+      log "$s: $(adb -s "$s" shell getprop ro.product.model </dev/null | tr -d '\r') has no Covey, skipped"
+      continue
+    fi
     log "$s: installing $apk"
     local focus
     focus=$(adb -s "$s" shell dumpsys window | sed -n '/mCurrentFocus=/p')
