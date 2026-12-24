@@ -56,6 +56,7 @@ type codexDriver struct {
 	live     bool                    // a turn runs
 	// compactLimit is the login's model_auto_compact_token_limit, 0 when unset.
 	compactLimit int64
+	compactOwn   int64 // the owner's limit this process started with (compactlimit.go)
 }
 
 type codexPending struct {
@@ -108,11 +109,18 @@ const minCodexProjectDocMaxBytes = 65536
 
 // codexThreadConfig raises Codex's 32 KiB default project_doc_max_bytes to 64 KiB when the
 // user's config leaves it below that, so shared global + project AGENTS.md files are not cut off.
-func codexThreadConfig(current int) map[string]any {
+func codexThreadConfig(current int, compactAt int64) map[string]any {
+	cfg := map[string]any{}
 	if current > 0 && current < minCodexProjectDocMaxBytes {
-		return map[string]any{"project_doc_max_bytes": minCodexProjectDocMaxBytes}
+		cfg["project_doc_max_bytes"] = minCodexProjectDocMaxBytes
 	}
-	return nil
+	if compactAt > 0 {
+		cfg["model_auto_compact_token_limit"] = compactAt
+	}
+	if len(cfg) == 0 {
+		return nil
+	}
+	return cfg
 }
 
 func newCodexDriver(m *Manager, s *Session, p Provider) *codexDriver {
@@ -176,6 +184,11 @@ func (d *codexDriver) start(ctx context.Context) error {
 		d.compactLimit = conf.Config.CompactLimit
 		d.mu.Unlock()
 	}
+	if d.compactOwn = info.CompactLimit; d.compactOwn > 0 {
+		d.mu.Lock()
+		d.compactLimit = d.compactOwn
+		d.mu.Unlock()
+	}
 	var opts []Option
 	defModel, defEffort := "", ""
 	offered := map[string]bool{}
@@ -200,7 +213,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 	}
 	approval, sandbox, _ := codexPolicy(mode)
 	params := map[string]any{"cwd": info.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
-	if cfg := codexThreadConfig(conf.Config.ProjectDocMaxBytes); cfg != nil {
+	if cfg := codexThreadConfig(conf.Config.ProjectDocMaxBytes, d.compactOwn); cfg != nil {
 		params["config"] = cfg
 	}
 	if info.Model != "" {

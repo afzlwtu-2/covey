@@ -115,6 +115,9 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	// Covey's own Claude Code session variables must not leak into the agent.
 	cmd.Env = filterEnv(cmd.Env, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
 		"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ATTENDED")
+	if limit := info.CompactLimit; limit > 0 {
+		cmd.Env = append(filterEnv(cmd.Env, claudeCompactEnv), claudeCompactEnv+"="+claudeCompactWindow(limit))
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -737,21 +740,21 @@ func (d *claudeDriver) readCompactPoint() {
 		return
 	}
 	at := claudeCompactPoint(r.Max, r.Ahead, r.Threshold, r.Enabled == nil || *r.Enabled)
-	size := r.Max
-	if size <= 0 {
-		if u := d.s.Info().Usage; u != nil {
-			size = u.ContextSize
-		}
+	size, limited := r.Max, d.s.Info().CompactLimit > 0
+	if u := d.s.Info().Usage; u != nil && (size <= 0 || limited && u.ContextSize > size) {
+		size = u.ContextSize // with a limit, Claude Code reports the limited window as the model's
 	}
-	d.m.rememberCompactPoint(d.p.ID, size, at)
+	if !limited {
+		d.m.rememberCompactPoint(d.p.ID, size, at)
+	}
 	d.s.update(func(i *Info) {
 		var u Usage
 		if i.Usage != nil {
 			u = *i.Usage
 		}
 		u.ContextCompactAt = at
-		if r.Max > 0 {
-			u.ContextSize = r.Max
+		if size > 0 {
+			u.ContextSize = size
 		}
 		i.Usage = &u
 	})

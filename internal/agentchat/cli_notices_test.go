@@ -52,13 +52,13 @@ func TestCLINotices(t *testing.T) {
 }
 
 func TestCodexProjectDocConfigAndStartupNoticeDedup(t *testing.T) {
-	if cfg := codexThreadConfig(32768); cfg == nil || cfg["project_doc_max_bytes"] != minCodexProjectDocMaxBytes {
+	if cfg := codexThreadConfig(32768, 0); cfg == nil || cfg["project_doc_max_bytes"] != minCodexProjectDocMaxBytes {
 		t.Fatalf("expected 32768 to be raised to %d, got %+v", minCodexProjectDocMaxBytes, cfg)
 	}
-	if cfg := codexThreadConfig(65536); cfg != nil {
+	if cfg := codexThreadConfig(65536, 0); cfg != nil {
 		t.Fatalf("expected 65536 to stay untouched, got %+v", cfg)
 	}
-	if cfg := codexThreadConfig(131072); cfg != nil {
+	if cfg := codexThreadConfig(131072, 0); cfg != nil {
 		t.Fatalf("expected 131072 to stay untouched, got %+v", cfg)
 	}
 	m := NewManager(t.TempDir(), &Launcher{})

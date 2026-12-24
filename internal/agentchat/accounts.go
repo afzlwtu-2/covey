@@ -142,6 +142,9 @@ type Settings struct {
 	// (nil: DefaultStuckAfter, 0: off); StuckNote also tells the working agent (stuck.go).
 	StuckAfter *int `json:"stuck_after,omitempty"`
 	StuckNote  bool `json:"stuck_note,omitempty"`
+	// CompactTokens is the auto-compact size of every chat on a profile, by agent and profile
+	// name ("claude/gymfi"); see compactlimit.go.
+	CompactTokens map[string]int64 `json:"compact_tokens,omitempty"`
 }
 
 // LoopDefaults are the loop and retry settings new chats start with.
@@ -425,6 +428,11 @@ func (m *Manager) SaveSettings(s Settings) error {
 	}
 	if s.StuckAfter != nil && (*s.StuckAfter < 0 || *s.StuckAfter > 20) {
 		return fmt.Errorf("%w: stuck_after is 0 (off) to 20", ErrBadRequest)
+	}
+	for _, n := range s.CompactTokens {
+		if err := checkCompactTokens(n, false); err != nil {
+			return err
+		}
 	}
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)

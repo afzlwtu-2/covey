@@ -189,6 +189,7 @@ func (m *Manager) Handler() http.Handler {
 	m.hubMCPRoutes(mux)
 	m.operatorRoutes(mux)
 	m.askRoutes(mux)
+	m.compactLimitRoutes(mux)
 	m.operatorGrantRoutes(mux)
 	m.hubEditRoutes(mux)
 	m.terminalRoutes(mux)

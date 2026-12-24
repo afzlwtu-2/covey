@@ -156,7 +156,8 @@ func (m *Manager) answerAfter() time.Duration {
 }
 
 // autoAnswer applies the interaction mode to a question: unattended answers at once with the
-// recommended option, attended waits answerAfter for the owner first. Permissions are never
+// recommended option, attended waits answerAfter for the owner first, unless they start to
+// answer (OwnerTyping), which stops the timer. Permissions are never
 // answered by a timeout; only YOLO approves them.
 func (m *Manager) autoAnswer(s *Session, it Item) {
 	if it.Request == nil || it.Request.requireOwner {
@@ -186,21 +187,9 @@ func (m *Manager) autoAnswer(s *Session, it Item) {
 	go func() {
 		if delay > 0 {
 			time.Sleep(delay)
-			// The owner is writing an answer: wait until they have stopped typing for the whole
-			// answer window, however long the answer takes.
-			for {
-				s.mu.Lock()
-				typed := s.lastTyping
-				s.mu.Unlock()
-				left := delay - time.Since(typed)
-				if typed.IsZero() || left <= 0 {
-					break
-				}
-				time.Sleep(left)
-			}
 		}
 		cur, ok := s.item(it.ID)
-		if !ok || cur.Request == nil || cur.Request.State != "open" {
+		if !ok || cur.Request == nil || cur.Request.State != "open" || cur.Request.AnswerHeld {
 			return
 		}
 		a := defaultAnswer(*cur.Request, mode, delay)
@@ -216,16 +205,37 @@ func (m *Manager) autoAnswer(s *Session, it Item) {
 	}()
 }
 
-// OwnerTyping records that the owner is typing in chat id (the app sends it every few seconds
-// while text changes), so an attended question waits for their answer.
+// answerDeadline is when autoAnswer answers this request for the owner (0: it does not wait).
+func (m *Manager) answerDeadline(r *Request, mode string) int64 {
+	if r.requireOwner || r.Kind != RequestQuestion || len(r.Questions) == 0 || mode != ModeAttended {
+		return 0
+	}
+	return time.Now().Add(m.answerAfter()).UnixMilli()
+}
+
+// OwnerTyping records that the owner started answering in chat id (typing in the composer or
+// the question card, or picking an option): the timers of its open questions stop for good, so
+// Covey never answers for someone who is there.
 func (m *Manager) OwnerTyping(id string) error {
 	s, err := m.Get(id)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
-	s.lastTyping = time.Now()
+	var open []string
+	for _, it := range s.items {
+		if r := it.Request; r != nil && r.State == "open" && r.AnswerAt > 0 {
+			open = append(open, it.ID)
+		}
+	}
 	s.mu.Unlock()
+	for _, item := range open {
+		s.modify(item, func(it *Item) {
+			if it.Request.State == "open" {
+				it.Request.AnswerAt, it.Request.AnswerHeld = 0, true
+			}
+		})
+	}
 	return nil
 }
 
@@ -523,6 +533,7 @@ func (m *Manager) deliver(s *Session, text string) {
 		s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" }) // a turn starts: its end decides
 	}
 	s.busy.Lock()
+	m.restartForCompact(s)
 	if err := m.ensureLiveLocked(s); err != nil {
 		s.busy.Unlock()
 		return

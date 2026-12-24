@@ -589,6 +589,7 @@ func (m *Manager) ensureLiveLocked(s *Session) error {
 		s.fail(err)
 		return err
 	}
+	m.refreshCompactLimit(s) // the sign-in may have changed since
 	s.setStatus(StatusStarting, "Starting "+p.Name)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -946,9 +947,10 @@ func answerSummary(r Request, a Answer) string {
 func (m *Manager) openRequest(s *Session, it Item) {
 	it.Kind = KindRequest
 	it.Request.State = "open"
-	s.upsert(it)
 	info := s.Info()
 	mode := m.interaction(info)
+	it.Request.AnswerAt = m.answerDeadline(it.Request, mode)
+	s.upsert(it)
 	// YOLO approves without asking (owner rule 2026-12-18), attended or not: Covey's own and
 	// the agent's (bypassPermissions, …), whose safety checks still send some commands here
 	// (Claude Code on a command it cannot parse). A confirmation an MCP server asks of the
@@ -1218,6 +1220,17 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 			return Info{}, fmt.Errorf("%w: this agent cannot compact its context", ErrBadRequest)
 		}
 		s.update(func(i *Info) { i.CompactNext = v })
+	}
+	if req.CompactTokens != nil {
+		v := *req.CompactTokens
+		if err := checkCompactTokens(v, true); err != nil {
+			return Info{}, err
+		}
+		if v != 0 && !m.canCompact(s) {
+			return Info{}, fmt.Errorf("%w: this agent cannot compact its context", ErrBadRequest)
+		}
+		s.update(func(i *Info) { i.CompactTokens = v })
+		m.refreshCompactLimit(s)
 	}
 	if req.Loop != nil {
 		s.mu.Lock()

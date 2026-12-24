@@ -102,6 +102,10 @@ type Request struct {
 	State     string     `json:"state"` // open, answered, cancelled
 	Answer    string     `json:"answer,omitempty"`
 	Diffs     []Diff     `json:"diffs,omitempty"`
+	// AnswerAt is when Covey answers an attended question for the owner (Unix ms). It goes to 0
+	// and AnswerHeld is set once they type or pick something: the question then waits for them.
+	AnswerAt   int64 `json:"answer_at,omitempty"`
+	AnswerHeld bool  `json:"answer_held,omitempty"`
 
 	tool         string          // the tool a permission is for (Bash, exec, …), for automatic answers
 	input        json.RawMessage // its input
@@ -293,6 +297,10 @@ type Info struct {
 	// owner's next message (compact.go).
 	CompactAt   int  `json:"compact_at,omitempty"`
 	CompactNext bool `json:"compact_next,omitempty"`
+	// CompactTokens is the chat's own auto-compact size (0: its profile's, -1: the agent's
+	// own), and CompactLimit the one that applies (0: the agent's own); see compactlimit.go.
+	CompactTokens int64 `json:"compact_tokens,omitempty"`
+	CompactLimit  int64 `json:"compact_limit,omitempty"`
 	// From and Next link chats a failover moved work between.
 	From string `json:"from,omitempty"`
 	Next string `json:"next,omitempty"`
@@ -395,7 +403,9 @@ type ConfigRequest struct {
 	RetryAlert  *string `json:"retry_alert,omitempty"`
 	CompactAt   *int    `json:"compact_at,omitempty"`
 	CompactNext *bool   `json:"compact_next,omitempty"`
-	Workspace   *string `json:"workspace,omitempty"`
+	// CompactTokens is the chat's auto-compact size (0: its profile's, -1: the agent's own).
+	CompactTokens *int64  `json:"compact_tokens,omitempty"`
+	Workspace     *string `json:"workspace,omitempty"`
 	// Remember makes the loop or retry settings in this request the device's defaults for new
 	// chats.
 	Remember bool `json:"remember,omitempty"`

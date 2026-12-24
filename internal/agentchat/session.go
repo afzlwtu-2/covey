@@ -78,11 +78,8 @@ type Session struct {
 	rewrite   bool // the journal must be written again in full (an item moved or went away)
 	lastUse   time.Time
 	lastPoll  time.Time // the last Events call from a client in front, for watched
-	// lastTyping is when the owner last typed in this chat (composer or question card): an
-	// attended question is not answered for them while they are still writing.
-	lastTyping time.Time
-	waiters    int // long polls from clients in front
-	bgGen      int // changes when background tasks change (lost_work.go)
+	waiters   int       // long polls from clients in front
+	bgGen     int       // changes when background tasks change (lost_work.go)
 	// alertedAway: the last alert about this chat went to the owner's other devices, so they
 	// are told when it is answered or the chat moves on (Manager.resolved).
 	alertedAway     bool
@@ -97,12 +94,14 @@ type Session struct {
 	loopTimes   []time.Time
 	loopPending bool
 	loopSent    int
-	moving      bool      // a plan move back from the fallback is under way
-	retries     int       // automatic retries since the last turn that went through (retry.go)
-	promptGen   int       // counts messages sent, so a pending retry sees a newer one
-	retryGen    int       // bumped to call off a pending retry (StopRetry)
-	loopSignal  string    // the agent said there is nothing left (LoopDone), read at the turn's end
-	compacting  bool      // the running turn is a compaction Covey started (compact.go)
+	moving      bool   // a plan move back from the fallback is under way
+	retries     int    // automatic retries since the last turn that went through (retry.go)
+	promptGen   int    // counts messages sent, so a pending retry sees a newer one
+	retryGen    int    // bumped to call off a pending retry (StopRetry)
+	loopSignal  string // the agent said there is nothing left (LoopDone), read at the turn's end
+	compacting  bool   // the running turn is a compaction Covey started (compact.go)
+	compacted   bool   // Covey compacted this chat; compactLeft is what that left (compactFloor)
+	compactLeft int64
 	fails       failTrack // failures that came back (stuck.go)
 }
 
@@ -191,6 +190,7 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 		s.info.LastWorked = now
 	}
 	s.m.fillCompactPoint(&s.info)
+	clampCompactPoint(&s.info)
 	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
 		i.TurnTokens = max(i.TurnTokens, i.Usage.OutputTokens-i.turnBase)
 	}
