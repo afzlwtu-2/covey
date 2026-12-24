@@ -56,6 +56,7 @@ func mcpTools() []mcpTool {
 			}}, run: toolAsk},
 		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45).",
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
+		requestsTool(),
 		{Name: "notify_user", Description: "Alert the owner with a notification (or make the device ring or vibrate) on the operating device or another paired device. Use it for finished work, a blocker, or something they must look at; use ask_user for questions.",
 			Schema: schema(map[string]string{"message": "What to tell the owner (one or two sentences).", "device": "string: " + deviceArg, "mode": "notify (default), ring, vibrate, speak or stop."}, "message"), run: toolNotify},
 		{Name: "speak", Description: "Say a two- or three-sentence summary aloud on the operating device when the owner turned Read aloud on there (else a quiet notification): what changed, what works, what is left at the end of a task, or sparingly a blocker. Never output, code, logs, paths or lists. Use the owner's language (English or Roman Urdu).",

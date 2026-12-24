@@ -33,6 +33,7 @@ var mcpProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 const mcpInstructions = `Covey connects this device with the owner's other devices (phones, laptops). Use these tools instead of guessing:
 - session_start first, once per session, with your folder and task: session and interaction mode, the project lock (claimed when free), recent chats with their last request and reply, PROGRESS.md, rules files, memories, UTC time, metered network and credential state. session_status rechecks the mode later.
 - ask_user / notify_user reach the owner on the operating device; ask_result follows up on a question still pending.
+- requests keeps the owner's list of what they asked for in this project: add each new request as a short item (also one that arrives while you work on something else), mark it started when you begin and done once it is checked. The owner watches it in a panel; read it after a handoff or compaction so nothing is forgotten.
 - browser (action=open, snapshot, click…) drives a device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically. port_expose / port_forward share localhost ports between devices.
 - devices_list, device_info, files_*, run_command, dev and covey_cli cover paired devices, files, commands, Developer Mode, vaults and sync.
 - chat_summary reads an earlier chat's last turns; project_lock takes over a stale lock or releases yours; sessions_find lists non-project resume folders when the owner asks to resume one.

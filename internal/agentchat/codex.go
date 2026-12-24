@@ -924,6 +924,7 @@ func (d *codexDriver) item(raw json.RawMessage, completed, history bool) {
 		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t, Agent: ag})
 	case "contextCompaction":
 		d.s.upsert(Item{ID: id, Kind: KindNotice, Text: "Conversation compacted"})
+		d.s.forgetRequestsTold()
 	}
 }
 

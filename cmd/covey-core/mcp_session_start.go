@@ -32,7 +32,7 @@ const (
 var projectMarkers = []string{".git", "PROGRESS.md", "agents/INDEX.md", "package.json", "pubspec.yaml", "pyproject.toml", "Cargo.toml", "go.mod", "build.gradle", "build.gradle.kts"}
 
 func sessionStartTool() mcpTool {
-	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
+	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the owner's open requests in the project, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
 		Schema: schema(map[string]string{
 			"folder":        "Absolute project folder (default: this chat's folder or cwd).",
 			"task":          "Short summary of the task, stored on the lock claim.",
@@ -325,6 +325,9 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 		out["memories"] = mem
 	}
 
+	if open := e.openRequests(ctx, root); len(open) > 0 {
+		out["open_requests"] = map[string]any{"items": open, "hint": "What the owner asked for in this project and is not finished. Keep it current with the requests tool; do not start another chat's in_progress item unless you take over its work."}
+	}
 	out["network"] = netState(ctx)
 	out["credentials"] = e.credentialState(ctx)
 	if len(warnings) > 0 {

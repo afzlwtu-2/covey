@@ -301,6 +301,10 @@ type Info struct {
 	// own), and CompactLimit the one that applies (0: the agent's own); see compactlimit.go.
 	CompactTokens int64 `json:"compact_tokens,omitempty"`
 	CompactLimit  int64 `json:"compact_limit,omitempty"`
+	// Requests counts the owner's tracked requests in this chat's list (requests.go), and
+	// RequestScope names the list when it is not the project folder's (a Quick chat moved on).
+	Requests     *RequestCounts `json:"requests,omitempty"`
+	RequestScope string         `json:"request_scope,omitempty"`
 	// From and Next link chats a failover moved work between.
 	From string `json:"from,omitempty"`
 	Next string `json:"next,omitempty"`

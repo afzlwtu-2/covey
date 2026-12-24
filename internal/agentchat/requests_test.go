@@ -1,0 +1,152 @@
+// Tests the owner's tracked requests: one list per project shared by its chats, statuses, limits on agents, what an agent's copy of a message says, and that the list survives a restart and a handoff.
+package agentchat
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func requestsCall(t *testing.T, m *Manager, method, path, body string, peer string) (int, RequestList, string) {
+	t.Helper()
+	r := httptest.NewRequest(method, Prefix+path, strings.NewReader(body))
+	if peer != "" {
+		r.Header.Set(PeerHeader, peer)
+	}
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, r)
+	var l RequestList
+	_ = json.Unmarshal(w.Body.Bytes(), &l)
+	return w.Code, l, w.Body.String()
+}
+
+func TestRequestsAreSharedByTheProjectsChats(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	chat := func(id, cwd string, quick bool) *Session {
+		s := newSession(m, Info{ID: id, Provider: "claude", Title: "Chat " + id, Cwd: cwd, Quick: quick, Status: StatusSleeping})
+		s.quiet = false
+		m.registerChat(s)
+		return s
+	}
+	a, b := chat("a", dir, false), chat("b", dir, false)
+	tree := chat("w", dir+".covey/w", false) // a worktree Covey made for a chat of the project
+	quick, other := chat("q", filepath.Join(dir, "tmp"), true), chat("o", t.TempDir(), false)
+
+	code, l, body := requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[
+		{"title":"Show the full  question\n text","detail":"only one word shows"},{"title":"Fix update prompt","status":"in_progress"}]}`, "")
+	if code != http.StatusOK || len(l.Items) != 2 || l.Items[0].ID != 1 || l.Items[0].Title != "Show the full question text" ||
+		l.Items[0].Status != TrackPending || l.Items[1].Status != TrackInProgress || l.Items[0].ChatTitle != "Chat a" {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	for _, s := range []*Session{a, b, tree} {
+		if c := s.Info().Requests; c == nil || c.Open != 2 || c.InProgress != 1 || c.Total != 2 {
+			t.Fatalf("chat %s counts %+v", s.Info().ID, c)
+		}
+	}
+	for _, s := range []*Session{quick, other} {
+		if c := s.Info().Requests; c != nil {
+			t.Fatalf("chat %s of another folder counts %+v", s.Info().ID, c)
+		}
+	}
+	// Adding an open request again changes nothing but what is given.
+	if _, l, _ = requestsCall(t, m, "POST", "/sessions/b/requests", `{"agent":true,"items":[{"title":"fix update prompt","note":"no release on GitHub"}]}`, ""); len(l.Items) != 2 || l.Items[1].Note == "" || l.Items[1].Status != TrackInProgress {
+		t.Fatalf("duplicate: %+v", l.Items)
+	}
+	// Agents cannot remove; a bad change leaves the list alone.
+	for _, bad := range []string{`{"agent":true,"items":[{"id":1,"remove":true}]}`, `{"items":[{"id":9,"status":"done"}]}`, `{"items":[{"id":1,"status":"nearly"}]}`,
+		`{"items":[{"id":1,"status":"done"},{"note":"no title"}]}`, `{"items":[]}`} {
+		if code, _, _ := requestsCall(t, m, "POST", "/sessions/a/requests", bad, ""); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	if _, l, _ = requestsCall(t, m, "GET", "/sessions/a/requests", "", ""); l.Items[0].Status != TrackPending {
+		t.Fatalf("a refused change was half applied: %+v", l.Items)
+	}
+	// A paired phone showing the chat marks one done; a terminal agent here reads the folder's list.
+	if code, l, _ = requestsCall(t, m, "POST", "/sessions/b/requests", `{"items":[{"id":1,"status":"done"}]}`, "phone"); code != http.StatusOK || l.Items[0].Status != TrackDone {
+		t.Fatalf("from the phone: %d %+v", code, l.Items)
+	}
+	if code, _, _ = requestsCall(t, m, "GET", "/requests?dir="+dir, "", "phone"); code == http.StatusOK {
+		t.Fatal("a paired device read a folder's list by path")
+	}
+	if code, l, _ = requestsCall(t, m, "GET", "/requests?dir="+dir, "", ""); code != http.StatusOK || len(l.Items) != 2 {
+		t.Fatalf("by folder: %d %+v", code, l)
+	}
+	// The list outlives this process, and a removed number is not used again.
+	back := NewManager(m.State, m.Launcher)
+	if l := back.TrackedRequests(requestDirScope(dir)); len(l.Items) != 2 || l.Items[0].Status != TrackDone {
+		t.Fatalf("after a restart: %+v", l)
+	}
+	_, l, _ = requestsCall(t, m, "POST", "/sessions/a/requests", `{"items":[{"id":2,"remove":true},{"title":"Third"}]}`, "")
+	if len(l.Items) != 2 || l.Items[1].ID != 3 || a.Info().Requests.Open != 1 {
+		t.Fatalf("after removing: %+v", l.Items)
+	}
+}
+
+func TestAgentsAreRemindedOfRequests(t *testing.T) {
+	m, _ := newTestManager(t)
+	on := false
+	m.OperatorNotes = func() bool { return on }
+	s := newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping})
+	m.registerChat(s)
+	if n := m.requestNote(s, "hello"); n != "" {
+		t.Fatalf("note without the Hub: %q", n)
+	}
+	on = true
+	if n := m.requestNote(s, "/compact"); n != "" {
+		t.Fatalf("note on a slash command: %q", n)
+	}
+	if n := m.requestNote(s, "fix the login"); !strings.Contains(n, "`requests`") || strings.Contains(n, "Still open") || !strings.HasPrefix(n, "\n\n(Covey: ") {
+		t.Fatalf("first note %q", n)
+	}
+	str := func(v string) *string { return &v }
+	scope := requestScope(s.Info())
+	info := s.Info()
+	if _, err := m.ChangeRequests(scope, &info, []RequestChange{{Title: str("Fix the login"), Detail: str("On the phone only"), Status: str(TrackDone), Note: str("Token refresh")},
+		{Title: str("Add dark mode")}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := m.requestNote(s, "ok"); strings.Contains(n, "dark mode") || !strings.Contains(n, "1 open") || len(n) > 300 {
+		t.Fatalf("the agent knows its own list: %q", n)
+	}
+	// Mentioning a finished one brings back what was known about it.
+	n := m.requestNote(s, `Request #1 is still broken, see also request #1 and request #77`)
+	if strings.Count(n, "Fix the login") != 1 || !strings.Contains(n, "On the phone only") || !strings.Contains(n, "Token refresh") || !strings.Contains(n, "in_progress") {
+		t.Fatalf("mention: %q", n)
+	}
+	// After a compaction, or a change by the owner, the open ones are listed again.
+	for name, forget := range map[string]func(){
+		"compaction": s.forgetRequestsTold,
+		"owner":      func() { _, _ = m.ChangeRequests(scope, nil, []RequestChange{{ID: 2, Note: str("soon")}}, true) },
+	} {
+		forget()
+		if n := m.requestNote(s, "go on"); !strings.Contains(n, "#2 Add dark mode [pending]") || strings.Contains(n, "#1 ") {
+			t.Fatalf("after %s: %q", name, n)
+		}
+	}
+}
+
+func TestMessageDuringATurnCarriesTheRequestNote(t *testing.T) {
+	m, s, d, in := queueTestChat(t)
+	m.State, m.OperatorNotes = t.TempDir(), func() bool { return true }
+	id := "u-1"
+	s.upsert(Item{ID: id, Kind: KindUser, Text: "also fix the logs"})
+	m.sendLive(s, queuedMsg{text: "also fix the logs", item: id}, false)
+	feedClaude(t, d, `{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}`)
+	if got := in.String(); !strings.Contains(got, "also fix the logs") || !strings.Contains(got, "`requests`") {
+		t.Fatalf("Claude got %q", got)
+	}
+	if it, _ := s.item(id); it.Text != "also fix the logs" {
+		t.Fatalf("the owner sees Covey's note: %q", it.Text)
+	}
+	// Claude Code echoes the message with the note; it still counts as read.
+	echo, _ := json.Marshal(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"role": "user", "content": d.pend[0].prompt()}})
+	feedClaude(t, d, string(echo))
+	if len(d.pend) != 0 {
+		t.Fatal("the echoed message still waits")
+	}
+}

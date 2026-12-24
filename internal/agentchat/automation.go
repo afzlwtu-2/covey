@@ -290,9 +290,10 @@ type queuedMsg struct {
 	text  string // as the owner wrote it (edits change it)
 	files []Attachment
 	item  string // its user item
+	note  string // what Covey adds for the agent (requestNote)
 }
 
-func (q queuedMsg) prompt() string { return attachedText(q.text, q.files) }
+func (q queuedMsg) prompt() string { return attachedText(q.text, q.files) + q.note }
 
 // gatherer is implemented by drivers that read queued messages at the running turn's next tool
 // result (Claude Code). Covey hands the messages over when a tool call starts, so they stay
@@ -312,6 +313,7 @@ type gatherer interface {
 // for the turn's end, because Claude Code stops a running turn to run one. now stops the turn so
 // the message is read next.
 func (m *Manager) sendLive(s *Session, q queuedMsg, now bool) {
+	q.note = m.requestNote(s, q.text)
 	d := s.driver()
 	_, _, slash := slashCommand(q.text)
 	if _, gathers := d.(gatherer); !slash && !gathers {
@@ -491,6 +493,10 @@ func (m *Manager) EditQueued(id, item, text string, remove, now bool) (Item, err
 	if now {
 		return Item{}, m.sendNow(s, item)
 	}
+	note := ""
+	if !remove {
+		note = m.requestNote(s, text)
+	}
 	s.mu.Lock()
 	at := -1
 	for i, q := range s.queue {
@@ -510,7 +516,7 @@ func (m *Manager) EditQueued(id, item, text string, remove, now bool) (Item, err
 	if remove {
 		s.queue = append(s.queue[:at:at], s.queue[at+1:]...)
 	} else {
-		s.queue[at].text = text
+		s.queue[at].text, s.queue[at].note = text, note
 	}
 	n := len(s.queue)
 	s.mu.Unlock()

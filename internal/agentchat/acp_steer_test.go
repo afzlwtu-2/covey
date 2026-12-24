@@ -31,7 +31,8 @@ func startFakeACP(t *testing.T, id string) (*Manager, *Session, *acpDriver, *fak
 		_ = clientW.Close()
 	})
 
-	m := NewManager(t.TempDir(), &Launcher{Env: func() []string { return nil }, Shell: "/bin/sh"})
+	home := t.TempDir() // never this computer's own Agent Hub
+	m := NewManager(t.TempDir(), &Launcher{Env: func() []string { return []string{"HOME=" + home} }, Shell: "/bin/sh"})
 	info := Info{ID: id, Provider: "agy", ProviderName: "Antigravity", Cwd: t.TempDir(), Status: StatusIdle, Live: true}
 	s := newSession(m, info)
 	m.mu.Lock()

@@ -598,6 +598,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 				text += " (Claude Code's auto-compact)"
 			}
 			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
+			d.s.forgetRequestsTold()
 			if post := l.CompactMeta.PostTokens; post > 0 {
 				d.s.update(func(i *Info) {
 					if i.Usage != nil {

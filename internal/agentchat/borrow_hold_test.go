@@ -361,6 +361,8 @@ func TestSeatAWorkingChatUsesStaysEvenForcedAndRefusesLentCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its own start ends in a status too, which must not replace the simulated one below.
+	waitFor(t, owner, info.ID, "started", func(i Info, _ []Item) bool { return i.Live && i.Status == StatusIdle })
 	sess.update(func(i *Info) {
 		i.Live = true
 		i.Status = StatusWorking

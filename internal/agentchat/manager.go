@@ -183,6 +183,9 @@ type Manager struct {
 
 	hub hubState // the encrypted credential store (secrets.go)
 
+	reqMu    sync.Mutex // the owner's tracked requests by scope (requests.go)
+	reqLists map[string]*RequestList
+
 	cli cliRegistry // agent CLIs running in terminals (cli_sessions.go)
 }
 
@@ -516,6 +519,11 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if info.RetryLimit == nil {
 		info.RetryLimit = d.RetryLimit
 	}
+	if req.from != "" && projectChatDir(info) == "" {
+		if old, err := m.Get(req.from); err == nil {
+			info.RequestScope = requestScope(old.Info())
+		}
+	}
 	info.AccountLimits = m.cachedLimits(info.Provider, info.Account)
 	s := newSession(m, info)
 	s.quiet = req.quiet
@@ -546,7 +554,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 			s.fail(err)
 			return
 		}
-		m.deliver(s, text+m.operatorNote(s, text))
+		m.deliver(s, text+m.operatorNote(s, text)+m.requestNote(s, text))
 	}()
 	return s.Info(), nil
 }
@@ -832,7 +840,7 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 		return nil
 	}
 	// The note may ask the operating device its OS, so it is worked out off the request.
-	go func() { m.deliver(s, attachedText(text, files)+m.operatorNote(s, text)) }()
+	go func() { m.deliver(s, attachedText(text, files)+m.operatorNote(s, text)+m.requestNote(s, text)) }()
 	return nil
 }
 

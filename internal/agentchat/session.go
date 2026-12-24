@@ -88,21 +88,22 @@ type Session struct {
 	busy sync.Mutex
 
 	// Automation (automation.go).
-	queue       []queuedMsg // messages for the end of the running turn
-	cancelled   bool        // the owner stopped the running turn
-	loopQuiet   int         // loop turns in a row without a tool call
-	loopTimes   []time.Time
-	loopPending bool
-	loopSent    int
-	moving      bool   // a plan move back from the fallback is under way
-	retries     int    // automatic retries since the last turn that went through (retry.go)
-	promptGen   int    // counts messages sent, so a pending retry sees a newer one
-	retryGen    int    // bumped to call off a pending retry (StopRetry)
-	loopSignal  string // the agent said there is nothing left (LoopDone), read at the turn's end
-	compacting  bool   // the running turn is a compaction Covey started (compact.go)
-	compacted   bool   // Covey compacted this chat; compactLeft is what that left (compactFloor)
-	compactLeft int64
-	fails       failTrack // failures that came back (stuck.go)
+	queue        []queuedMsg // messages for the end of the running turn
+	cancelled    bool        // the owner stopped the running turn
+	loopQuiet    int         // loop turns in a row without a tool call
+	loopTimes    []time.Time
+	loopPending  bool
+	loopSent     int
+	moving       bool   // a plan move back from the fallback is under way
+	retries      int    // automatic retries since the last turn that went through (retry.go)
+	promptGen    int    // counts messages sent, so a pending retry sees a newer one
+	retryGen     int    // bumped to call off a pending retry (StopRetry)
+	loopSignal   string // the agent said there is nothing left (LoopDone), read at the turn's end
+	compacting   bool   // the running turn is a compaction Covey started (compact.go)
+	requestsTold bool   // the agent knows the owner's open requests (requests.go)
+	compacted    bool   // Covey compacted this chat; compactLeft is what that left (compactFloor)
+	compactLeft  int64
+	fails        failTrack // failures that came back (stuck.go)
 }
 
 func newSession(m *Manager, info Info) *Session {
@@ -905,6 +906,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 	if err := json.Unmarshal(raw, &info); err != nil || info.ID == "" {
 		return nil, errors.New("bad chat description")
 	}
+	info.Requests = nil      // registerChat reads the list
 	info.AccountLimits = nil // a later readout brings the current ones
 	info.SecretWait, info.HubUnlocked = nil, false
 	m.fillCompactPoint(&info)

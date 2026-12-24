@@ -80,6 +80,7 @@ func (m *Manager) startCompact(s *Session, why string) {
 	s.compacting = true
 	s.compacted, s.compactLeft = true, 0
 	s.mu.Unlock()
+	s.forgetRequestsTold()
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Compacting the context: " + why})
 	go m.deliver(s, "/"+firstNonEmpty(m.compactCommand(s), "compact"))
 }
@@ -94,6 +95,8 @@ func (m *Manager) compactBeforePrompt(s *Session, q queuedMsg) bool {
 	if why == "" {
 		return false
 	}
+	s.forgetRequestsTold() // the compacted context may have lost them
+	q.note = m.requestNote(s, q.text)
 	s.modify(q.item, func(it *Item) { it.Queued = true })
 	s.mu.Lock()
 	s.queue = append(s.queue, q)

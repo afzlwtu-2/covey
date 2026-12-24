@@ -103,6 +103,7 @@ func (m *Manager) registerChat(s *Session) {
 			s.info.AlertsSet = true
 		}
 		policy.apply(&s.info)
+		s.info.Requests = m.requestCounts(requestScope(s.info))
 	}
 	id := s.info.ID
 	s.mu.Unlock()
