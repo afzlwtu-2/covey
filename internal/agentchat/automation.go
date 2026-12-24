@@ -938,7 +938,7 @@ func (m *Manager) limitReached(s *Session, why string) {
 	m.quotaMu.Unlock()
 	autoSwitch := hasAutoSwitch(info)
 	if !autoSwitch {
-		if info.Loop {
+		if waitsForQuota(info) {
 			m.waitForQuota(s, why)
 		} else {
 			m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": usage limit reached", Body: clipN(why, 200), Chat: &info})
@@ -1140,7 +1140,7 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	s.stopDriver()
 	group := firstNonEmpty(cur.Group, cur.ID)
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
-		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
+		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true, WaitQuota: cur.WaitQuota,
 		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit, RetryAlert: cur.RetryAlert,
 		Plan: cur.Plan, Group: group, Workspace: cur.Workspace, from: cur.ID, origin: cur.Origin, alertsTo: cur.AlertsTo, alertsSet: cur.AlertsSet})
 	if err != nil {

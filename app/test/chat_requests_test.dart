@@ -3,6 +3,7 @@
 import 'package:covey/features/chat/answer_timer.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_thread.dart';
+import 'package:covey/features/chat/chat_controls.dart';
 import 'package:covey/features/chat/compact_size.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,6 +96,111 @@ void main() {
     await tester.pump();
     expect(_typing(again), 1);
     expect(find.text('Waits for you'), findsOneWidget);
+  });
+
+  testWidgets('one choice is marked, can change, and is sent by Answer', (
+    tester,
+  ) async {
+    final client = FakeRequestsClient()..items = [fakeAsk()];
+    await _pump(tester, client);
+    int answers() =>
+        client.calls.where((k) => k == 'POST /sessions/c1/answer').length;
+    await tester.tap(find.byKey(const ValueKey('question-answer')));
+    await tester.pump();
+    expect(answers(), 0, reason: 'nothing chosen yet');
+    await tester.tap(find.text('Leave it'));
+    await tester.pump();
+    expect(find.text('Waits for you'), findsOneWidget);
+    expect(_typing(client), 1);
+    expect(answers(), 0);
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    // Typing replaces the choice, and choosing again replaces what was typed.
+    await tester.enterText(find.byType(TextField).first, 'later');
+    await tester.pump();
+    expect(find.byIcon(Icons.radio_button_checked), findsNothing);
+    await tester.tap(find.text('Read the log once'));
+    await tester.pump();
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('question-answer')));
+    await _settle(tester);
+    expect(answers(), 1);
+    expect(client.bodies['POST /sessions/c1/answer'], {
+      'request': 'r1',
+      'answers': {
+        'q1': ['Read the log once'],
+      },
+    });
+  });
+
+  testWidgets('a chat stopped at its limit can wait for the refresh', (
+    tester,
+  ) async {
+    final client = FakeRequestsClient()
+      ..extra = {'status': 'idle'}
+      ..items = [
+        {'id': 'e1', 'kind': 'error', 'text': "You've hit your session limit"},
+      ];
+    await _pump(tester, client);
+    await tester.tap(find.byKey(const ValueKey('chat-error-wait')));
+    await _settle(tester);
+    expect(client.bodies['POST /sessions/c1/config'], {'wait_quota': true});
+    await tester.pumpWidget(const SizedBox());
+
+    // Waiting shows without Loop too, and can be stopped there.
+    final waits = FakeRequestsClient()
+      ..extra = {
+        'status': 'idle',
+        'wait_quota': true,
+        'quota_wait': DateTime.now()
+            .add(const Duration(minutes: 2))
+            .millisecondsSinceEpoch,
+      }
+      ..items = client.items;
+    await _pump(tester, waits);
+    expect(find.byKey(const ValueKey('chat-error-wait')), findsNothing);
+    expect(find.textContaining('Waiting for quota'), findsOneWidget);
+    await tester.tap(find.text('Stop waiting'));
+    await _settle(tester);
+    expect(waits.bodies['POST /sessions/c1/config'], {'wait_quota': false});
+  });
+
+  testWidgets('the sign-ins sheet has its own switch for one sign-in', (
+    tester,
+  ) async {
+    Map<String, dynamic>? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  saved = await showModalBottomSheet<Map<String, dynamic>>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => const SigninsSheet(
+                      info: {'provider': 'claude', 'account': 'ch'},
+                      targets: [
+                        {'provider': 'claude', 'account': 'ch', 'name': 'ch'},
+                      ],
+                    ),
+                  ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final wait = find.byKey(const ValueKey('signins-wait-quota'));
+    await tester.ensureVisible(wait);
+    await tester.tap(wait);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('signins-save')));
+    await tester.tap(find.byKey(const ValueKey('signins-save')));
+    await tester.pumpAndSettle();
+    expect(saved?['wait_quota'], true);
+    expect(saved?['failover'], false);
   });
 
   testWidgets('the countdown goes on when the agent did not hear', (

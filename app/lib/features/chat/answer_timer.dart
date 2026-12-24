@@ -101,7 +101,7 @@ class _AnswerTimerState extends State<AnswerTimer> {
               widthFactor: 1,
               child: AgentsPill(
                 icon: Icons.timer_outlined,
-                label: 'Auto-answer in $left',
+                label: 'Auto-answer in $left · Stop',
                 color: soon ? p.danger : p.warning,
               ),
             ),

@@ -92,8 +92,8 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--allow-dangerously-skip-permissions"}
-	if info.Model != "" {
-		args = append(args, "--model", info.Model)
+	if model := info.startModel(); model != "" {
+		args = append(args, "--model", model)
 	}
 	if info.Mode != "" && info.Mode != CoveyYOLO {
 		args = append(args, "--permission-mode", info.Mode)
@@ -512,6 +512,9 @@ type claudeLine struct {
 	Content       string   `json:"content"`
 	Level         string   `json:"level"`
 	FallbackModel string   `json:"fallback_model"`
+	OriginalModel string   `json:"original_model"`
+	Trigger       string   `json:"trigger"` // why (model_fallback)
+	Scope         string   `json:"scope"`   // "local": only a side question fell back
 	ToolName      string   `json:"tool_name"`
 	ErrorCode     string   `json:"error_code"`
 	Lost          []string `json:"lost"`
@@ -583,7 +586,13 @@ func (d *claudeDriver) handle(l claudeLine) {
 				}
 				if l.Model != "" {
 					i.Model = modelAlias(i.Models, l.Model, i.Model)
-					i.ResolvedModel = l.Model
+					// It names the model asked for; a switch shows with the reply.
+					if sw := i.ModelSwitch; sw != nil && sw.Turn {
+						i.chosenModel()
+					}
+					if i.ModelSwitch == nil {
+						i.ResolvedModel = l.Model
+					}
 				}
 				if l.Mode != "" && i.Mode != CoveyYOLO {
 					i.Mode = l.Mode
@@ -615,6 +624,9 @@ func (d *claudeDriver) handle(l claudeLine) {
 			}
 			d.s.update(func(i *Info) { i.Commands = cmds })
 		} else if text := claudeNotice(l); text != "" {
+			if why, turn, ok := claudeSwitch(l); ok {
+				d.s.update(func(i *Info) { i.switchModel(l.OriginalModel, l.FallbackModel, why, turn) })
+			}
 			d.s.cliNotice("warning", text, "")
 		}
 	case "stream_event":
@@ -780,6 +792,11 @@ func claudeNotice(l claudeLine) string {
 	switch l.Subtype {
 	case "model_refusal_fallback":
 		return firstNonEmpty(strings.TrimSpace(l.Content), "The model refused; Claude Code switched to "+l.FallbackModel)
+	case "model_fallback", "model_consent_fallback":
+		if l.FallbackModel == "" {
+			return strings.TrimSpace(l.Content)
+		}
+		return firstNonEmpty(strings.TrimSpace(l.Content), "Claude Code switched to "+l.FallbackModel)
 	case "model_refusal_no_fallback":
 		return firstNonEmpty(strings.TrimSpace(l.Content), "The model refused this request")
 	case "permission_denied":
@@ -1034,7 +1051,7 @@ func (d *claudeDriver) assistant(l claudeLine) {
 		d.mu.Unlock()
 		d.s.update(func(i *Info) {
 			if msg.Model != "" && msg.Model != "<synthetic>" {
-				i.ResolvedModel = msg.Model
+				i.claudeAnswered(msg.Model)
 			}
 			if i.Usage == nil {
 				i.Usage = &Usage{}

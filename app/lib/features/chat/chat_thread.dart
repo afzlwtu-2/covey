@@ -1615,9 +1615,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       );
     }
-    // A looping chat whose agents are all at their limits waits; Covey re-checks every 2 minutes.
+    // A chat whose agents are all at their limits waits; Covey re-checks every 2 minutes.
     final quotaWait = (info['quota_wait'] as num?)?.toInt() ?? 0;
-    if (quotaWait > 0 && info['loop'] == true) {
+    if (quotaWait > 0) {
       final left = DateTime.fromMillisecondsSinceEpoch(quotaWait)
           .difference(DateTime.now());
       final why = '${info['quota_why'] ?? ''}';
@@ -1674,18 +1674,28 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ),
                     child: const Text('Check now'),
                   ),
-                  TextButton(
-                    key: const ValueKey('chat-quota-stop'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () => unawaited(
-                      _run(
-                        () => client.configure(t.host, t.id, {'loop': false}),
+                  // Taking turns between sign-ins is changed under Switch.
+                  if (info['loop'] == true ||
+                      (info['wait_quota'] == true && info['failover'] != true))
+                    TextButton(
+                      key: const ValueKey('chat-quota-stop'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => unawaited(
+                        _run(
+                          () => client.configure(t.host, t.id, {
+                            if (info['loop'] == true)
+                              'loop': false
+                            else
+                              'wait_quota': false,
+                          }),
+                        ),
+                      ),
+                      child: Text(
+                        info['loop'] == true ? 'Stop loop' : 'Stop waiting',
                       ),
                     ),
-                    child: const Text('Stop loop'),
-                  ),
                 ],
               ),
             ],
@@ -3314,6 +3324,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               caseSensitive: false,
             ).hasMatch(text) &&
             '${t.info['next'] ?? ''}'.isEmpty;
+        // Offered while nothing else goes on by itself and this is where the work stopped.
+        final canWait =
+            limitError &&
+            !t.working &&
+            t.info['loop'] != true &&
+            t.info['failover'] != true &&
+            t.info['wait_quota'] != true &&
+            t.items.isNotEmpty &&
+            t.items.last['id'] == it['id'];
         return AgentsCard(
           color: p.dangerBg,
           borderColor: p.danger.withValues(alpha: 0.3),
@@ -3338,18 +3357,41 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               if (limitError)
                 Padding(
                   padding: const EdgeInsets.only(left: 22, top: 6),
-                  child: TextButton.icon(
-                    key: const ValueKey('chat-error-switch'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (canWait)
+                        TextButton.icon(
+                          key: const ValueKey('chat-error-wait'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(Icons.hourglass_top, size: 16),
+                          label: const Text('Continue when it refreshes'),
+                          onPressed: () =>
+                              unawaited(_configure({'wait_quota': true})),
+                        ),
+                      TextButton.icon(
+                        key: const ValueKey('chat-error-switch'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.manage_accounts_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('Continue with another profile'),
+                        onPressed: () => unawaited(_pickSignins()),
                       ),
-                    ),
-                    icon: const Icon(Icons.manage_accounts_outlined, size: 16),
-                    label: const Text('Continue with another profile'),
-                    onPressed: () => unawaited(_pickSignins()),
+                    ],
                   ),
                 ),
             ],
@@ -4278,12 +4320,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         ),
                 ),
                 if (questions.isNotEmpty)
-                  AnswerTimer(
-                    key: ValueKey('answer-timer-$id'),
-                    answerAt: (r['answer_at'] as num?)?.toInt() ?? 0,
-                    held:
-                        r['answer_held'] == true || _timerStopped.contains(id),
-                    onStop: _holdQuestion,
+                  // Large text shrinks here instead of pushing the label out.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.62,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: AnswerTimer(
+                        key: ValueKey('answer-timer-$id'),
+                        answerAt: (r['answer_at'] as num?)?.toInt() ?? 0,
+                        held:
+                            r['answer_held'] == true ||
+                            _timerStopped.contains(id),
+                        onStop: _holdQuestion,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -4360,8 +4412,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     String id,
     List<Map<String, dynamic>> qs,
   ) {
-    // One single-choice question answers on the first tap.
-    final quick = qs.length == 1 && qs.first['multi'] != true;
+    // Choosing only marks an option (and stops the timer); Answer sends. For one choice the
+    // latest of an option and the typed answer counts.
+    void submit() {
+      final answers = <String, List<String>>{};
+      for (final q in qs) {
+        final key = '$id|${q['id']}';
+        final v = [...?_selected[key]];
+        final typed = _other[key]?.text.trim() ?? '';
+        if (typed.isNotEmpty && (q['multi'] == true || v.isEmpty)) v.add(typed);
+        if (v.isNotEmpty) answers['${q['id']}'] = v;
+      }
+      if (answers.isEmpty) return;
+      unawaited(_answer({'request': id, 'answers': answers}));
+    }
+
     final out = <Widget>[];
     for (final q in qs) {
       final qid = '${q['id']}';
@@ -4369,7 +4434,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       final sel = _selected.putIfAbsent(key, () => <String>{});
       final other = _other.putIfAbsent(key, () {
         final c = TextEditingController();
-        c.addListener(() => _typed(c, c.text));
+        var was = '';
+        c.addListener(() {
+          _typed(c, c.text);
+          if (c.text == was) return; // a caret move
+          was = c.text;
+          if (q['multi'] != true && was.trim().isNotEmpty && mounted) {
+            final picked = _selected[key];
+            if (picked?.isNotEmpty ?? false) setState(picked!.clear);
+          }
+        });
         return c;
       });
       final multi = q['multi'] == true;
@@ -4426,17 +4500,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
               ),
               onPressed: () {
-                if (quick) {
-                  unawaited(
-                    _answer({
-                      'request': id,
-                      'answers': {
-                        qid: [label],
-                      },
-                    }),
-                  );
-                  return;
-                }
                 _holdQuestion();
                 setState(() {
                   if (multi) {
@@ -4450,14 +4513,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               },
               child: Row(
                 children: [
-                  if (multi) ...[
-                    Icon(
-                      on ? Icons.check_box : Icons.check_box_outline_blank,
-                      size: 18,
-                      color: p.primary,
-                    ),
-                    const SizedBox(width: 10),
-                  ],
+                  Icon(
+                    multi
+                        ? (on ? Icons.check_box : Icons.check_box_outline_blank)
+                        : (on
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked),
+                    size: 18,
+                    color: p.primary,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4485,38 +4550,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         );
       }
       if (q['other'] == true || ((q['options'] as List?)?.isEmpty ?? true)) {
-        void submitQuestion() {
-          if (quick) {
-            final text = other.text.trim();
-            if (text.isEmpty) return;
-            unawaited(
-              _answer({
-                'request': id,
-                'answers': {
-                  qid: [text],
-                },
-              }),
-            );
-            return;
-          }
-          final answers = <String, List<String>>{};
-          for (final item in qs) {
-            final key = '$id|${item['id']}';
-            final v = [...?_selected[key]];
-            final typed = _other[key]?.text.trim() ?? '';
-            if (typed.isNotEmpty) v.add(typed);
-            if (v.isNotEmpty) answers['${item['id']}'] = v;
-          }
-          if (answers.isEmpty) return;
-          unawaited(_answer({'request': id, 'answers': answers}));
-        }
-
         out.add(
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: EnterSubmitField(
               controller: other,
-              onSubmit: submitQuestion,
+              onSubmit: submit,
               builder: (context, focusNode) => TextField(
                 controller: other,
                 focusNode: focusNode,
@@ -4529,12 +4568,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  suffixIcon: quick
-                      ? IconButton(
-                          icon: const Icon(Icons.send),
-                          onPressed: submitQuestion,
-                        )
-                      : null,
                 ),
               ),
             ),
@@ -4552,23 +4585,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               onPressed: () => unawaited(_answer({'request': id})),
               child: const Text('Dismiss'),
             ),
-            if (!quick) ...[
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () {
-                  final answers = <String, List<String>>{};
-                  for (final q in qs) {
-                    final key = '$id|${q['id']}';
-                    final v = [...?_selected[key]];
-                    final typed = _other[key]?.text.trim() ?? '';
-                    if (typed.isNotEmpty) v.add(typed);
-                    if (v.isNotEmpty) answers['${q['id']}'] = v;
-                  }
-                  unawaited(_answer({'request': id, 'answers': answers}));
-                },
-                child: const Text('Answer'),
-              ),
-            ],
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const ValueKey('question-answer'),
+              onPressed: submit,
+              child: const Text('Answer'),
+            ),
           ],
         ),
       ),
@@ -4616,6 +4638,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             '' || 'default' => 'Model',
             _ => model,
           };
+    final switched = info['model_switch'] is Map;
     final modeName = modes.firstWhere(
       (m) => m['id'] == mode,
       orElse: () => {'name': mode},
@@ -4636,9 +4659,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         final modelChip = _chip(
           p,
           key: const ValueKey('pill-model'),
-          icon: Icons.auto_awesome,
+          icon: switched ? Icons.swap_horiz : Icons.auto_awesome,
+          color: switched ? p.warning : null,
           label: [modelName, if (effort.isNotEmpty && wide) effort].join(' · '),
-          tooltip: [modelName, if (effort.isNotEmpty) effort].join(' · '),
+          tooltip: [
+            modelName,
+            if (effort.isNotEmpty) effort,
+            if (switched) 'switched by the agent',
+          ].join(' · '),
           maxWidth: wide ? 260 : (c.maxWidth - 76).clamp(0, 300).toDouble(),
           onTap: models.isEmpty
               ? null
@@ -5261,12 +5289,34 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
   }
 
-  Future<void> _pickModel(List<Map> models, String model, String effort) async {
+  Future<void> _pickModel(
+    List<Map> models,
+    String chosen,
+    String effort,
+  ) async {
+    // An agent can leave the chosen model by itself. A lasting switch is what the chat is on,
+    // so choosing the old model again is a change to send.
+    final sw = t.info['model_switch'];
+    final model = sw is Map && sw['turn'] != true ? '${sw['to']}' : chosen;
     final r = await showModalBottomSheet<Map<String, String>>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (c) => ModelSheet(models: models, model: model, effort: effort),
+      builder: (c) => ModelSheet(
+        models: model == chosen
+            ? models
+            : [
+                // Long lists would hide the model that is answering now: it leads.
+                models.firstWhere(
+                  (m) => m['id'] == model,
+                  orElse: () => {'id': model, 'name': model},
+                ),
+                ...models.where((m) => m['id'] != model),
+              ],
+        model: model,
+        effort: effort,
+        note: sw is Map ? modelSwitchNote(sw, chosen, models) : '',
+      ),
     );
     if (r == null) return;
     await _configure({
@@ -5341,6 +5391,29 @@ String _shellQuote(String s) => RegExp(r'^[A-Za-z0-9_./=:@%+-]+$').hasMatch(s)
     ? s
     : "'${s.replaceAll("'", "'\\''")}'";
 
+/// Says which model answers in place of the chosen one, and why (the agent's model_switch).
+String modelSwitchNote(Map sw, String chosen, List<Map> models) {
+  String name(String id) {
+    for (final m in models) {
+      if (m['id'] == id && '${m['name'] ?? ''}'.isNotEmpty) {
+        return explicitModeLabel(m);
+      }
+    }
+    return id;
+  }
+
+  final to = '${sw['to']}';
+  // An ACP agent's change is the chat's model already; the one it left is `from`.
+  final left = chosen == to ? '${sw['from'] ?? ''}' : chosen;
+  final why = '${sw['why'] ?? ''}';
+  return [
+    left.isEmpty
+        ? '${name(to)} is answering.'
+        : '${name(to)} is answering instead of ${name(left)}.',
+    if (why.isNotEmpty) why,
+  ].join(' ');
+}
+
 /// Picks a model and, when the model offers them, an effort.
 class ModelSheet extends StatefulWidget {
   const ModelSheet({
@@ -5349,6 +5422,7 @@ class ModelSheet extends StatefulWidget {
     required this.model,
     required this.effort,
     this.title = 'Model',
+    this.note = '',
     this.offerDefault = false,
     this.defaultModel = '',
     this.offerCustom = false,
@@ -5359,6 +5433,9 @@ class ModelSheet extends StatefulWidget {
   final String model;
   final String effort;
   final String title;
+
+  /// Shown under the title, e.g. that the agent switched the model by itself.
+  final String note;
 
   /// New chat: "Agent's default" (an empty model) leads the list; [defaultModel] is the model
   /// it would be (from the sign-in's last chat), whose efforts are offered.
@@ -5425,6 +5502,24 @@ class _ModelSheetState extends State<ModelSheet> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
+            if (widget.note.isNotEmpty)
+              Padding(
+                key: const ValueKey('model-switch-note'),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.swap_horiz, size: 18, color: p.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.note,
+                        style: TextStyle(color: p.muted, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Flexible(
               child: ListView(
                 shrinkWrap: true,

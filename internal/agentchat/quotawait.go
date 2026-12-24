@@ -65,7 +65,7 @@ func (m *Manager) quotaTick() {
 		}
 		switch {
 		case info.QuotaWait != 0:
-			if info.Loop || hasAutoSwitch(info) {
+			if waitsForQuota(info) {
 				m.quotaRecheck(s)
 			} else {
 				s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" })
@@ -74,6 +74,31 @@ func (m *Manager) quotaTick() {
 			m.fallbackRecheck(s)
 		}
 	}
+}
+
+// waitsForQuota reports whether a chat stopped by a usage limit continues by itself later.
+func waitsForQuota(info Info) bool { return info.Loop || info.WaitQuota || hasAutoSwitch(info) }
+
+// stoppedAtLimit is the usage-limit error an idle chat's work ended on, or "".
+func (s *Session) stoppedAtLimit() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.info.busy() || s.info.Status == StatusStarting || s.info.QuotaWait != 0 || s.info.Next != "" {
+		return ""
+	}
+	for k := len(s.items) - 1; k >= 0; k-- {
+		switch it := s.items[k]; it.Kind {
+		case KindNotice:
+		case KindError:
+			if _, full := limitFull(s.info.Limits); full || isLimitError(it.Text) {
+				return it.Text
+			}
+			return ""
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 // waitForQuota pauses a chat when every agent it may use is at its limit: the chat waits
@@ -90,6 +115,10 @@ func (m *Manager) waitForQuota(s *Session, why string) {
 	info := s.Info()
 	text := "Usage limit reached (" + clipN(why, 200) + "). Covey checks the 5-hour and weekly limits every " +
 		pollText() + " and continues on the first sign-in with room in both."
+	if !info.Loop && !hasAutoSwitch(info) {
+		text = "Usage limit reached (" + clipN(why, 200) + "). Covey checks the 5-hour and weekly limits every " +
+			pollText() + " and continues here once both have room."
+	}
 	if info.Loop {
 		text = "Usage limit reached (" + clipN(why, 200) + "). The loop waits: Covey checks the 5-hour and weekly limits every " +
 			pollText() + " and continues on the first agent with room in both."
@@ -187,8 +216,12 @@ func (m *Manager) quotaRecheckAge(s *Session, age time.Duration) {
 				i.QuotaWait, i.QuotaWhy = 0, ""
 				i.Limits = openLimits(i.Limits, fresh)
 			})
-			s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: name + " has quota again. The loop continues."})
-			m.notify(Notice{Kind: NoticeLoop, Title: name + " has quota again", Body: "The loop continues: " + info.Title, Chat: &info})
+			goes := "The work continues"
+			if info.Loop {
+				goes = "The loop continues"
+			}
+			s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: name + " has quota again. " + goes + "."})
+			m.notify(Notice{Kind: NoticeLoop, Title: name + " has quota again", Body: goes + ": " + info.Title, Chat: &info})
 			go func() { _ = m.Prompt(info.ID, firstNonEmpty(info.LoopPrompt, "continue")) }()
 			return
 		}

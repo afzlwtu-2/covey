@@ -668,8 +668,8 @@ func TestCodexWarningsAndReroute(t *testing.T) {
 			t.Fatalf("missing notice %q: %+v", want, items)
 		}
 	}
-	if s.Info().Model != "gpt-b" {
-		t.Fatalf("model not updated: %q", s.Info().Model)
+	if i := s.Info(); i.Model != "gpt-a" || i.ResolvedModel != "gpt-b" || i.ModelSwitch == nil || !i.ModelSwitch.Turn {
+		t.Fatalf("a turn's reroute must keep the chosen model: %q %q %+v", i.Model, i.ResolvedModel, i.ModelSwitch)
 	}
 	if u := m.unknownTypes("codex"); len(u) != 0 {
 		t.Fatalf("unknown types: %v", u)

@@ -110,7 +110,10 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 		m.endChatUnlock(s)
 		s.update(func(i *Info) {
 			if i.Account != t.Account || (t.Model != "" && t.Model != i.Model) {
-				i.ResolvedModel = ""
+				i.ResolvedModel, i.ModelSwitch = "", nil
+			}
+			if t.Model != "" {
+				i.chosenModel()
 			}
 			i.Account = t.Account
 			if t.Model != "" {

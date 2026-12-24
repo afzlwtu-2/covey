@@ -618,3 +618,21 @@ func TestAnsweringStopsTheQuestionsTimer(t *testing.T) {
 		t.Fatal("typing did not stop the timer")
 	}
 }
+
+func TestChatModelMenuFollowsTheAgentsSwitch(t *testing.T) {
+	v := chatFixture(60, 20)
+	v.info.Models = []agentchat.Option{{ID: "opus", Name: "Opus 5.6"}, {ID: "claude-opus-4-8", Name: "Opus 4.8"}}
+	v.info.ResolvedModel = "claude-opus-4-8"
+	v.info.ModelSwitch = &agentchat.ModelSwitch{From: "claude-opus-5-6", To: "claude-opus-4-8"}
+	v.modelsMenu()
+	if v.menu.sel != 1 || v.menu.items[1].right != "•" || v.menu.items[0].right != "" {
+		t.Fatalf("the menu marks %d: %+v", v.menu.sel, v.menu.items)
+	}
+	if v.shortModel() != "Opus 4.8" {
+		t.Fatalf("short name %q", v.shortModel())
+	}
+	// Picking the chosen model again must reach the agent.
+	if c := v.choose(v.menu.items[0]); c.op != "config" || c.config.Model == nil || *c.config.Model != "opus" {
+		t.Fatalf("back to Opus 5.6: %+v", c)
+	}
+}

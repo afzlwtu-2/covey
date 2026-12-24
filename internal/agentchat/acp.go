@@ -48,6 +48,7 @@ type acpDriver struct {
 	sessionID        string
 	caps             acpCaps
 	config           []acpConfigOption
+	askedModel       string                // the model Covey last asked for (model_switch.go)
 	pending          map[string]acpPending // item ID → permission request
 	curText          string                // item ID of the text or thought being streamed
 	curKind          string
@@ -624,6 +625,11 @@ func (d *acpDriver) configure(ctx context.Context, key, value string) error {
 	if category == "" {
 		return fmt.Errorf("%w: %s", ErrBadRequest, key)
 	}
+	if key == "model" {
+		d.mu.Lock()
+		d.askedModel = value // its config update may arrive before the reply
+		d.mu.Unlock()
+	}
 	if c := d.configOption(category); c != nil {
 		var res struct {
 			ConfigOptions []acpConfigOption `json:"configOptions"`
@@ -954,8 +960,15 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 	case "config_option_update":
 		d.mu.Lock()
 		d.config = u.ConfigOptions
+		asked := d.askedModel
 		d.mu.Unlock()
-		d.s.update(func(i *Info) { d.applyOptions(i, acpSessionResult{ConfigOptions: u.ConfigOptions}) })
+		var notice string
+		d.s.update(func(i *Info) {
+			before := i.Model
+			d.applyOptions(i, acpSessionResult{ConfigOptions: u.ConfigOptions})
+			notice = i.acpModel(before, asked)
+		})
+		d.s.cliNotice("notice", notice, "")
 	case "session_info_update":
 		if u.Title != nil && strings.TrimSpace(*u.Title) != "" {
 			d.s.update(func(i *Info) { i.Title = *u.Title })

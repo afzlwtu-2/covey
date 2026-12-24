@@ -991,6 +991,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
   late bool failover =
       widget.info['failover'] == true || order.length > 1 || fallback != null;
 
+  late bool waitQuota = widget.info['wait_quota'] == true;
+
   bool get _needsContinue =>
       widget.info['status'] == 'error' ||
       ((widget.info['quota_wait'] as num?)?.toInt() ?? 0) > 0;
@@ -1037,7 +1039,12 @@ class _SigninsSheetState extends State<SigninsSheet> {
   }
 
   Map<String, dynamic> _saveResult() {
-    final out = <String, dynamic>{'plan': _plan(), 'failover': failover};
+    final out = <String, dynamic>{
+      'plan': _plan(),
+      'failover': failover,
+      if (waitQuota != (widget.info['wait_quota'] == true))
+        'wait_quota': waitQuota,
+    };
     // If the user changed the running sign-in's model or effort while keeping it in the plan,
     // apply that change to the live chat as well.
     if (order.contains(_current)) {
@@ -1380,7 +1387,16 @@ class _SigninsSheetState extends State<SigninsSheet> {
         onChanged: (v) => setState(() => failover = v),
         title: const Text('Auto-switch at usage limits'),
         subtitle: const Text(
-          'Switch to the next ticked sign-in or wait for quota refresh automatically (even when Loop is off)',
+          'Moves to the next ticked sign-in, or waits for a refresh when none has room',
+        ),
+      ),
+      SwitchListTile(
+        key: const ValueKey('signins-wait-quota'),
+        value: failover || waitQuota,
+        onChanged: failover ? null : (v) => setState(() => waitQuota = v),
+        title: const Text('Continue when the limit refreshes'),
+        subtitle: Text(
+          failover ? 'Included in auto-switch' : 'Stays on this sign-in and goes on with the work by itself, also overnight',
         ),
       ),
       Padding(

@@ -1848,11 +1848,21 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Model and effort',
                         'In a chat, the model pill above the message box switches the model and its effort '
-                            'for the next turn. In New chat, each picked agent has a chip under the tiles: its '
+                            'for the next turn. When an agent changes its model by itself (a safety check, or an '
+                            'overloaded or retired model), the pill turns amber with the model that answers, and '
+                            'the picker says why; pick your model there to go back. In New chat, each picked agent has a chip under the tiles: its '
                             'models are the ones that sign-in listed in its last chat on that device (STATE/'
                             'agentchat/models.json), "Agent\'s default" keeps the agent\'s own setting, and '
                             'Other model ID takes any model the agent accepts. In a work plan each agent keeps '
                             'its own model and effort.',
+                      ),
+                      (
+                        'Continue when the limit refreshes',
+                        'For work on a single profile, for example overnight: turn it on in Switch or manage '
+                            'sign-ins, or on the usage-limit error itself. The chat stays on its sign-in, Covey '
+                            're-reads the 5-hour and weekly limits every 2 minutes, and sends "continue" once both '
+                            'have room. The device has to stay awake. Auto-switch at usage limits includes this, but may move the '
+                            'work to another sign-in first.',
                       ),
                       (
                         'Automatic retry',

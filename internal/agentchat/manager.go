@@ -505,7 +505,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd, Quick: quick,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
-		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, WaitQuota: req.WaitQuota, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
 	if req.from == "" && !req.quiet {
 		// Whoever starts the chat operates it until someone else sends a message.
@@ -1081,7 +1081,7 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	// finish; setBackground alerts if it does not). A service error that Covey retries alerts
 	// only once the retries run out.
 	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
-		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
+		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText)
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {
@@ -1145,9 +1145,10 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	}
 	if err := apply("model", req.Model, func(i *Info, v string) {
 		if i.Model != v {
-			i.ResolvedModel = ""
+			i.ResolvedModel, i.ModelSwitch = "", nil
 			s.forgetFailuresLocked(i)
 		}
+		i.chosenModel() // picking the chosen model again leaves the one the agent switched to
 		i.Model = v
 	}); err != nil {
 		return Info{}, err
@@ -1173,10 +1174,21 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if req.Failover != nil {
 		s.update(func(i *Info) {
 			i.Failover = *req.Failover
-			if !*req.Failover && !i.Loop && !hasAutoSwitch(*i) {
+			if !waitsForQuota(*i) {
 				i.QuotaWait, i.QuotaWhy = 0, ""
 			}
 		})
+	}
+	if req.WaitQuota != nil {
+		s.update(func(i *Info) {
+			i.WaitQuota = *req.WaitQuota
+			if !waitsForQuota(*i) {
+				i.QuotaWait, i.QuotaWhy = 0, ""
+			}
+		})
+		if why := s.stoppedAtLimit(); *req.WaitQuota && why != "" {
+			m.waitForQuota(s, why)
+		}
 	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		s.update(func(i *Info) { i.Title = strings.TrimSpace(*req.Title) })
@@ -1246,7 +1258,7 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		s.mu.Unlock()
 		s.update(func(i *Info) {
 			i.Loop, i.LoopNote = *req.Loop, ""
-			if !*req.Loop && !hasAutoSwitch(*i) {
+			if !waitsForQuota(*i) {
 				i.QuotaWait, i.QuotaWhy = 0, ""
 			}
 		})

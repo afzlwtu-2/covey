@@ -377,7 +377,10 @@ func (d *codexDriver) prompt(ctx context.Context, text string) error {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	d.s.updateQuiet(func(i *Info) { i.ActiveMode = mode })
+	d.s.updateQuiet(func(i *Info) {
+		i.ActiveMode = mode
+		i.chosenModel()
+	})
 	if err := d.rpc.Call(ctx, "turn/start", params, &res); err != nil {
 		d.s.updateQuiet(func(i *Info) { i.ActiveMode = "" })
 		return d.exitError(err)
@@ -758,7 +761,10 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 	case "model/rerouted":
 		if p.ToModel != "" {
 			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex moved this turn from " + p.FromModel + " to " + p.ToModel})
-			d.s.update(func(i *Info) { i.Model = p.ToModel })
+			// Only this turn: the next one asks for the chosen model again.
+			d.s.update(func(i *Info) {
+				i.switchModel(p.FromModel, p.ToModel, "A safety check moved this turn. The chosen model is tried again with your next message.", true)
+			})
 		}
 	case "error":
 		if p.WillRetry {

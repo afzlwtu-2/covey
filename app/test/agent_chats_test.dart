@@ -862,6 +862,63 @@ void main() {
     },
   );
 
+  for (final turn in [false, true]) {
+    testWidgets('the picker follows a model the agent switched to '
+        '(${turn ? 'one turn' : 'until another is picked'})', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..status = 'idle'
+        ..extra = {
+          'model': 'opus',
+          'resolved_model': 'claude-opus-4-8',
+          'model_switch': {
+            'from': 'claude-opus-5-6',
+            'to': 'claude-opus-4-8',
+            'why': 'A safety check flagged a message.',
+            'turn': turn,
+          },
+          'models': [
+            {'id': 'opus', 'name': 'Opus 5.6'},
+            {'id': 'claude-opus-4-8', 'name': 'Opus 4.8'},
+          ],
+        };
+      client.items.removeWhere((item) => item['kind'] == 'request');
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
+
+      final chip = find.byKey(const ValueKey('pill-model'));
+      expect(
+        find.descendant(of: chip, matching: find.byIcon(Icons.swap_horiz)),
+        findsOneWidget,
+      );
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Opus 4.8 is answering instead of Opus 5.6. '
+          'A safety check flagged a message.',
+        ),
+        findsOneWidget,
+      );
+      bool marked(String name) =>
+          tester.widget<ListTile>(find.widgetWithText(ListTile, name)).selected;
+      expect(marked('Opus 4.8'), !turn);
+      expect(marked('Opus 5.6'), turn);
+      final other = turn ? 'Opus 4.8' : 'Opus 5.6';
+      await tester.tap(find.widgetWithText(ListTile, other));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-use')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/config'], {
+        'model': turn ? 'claude-opus-4-8' : 'opus',
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets(
     'a chat stuck on the same error says so and offers a stronger model at 360 dp',
     (tester) async {
@@ -1008,8 +1065,11 @@ void main() {
     expect(find.text('Mango'), findsOneWidget);
     expect(client.calls, contains('POST /sessions/c1/read'));
 
-    // A single-choice question answers on the first tap.
+    // Choosing only marks the option; Answer sends it.
     await tester.tap(find.text('Mango'));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions/c1/answer'], isNull);
+    await tester.tap(find.byKey(const ValueKey('question-answer')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /sessions/c1/answer'], {
       'request': 'r-1',

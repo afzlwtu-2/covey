@@ -1,5 +1,11 @@
 # Implementation status
 
+**Unreleased · Models agents change themselves, choosing before answering, waiting on one sign-in.**
+
+- `Info.model_switch` (`internal/agentchat/model_switch.go`) records a model the agent picked itself: Claude Code's `model_refusal_fallback` (lasting, kept across restarts), `model_fallback` (one turn), `model_consent_fallback`, a reply from another model than the chosen one, Codex's `model/rerouted` (one turn; it no longer overwrites the chosen model) and an ACP agent's config update. Go tests replay the refusal event of a real chat (2026-12-24) and the `model_fallback` format Claude Code 2.1.358 sent for a model that does not exist. The Codex, ACP and consent paths are tested with written events only; switching back has not been tried on a live refused chat.
+- Questions: an option is marked first and Answer sends it. `wait_quota` keeps a chat on its own sign-in at a usage limit and continues it when both windows have room (`quotawait.go`; Go tests with a fake agent, no real overnight wait yet).
+- Waydroid, 360 dp portrait, canned data (`app/tool/chat_requests_preview.dart`): amber model chip, picker, question before and after choosing, limit error, waiting banner and the Sign-ins sheet.
+
 **Unreleased · Answering a request that needs the owner.**
 
 - The first live use (another project, 0.3.14) left a blocked request with no way to respond. Blocked items now carry a question and `options`; the panel sends the answer as a message about the request and moves it to pending, or back to blocked when sending fails. Go and widget tests cover it; the panel and sheet were checked on Waydroid at 1600×900 and 360 dp with canned data.

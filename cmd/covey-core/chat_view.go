@@ -921,7 +921,7 @@ func (v *chatView) submit(req *agentchat.Item) chatCmd {
 			v.msg = "This model has no effort levels."
 			return chatCmd{}
 		}
-		v.effortsMenu(v.info.Model, v.modelEfforts())
+		v.effortsMenu(v.currentModel(), v.modelEfforts())
 		return chatCmd{}
 	case "/questions":
 		v.comp.set("")
@@ -1178,6 +1178,15 @@ func (v *chatView) openMenu(m *listMenu) {
 	v.menu, v.menuTop = m, 0
 }
 
+// currentModel is the option the chat is on: the chosen one, or the one its agent switched it
+// to until another is picked (agentchat.ModelSwitch).
+func (v *chatView) currentModel() string {
+	if sw := v.info.ModelSwitch; sw != nil && !sw.Turn {
+		return sw.To
+	}
+	return v.info.Model
+}
+
 func (v *chatView) modelName() string {
 	m := firstNonEmptyString(v.info.ResolvedModel, v.info.Model)
 	for _, o := range v.info.Models {
@@ -1194,8 +1203,12 @@ func (v *chatView) modelName() string {
 // shortModel is the model's short name for a narrow line: its option's name ("Opus"), or
 // the exact ID without the vendor and date ("opus-4-5").
 func (v *chatView) shortModel() string {
+	id := v.info.Model
+	if sw := v.info.ModelSwitch; sw != nil {
+		id = sw.To
+	}
 	for _, o := range v.info.Models {
-		if o.ID == v.info.Model && !isDefaultWord(o.Name) {
+		if o.ID == id && !isDefaultWord(o.Name) {
 			return o.Name
 		}
 	}
@@ -1239,7 +1252,7 @@ func onOff(b bool) string {
 
 func (v *chatView) modelEfforts() []string {
 	for _, o := range v.info.Models {
-		if o.ID == v.info.Model {
+		if o.ID == v.currentModel() {
 			return o.Efforts
 		}
 	}
@@ -1270,6 +1283,9 @@ func (v *chatView) rootMenu() {
 	m.items = append(m.items,
 		menuItem{label: "Loop", right: onOff(v.info.Loop), op: "loop"},
 		menuItem{label: "Failover", right: onOff(v.info.Failover), op: "failover"})
+	if !v.info.Failover { // it waits for a refresh already
+		m.items = append(m.items, menuItem{label: "Continue at limit refresh", right: onOff(v.info.WaitQuota), op: "wait-quota"})
+	}
 	if links := extractChatLinks(v.items); len(links) > 0 {
 		right := strconv.Itoa(len(links)) + " links"
 		if len(links) == 1 {
@@ -1323,9 +1339,12 @@ func (v *chatView) linksMenu() {
 
 func (v *chatView) modelsMenu() {
 	m := &listMenu{title: "Model"}
+	if sw := v.info.ModelSwitch; sw != nil {
+		m.title = "Model · switched to " + strings.TrimPrefix(sw.To, "claude-")
+	}
 	for i, o := range v.info.Models {
 		right := ""
-		if o.ID == v.info.Model {
+		if o.ID == v.currentModel() {
 			right, m.sel = "•", i
 		}
 		m.items = append(m.items, menuItem{label: firstNonEmptyString(o.Name, o.ID), right: right, op: "model", value: o.ID})
@@ -1441,7 +1460,7 @@ func (v *chatView) choose(it menuItem) chatCmd {
 	case "models":
 		v.modelsMenu()
 	case "efforts":
-		v.effortsMenu(v.info.Model, v.modelEfforts())
+		v.effortsMenu(v.currentModel(), v.modelEfforts())
 	case "interactions":
 		v.interactionsMenu()
 	case "modes":
@@ -1465,14 +1484,14 @@ func (v *chatView) choose(it menuItem) chatCmd {
 			}
 		}
 		closeAll()
-		if it.value == v.info.Model {
+		if it.value == v.currentModel() {
 			return chatCmd{}
 		}
 		return chatCmd{op: "config", config: agentchat.ConfigRequest{Model: str(it.value)}}
 	case "effort":
 		closeAll()
 		c := agentchat.ConfigRequest{Effort: str(it.mode)}
-		if it.value != v.info.Model {
+		if it.value != v.currentModel() {
 			c.Model = str(it.value)
 		}
 		return chatCmd{op: "config", config: c}
@@ -1485,6 +1504,10 @@ func (v *chatView) choose(it menuItem) chatCmd {
 			return chatCmd{}
 		}
 		return chatCmd{op: "config", config: agentchat.ConfigRequest{Mode: str(it.value)}}
+	case "wait-quota":
+		closeAll()
+		on := !v.info.WaitQuota
+		return chatCmd{op: "config", config: agentchat.ConfigRequest{WaitQuota: &on}}
 	case "loop", "failover":
 		closeAll()
 		on := !v.info.Loop

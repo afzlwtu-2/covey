@@ -221,6 +221,8 @@ type Info struct {
 	LastWorked int64 `json:"last_worked,omitempty"`
 	// ResolvedModel is the exact model reported by the agent, even for an alias like default.
 	ResolvedModel string `json:"resolved_model,omitempty"`
+	// ModelSwitch is set while the agent answers with a model it picked itself (model_switch.go).
+	ModelSwitch *ModelSwitch `json:"model_switch,omitempty"`
 	// Images is true when the agent takes images in a message (see Option.NoImages per model).
 	Images   bool  `json:"images,omitempty"`
 	turnBase int64 // Usage.OutputTokens when the turn started
@@ -242,7 +244,7 @@ type Info struct {
 	Loop bool `json:"loop,omitempty"`
 	// LoopNote says why the loop paused, when it did.
 	LoopNote string `json:"loop_note,omitempty"`
-	// QuotaWait is when a looping chat whose agents are all at their usage limits checks them
+	// QuotaWait is when a chat (looping, switching or WaitQuota) whose agents are all at their usage limits checks them
 	// again (Unix ms; 0: not waiting), and QuotaWhy what the last check found.
 	QuotaWait int64  `json:"quota_wait,omitempty"`
 	QuotaWhy  string `json:"quota_why,omitempty"`
@@ -272,6 +274,9 @@ type Info struct {
 	Interaction string `json:"interaction,omitempty"`
 	// Failover moves the work to the next account or agent when a usage limit is hit.
 	Failover bool `json:"failover,omitempty"`
+	// WaitQuota keeps the chat on its own sign-in at a usage limit: it waits and continues once
+	// the limit refreshes, also when Loop and Failover are off (quotawait.go).
+	WaitQuota bool `json:"wait_quota,omitempty"`
 	// Plan is the chat's own rotation: metered agents in order and an unmetered fallback.
 	Plan *Plan `json:"plan,omitempty"`
 	// Background counts the agent's background tasks (shells, subagents) still running, and
@@ -379,6 +384,7 @@ type CreateRequest struct {
 	Loop        bool   `json:"loop,omitempty"`
 	Interaction string `json:"interaction,omitempty"`
 	Failover    bool   `json:"failover,omitempty"`
+	WaitQuota   bool   `json:"wait_quota,omitempty"`
 	Plan        *Plan  `json:"plan,omitempty"`
 	// Loop settings; empty ones come from the device's defaults (Settings.Loop).
 	LoopPrompt string `json:"loop_prompt,omitempty"`
@@ -400,6 +406,7 @@ type ConfigRequest struct {
 	Loop        *bool   `json:"loop,omitempty"`
 	Interaction *string `json:"interaction,omitempty"`
 	Failover    *bool   `json:"failover,omitempty"`
+	WaitQuota   *bool   `json:"wait_quota,omitempty"`
 	Title       *string `json:"title,omitempty"`
 	LoopPrompt  *string `json:"loop_prompt,omitempty"`
 	LoopAlert   *string `json:"loop_alert,omitempty"`

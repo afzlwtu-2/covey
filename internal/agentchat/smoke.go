@@ -51,7 +51,7 @@ var knownTypes = map[string]map[string]bool{
 	"claude/system": set("init", "compact_boundary", "background_tasks_changed", "task_started", "task_updated",
 		"task_notification", "status", "hook_started", "hook_progress", "hook_response", "api_retry",
 		"tip", "offer", "alert", "warning", "notice", "announcement", "informational", "local_command_output", "files_persisted", "commands_changed", "notification",
-		"model_refusal_fallback", "model_refusal_no_fallback", "permission_denied", "session_writes_lost",
+		"model_refusal_fallback", "model_fallback", "model_consent_fallback", "model_refusal_no_fallback", "permission_denied", "session_writes_lost",
 		"session_state_changed", "mirror_error", "task_progress"),
 	"codex": set("turn/started", "item/started", "item/completed", "item/agentMessage/delta",
 		"item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/reasoning/summaryPartAdded",

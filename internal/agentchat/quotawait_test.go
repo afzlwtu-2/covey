@@ -127,6 +127,47 @@ func TestTurningTheLoopOffEndsTheQuotaWait(t *testing.T) {
 	_ = m.Stop(info.ID)
 }
 
+func TestOneSigninContinuesWhenItsLimitRefreshes(t *testing.T) {
+	m, _ := newTestManager(t)
+	// Another sign-in with room must not be used: the chat stays on its own.
+	if err := m.SaveSettings(Settings{Failover: []Target{{Provider: "codex"}}}); err != nil {
+		t.Fatal(err)
+	}
+	setQuota(m, "codex", 5)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "hit the limit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "the limit", func(i Info, items []Item) bool {
+		return !i.busy() && i.Status != StatusStarting && len(items) > 0 && items[len(items)-1].Kind == KindError
+	})
+	if i := mustInfo(t, m, info.ID); i.QuotaWait != 0 {
+		t.Fatalf("waits without being asked: %#v", i)
+	}
+	// Turned on after the chat stopped: it waits from now on. Off ends the wait, on starts it.
+	for _, on := range []bool{true, false, true} {
+		got, err := m.Configure(info.ID, ConfigRequest{WaitQuota: &on})
+		if err != nil || got.WaitQuota != on || (got.QuotaWait != 0) != on || got.Loop || got.Failover {
+			t.Fatalf("%v: %v %#v", on, err, got)
+		}
+	}
+	setQuota(m, "fake-acp", 100)
+	m.quotaTick()
+	if i := mustInfo(t, m, info.ID); i.QuotaWait == 0 || i.Next != "" {
+		t.Fatalf("must keep waiting on its own sign-in: %#v", i)
+	}
+	setQuota(m, "fake-acp", 10)
+	m.quotaTick()
+	// "continue" hits the fake agent's normal reply, or its limit again: either way it was sent.
+	got, _ := waitFor(t, m, info.ID, "resume", func(i Info, items []Item) bool {
+		return findText(items, KindNotice, "has quota again. The work continues") && findText(items, KindUser, "continue")
+	})
+	if got.Next != "" {
+		t.Fatalf("moved to another agent: %#v", got)
+	}
+	_ = m.Stop(info.ID)
+}
+
 func mustInfo(t *testing.T, m *Manager, id string) Info {
 	t.Helper()
 	s, err := m.Get(id)
