@@ -93,10 +93,22 @@ func chatAlert(state string, a agentchat.Attention) {
 	if t := strings.TrimSpace(a.Title); t != "" {
 		title += ": " + t
 	}
+	body := a.Body
+	if a.Waiting && len(a.Questions) > 0 {
+		// The title is one short line, so the question itself is the text, in full.
+		title = a.Info.ProviderName + " asks"
+		if len(a.Questions) == 1 && a.Questions[0].Header != "" {
+			title += ": " + a.Questions[0].Header
+		}
+		body = ""
+		for _, q := range a.Questions {
+			body = strings.TrimSpace(body + "\n" + q.Question)
+		}
+	}
 	alert := alerts.Alert{
 		ID:     alerts.NewID(),
 		Title:  title,
-		Body:   a.Body,
+		Body:   body,
 		Kind:   kind,
 		Source: chatAlertSource,
 		Host:   host,
@@ -113,9 +125,6 @@ func chatAlert(state string, a agentchat.Attention) {
 		alert.Agent = agentchat.AlertAgent(a.Info.ID, a.RequestID)
 		for i, label := range agentchat.AlertOptions(a.Choices, a.Questions) {
 			alert.Options = append(alert.Options, alerts.Option{Key: fmt.Sprint(i + 1), Label: label})
-		}
-		if len(a.Questions) == 1 {
-			alert.Prompt = a.Questions[0].Question
 		}
 	}
 	// Local activity takes precedence over the normal subscription list.

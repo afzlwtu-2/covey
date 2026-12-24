@@ -131,7 +131,7 @@ func (ui *aiUI) chatScreen(sio screenIO, open chatOpen, cli func(agentchat.Info)
 			case <-t.C:
 				s.mu.Lock()
 				i := v.info
-				if v.working() || i.Retrying > 0 || i.QuotaWait > 0 || i.AgentRetry > 0 {
+				if v.working() || i.Retrying > 0 || i.QuotaWait > 0 || i.AgentRetry > 0 || v.timerRuns() {
 					s.draw()
 				}
 				s.mu.Unlock()
@@ -154,7 +154,11 @@ func (ui *aiUI) chatScreen(sio screenIO, open chatOpen, cli func(agentchat.Info)
 			s.interrupt() // the owner is back: poll again as present
 		}
 		s.lastKey = time.Now()
+		entered := v.answering()
 		cmd := v.key(k)
+		if v.stopTimer(entered) && cmd.op != "answer" {
+			go ui.chatAct(s, device, v.info.ID, chatCmd{op: "typing"})
+		}
 		done := false
 		switch cmd.op {
 		case "":
@@ -377,6 +381,8 @@ func (ui *aiUI) chatAct(s *chatSession, device, id string, cmd chatCmd) {
 	case "send":
 		what = "Could not send the message: "
 		err = ui.c.call(device, http.MethodPost, path+"/prompt", map[string]any{"text": cmd.text, "now": cmd.now}, nil)
+	case "typing": // stops an open question's timer; an older Covey has none
+		_ = ui.c.call(device, http.MethodPost, path+"/typing", struct{}{}, nil)
 	case "cancel":
 		what = "Could not stop the turn: "
 		err = ui.c.call(device, http.MethodPost, path+"/cancel", struct{}{}, nil)

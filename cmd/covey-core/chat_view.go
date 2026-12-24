@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -969,6 +970,42 @@ func (v *chatView) dockQuestion(req *agentchat.Item) *agentchat.Question {
 	return &qs[min(v.dockQ, len(qs)-1)]
 }
 
+// answering is what the owner entered so far towards an open question.
+func (v *chatView) answering() string {
+	if v.rename {
+		return ""
+	}
+	return v.comp.text() + "\x00" + fmt.Sprint(v.dockPicks)
+}
+
+// stopTimer: the owner typed or picked something (their entry was before), so the open
+// question waits for them. True when its timer ran and the agent has to hear it.
+func (v *chatView) stopTimer(before string) bool {
+	req := v.openRequest()
+	if req == nil || req.Request.AnswerAt <= 0 || v.rename || v.answering() == before {
+		return false
+	}
+	req.Request.AnswerAt, req.Request.AnswerHeld = 0, true
+	return true
+}
+
+func (v *chatView) timerRuns() bool {
+	req := v.openRequest()
+	return req != nil && req.Request.AnswerAt > 0
+}
+
+// answerTimer is the note beside an attended question: when Covey answers it, or that it waits.
+func answerTimer(r *agentchat.Request, now time.Time) string {
+	switch {
+	case r.AnswerHeld:
+		return "waits for you"
+	case r.AnswerAt > 0:
+		left := (max(r.AnswerAt-now.UnixMilli(), 0) + 999) / 1000
+		return fmt.Sprintf("auto-answer in %d:%02d", left/60, left%60)
+	}
+	return ""
+}
+
 // quickQuestion: one single-choice question answers on the first pick.
 func quickQuestion(r *agentchat.Request) bool {
 	return len(r.Questions) == 1 && !r.Questions[0].Multi
@@ -1078,7 +1115,11 @@ func (v *chatView) dockLines(req *agentchat.Item, w, maxN int) []dockLine {
 		if n := len(r.Questions); n > 1 {
 			title += " · " + strconv.Itoa(v.dockQ+1) + " of " + strconv.Itoa(n)
 		}
-		add(&head, wrapStyled(styled(title, "1;33"), w, []seg{{"? ", "1;33"}}, rest), 0)
+		line := styled(title, "1;33")
+		if t := answerTimer(r, time.Now()); t != "" {
+			line = append(line, styled(" · "+t, "33")...)
+		}
+		add(&head, wrapStyled(line, w, []seg{{"? ", "1;33"}}, rest), 0)
 		if q != nil {
 			add(&detail, wrapStyled(styled(q.Question, ""), w, rest, rest), 0)
 			for i, o := range q.Options {

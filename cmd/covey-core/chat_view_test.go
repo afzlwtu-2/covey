@@ -583,3 +583,38 @@ func TestComposerWrapsWords(t *testing.T) {
 		t.Fatalf("up from the second line: %d", c.cur)
 	}
 }
+
+func TestAnsweringStopsTheQuestionsTimer(t *testing.T) {
+	open := func(multi bool) *chatView {
+		v := chatFixture(40, 30)
+		v.apply(agentchat.Events{Seq: v.seq + 1, Items: []agentchat.Item{{ID: "q", Kind: agentchat.KindRequest, Request: &agentchat.Request{
+			Kind: agentchat.RequestQuestion, Title: "Fruit", State: "open", AnswerAt: time.Now().Add(65 * time.Second).UnixMilli(),
+			Questions: []agentchat.Question{{ID: "q1", Header: "Fruit", Question: "Which fruit should the long shopping list start with today?", Multi: multi,
+				Options: []agentchat.QOption{{Label: "Mango"}, {Label: "Apple"}}}}}}}})
+		return v
+	}
+	press := func(v *chatView, k tkey) bool {
+		before := v.answering()
+		v.key(k)
+		return v.stopTimer(before)
+	}
+	v := open(true)
+	lines, _ := v.render()
+	checkChatFits(t, v, lines)
+	if text := strings.Join(strings.Fields(screenText(lines)), " "); !strings.Contains(text, "auto-answer in 1:0") || !strings.Contains(text, "shopping list start with today?") {
+		t.Fatalf("no timer or a cut question in\n%s", text)
+	}
+	if press(v, tkey{name: "pgup"}) || !v.timerRuns() {
+		t.Fatal("scrolling stopped the timer")
+	}
+	if !press(v, tkey{name: "rune", r: '2'}) || v.timerRuns() || press(v, tkey{name: "rune", r: '1'}) {
+		t.Fatal("picking an option did not stop the timer once")
+	}
+	lines, _ = v.render()
+	if !strings.Contains(screenText(lines), "waits for you") {
+		t.Fatalf("not said in\n%s", screenText(lines))
+	}
+	if v = open(false); !press(v, tkey{name: "rune", r: 'x'}) || v.timerRuns() {
+		t.Fatal("typing did not stop the timer")
+	}
+}

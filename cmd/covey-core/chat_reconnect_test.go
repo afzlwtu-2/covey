@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"covey/internal/agentchat"
@@ -167,5 +168,22 @@ func TestChatAlertWhileUsingAnotherChatHere(t *testing.T) {
 				t.Fatalf("got local=%t peers=%v, want local=%t peer=%q", local, peers, tc.local, tc.peer)
 			}
 		})
+	}
+}
+
+// A question's notification carries the whole question: its title is one short line.
+func TestQuestionAlertShowsTheQuestion(t *testing.T) {
+	state := t.TempDir()
+	long := "Should I read the failed log once " + strings.Repeat("and then fix it ", 8) + "or wait?"
+	chatAlert(state, agentchat.Attention{Info: agentchat.Info{ID: "c1", Operator: "phone", OperatorAt: 1, ProviderName: "Codex"}, Waiting: true,
+		Request: agentchat.RequestQuestion, RequestID: "ask-1", Title: "Logs", Questions: []agentchat.Question{{ID: "q1", Header: "Logs", Question: long}}})
+	entries, err := os.ReadDir(alerts.OutboxDir(state))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("not queued: %v", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(alerts.OutboxDir(state), entries[0].Name()))
+	var a alerts.Alert
+	if err := json.Unmarshal(raw, &a); err != nil || a.Title != "Codex asks: Logs" || a.Body != long {
+		t.Fatalf("%q %q %v", a.Title, a.Body, err)
 	}
 }
