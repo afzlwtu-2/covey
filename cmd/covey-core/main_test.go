@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 	_ = os.Chmod(runtime, 0o700)
 	os.Setenv("XDG_RUNTIME_DIR", runtime)
 	os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+	desktopAlertAsync = desktopAlert
 	code := m.Run()
 	_ = os.RemoveAll(runtime)
 	os.Exit(code)

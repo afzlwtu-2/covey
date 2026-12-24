@@ -222,6 +222,12 @@ func chatResolvedLocal(state string, info agentchat.Info) {
 	}, true, nil)
 }
 
+// desktopAlertAsync runs desktopAlert off the caller's path; tests run it synchronously so
+// state writes finish before t.TempDir cleanup.
+var desktopAlertAsync = func(state string, alert alerts.Alert) {
+	go desktopAlert(state, alert)
+}
+
 // showChatAlert notifies this device and, when share is set, the devices subscribed to it.
 func showChatAlert(state string, alert alerts.Alert, share bool) {
 	if share {
@@ -231,7 +237,7 @@ func showChatAlert(state string, alert alerts.Alert, share bool) {
 	case "android":
 		_, _ = alerts.Receive(state, alert)
 	case "linux":
-		go desktopAlert(state, alert)
+		desktopAlertAsync(state, alert)
 	}
 }
 
