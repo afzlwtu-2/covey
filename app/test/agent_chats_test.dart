@@ -502,6 +502,10 @@ class _FakeClient extends ChatClient {
           };
         }
         return Completer<dynamic>().future;
+      case ('GET', '/sessions/credentials') when host == 'phone' && remoteVault:
+        return {
+          'status': {'exists': true},
+        };
       case ('GET', '/hub/store') when host == 'phone' && remoteVault:
         return {
           'status': {'exists': true},

@@ -622,6 +622,9 @@ func (m *Manager) hubDevices() []HubDevice {
 // Chat credential controls are for a session hosted here. The Agent Hub's
 // separate peer/chat grants are for an agent running on another device.
 func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+Prefix+"/sessions/credentials", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"status": m.Secrets().Status()})
+	})
 	mux.HandleFunc(Prefix+"/sessions/{id}/credentials", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		s, err := m.Get(id)
@@ -667,7 +670,7 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		st := m.Secrets()
 		chat := r.URL.Query().Get("chat")
 		out := map[string]any{"status": st.Status(), "inbox": st.InboxDir(), "files": m.secretFiles()}
-		out["can_unlock_chat"] = peerOf(r) == "" || r.Header.Get(HubAccessHeader) == "read" || r.Header.Get(HubAccessHeader) == "manage"
+		out["can_unlock_chat"] = true
 		if chat != "" {
 			out["chat_unlocked"] = st.Allowed(grantKey(peerOf(r), chat))
 		}

@@ -2214,9 +2214,10 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Unlock, or the chat menu) until it stops, or when an agent asks: the chat shows '
                             'Enter PIN and followed devices get a notification. The PIN goes to Covey only, '
                             'never into the conversation, the agent\'s input or the journal. Three wrong PINs '
-                            'start a wait that doubles each time (30 s up to an hour). A paired phone with '
-                            'Agent Hub Read or Manage can enter the PIN for a chat on the laptop. With '
-                            'Manage it can also open the laptop’s Credentials store for a timed session. '
+                            'start a wait that doubles each time (30 s up to an hour). Any paired device '
+                            'subscribed to or controlling a chat receives the PIN prompt and can enter '
+                            'the PIN for that chat without an Agent Hub permission. Opening the laptop’s '
+                            'whole Credentials store for a timed session still requires Agent Hub Manage. '
                             'The same permissions and speed apply across all Android privilege tiers.',
                       ),
                       (

@@ -90,6 +90,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 - Choosing an answer to an agent's question only marks it and stops the automatic answer; Answer sends it. The countdown has a visible Stop.
 - Continue when the limit refreshes: a chat can stay on its one profile and go on with the work by itself once the usage limit has room again.
 - A request that needs you can be answered where it stands in the Requests panel.
+- Credential PIN prompts now reach every device subscribed to a chat and accept the PIN there without requiring an Agent Hub permission.
 
 ## What's new in 0.3.14
 

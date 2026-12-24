@@ -153,7 +153,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// The device's credential store (null: none, or an older Covey) and the unlock the owner
   /// gave for the chat this sheet starts.
   Map? hubStore;
-  bool hubReadDenied = false;
   String? hubTicket;
 
   /// The seat Hub this device borrows from, its accounts as last read, and why they could
@@ -201,29 +200,19 @@ class _NewChatSheetState extends State<NewChatSheet> {
       overview = null;
       error = null;
       hubStore = null;
-      hubReadDenied = false;
       hubTicket = null;
       if (fetchQuotasUpfront) quotasLoading = true;
     });
     unawaited(
       widget.client
-          .hubStore(forHost.id)
+          .newChatCredentialStatus(forHost.id)
           .then((r) {
             final st = r['status'];
             if (current() && st is Map && st['exists'] == true) {
-              setState(() {
-                hubStore = st;
-                hubReadDenied = r['can_unlock_chat'] == false;
-              });
+              setState(() => hubStore = st);
             }
           })
-          .catchError((Object e) {
-            if (current() &&
-                e is ChatError &&
-                e.code == 'hub_access_required') {
-              setState(() => hubReadDenied = true);
-            }
-          }),
+          .catchError((Object _) {}),
     );
 
     var quotaStarted = false;
@@ -1134,13 +1123,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   onTap: o == null ? null : _pickFolder,
                 ),
               ),
-              if (hubReadDenied) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'To enter a credential PIN from here, allow Agent Hub Read or Manage on ${host.name}.',
-                  style: TextStyle(fontSize: 12, color: p.muted),
-                ),
-              ] else if (hubStore != null) ...[
+              if (hubStore != null) ...[
                 const SizedBox(height: 8),
                 _credentialsRow(p),
               ],

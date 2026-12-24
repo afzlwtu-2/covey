@@ -1070,6 +1070,17 @@ class ChatClient {
   Future<void> hubLock(String? host, {String? chat}) async =>
       request('POST', host, '/hub/store/lock', body: {'chat': ?chat});
 
+  Future<Map<String, dynamic>> newChatCredentialStatus(String? host) async {
+    try {
+      return Map<String, dynamic>.from(
+        await request('GET', host, '/sessions/credentials') as Map,
+      );
+    } on ChatError catch (e) {
+      if (e.code == 'not_found') return hubStore(host);
+      rethrow;
+    }
+  }
+
   Future<Map<String, dynamic>> chatCredentialStatus(
     String? host,
     String chat,

@@ -1006,7 +1006,7 @@ func (m *Manager) attention(s *Session, a Attention) {
 	a.Watched = s.watched()
 	a.Here = m.here()
 	operator := a.OperatorTarget()
-	away := operator != "" || !a.Watched && !a.Here
+	away := a.Request == "secret" || operator != "" || !a.Watched && !a.Here
 	if !away {
 		// An older alert on the other devices no longer says what the chat is doing.
 		m.resolved(s)

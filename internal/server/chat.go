@@ -27,6 +27,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if updateSharePath(r.Method, r.URL.Path) {
 		// Paired devices on LAN can automatically sync verified tools, Termux packages,
 		// universal models, and Covey updates without extra per-feature authorization.
+	} else if r.Method == http.MethodPost && r.URL.Path == chatPrefix+"/hub/store/unlock" {
+		// Entering the store's PIN for one chat (or a new-chat ticket) needs no Agent Hub
+		// permission; whole-store timed unlocks still require HubManage inside agentchat.
 	} else if hubPath(r.URL.Path) {
 		// The Agent Hub has its own grant: names only, read or manage.
 		need := hubNeed(r.Method, r.URL.Path)
@@ -41,14 +44,6 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		failMessage(w, http.StatusForbidden, "ssh_approval_required",
 			"Turn on Terminal and commands for this device on the other one first.")
 		return
-	}
-	// A peer controlling a hosted chat also needs Hub read access to unlock it.
-	if strings.HasPrefix(r.URL.Path, chatPrefix+"/sessions/") && strings.HasSuffix(r.URL.Path, "/credentials") {
-		if level, err := s.Store.HubAccess(r.Context(), peerID(r)); err != nil || !storage.HubAllows(level, storage.HubRead) {
-			failMessage(w, http.StatusForbidden, "hub_access_required",
-				"On the device running this chat, open Devices, select this device, then set Access → Agent Hub to Read or Manage.")
-			return
-		}
 	}
 	if r.URL.Path != chatPrefix && !strings.HasPrefix(r.URL.Path, chatPrefix+"/") {
 		fail(w, http.StatusNotFound, "not_found")

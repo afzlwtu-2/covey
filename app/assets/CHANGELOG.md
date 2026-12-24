@@ -9,6 +9,7 @@ these notes after an update and when a newer release is offered.
 - Continue when the limit refreshes: a new switch in Switch or manage sign-ins, also offered on the limit error, keeps a chat on its one profile and goes on with the work by itself once its 5-hour and weekly limits have room. The waiting countdown now also shows when Loop is off.
 - When an agent changes its model by itself, such as Claude moving from Opus 5.6 to 4.8 after a safety check, the model button turns amber, the picker marks the model that is really answering and says why, and picking your model again switches back. Before, the picker still showed the old one and choosing it did nothing. A switch for one turn no longer replaces the model you chose in Codex.
 - A request that needs you can be answered where it stands: it shows the agent's question in full with answers to tap and a box for your own. The answer goes to the chat's agent.
+- Credential PIN prompts now reach every device subscribed to a chat and accept the PIN there without requiring an Agent Hub permission.
 
 ## 0.3.14
 

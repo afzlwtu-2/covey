@@ -66,7 +66,7 @@ func newChatManager(state string) *agentchat.Manager {
 func chatAlert(state string, a agentchat.Attention) {
 	operator := a.OperatorTarget()
 	mobileAction := runtime.GOOS == "android" && a.Waiting
-	if a.Watched && operator == "" && !mobileAction {
+	if a.Watched && operator == "" && !mobileAction && a.Request != "secret" {
 		if a.Waiting && a.Here {
 			// The chat is in front but the owner may be reading another window or typing:
 			// one chime for a question or approval, without a notification (owner, 2026-12-19).
@@ -128,8 +128,12 @@ func chatAlert(state string, a agentchat.Attention) {
 		}
 	}
 	// Local activity takes precedence over the normal subscription list.
-	// A pending question or approval must still reach the operator.
+	// A pending question or approval must still reach the operator, and a credential
+	// PIN prompt goes to every device subscribed to the chat so any of them can enter it.
 	here, away := chatAlertDestinations(a, operator, mobileAction)
+	if a.Request == "secret" && a.Watched && a.Here && !here && operator == "" && !mobileAction {
+		watchedChatChime(state)
+	}
 	sendChatAlert(state, alert, here, away)
 }
 
@@ -148,11 +152,13 @@ func chatAlertDestinations(a agentchat.Attention, operator string, mobileAction 
 		}
 	}
 	if a.Watched || a.Here {
-		// The owner is at this device (or a client shows the chat): the other devices stay
-		// quiet, except a remote operator that still has to answer.
-		away = nil
-		if operator != "" {
-			away = []string{operator}
+		if a.Request != "secret" {
+			// The owner is at this device (or a client shows the chat): the other devices stay
+			// quiet, except a remote operator that still has to answer.
+			away = nil
+			if operator != "" {
+				away = []string{operator}
+			}
 		}
 		// Android plays the chime through its notification channel, including
 		// for questions and PIN requests in the chat currently on screen.

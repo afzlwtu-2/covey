@@ -61,9 +61,19 @@ func TestPendingActionNotifiesWatchingOperator(t *testing.T) {
 				t.Fatal(err)
 			}
 			var notice alerts.Alert
+			wantTo := []string{"phone"}
+			if request == "secret" {
+				// PIN prompts go to every subscribed device (here Origin "older") as well as the operator.
+				wantTo = []string{"older", "phone"}
+			}
 			if err := json.Unmarshal(raw, &notice); err != nil ||
-				notice.Kind != kind || !notice.OnlyTo || len(notice.To) != 1 || notice.To[0] != "phone" || notice.Chat != "c1" {
+				notice.Kind != kind || !notice.OnlyTo || len(notice.To) != len(wantTo) || notice.Chat != "c1" {
 				t.Fatalf("action went to the wrong place: %+v, %v", notice, err)
+			}
+			for i, w := range wantTo {
+				if notice.To[i] != w {
+					t.Fatalf("action went to the wrong place: %+v, want %v", notice.To, wantTo)
+				}
 			}
 		})
 	}
@@ -185,5 +195,37 @@ func TestQuestionAlertShowsTheQuestion(t *testing.T) {
 	var a alerts.Alert
 	if err := json.Unmarshal(raw, &a); err != nil || a.Title != "Codex asks: Logs" || a.Body != long {
 		t.Fatalf("%q %q %v", a.Title, a.Body, err)
+	}
+}
+
+// A credential PIN prompt reaches every device subscribed to the chat, even while Covey is open here.
+func TestSecretPromptReachesAllSubscribedDevices(t *testing.T) {
+	var chimes int
+	prev := watchedChatChime
+	watchedChatChime = func(string) { chimes++ }
+	defer func() { watchedChatChime = prev }()
+	state := t.TempDir()
+	chatAlert(state, agentchat.Attention{
+		Info: agentchat.Info{
+			ID: "c1", ProviderName: "Antigravity",
+			AlertsSet: true, AlertsTo: []string{agentchat.SelfDevice, "poco", "vivo"},
+		},
+		Waiting: true, Request: "secret", Title: "Needs a credential",
+		Body: "Enter your PIN so it can read rok/key", Watched: true, Here: true,
+	})
+	if chimes != 1 {
+		t.Fatalf("local watched chime: got %d, want 1", chimes)
+	}
+	entries, err := os.ReadDir(alerts.OutboxDir(state))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("PIN prompt not queued to subscribed devices: %v (%d)", err, len(entries))
+	}
+	raw, err := os.ReadFile(filepath.Join(alerts.OutboxDir(state), entries[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a alerts.Alert
+	if err := json.Unmarshal(raw, &a); err != nil || !a.OnlyTo || len(a.To) != 2 || a.To[0] != "poco" || a.To[1] != "vivo" {
+		t.Fatalf("wrong subscribed PIN targets: %+v %v", a, err)
 	}
 }

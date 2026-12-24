@@ -31,6 +31,16 @@ func TestRemoteManageMayUnlockStoreForALimitedTime(t *testing.T) {
 	if code, _ := c.do("POST", "/hub/store/setup", "", UnlockRequest{PIN: "246810"}); code != 200 {
 		t.Fatalf("setup: %d", code)
 	}
+	// A paired device with no Agent Hub permission can still inspect chat credential readiness
+	// and submit the PIN for a single chat or a new-chat ticket.
+	c.hubLevel = ""
+	if code, out := c.do("GET", "/sessions/credentials", "phone", nil); code != 200 || out["status"] == nil {
+		t.Fatalf("new-chat credentials without Hub access: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/hub/store/unlock", "phone", UnlockRequest{PIN: "246810", Ticket: true}); code != 200 || out["ticket"] == "" {
+		t.Fatalf("ticket unlock without Hub access: %d %v", code, out)
+	}
+	c.hubLevel = "read"
 	open := UnlockRequest{PIN: "246810", Minutes: 5}
 	if code, _ := c.do("POST", "/hub/store/unlock", "phone", open); code != http.StatusForbidden {
 		t.Fatalf("remote Read opened the entire store: %d", code)

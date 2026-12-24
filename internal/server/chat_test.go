@@ -161,12 +161,23 @@ func TestPeerHubGrantLevels(t *testing.T) {
 		}
 		return string(b), nil
 	}
-	// The terminal grant does not open the hub.
+	// The terminal grant does not open the hub, but it does allow entering a chat's credential PIN.
 	if _, err := laptop.SetAgentSSHAccess(ctx, phoneID.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if body, err := call(http.MethodGet, chatPrefix+"/hub"); err == nil || !strings.Contains(body, "hub_access_required") {
 		t.Fatalf("hub without its grant: %s %v", body, err)
+	}
+	for _, tc := range [][2]string{
+		{http.MethodGet, chatPrefix + "/sessions/credentials"},
+		{http.MethodGet, chatPrefix + "/sessions/c1/credentials"},
+		{http.MethodPost, chatPrefix + "/sessions/c1/credentials"},
+		{http.MethodDelete, chatPrefix + "/sessions/c1/credentials"},
+		{http.MethodPost, chatPrefix + "/hub/store/unlock"},
+	} {
+		if body, err := call(tc[0], tc[1]); err != nil {
+			t.Fatalf("chat PIN route %s %s without Agent Hub grant: %s %v", tc[0], tc[1], body, err)
+		}
 	}
 	if _, err := laptop.SetPeerAccess(ctx, phoneID.ID, []string{"ssh", "hub:names"}); err != nil {
 		t.Fatal(err)
