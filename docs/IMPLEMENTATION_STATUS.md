@@ -1,12 +1,12 @@
 # Implementation status
 
-**Unreleased · Models agents change themselves, choosing before answering, waiting on one sign-in.**
+**0.3.15 · Models agents change themselves, choosing before answering, waiting on one sign-in.**
 
 - `Info.model_switch` (`internal/agentchat/model_switch.go`) records a model the agent picked itself: Claude Code's `model_refusal_fallback` (lasting, kept across restarts), `model_fallback` (one turn), `model_consent_fallback`, a reply from another model than the chosen one, Codex's `model/rerouted` (one turn; it no longer overwrites the chosen model) and an ACP agent's config update. Go tests replay the refusal event of a real chat (2026-12-24) and the `model_fallback` format Claude Code 2.1.358 sent for a model that does not exist. The Codex, ACP and consent paths are tested with written events only; switching back has not been tried on a live refused chat.
 - Questions: an option is marked first and Answer sends it. `wait_quota` keeps a chat on its own sign-in at a usage limit and continues it when both windows have room (`quotawait.go`; Go tests with a fake agent, no real overnight wait yet).
 - Waydroid, 360 dp portrait, canned data (`app/tool/chat_requests_preview.dart`): amber model chip, picker, question before and after choosing, limit error, waiting banner and the Sign-ins sheet.
 
-**Unreleased · Answering a request that needs the owner.**
+**0.3.15 · Answering a request that needs the owner.**
 
 - The first live use (another project, 0.3.14) left a blocked request with no way to respond. Blocked items now carry a question and `options`; the panel sends the answer as a message about the request and moves it to pending, or back to blocked when sending fails. Go and widget tests cover it; the panel and sheet were checked on Waydroid at 1600×900 and 360 dp with canned data.
 
@@ -27,14 +27,14 @@
 - `~/@Teresol` was added as a home on the ProBook through the installed 0.3.12 API on 2026-12-22; its overview then listed the workspace and its projects.
 - Signed 0.3.13 (`2003013`, APK XXH64 `ddb53b5a70d50753`) built at `2026-12-22T13:11:28Z`; ProBook files installed at `13:11:34Z` and the POCO verified at `13:11:46Z`. The Vivo was on mobile data and not updated.
 
-**Unreleased · Chat alert routing and volume.**
+**0.3.15 · Chat alert routing and volume.**
 
 - On the ProBook, the delivery log confirmed a local completion went to the POCO. The project had no saved alert preference. The oldest chat started on the POCO and the local chat had inherited its subscription.
 - Each project chat now defaults to its own starting device. Saved project lists and mutes still apply. While the owner uses Covey on the host, enabled completions stay there, including when another chat is open. Questions still reach the remote operator.
 - The shared Linux and Android notification chime is 12 dB quieter. Its peak fell from 22,803 to 5,700 in 16-bit samples. No mixer changes. The separate Find Device ring is unchanged.
 - 32 focused Go tests passed, including routing regressions and comparison with the bundled Android sound. No sound played, no device playback checks and no installation.
 
-**Unreleased · Composer actions.**
+**0.3.15 · Composer actions.**
 
 - Live uses the same contrasting fill, glyph colors and keyboard border as Send. The spinner remains in the Send slot through the prompt request, and an empty composer without Live has a disabled Send button. Stop uses a contrasting icon on red. End Live mode is available in the active panel.
 - At 360 dp portrait, the existing Waydroid preview showed Live and Send in light and dark modes, the working Stop button, and the separate active Live panel. Flutter analysis and 104 focused tests passed. Developer tools reported no runtime errors in the final check. The disposable profile was released.
@@ -48,20 +48,20 @@
 - The ProBook bundle was installed at `2026-12-20T07:00:23Z` with rollback directory `.release-0.3.11.rollback.sVYwJa`. The restart unit waited for active chats to go idle before restarting the agent and reopening the window.
 - The Vivo V50 install was verified at `2026-12-20T07:00:42Z` with its Doze allowlist entry preserved. The POCO X6 Pro installed over direct Wi-Fi ADB at `2026-12-20T07:40:09Z`. The detached job verified POCO and the ProBook restart by `2026-12-20T07:40:19Z`.
 
-**Unreleased · Refresh and remove grouped chats.**
+**0.3.15 · Refresh and remove grouped chats.**
 
 - Read-only checks on the ProBook found two saved chats whose handoff targets had been removed. Version 0.3.10 follows the old target on open. The current app keeps an explicitly selected older chat open and removes a stale row when its host confirms the chat is gone.
 - Group refresh reads the device hosting the group and keeps the displayed rows until it answers. The removal confirmation counts the group members, including folded predecessors. Removing chats keeps the group open. Single-chat refresh interrupts the current poll and keeps the timeline until the refreshed messages arrive.
 - Flutter analysis and all 490 tests passed. Widget and Unix-socket tests cover missing and already-removed chats, preserved selections, group refresh at 360 and 1400 dp, and immediate timeline refresh. A disposable 360 dp portrait Waydroid debug fixture verified the group, stale-row recovery, earlier timeline, chat actions, both removal confirmations and the empty group. These checks used the debug fixture before the 0.3.11 release.
 
-**Unreleased · Agents workspace, mobile connectivity, seat ownership, remote PIN and keyboard skins.**
+**0.3.15 · Agents workspace, mobile connectivity, seat ownership, remote PIN and keyboard skins.**
 
 - Vivo's two mobile-data screenshots showed the local-agent error on Agents and a green LAN chip in the remote Projects chat. An isolated Android agent on portrait Waydroid started with loopback as its only eligible interface, kept the app loopback port, and served the accounts and quota endpoints. The chat route chip now waits for a successful connection.
 - Portrait Waydroid showed both a Quick chat and a project chat beside the Agents composer at 960 dp. The sidebar stayed visible after opening the project chat. At 360 dp, two disposable profiles verified a new chat PIN ticket, the Unlock action in the Projects composer for a paired host, and a five-minute Credentials Manager unlock on that host. All disposable profiles were released.
 - The 360 dp skin picker exported Spill Wings through Android's document picker. The saved JSON matched the bundled skin byte for byte. The preview showed the animated lighting with no key texture. Widget tests also cover exporting an imported skin.
 - Flutter analysis and all 483 tests passed. The Go check and race suite cover parking an idle Codex process during a seat move, protected active work, remote timed unlock authorization, the due-reset scheduler requesting a wake, and the relay push wake path with a fake gateway. Physical 4G and overnight Firebase delivery await deployment verification.
 
-**Unreleased · File manager selections, transfer progress and project chat navigation.**
+**0.3.15 · File manager selections, transfer progress and project chat navigation.**
 
 - Two disposable Waydroid profiles on direct Ethernet verified the Copy selected button and touch-dragging the same two files into a remote Termux Home folder. The sender used Standard mode at 360 dp portrait. The displayed byte count advanced and independent XXH64 checks matched both completed copies. Widget tests cover selected grid dragging between peer panes and the single-file Copy or Move chooser.
 - Portrait Waydroid opened a saved predecessor in a Projects group, kept its original timeline visible, and returned to the same group after removal. The surviving chat stayed in the group and the removed chat journal was gone. Widget tests cover saved history, live failover, failed removal, and successful removal with a stale overview at 360 and 1400 dp.

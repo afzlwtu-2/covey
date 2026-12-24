@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.15
+
+- When an agent changes its model by itself, such as Claude moving to an older model after a safety check, the model button turns amber, the picker marks the model that is really answering and says why, and picking your model again switches back.
+- Choosing an answer to an agent's question only marks it and stops the automatic answer; Answer sends it. The countdown has a visible Stop.
+- Continue when the limit refreshes: a chat can stay on its one profile and go on with the work by itself once the usage limit has room again.
+- A request that needs you can be answered where it stands in the Requests panel.
+
 ## What's new in 0.3.14
 
 - Questions from agents show in full, with a live countdown to the automatic answer that stops as soon as you type or pick an option.

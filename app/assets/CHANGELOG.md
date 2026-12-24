@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.15
 
 - Choosing an answer to an agent's question no longer sends it at once: the choice is marked, the automatic answer stops, and Answer sends it. The countdown itself has a visible Stop.
 - Continue when the limit refreshes: a new switch in Switch or manage sign-ins, also offered on the limit error, keeps a chat on its one profile and goes on with the work by itself once its 5-hour and weekly limits have room. The waiting countdown now also shows when Loop is off.
