@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.16
+
+- Agent handoffs (manual switch, failover, quota return and fallback return) share one note that names the previous chat's ID for `chat_summary`, labels the sign-in clearly as an account name, carries the operating device across the handoff, and lists the project's detached jobs folder with any running or unfinished jobs.
+- Covey MCP `session_start` lists the project's detached jobs (`~/.local/state/agent-jobs/<project>/`) with their state (`running`, `finished`, `failed` or `interrupted`), exposes `from` on handed-off chats, recovers stale-lock turns by chat ID fallback, and warns when `MEMORIES.md` exceeds its 4 KiB budget.
+- Manual `/compact` refreshes the agent's open-requests list, `chat_summary` strips all Covey handoff/failover/plan/loop/lost-work wrappers, and `memory_add` avoids duplicate facts and warns when `MEMORIES.md` exceeds its budget.
+
 ## What's new in 0.3.15
 
 - When an agent changes its model by itself, such as Claude moving to an older model after a safety check, the model button turns amber, the picker marks the model that is really answering and says why, and picking your model again switches back.

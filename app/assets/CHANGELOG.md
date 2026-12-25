@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.16
 
 - Agent handoff notes (manual switch, failover, quota return and fallback return) now share one builder that gives the previous chat's ID for `chat_summary`, labels the previous sign-in clearly as an account name, and lists the project's detached jobs folder along with any running or unfinished jobs.
 - Covey MCP `session_start` now lists the project's detached jobs (`~/.local/state/agent-jobs/<project>/`) with each job's state (`running`, `finished`, `failed`, or `interrupted`), warns when `MEMORIES.md` exceeds its 4 KiB budget, exposes the previous chat ID (`from`) on handed-off chats, and falls back to `CoveyChatID` when recovering a stale lock's last turns.
