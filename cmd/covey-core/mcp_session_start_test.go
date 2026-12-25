@@ -7,10 +7,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"covey/internal/agentchat"
 )
 
 // fakeChatAPI serves canned JSON on the agent's chat socket; set changes a route's reply.
@@ -274,5 +278,111 @@ func TestSessionStartRulesSizeBudgets(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing warning %q in:\n%s", want, joined)
 		}
+	}
+}
+
+func TestSessionStartListsDetachedJobs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	proj := filepath.Join(home, "@Projects", "media-stack")
+	sub := filepath.Join(proj, "scripts")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a real short-lived sleep subprocess so the PID liveness probe marks it running.
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	jobsRoot := filepath.Join(home, ".local", "state", "agent-jobs", "media-stack")
+	mk := func(name string, files map[string]string) {
+		d := filepath.Join(jobsRoot, name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range files {
+			if err := os.WriteFile(filepath.Join(d, k), []byte(v), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk("live-scan", map[string]string{"brief.md": "scan", "pid": strconv.Itoa(cmd.Process.Pid) + "\n"})
+	mk("done-bench", map[string]string{"exit": "0\n", "result.md": "ok"})
+	mk("bad-build", map[string]string{"exit": "2\n"})
+	mk("half-sub", map[string]string{"notes.md": "step 1 done"})
+
+	state := shortState(t)
+	fakeChatAPI(t, state)
+	e := &mcpEnv{state: state}
+	res, err := toolSessionStart(context.Background(), e, map[string]any{"folder": sub, "task": "resume"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := res.(map[string]any)
+	dj, ok := out["detached_jobs"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing detached_jobs in session_start: %+v", out)
+	}
+	if dj["folder"] != jobsRoot {
+		t.Fatalf("folder = %v, want %q", dj["folder"], jobsRoot)
+	}
+	if dj["hint"] == nil {
+		t.Fatalf("expected hint when detached jobs exist: %+v", dj)
+	}
+	jobs, ok := dj["jobs"].([]agentchat.DetachedJob)
+	if !ok || len(jobs) != 4 {
+		t.Fatalf("jobs = %+v", dj["jobs"])
+	}
+	wantOrder := []struct {
+		name  string
+		state string
+	}{
+		{"live-scan", agentchat.JobRunning},
+		{"half-sub", agentchat.JobInterrupted},
+		{"bad-build", agentchat.JobFailed},
+		{"done-bench", agentchat.JobFinished},
+	}
+	for i, w := range wantOrder {
+		if jobs[i].Name != w.name || jobs[i].State != w.state {
+			t.Fatalf("job[%d] = %+v, want %s/%s", i, jobs[i], w.name, w.state)
+		}
+	}
+	if jobs[0].PID != cmd.Process.Pid || !jobs[0].HasBrief {
+		t.Fatalf("running job metadata: %+v", jobs[0])
+	}
+	if jobs[2].ExitCode == nil || *jobs[2].ExitCode != 2 {
+		t.Fatalf("failed job exit_code: %+v", jobs[2])
+	}
+	if !jobs[3].HasResult || jobs[3].ExitCode == nil || *jobs[3].ExitCode != 0 {
+		t.Fatalf("finished job metadata: %+v", jobs[3])
+	}
+
+	// A clean project still returns the detached jobs folder with an empty list.
+	cleanProj := filepath.Join(home, "@Projects", "empty-proj")
+	if err := os.MkdirAll(filepath.Join(cleanProj, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	res, err = toolSessionStart(context.Background(), e, map[string]any{"folder": cleanProj, "task": "fresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	djClean := res.(map[string]any)["detached_jobs"].(map[string]any)
+	if djClean["folder"] != filepath.Join(home, ".local", "state", "agent-jobs", "empty-proj") {
+		t.Fatalf("clean folder = %v", djClean["folder"])
+	}
+	if list := djClean["jobs"].([]agentchat.DetachedJob); len(list) != 0 {
+		t.Fatalf("clean jobs = %+v", list)
+	}
+	if djClean["hint"] != nil {
+		t.Fatalf("unexpected hint for empty detached jobs: %+v", djClean)
 	}
 }

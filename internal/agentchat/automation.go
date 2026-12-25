@@ -1114,8 +1114,8 @@ func (m *Manager) failover(s *Session, why string, kind string) (Info, error) {
 			note = cause + " and no other agent in the plan is free. The work continues on the unmetered fallback, " +
 				p.Name + accountSuffix(t.Account) + ", until one of them has quota again."
 		}
-		prompt := "continue\n\n(Covey failover: the previous agent, " + cur.ProviderName + accountSuffix(cur.Account) +
-			", " + stopped + " (" + clipN(why, 160) + "). Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+		prompt := m.handoffPrompt("continue", "Covey failover", cur,
+			"the previous agent, "+cur.ProviderName+handoffAccount(cur.Account)+", "+stopped+" ("+clipN(why, 160)+")")
 		next, err := m.moveTo(s, p, t, prompt, note)
 		if err != nil {
 			reasons = append(reasons, p.Name+": "+err.Error())

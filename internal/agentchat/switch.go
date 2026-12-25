@@ -142,9 +142,9 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 		}
 		return info, nil
 	}
-	why := "the owner switched it to " + label
-	prompt := "continue\n\n(Covey handoff: the previous agent, " + cur.ProviderName + accountSuffix(cur.Account) +
-		", was stopped because " + why + ". Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+	why := "the owner switched it to " + p.Name + handoffAccount(t.Account)
+	prompt := m.handoffPrompt("continue", "Covey handoff", cur,
+		"the previous agent, "+cur.ProviderName+handoffAccount(cur.Account)+", was stopped because "+why)
 	note := "Switched to " + label + ". The work continues in a new chat of this group."
 	next, err := m.moveTo(s, p, t, prompt, note)
 	if err != nil {

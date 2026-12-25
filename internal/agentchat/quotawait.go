@@ -225,9 +225,14 @@ func (m *Manager) quotaRecheckAge(s *Session, age time.Duration) {
 			go func() { _ = m.Prompt(info.ID, firstNonEmpty(info.LoopPrompt, "continue")) }()
 			return
 		}
-		prompt := firstNonEmpty(info.LoopPrompt, "continue") + "\n\n(Covey: every agent of this chat stopped at its usage limit and the loop waited; " +
-			name + " has quota again, so the work continues here. The previous agent was " + info.ProviderName + accountSuffix(info.Account) +
-			". Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+		waited := "the chat waited"
+		if info.Loop {
+			waited = "the loop waited"
+		}
+		prompt := m.handoffPrompt(firstNonEmpty(info.LoopPrompt, "continue"), "Covey", info,
+			"every agent of this chat stopped at its usage limit and "+waited+"; "+
+				p.Name+handoffAccount(t.Account)+" has quota again, so the work continues here; the previous agent was "+
+				info.ProviderName+handoffAccount(info.Account))
 		next, err := m.moveTo(s, p, t, prompt, name+" has quota again. The loop continues with it in a new chat.")
 		if err != nil {
 			reasons = append(reasons, p.Name+": "+err.Error())
@@ -268,8 +273,9 @@ func (m *Manager) backToPlan(s *Session, text string, age time.Duration) bool {
 		if midTurn {
 			stopped = " (stopped in the middle of its turn)"
 		}
-		prompt := text + "\n\n(Covey plan: " + p.Name + accountSuffix(t.Account) + " has quota again, so the work moves back to it from the fallback, " +
-			cur.ProviderName + accountSuffix(cur.Account) + stopped + ". The work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+		prompt := m.handoffPrompt(text, "Covey plan", cur,
+			p.Name+handoffAccount(t.Account)+" has quota again, so the work moves back to it from the fallback, "+
+				cur.ProviderName+handoffAccount(cur.Account)+stopped)
 		next, err := m.moveTo(s, p, t, prompt, p.Name+accountSuffix(t.Account)+" has quota again. The work moves back to it in a new chat.")
 		if err != nil {
 			continue

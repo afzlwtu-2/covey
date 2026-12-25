@@ -5,8 +5,10 @@
 package agentchat
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 )
 
@@ -34,4 +36,23 @@ func statUID(st os.FileInfo) int {
 		return int(s.Uid)
 	}
 	return -1
+}
+
+// pidAlive reports whether a detached-job process owned by this user is still running (not a zombie).
+func pidAlive(pid int) bool {
+	if pid <= 1 || pid == os.Getpid() {
+		return false
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		return false
+	}
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+		s := string(b)
+		if i := strings.LastIndexByte(s, ')'); i >= 0 && i+2 < len(s) {
+			if st := s[i+2]; st == 'Z' || st == 'X' || st == 'x' {
+				return false
+			}
+		}
+	}
+	return true
 }

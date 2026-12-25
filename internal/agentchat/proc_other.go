@@ -22,3 +22,5 @@ func killGroup(cmd *exec.Cmd, hard bool) error {
 }
 
 func statUID(st os.FileInfo) int { return os.Getuid() }
+
+func pidAlive(int) bool { return false }

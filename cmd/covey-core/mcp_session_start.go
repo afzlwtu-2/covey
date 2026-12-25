@@ -1,4 +1,4 @@
-// session_start: one MCP call that begins an agent's session — session status, the project lock (claimed when free), recent chats, PROGRESS.md, rules files, shared memories, UTC time, metered network and credential state.
+// session_start: one MCP call that begins an agent's session — session status, the project lock (claimed when free), recent chats, detached jobs, PROGRESS.md, rules files, shared memories, UTC time, metered network and credential state.
 package main
 
 import (
@@ -28,11 +28,8 @@ const (
 	progressHeadByte    = 6 << 10
 )
 
-// projectMarkers make a folder a coding project (AGENTS.md › Scope).
-var projectMarkers = []string{".git", "PROGRESS.md", "agents/INDEX.md", "package.json", "pubspec.yaml", "pyproject.toml", "Cargo.toml", "go.mod", "build.gradle", "build.gradle.kts"}
-
 func sessionStartTool() mcpTool {
-	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the owner's open requests in the project, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
+	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the project's detached jobs with their state (running, finished, failed or interrupted), the owner's open requests in the project, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
 		Schema: schema(map[string]string{
 			"folder":        "Absolute project folder (default: this chat's folder or cwd).",
 			"task":          "Short summary of the task, stored on the lock claim.",
@@ -45,16 +42,7 @@ func sessionStartTool() mcpTool {
 // including) home with a project marker. ok is false outside a project.
 func projectRoot(folder string) (string, bool) {
 	home, _ := os.UserHomeDir()
-	for d := filepath.Clean(folder); ; d = filepath.Dir(d) {
-		if d == home || d == filepath.Dir(d) {
-			return folder, false
-		}
-		for _, m := range projectMarkers {
-			if _, err := os.Stat(filepath.Join(d, m)); err == nil {
-				return d, true
-			}
-		}
-	}
+	return agentchat.ProjectRoot(folder, home)
 }
 
 // fileHead returns the first lines of path within the line and byte caps.
@@ -327,6 +315,14 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 
 	if open := e.openRequests(ctx, root); len(open) > 0 {
 		out["open_requests"] = map[string]any{"items": open, "hint": "What the owner asked for in this project and is not finished. Keep it current with the requests tool; do not start another chat's in_progress item unless you take over its work."}
+	}
+	home, _ := os.UserHomeDir()
+	if jobsDir, jobs := agentchat.ListDetachedJobs(ctx, home, folder); jobsDir != "" {
+		dj := map[string]any{"folder": jobsDir, "jobs": jobs}
+		if len(jobs) > 0 {
+			dj["hint"] = "Adopt running jobs (never restart them), reuse finished results, fix failed jobs from log, and resume interrupted ones from notes.md or run.sh."
+		}
+		out["detached_jobs"] = dj
 	}
 	out["network"] = netState(ctx)
 	out["credentials"] = e.credentialState(ctx)
