@@ -337,3 +337,79 @@ func TestAllFourHandoffPathsIncludeChatIDAndJobs(t *testing.T) {
 		_ = m.Stop(back.Next)
 	})
 }
+
+func TestHandoffPreservesOperatingDevice(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return true }
+	m.PeerName = func(peer string) string {
+		if peer == "peer-poco" {
+			return "POCO X6 Pro"
+		}
+		return peer
+	}
+	m.PeerOS = func(peer string) string {
+		if peer == "peer-poco" {
+			return "android"
+		}
+		return ""
+	}
+	proj := t.TempDir()
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: proj, Prompt: "hello", origin: "peer-poco"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusIdle && i.NativeID != "" })
+
+	next, err := m.Configure(info.ID, ConfigRequest{Switch: &Target{Provider: "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Operator != "peer-poco" || next.OperatorAt == 0 {
+		t.Fatalf("handoff dropped operator: %#v", next)
+	}
+	waitFor(t, m, next.ID, "operator told", func(i Info, _ []Item) bool { return i.OperatorTold == "peer-poco" })
+	op, err := m.Operator(next.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !op.Known || op.Here || op.Device != "peer-poco" || op.Name != "POCO X6 Pro" || op.OS != "android" {
+		t.Fatalf("operator after handoff: %+v", op)
+	}
+	_ = m.Stop(next.ID)
+}
+
+func TestManualCompactResetsRequestsTold(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return true }
+	proj := t.TempDir()
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: proj, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusIdle && i.NativeID != "" })
+	s, err := m.Get(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.requestsTold = true
+	s.mu.Unlock()
+
+	if err := m.Prompt(info.ID, "/compact"); err != nil {
+		t.Fatal(err)
+	}
+	// deliver() clears requestsTold when /compact runs so the next message lists open requests again.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		told := s.requestsTold
+		s.mu.Unlock()
+		if !told {
+			_ = m.Stop(info.ID)
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = m.Stop(info.ID)
+	t.Fatal("manual /compact did not reset requestsTold")
+}

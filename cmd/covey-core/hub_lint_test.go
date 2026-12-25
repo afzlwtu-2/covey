@@ -19,7 +19,7 @@ func TestHubLint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("AGENTS.md", "# Rules\n\nCall Covey MCP `session_start` first, then `session_begin`.\n"+
+	write("AGENTS.md", "# Rules\n\nCall Covey MCP `session_start` first, then `session_begin` and `covey_unknown`.\n"+
 		"Data is free only on office Wi-Fi and everything else counts as metered data for agents.\n"+
 		"Read `~/.afzl-covey/guides/used.md` and `~/.local/bin` and `~/missing/tool`.\n"+
 		"On the dubai server the file `~/@Docker/x.yml` holds it.\n"+strings.Repeat("x", 8200))
@@ -34,7 +34,6 @@ func TestHubLint(t *testing.T) {
 	want := map[string]string{
 		"over_budget":    "AGENTS.md",
 		"broken_path":    "~/missing/tool",
-		"unknown_tool":   "session_begin",
 		"unlinked_guide": "guides/orphan.md",
 		"duplicate":      "memories/MEMORIES.md",
 	}
@@ -42,6 +41,10 @@ func TestHubLint(t *testing.T) {
 		if len(got[kind]) != 1 || !strings.Contains(got[kind][0], frag) {
 			t.Errorf("%s: %v (want one with %q)", kind, got[kind], frag)
 		}
+	}
+	unknowns := strings.Join(got["unknown_tool"], "\n")
+	if len(got["unknown_tool"]) != 2 || !strings.Contains(unknowns, "session_begin") || !strings.Contains(unknowns, "covey_unknown") {
+		t.Errorf("unknown_tool: %v", got["unknown_tool"])
 	}
 }
 

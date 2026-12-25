@@ -21,6 +21,7 @@ import (
 const (
 	progressBudget      = 3 << 10
 	indexBudget         = 10 << 10
+	memoriesBudget      = 4 << 10
 	sharedRulesBudget   = 6 << 10
 	projectRulesBudget  = 12 << 10
 	combinedRulesBudget = 24 << 10
@@ -203,15 +204,28 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 			default:
 				st["state"] = "stale"
 				st["message"] = "The previous owner is inactive. Recover its unfinished, already-authorized task (owner_last_turns below, chat_summary for more), then project_lock action=takeover."
-				if lock != nil && lock.ChatPath != "" && transcriptAllowed(e.state, lock.ChatPath) {
-					if turns, err := transcriptTurns(lock.ChatPath); err == nil {
-						if len(turns) > 4 {
-							turns = turns[len(turns)-4:]
+				if lock != nil {
+					tpath := ""
+					if lock.ChatPath != "" && transcriptAllowed(e.state, lock.ChatPath) {
+						if _, err := os.Stat(lock.ChatPath); err == nil {
+							tpath = lock.ChatPath
 						}
-						for i := range turns {
-							turns[i].Text = clipText(turns[i].Text, 600)
+					}
+					if tpath == "" {
+						if id := firstNonEmptyString(lock.CoveyChatID, lock.ChatSessionID); id != "" {
+							tpath, _ = e.chatTranscript(ctx, id)
 						}
-						st["owner_last_turns"] = turns
+					}
+					if tpath != "" {
+						if turns, err := transcriptTurns(tpath); err == nil {
+							if len(turns) > 4 {
+								turns = turns[len(turns)-4:]
+							}
+							for i := range turns {
+								turns[i].Text = clipText(turns[i].Text, 600)
+							}
+							st["owner_last_turns"] = turns
+						}
 					}
 				}
 				out["lock"] = st
@@ -297,14 +311,21 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if len(hub.Memories) > 0 {
 		var paths []string
 		var text strings.Builder
+		var totalMemBytes int64
 		for _, m := range hub.Memories {
 			paths = append(paths, m.Path)
+			if st, err := os.Stat(m.Path); err == nil {
+				totalMemBytes += st.Size()
+			}
 			if t, err := e.hubText(ctx, m.Path); err == nil {
 				fmt.Fprintf(&text, "<!-- %s -->\n%s\n", m.Path, strings.TrimSpace(t))
 			}
 		}
+		if totalMemBytes > memoriesBudget {
+			warnings = append(warnings, fmt.Sprintf("MEMORIES.md is %d bytes (budget %d): keep concise cross-project owner facts only and prune or condense superseded lines.", totalMemBytes, memoriesBudget))
+		}
 		sum := fmt.Sprintf("%016x", xxhash.Sum64String(text.String()))
-		mem := map[string]any{"paths": paths, "xxh64": sum}
+		mem := map[string]any{"paths": paths, "bytes": totalMemBytes, "xxh64": sum}
 		if argString(a, "memories_hash") == sum {
 			mem["unchanged"] = true
 		} else {

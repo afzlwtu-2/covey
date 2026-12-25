@@ -192,6 +192,10 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	} else {
 		chat := map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
 			"folder": info.Cwd, "model": info.Model, "loop": info.Loop, "account": info.Account}
+		if info.From != "" {
+			chat["from"] = info.From
+			chat["from_hint"] = "This chat took over from chat " + info.From + "; call chat_summary with that ID for its last turns."
+		}
 		if info.Stuck != nil {
 			chat["stuck"], chat["stuck_hint"] = info.Stuck, stuckHint
 		}
@@ -1238,12 +1242,41 @@ func toolMemoryAdd(ctx context.Context, e *mcpEnv, a map[string]any) (any, error
 	if err != nil {
 		return nil, err
 	}
+	if cur, err := e.hubText(ctx, path); err == nil {
+		want := normalizeMemoryBody(text)
+		for _, l := range strings.Split(cur, "\n") {
+			if normalizeMemoryBody(l) == want {
+				res := map[string]any{"already_present": true, "file": path, "line": strings.TrimSpace(l)}
+				if len(cur) > memoriesBudget {
+					res["warning"] = fmt.Sprintf("MEMORIES.md is %d bytes (budget %d): condense or remove superseded entries.", len(cur), memoriesBudget)
+				}
+				return res, nil
+			}
+		}
+	}
 	line := "- " + time.Now().UTC().Format("2006-01-02") + ": " + text
-	var out map[string]any
+	var out agentchat.HubFile
 	if err := e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/hub/file", agentchat.HubWriteRequest{Path: path, Content: line, Append: true}, &out); err != nil {
 		return nil, err
 	}
-	return map[string]any{"added": line, "file": path}, nil
+	res := map[string]any{"added": line, "file": path}
+	if out.Size > memoriesBudget {
+		res["warning"] = fmt.Sprintf("MEMORIES.md is now %d bytes (budget %d): condense or remove superseded entries.", out.Size, memoriesBudget)
+	}
+	return res, nil
+}
+
+// normalizeMemoryBody strips a leading bullet and YYYY-MM-DD date prefix so memory_add can
+// spot duplicate facts regardless of the day they were added.
+func normalizeMemoryBody(line string) string {
+	s := strings.TrimSpace(line)
+	if strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ") {
+		s = strings.TrimSpace(s[2:])
+	}
+	if len(s) >= 12 && s[4] == '-' && s[7] == '-' && s[10] == ':' {
+		s = strings.TrimSpace(s[11:])
+	}
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
 func toolToolInstalled(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {

@@ -507,9 +507,21 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, WaitQuota: req.WaitQuota, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
-	if req.from == "" && !req.quiet {
-		// Whoever starts the chat operates it until someone else sends a message.
-		info.Operator, info.OperatorAt = req.origin, now
+	if !req.quiet {
+		if req.from == "" {
+			// Whoever starts the chat operates it until someone else sends a message.
+			info.Operator, info.OperatorAt = req.origin, now
+		} else if old, err := m.Get(req.from); err == nil {
+			// Carry the operating device across handoffs; OperatorTold stays empty so the new agent is told once.
+			oi := old.Info()
+			if oi.OperatorAt != 0 {
+				info.Operator, info.OperatorAt = oi.Operator, oi.OperatorAt
+			} else {
+				info.Operator, info.OperatorAt = req.origin, now
+			}
+		} else {
+			info.Operator, info.OperatorAt = req.origin, now
+		}
 	}
 	// Settings the request leaves out come from those the owner last kept for new chats.
 	d := m.Settings().Loop

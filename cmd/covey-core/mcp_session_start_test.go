@@ -386,3 +386,122 @@ func TestSessionStartListsDetachedJobs(t *testing.T) {
 		t.Fatalf("unexpected hint for empty detached jobs: %+v", djClean)
 	}
 }
+
+func TestUserRequestStripsAllCoveyWrappers(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"continue\n\n(Covey handoff: the previous agent...)", "continue"},
+		{"continue\n\n(Covey failover: the previous agent...)", "continue"},
+		{"next step\n\n(Covey plan: Codex has quota again...)", "next step"},
+		{"continue\n\n(Covey loop mode: you get this message...)", "continue"},
+		{"[Covey: your previous process ended at 2026-12-25T00:00:00Z (killed) while 1 background task still ran]\n\nplease finish\n\n(Covey: record any new request)", "please finish"},
+	}
+	for _, tc := range cases {
+		if got := userRequest(tc.in); got != tc.want {
+			t.Errorf("userRequest(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSessionStartMemoriesBudgetFromChatAndStaleFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	hub := filepath.Join(home, ".afzl-covey")
+	_ = os.MkdirAll(filepath.Join(hub, "memories"), 0o700)
+	_ = os.WriteFile(filepath.Join(hub, "AGENTS.md"), []byte("# Shared\n"), 0o600)
+	bigMem := "- 2026-12-25: " + strings.Repeat("m", memoriesBudget+100) + "\n"
+	_ = os.WriteFile(filepath.Join(hub, "memories", "MEMORIES.md"), []byte(bigMem), 0o600)
+
+	proj := filepath.Join(home, "@Projects", "demo")
+	_ = os.MkdirAll(filepath.Join(proj, ".git"), 0o700)
+	state := shortState(t)
+	// Write a Covey journal for the previous chat so stale-lock fallback recovers owner_last_turns
+	// even when the lock has no chat_path.
+	oldJournalDir := filepath.Join(state, "agentchat", "sessions", "oldchat")
+	_ = os.MkdirAll(oldJournalDir, 0o700)
+	_ = os.WriteFile(filepath.Join(oldJournalDir, "items.jsonl"), []byte(
+		`{"id":"u-1","kind":"user","time":1797400000000,"text":"finish auth"}`+"\n"+
+			`{"id":"x-1","kind":"text","time":1797400001000,"text":"Started auth."}`+"\n",
+	), 0o600)
+
+	set := fakeChatAPI(t, state)
+	set("/v1/chat", `{"sessions":[{"id":"oldchat","provider":"claude","status":"idle","cwd":"`+proj+`","updated":1},{"id":"newchat","provider":"codex","from":"oldchat","status":"working","cwd":"`+proj+`","updated":2}]}`)
+	set("/v1/chat/sessions/newchat", `{"id":"newchat","provider":"codex","provider_name":"Codex","from":"oldchat","status":"working","cwd":"`+proj+`"}`)
+	set("/v1/chat/sessions/newchat/operator", `{"device":"","name":"probook","os":"linux","here":true,"known":true,"hint":"here"}`)
+	set("/v1/chat/mode", `{"mode":"attended","source":"settings"}`)
+	set("/v1/chat/hub", `{"rules":[{"name":"AGENTS.md","path":"`+filepath.Join(hub, "AGENTS.md")+`"}],"memories":[{"name":"MEMORIES.md","path":"`+filepath.Join(hub, "memories", "MEMORIES.md")+`"}]}`)
+
+	// Seed a stale lock with only covey_chat_id (no chat_path).
+	_, lockPath, _ := projectLockPaths(state, proj)
+	_ = os.MkdirAll(filepath.Dir(lockPath), 0o700)
+	if err := writeProjectLockAtomic(lockPath, &projectLockClaim{
+		AgentName: "claude", CoveyChatID: "oldchat", ProjectPath: proj, CreatedUTC: "2026-12-25T00:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	e := &mcpEnv{state: state, chat: "newchat"}
+	res, err := toolSessionStart(context.Background(), e, map[string]any{"folder": proj, "task": "continue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := res.(map[string]any)
+	// Verify session.chat.from is exposed.
+	sess := out["session"].(map[string]any)
+	chat := sess["chat"].(map[string]any)
+	if chat["from"] != "oldchat" || !strings.Contains(chat["from_hint"].(string), "oldchat") {
+		t.Fatalf("missing from metadata in session.chat: %+v", chat)
+	}
+	// Verify stale lock fallback recovered owner_last_turns via CoveyChatID.
+	lock := out["lock"].(map[string]any)
+	turns, ok := lock["owner_last_turns"].([]chatTurn)
+	if !ok || len(turns) != 2 || turns[0].Text != "finish auth" {
+		t.Fatalf("stale lock fallback turns: %+v", lock)
+	}
+	// Verify MEMORIES.md over-budget warning is included.
+	warnings, _ := out["warnings"].([]string)
+	if !strings.Contains(strings.Join(warnings, "\n"), "MEMORIES.md is") {
+		t.Fatalf("missing MEMORIES.md budget warning: %v", warnings)
+	}
+}
+
+func TestMemoryAddDeduplicatesAndWarnsOverBudget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	hub := filepath.Join(home, ".afzl-covey")
+	_ = os.MkdirAll(filepath.Join(hub, "memories"), 0o700)
+	_ = os.WriteFile(filepath.Join(hub, "AGENTS.md"), []byte("# Shared\n"), 0o600)
+	memPath := filepath.Join(hub, "memories", "MEMORIES.md")
+	_ = os.WriteFile(memPath, []byte("# Memories\n\n- 2026-12-10: Always use XXH64 for file digests.\n"), 0o600)
+
+	state := shortState(t)
+	m := agentchat.NewManager(state, &agentchat.Launcher{Env: func() []string { return []string{"HOME=" + home, "PATH=/nonexistent"} }})
+	ln, err := net.Listen("unix", chatSocket(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: m.Handler()}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	e, ctx := &mcpEnv{state: state}, context.Background()
+
+	// Adding the same fact again (ignoring date prefix and case/spacing) is deduplicated.
+	res, err := toolMemoryAdd(ctx, e, map[string]any{"text": "always use  xxh64 for file digests."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := res.(map[string]any); r["already_present"] != true {
+		t.Fatalf("duplicate not detected: %+v", r)
+	}
+
+	// Adding a large entry pushes MEMORIES.md over memoriesBudget and triggers a warning.
+	res, err = toolMemoryAdd(ctx, e, map[string]any{"text": strings.Repeat("x", memoriesBudget+50)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := res.(map[string]any); r["added"] == nil || !strings.Contains(r["warning"].(string), "MEMORIES.md") {
+		t.Fatalf("expected budget warning: %+v", r)
+	}
+}

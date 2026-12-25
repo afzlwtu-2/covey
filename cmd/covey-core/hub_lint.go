@@ -27,7 +27,7 @@ var (
 )
 
 // coveyToolPrefixes mark backticked names that refer to Covey MCP tools.
-var coveyToolPrefixes = []string{"session_", "project_", "credential_", "hub_", "device_", "devices_", "browser_", "files_", "port_", "ports_", "ask_", "memory_", "tool_", "chat_", "sessions_", "adb_", "env_", "notify_", "agent_", "run_", "signin_", "signins_", "mcp_", "cli_"}
+var coveyToolPrefixes = []string{"session_", "project_", "credential_", "hub_", "device_", "devices_", "browser_", "files_", "port_", "ports_", "ask_", "memory_", "tool_", "chat_", "sessions_", "adb_", "env_", "notify_", "agent_", "run_", "signin_", "signins_", "mcp_", "cli_", "covey_"}
 
 type hubDoc struct {
 	rel  string

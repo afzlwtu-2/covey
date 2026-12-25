@@ -560,6 +560,9 @@ func (m *Manager) deliver(s *Session, text string) {
 		return
 	}
 	if name, args, ok := slashCommand(text); ok {
+		if name == "compact" || name == "compress" {
+			s.forgetRequestsTold()
+		}
 		if c, ok := d.(commander); ok {
 			handled, err := c.command(ctx, name, args)
 			if err != nil {

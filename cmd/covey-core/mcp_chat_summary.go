@@ -107,8 +107,16 @@ func userRequest(s string) string {
 			s = s[:j]
 		}
 	}
-	if i := strings.Index(s, "\n\n(Covey: "); i >= 0 {
-		s = s[:i]
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "[Covey: ") {
+		if i := strings.Index(s, "]\n\n"); i >= 0 {
+			s = strings.TrimSpace(s[i+3:])
+		}
+	}
+	for _, marker := range []string{"\n\n(Covey: ", "\n\n(Covey handoff: ", "\n\n(Covey failover: ", "\n\n(Covey plan: ", "\n\n(Covey loop mode: "} {
+		if i := strings.Index(s, marker); i >= 0 {
+			s = s[:i]
+		}
 	}
 	s = strings.TrimSpace(s)
 	// Notes the CLIs add as user messages: <system-reminder>, <environment_context>, AGENTS.md…

@@ -6,7 +6,8 @@ these notes after an update and when a newer release is offered.
 ## Unreleased
 
 - Agent handoff notes (manual switch, failover, quota return and fallback return) now share one builder that gives the previous chat's ID for `chat_summary`, labels the previous sign-in clearly as an account name, and lists the project's detached jobs folder along with any running or unfinished jobs.
-- Covey MCP `session_start` now lists the project's detached jobs (`~/.local/state/agent-jobs/<project>/`) with each job's state (`running`, `finished`, `failed`, or `interrupted`).
+- Covey MCP `session_start` now lists the project's detached jobs (`~/.local/state/agent-jobs/<project>/`) with each job's state (`running`, `finished`, `failed`, or `interrupted`), warns when `MEMORIES.md` exceeds its 4 KiB budget, exposes the previous chat ID (`from`) on handed-off chats, and falls back to `CoveyChatID` when recovering a stale lock's last turns.
+- Handoffs now carry the operating device (phone or laptop) to the replacement chat so `browser`, `ask_user`, and `covey operator` keep targeting the right device; manual `/compact` now refreshes the agent's open-requests list; `chat_summary` strips all Covey handoff/failover/plan/loop/lost-work wrappers; and `memory_add` avoids duplicate facts and warns when `MEMORIES.md` exceeds its budget.
 
 ## 0.3.15
 
