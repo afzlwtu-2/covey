@@ -1,4 +1,4 @@
-// A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sign-in or an imported aisw profile), so agy chats on different accounts run at once.
+// A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sign-in or an imported aisw profile) while forwarding non-Antigravity keyring lookups (such as `gh`) to the desktop Secret Service, so agy chats on different accounts run at once without breaking desktop CLI auth.
 package agentchat
 
 import (
@@ -57,21 +57,27 @@ type ssFile struct {
 
 // agyKeyring is one account's private bus and Secret Service.
 type agyKeyring struct {
-	account string
-	file    string
-	dir     string
-	addr    string
-	daemon  *exec.Cmd
-	exited  chan struct{} // closed when the bus daemon has exited
-	conn    *dbus.Conn
+	account  string
+	file     string
+	dir      string
+	addr     string
+	hostAddr string // desktop session bus address for forwarding non-Antigravity keyring lookups
+	daemon   *exec.Cmd
+	exited   chan struct{} // closed when the bus daemon has exited
+	conn     *dbus.Conn
 
-	mu    sync.Mutex
-	items map[dbus.ObjectPath]*ssStored
-	props map[dbus.ObjectPath]*prop.Properties
-	coll  *prop.Properties
-	seq   int
-	refs  int
-	idle  *time.Timer
+	hostMu   sync.Mutex
+	hostConn *dbus.Conn
+
+	mu          sync.Mutex
+	items       map[dbus.ObjectPath]*ssStored
+	props       map[dbus.ObjectPath]*prop.Properties
+	proxied     map[dbus.ObjectPath]dbus.ObjectPath // private proxy path → host desktop item path
+	hostToProxy map[dbus.ObjectPath]dbus.ObjectPath // host desktop item path → private proxy path
+	coll        *prop.Properties
+	seq         int
+	refs        int
+	idle        *time.Timer
 }
 
 // agyAccountEnv returns the environment that runs agy as account with its own keyring, and a
@@ -151,8 +157,15 @@ func (m *Manager) startKeyring(ctx context.Context, account string, empty bool) 
 		}
 		return nil, errNoDbus
 	}
-	k := &agyKeyring{account: account, items: map[dbus.ObjectPath]*ssStored{}, props: map[dbus.ObjectPath]*prop.Properties{},
-		file: m.agyKeyringFile(account)}
+	k := &agyKeyring{
+		account:     account,
+		items:       map[dbus.ObjectPath]*ssStored{},
+		props:       map[dbus.ObjectPath]*prop.Properties{},
+		proxied:     map[dbus.ObjectPath]dbus.ObjectPath{},
+		hostToProxy: map[dbus.ObjectPath]dbus.ObjectPath{},
+		file:        m.agyKeyringFile(account),
+		hostAddr:    m.hostBusAddr(),
+	}
 	if b := m.heldBorrow("agy", account); b != nil {
 		k.file = filepath.Join(m.heldBorrowDir(*b), b.credential())
 	}
@@ -241,6 +254,12 @@ func (k *agyKeyring) dead() bool {
 }
 
 func (k *agyKeyring) close() {
+	k.hostMu.Lock()
+	if k.hostConn != nil {
+		_ = k.hostConn.Close()
+		k.hostConn = nil
+	}
+	k.hostMu.Unlock()
 	if k.conn != nil {
 		_ = k.conn.Close()
 	}
@@ -250,6 +269,240 @@ func (k *agyKeyring) close() {
 	if k.dir != "" {
 		_ = os.RemoveAll(k.dir)
 	}
+}
+
+// hostBusAddr finds the desktop session D-Bus address so non-Antigravity keyring lookups
+// (such as `gh`) can pass through to the user's real Secret Service.
+func (m *Manager) hostBusAddr() string {
+	env := m.Launcher.environ()
+	if a := strings.TrimSpace(envValue(env, "DBUS_SESSION_BUS_ADDRESS")); a != "" {
+		return a
+	}
+	if dir := strings.TrimSpace(envValue(env, "XDG_RUNTIME_DIR")); dir != "" {
+		sock := filepath.Join(dir, "bus")
+		if _, err := os.Stat(sock); err == nil {
+			return "unix:path=" + sock
+		}
+	}
+	if m.Launcher == nil || m.Launcher.Env == nil {
+		sock := fmt.Sprintf("/run/user/%d/bus", os.Getuid())
+		if _, err := os.Stat(sock); err == nil {
+			return "unix:path=" + sock
+		}
+	}
+	return ""
+}
+
+// isPrivateAgyAttrs reports whether Secret Service attributes belong to Antigravity (so they
+// stay strictly isolated in this account's private keyring and never fall back to the desktop
+// keyring).
+func (k *agyKeyring) isPrivateAgyAttrs(attrs map[string]string) bool {
+	if len(attrs) == 0 {
+		return true
+	}
+	for key, val := range attrs {
+		lk, lv := strings.ToLower(key), strings.ToLower(val)
+		if strings.Contains(lv, "antigravity") || strings.Contains(lk, "antigravity") {
+			return true
+		}
+		if (lk == "service" || lk == "application") && (lv == "gemini" || strings.HasPrefix(lv, "agy")) {
+			return true
+		}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, it := range k.items {
+		if matches(it.Attributes, attrs) {
+			return true
+		}
+	}
+	return false
+}
+
+func (k *agyKeyring) dialHost() (*dbus.Conn, error) {
+	if k.hostAddr == "" || k.hostAddr == k.addr {
+		return nil, errors.New("no host session bus")
+	}
+	k.hostMu.Lock()
+	defer k.hostMu.Unlock()
+	if k.hostConn != nil && k.hostConn.Connected() {
+		return k.hostConn, nil
+	}
+	if k.hostConn != nil {
+		_ = k.hostConn.Close()
+		k.hostConn = nil
+	}
+	conn, err := dbus.Connect(k.hostAddr)
+	if err != nil {
+		return nil, err
+	}
+	k.hostConn = conn
+	return conn, nil
+}
+
+func (k *agyKeyring) resetHostConn(conn *dbus.Conn) {
+	k.hostMu.Lock()
+	if k.hostConn == conn {
+		_ = k.hostConn.Close()
+		k.hostConn = nil
+	}
+	k.hostMu.Unlock()
+}
+
+func (k *agyKeyring) hostSearch(attrs map[string]string) []dbus.ObjectPath {
+	conn, err := k.dialHost()
+	if err != nil {
+		return nil
+	}
+	var unlocked, locked []dbus.ObjectPath
+	if err := conn.Object(ssName, ssPath).Call(ssService+".SearchItems", 0, attrs).Store(&unlocked, &locked); err != nil {
+		k.resetHostConn(conn)
+		return nil
+	}
+	if len(unlocked) == 0 {
+		return nil
+	}
+	out := make([]dbus.ObjectPath, 0, len(unlocked))
+	for _, hp := range unlocked {
+		if pp, err := k.ensureProxyItem(conn, hp, attrs); err == nil {
+			out = append(out, pp)
+		}
+	}
+	return out
+}
+
+func (k *agyKeyring) ensureProxyItem(conn *dbus.Conn, hp dbus.ObjectPath, fallbackAttrs map[string]string) (dbus.ObjectPath, error) {
+	k.mu.Lock()
+	if existing, ok := k.hostToProxy[hp]; ok {
+		k.mu.Unlock()
+		return existing, nil
+	}
+	k.mu.Unlock()
+
+	label := ""
+	attrs := map[string]string{}
+	for a, v := range fallbackAttrs {
+		attrs[a] = v
+	}
+	obj := conn.Object(ssName, hp)
+	if v, err := obj.GetProperty(ssItem + ".Label"); err == nil {
+		_ = v.Store(&label)
+	}
+	if v, err := obj.GetProperty(ssItem + ".Attributes"); err == nil {
+		var m map[string]string
+		if v.Store(&m) == nil && len(m) > 0 {
+			attrs = m
+		}
+	}
+
+	k.mu.Lock()
+	if existing, ok := k.hostToProxy[hp]; ok {
+		k.mu.Unlock()
+		return existing, nil
+	}
+	k.seq++
+	pp := dbus.ObjectPath(fmt.Sprintf("%s/host_%d", ssLogin, k.seq))
+	k.proxied[pp] = hp
+	k.hostToProxy[hp] = pp
+	k.mu.Unlock()
+
+	if err := k.conn.Export(&ssProxyItemObj{k: k, path: pp, hostPath: hp}, pp, ssItem); err != nil {
+		k.mu.Lock()
+		delete(k.proxied, pp)
+		delete(k.hostToProxy, hp)
+		k.mu.Unlock()
+		return "", err
+	}
+	if _, err := prop.Export(k.conn, pp, prop.Map{ssItem: {
+		"Locked":     {Value: false, Emit: prop.EmitFalse},
+		"Attributes": {Value: attrs, Emit: prop.EmitFalse},
+		"Label":      {Value: label, Emit: prop.EmitFalse},
+		"Created":    {Value: uint64(0), Emit: prop.EmitFalse},
+		"Modified":   {Value: uint64(0), Emit: prop.EmitFalse},
+	}}); err != nil {
+		return "", err
+	}
+	return pp, nil
+}
+
+func (k *agyKeyring) hostGetSecret(hp dbus.ObjectPath) (ssSecret, error) {
+	conn, err := k.dialHost()
+	if err != nil {
+		return ssSecret{}, err
+	}
+	var ignored dbus.Variant
+	var hostSess dbus.ObjectPath
+	if err := conn.Object(ssName, ssPath).Call(ssService+".OpenSession", 0, "plain", dbus.MakeVariant("")).Store(&ignored, &hostSess); err != nil {
+		k.resetHostConn(conn)
+		return ssSecret{}, err
+	}
+	defer func() { _ = conn.Object(ssName, hostSess).Call(ssSession+".Close", 0).Err }()
+	var sec ssSecret
+	if err := conn.Object(ssName, hp).Call(ssItem+".GetSecret", 0, hostSess).Store(&sec); err != nil {
+		return ssSecret{}, err
+	}
+	return sec, nil
+}
+
+func (k *agyKeyring) hostSetSecret(hp dbus.ObjectPath, value []byte, contentType string) error {
+	conn, err := k.dialHost()
+	if err != nil {
+		return err
+	}
+	var ignored dbus.Variant
+	var hostSess dbus.ObjectPath
+	if err := conn.Object(ssName, ssPath).Call(ssService+".OpenSession", 0, "plain", dbus.MakeVariant("")).Store(&ignored, &hostSess); err != nil {
+		k.resetHostConn(conn)
+		return err
+	}
+	defer func() { _ = conn.Object(ssName, hostSess).Call(ssSession+".Close", 0).Err }()
+	if contentType == "" {
+		contentType = "text/plain"
+	}
+	return conn.Object(ssName, hp).Call(ssItem+".SetSecret", 0, ssSecret{
+		Session: hostSess, Parameters: []byte{}, Value: value, ContentType: contentType,
+	}).Err
+}
+
+func (k *agyKeyring) hostCreateItem(props map[string]dbus.Variant, attrs map[string]string, value []byte, contentType string, replace bool) (dbus.ObjectPath, error) {
+	conn, err := k.dialHost()
+	if err != nil {
+		return "", err
+	}
+	var ignored dbus.Variant
+	var hostSess dbus.ObjectPath
+	if err := conn.Object(ssName, ssPath).Call(ssService+".OpenSession", 0, "plain", dbus.MakeVariant("")).Store(&ignored, &hostSess); err != nil {
+		k.resetHostConn(conn)
+		return "", err
+	}
+	defer func() { _ = conn.Object(ssName, hostSess).Call(ssSession+".Close", 0).Err }()
+	collPath := ssDefault
+	var alias dbus.ObjectPath
+	if err := conn.Object(ssName, ssPath).Call(ssService+".ReadAlias", 0, "default").Store(&alias); err == nil && alias != "" && alias != "/" {
+		collPath = alias
+	}
+	if contentType == "" {
+		contentType = "text/plain"
+	}
+	var hp, prompt dbus.ObjectPath
+	if err := conn.Object(ssName, collPath).Call(ssCollection+".CreateItem", 0, props, ssSecret{
+		Session: hostSess, Parameters: []byte{}, Value: value, ContentType: contentType,
+	}, replace).Store(&hp, &prompt); err != nil {
+		return "", err
+	}
+	if hp == "" || hp == "/" {
+		return "", errors.New("desktop keyring did not create item")
+	}
+	return k.ensureProxyItem(conn, hp, attrs)
+}
+
+func (k *agyKeyring) hostDeleteItem(hp dbus.ObjectPath) error {
+	conn, err := k.dialHost()
+	if err != nil {
+		return err
+	}
+	var prompt dbus.ObjectPath
+	return conn.Object(ssName, hp).Call(ssItem+".Delete", 0).Store(&prompt)
 }
 
 // load reads the stored items, then (re)seeds the account's item from an aisw profile folder
@@ -444,12 +697,18 @@ func (k *agyKeyring) exportItem(p dbus.ObjectPath) error {
 
 func (k *agyKeyring) search(attrs map[string]string) []dbus.ObjectPath {
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	out := []dbus.ObjectPath{}
 	for p, it := range k.items {
 		if matches(it.Attributes, attrs) {
 			out = append(out, p)
 		}
+	}
+	k.mu.Unlock()
+	if len(out) > 0 || k.isPrivateAgyAttrs(attrs) {
+		return out
+	}
+	if hostItems := k.hostSearch(attrs); len(hostItems) > 0 {
+		return hostItems
 	}
 	return out
 }
@@ -482,11 +741,19 @@ func (s *ssServiceObj) Lock(objects []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.
 
 func (s *ssServiceObj) GetSecrets(items []dbus.ObjectPath, session dbus.ObjectPath) (map[dbus.ObjectPath]ssSecret, *dbus.Error) {
 	out := map[dbus.ObjectPath]ssSecret{}
+	var proxyPaths [][2]dbus.ObjectPath
 	s.k.mu.Lock()
-	defer s.k.mu.Unlock()
 	for _, p := range items {
 		if it := s.k.items[p]; it != nil {
 			out[p] = ssSecret{Session: session, Parameters: []byte{}, Value: it.Value, ContentType: it.ContentType}
+		} else if hp, ok := s.k.proxied[p]; ok {
+			proxyPaths = append(proxyPaths, [2]dbus.ObjectPath{p, hp})
+		}
+	}
+	s.k.mu.Unlock()
+	for _, pair := range proxyPaths {
+		if sec, err := s.k.hostGetSecret(pair[1]); err == nil {
+			out[pair[0]] = ssSecret{Session: session, Parameters: []byte{}, Value: sec.Value, ContentType: sec.ContentType}
 		}
 	}
 	return out, nil
@@ -521,6 +788,11 @@ func (c *ssCollectionObj) CreateItem(props map[string]dbus.Variant, secret ssSec
 		_ = v.Store(&label)
 	}
 	k := c.k
+	if !k.isPrivateAgyAttrs(attrs) && k.hostAddr != "" {
+		if pp, err := k.hostCreateItem(props, attrs, secret.Value, secret.ContentType, replace); err == nil {
+			return pp, "/", nil
+		}
+	}
 	var path dbus.ObjectPath
 	k.mu.Lock()
 	if replace {
@@ -593,6 +865,39 @@ func (i *ssItemObj) Delete() (dbus.ObjectPath, *dbus.Error) {
 	if err := k.save(0); err != nil {
 		return "/", dbus.MakeFailedError(err)
 	}
+	return "/", nil
+}
+
+type ssProxyItemObj struct {
+	k        *agyKeyring
+	path     dbus.ObjectPath
+	hostPath dbus.ObjectPath
+}
+
+func (i *ssProxyItemObj) GetSecret(session dbus.ObjectPath) (ssSecret, *dbus.Error) {
+	sec, err := i.k.hostGetSecret(i.hostPath)
+	if err != nil {
+		return ssSecret{}, dbus.NewError("org.freedesktop.Secret.Error.NoSuchObject", []any{err.Error()})
+	}
+	return ssSecret{Session: session, Parameters: []byte{}, Value: sec.Value, ContentType: sec.ContentType}, nil
+}
+
+func (i *ssProxyItemObj) SetSecret(secret ssSecret) *dbus.Error {
+	if err := i.k.hostSetSecret(i.hostPath, secret.Value, secret.ContentType); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	return nil
+}
+
+func (i *ssProxyItemObj) Delete() (dbus.ObjectPath, *dbus.Error) {
+	if err := i.k.hostDeleteItem(i.hostPath); err != nil {
+		return "/", dbus.MakeFailedError(err)
+	}
+	i.k.mu.Lock()
+	delete(i.k.proxied, i.path)
+	delete(i.k.hostToProxy, i.hostPath)
+	i.k.mu.Unlock()
+	_ = i.k.conn.Export(nil, i.path, ssItem)
 	return "/", nil
 }
 

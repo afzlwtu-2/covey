@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Antigravity (`agy`) chats' private keyring now forwards non-Antigravity Secret Service lookups, writes, and deletes (such as `gh` CLI tokens) to the desktop keyring while keeping each Antigravity sign-in isolated, so `gh` and `git push` work seamlessly inside `agy` chats.
+
 ## 0.3.16
 
 - Agent handoff notes (manual switch, failover, quota return and fallback return) now share one builder that gives the previous chat's ID for `chat_summary`, labels the previous sign-in clearly as an account name, and lists the project's detached jobs folder along with any running or unfinished jobs.
