@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.17
+
+- Antigravity (`agy`) chats' private keyring now forwards non-Antigravity Secret Service lookups, writes and deletes (such as `gh` CLI tokens) to the desktop keyring while keeping each Antigravity sign-in isolated, so `gh` and `git push` work inside `agy` chats.
+- Steered Antigravity (`agy`) chats stay marked `working` across tool pauses and resumed streaming instead of dropping to `idle` on the project and chat list tiles while still running.
+
 ## What's new in 0.3.16
 
 - Agent handoffs (manual switch, failover, quota return and fallback return) share one note that names the previous chat's ID for `chat_summary`, labels the sign-in clearly as an account name, carries the operating device across the handoff, and lists the project's detached jobs folder with any running or unfinished jobs.
