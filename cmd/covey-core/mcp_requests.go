@@ -17,7 +17,7 @@ func requestsTool() mcpTool {
 	return mcpTool{Name: "requests", Description: "The owner's requests in this project, shown to them live in a side panel. " +
 		"Add every separate thing the owner asks for as its own item (one message often holds several; also those sent while you work on something else), " +
 		"with a short plain title they recognize. Set in_progress when you start an item, done only when it is finished and checked (put the result in note), " +
-		"blocked when it needs the owner, who answers from the panel: make note one plain question that says what you need and why, without commit IDs or jargon, and offer the likely answers in options. Their answer comes as a message about that request. Use dropped when they no longer want it. " +
+		"blocked when it needs the owner (Covey alerts them immediately with your question and options, and they can answer from the notification or panel; also use ask_user if you must pause mid-turn for an immediate answer): make note one plain question that says what you need and why, without commit IDs or jargon, and offer the likely answers in options. Their answer comes as a message about that request. Use dropped when they no longer want it. " +
 		"When they report a finished item is still wrong, set that item back to in_progress. The reply is the current list.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"list", "save"}, "description": "list: the open items (all=true: finished ones too). save: add and change items."},

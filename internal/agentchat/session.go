@@ -84,6 +84,7 @@ type Session struct {
 	// are told when it is answered or the chat moves on (Manager.resolved).
 	alertedAway     bool
 	alertedOperator string // pending-action notification recipient
+	blockedAlertID  int    // tracked request ID whose blocked-question alert is active for this turn
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
 

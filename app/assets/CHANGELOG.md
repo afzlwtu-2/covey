@@ -8,6 +8,7 @@ these notes after an update and when a newer release is offered.
 - Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your configured Covey Server (such as `dubai`), verified by XXH64, so your other devices keep access to credentials and Hub files even when one device is offline. Your PIN and recovery key never leave your devices.
 - Added **Settings → Sync → Covey server sync** so you can choose which categories auto-sync to your Covey server (Agent Hub docs, MCP servers, Encrypted secrets, Unmetered Wi-Fi) and trigger an immediate sync.
 - Projects now have a direct **Secrets & env** key icon on project tiles, folder headers, and chat menus so you can view project `.env`/signing files (keys-only by default with an on-demand Reveal toggle) and inspect, reveal, copy, or add project credentials from the encrypted store without navigating into Agent Hub first.
+- Marking an item `blocked` (Needs you) in the Requests panel now immediately alerts and notifies you with the agent's question and tappable answer buttons (and is no longer overwritten when the turn finishes); answering from the notification updates the request and sends your reply straight to the chat.
 
 ## 0.3.17
 

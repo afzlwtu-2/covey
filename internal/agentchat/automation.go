@@ -1284,6 +1284,9 @@ func (m *Manager) AlertAnswer(agent, option, text string) error {
 	if err != nil {
 		return err
 	}
+	if idStr, isTracked := strings.CutPrefix(prefix, trackedAlertPrefix); isTracked {
+		return m.answerTrackedAlert(s, idStr, option, text)
+	}
 	var it *Item
 	s.mu.Lock()
 	for _, x := range s.items {

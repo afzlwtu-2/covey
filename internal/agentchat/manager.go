@@ -1039,7 +1039,7 @@ func (m *Manager) attention(s *Session, a Attention) {
 func (m *Manager) resolved(s *Session) {
 	s.mu.Lock()
 	was, operator := s.alertedAway, s.alertedOperator
-	s.alertedAway, s.alertedOperator = false, ""
+	s.alertedAway, s.alertedOperator, s.blockedAlertID = false, "", 0
 	s.mu.Unlock()
 	if s.quiet {
 		return
@@ -1075,7 +1075,9 @@ var gatherWait = 20 * time.Second
 func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.finishStreaming()
 	s.closeOpenRequests("cancelled")
-	m.resolvedLocal(s)
+	if !m.hasActiveBlockedAlert(s) {
+		m.resolvedLocal(s)
+	}
 	if errText != "" && !s.lastErrorIs(errText) {
 		s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: errText})
 	}
@@ -1097,7 +1099,8 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	// finish; setBackground alerts if it does not). A service error that Covey retries alerts
 	// only once the retries run out.
 	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
-		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText)
+		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText) ||
+		(errText == "" && m.hasActiveBlockedAlert(s))
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

@@ -26,12 +26,15 @@ const (
 )
 
 const (
-	maxOpenTracked   = 200
-	maxClosedTracked = 100 // older finished requests leave the list
-	maxTrackedPerPut = 40
-	trackedTitleMax  = 120
-	trackedTextMax   = 2000
-	maxTrackedOption = 4
+	// trackedAlertPrefix tags Attention.RequestID for a blocked tracked request so
+	// notification buttons and replies answer that request directly (AlertAnswer).
+	trackedAlertPrefix = "tracked-"
+	maxOpenTracked     = 200
+	maxClosedTracked   = 100 // older finished requests leave the list
+	maxTrackedPerPut   = 40
+	trackedTitleMax    = 120
+	trackedTextMax     = 2000
+	maxTrackedOption   = 4
 	// noteRequests is how many open requests the agent's copy of a message lists.
 	noteRequests = 25
 )
@@ -179,11 +182,27 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 	}
 	m.reqMu.Lock()
 	cur := m.requestsLocked(scope)
+	oldByID := make(map[int]TrackedRequest, len(cur.Items))
+	for _, r := range cur.Items {
+		oldByID[r.ID] = r
+	}
 	next := *cur
 	next.Items = slices.Clone(cur.Items)
 	if err := next.apply(chat, changes, owner); err != nil {
 		m.reqMu.Unlock()
 		return RequestList{}, err
+	}
+	var newlyBlocked []TrackedRequest
+	if !owner {
+		for _, r := range next.Items {
+			if r.Status != TrackBlocked {
+				continue
+			}
+			prev, existed := oldByID[r.ID]
+			if !existed || prev.Status != TrackBlocked || prev.Note != r.Note || !slices.Equal(prev.Options, r.Options) {
+				newlyBlocked = append(newlyBlocked, r)
+			}
+		}
 	}
 	next.Rev++
 	b, _ := json.MarshalIndent(next, "", " ")
@@ -217,9 +236,165 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 		})
 		if owner {
 			s.forgetRequestsTold()
+			if counts.Blocked == 0 && s.openRequests() == 0 {
+				s.mu.Lock()
+				hadBlocked := s.blockedAlertID != 0
+				s.mu.Unlock()
+				if hadBlocked {
+					m.resolved(s)
+				}
+			}
 		}
 	}
+	if len(newlyBlocked) > 0 && m.OnAttention != nil {
+		m.alertBlockedRequest(scope, chat, sessions, newlyBlocked[len(newlyBlocked)-1])
+	}
 	return m.TrackedRequests(scope), nil
+}
+
+// alertBlockedRequest sends an interactive question alert (chime/notification + choice buttons)
+// when an agent marks a request blocked so it never sits silently in the Requests panel.
+func (m *Manager) alertBlockedRequest(scope string, chat *Info, sessions []*Session, r TrackedRequest) {
+	var target *Session
+	if chat != nil && chat.ID != "" {
+		if s, err := m.Get(chat.ID); err == nil && !s.quiet {
+			target = s
+		}
+	}
+	if target == nil && len(sessions) > 0 {
+		target = sessions[0]
+		for _, s := range sessions[1:] {
+			if s.Info().Updated > target.Info().Updated {
+				target = s
+			}
+		}
+	}
+	qopts := make([]QOption, 0, len(r.Options))
+	for _, o := range r.Options {
+		qopts = append(qopts, QOption{Label: o})
+	}
+	header := firstNonEmpty(strings.TrimSpace(r.Title), "Request needs you")
+	question := firstNonEmpty(strings.TrimSpace(r.Note), header)
+	reqID := trackedAlertPrefix + strconv.Itoa(r.ID)
+	q := Question{
+		ID:       "q1",
+		Header:   clipN(header, 60),
+		Question: question,
+		Options:  qopts,
+		Other:    true,
+	}
+	if target != nil {
+		target.mu.Lock()
+		target.blockedAlertID = r.ID
+		target.mu.Unlock()
+		info := target.Info()
+		m.attention(target, Attention{
+			Info:      info,
+			Title:     header,
+			Body:      question,
+			Waiting:   true,
+			Request:   RequestQuestion,
+			RequestID: reqID,
+			Questions: []Question{q},
+		})
+		return
+	}
+	// Terminal agent outside a Covey chat: still notify with the project folder and question.
+	dir := strings.TrimPrefix(scope, "dir:")
+	m.OnAttention(Attention{
+		Info:      Info{ProviderName: "Agent", Title: header, Cwd: dir},
+		Title:     header,
+		Body:      question,
+		Waiting:   true,
+		Request:   RequestQuestion,
+		Questions: []Question{q},
+		Here:      m.here(),
+	})
+}
+
+// hasActiveBlockedAlert reports whether s already alerted for a tracked request that is still blocked.
+func (m *Manager) hasActiveBlockedAlert(s *Session) bool {
+	s.mu.Lock()
+	id := s.blockedAlertID
+	s.mu.Unlock()
+	if id == 0 {
+		return false
+	}
+	list := m.TrackedRequests(requestScope(s.Info()))
+	for _, r := range list.Items {
+		if r.ID == id {
+			return r.Status == TrackBlocked
+		}
+	}
+	return false
+}
+
+// trackedRequestMention formats "request #<id> (<short title>)" matching the Requests panel.
+func trackedRequestMention(r TrackedRequest) string {
+	title := strings.TrimSpace(r.Title)
+	if utf8.RuneCountInString(title) > 60 {
+		title = strings.TrimRight(string([]rune(title)[:59]), " ") + "…"
+	}
+	return fmt.Sprintf("request #%d (%s)", r.ID, title)
+}
+
+// answerTrackedAlert answers a blocked tracked request from a notification button (option "1"–"4")
+// or inline reply (text), mirroring the Requests panel: moves the request back to pending with
+// the recorded answer and delivers "About request #<id> (<title>): <answer>" to the chat.
+func (m *Manager) answerTrackedAlert(s *Session, idStr, option, text string) error {
+	reqID, perr := strconv.Atoi(idStr)
+	if perr != nil || reqID <= 0 {
+		return fmt.Errorf("%w: not a tracked request", ErrBadRequest)
+	}
+	info := s.Info()
+	scope := requestScope(info)
+	list := m.TrackedRequests(scope)
+	at := slices.IndexFunc(list.Items, func(r TrackedRequest) bool { return r.ID == reqID })
+	if at < 0 {
+		return fmt.Errorf("%w: there is no request #%d", ErrBadRequest, reqID)
+	}
+	r := list.Items[at]
+	if r.Status != TrackBlocked {
+		return fmt.Errorf("%w: request #%d is no longer waiting for an answer", ErrBadRequest, reqID)
+	}
+	said := strings.TrimSpace(text)
+	if len(option) == 1 && option[0] >= '1' && option[0] <= '9' {
+		n := int(option[0] - '0')
+		if n > 0 && n <= len(r.Options) {
+			said = r.Options[n-1]
+		}
+	}
+	if said == "" {
+		return fmt.Errorf("%w: no such answer", ErrBadRequest)
+	}
+	prevNote := strings.TrimSpace(r.Note)
+	nextNote := "Answer: " + said
+	if prevNote != "" {
+		nextNote += "\n" + prevNote
+	}
+	pending := TrackPending
+	if _, err := m.ChangeRequests(scope, &info, []RequestChange{{
+		ID:     reqID,
+		Status: &pending,
+		Note:   &nextNote,
+	}}, true); err != nil {
+		return err
+	}
+	m.resolved(s)
+	msg := fmt.Sprintf("About %s: %s", trackedRequestMention(r), said)
+	if err := m.Prompt(info.ID, msg); err != nil {
+		// Roll back to blocked if the prompt could not be delivered (same as RequestsPanel._answer).
+		blocked := TrackBlocked
+		opts := slices.Clone(r.Options)
+		_, _ = m.ChangeRequests(scope, &info, []RequestChange{{
+			ID:      reqID,
+			Status:  &blocked,
+			Note:    &prevNote,
+			Options: &opts,
+		}}, true)
+		return err
+	}
+	return nil
 }
 
 func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) error {
@@ -365,7 +540,7 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
-			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question they can answer in the panel, options: the answers to offer). " +
+			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer — Covey alerts them immediately; use `ask_user` too if you must pause mid-turn for their answer). " +
 			"Plain questions and chat need no item.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")

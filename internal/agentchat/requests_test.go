@@ -169,3 +169,87 @@ func TestBlockedRequestsOfferAnswers(t *testing.T) {
 		t.Fatalf("answered: %+v", l.Items)
 	}
 }
+
+func TestBlockedRequestAlertsOwnerAndAnswersFromNotification(t *testing.T) {
+	m, _ := newTestManager(t)
+	var alerted []Attention
+	var resolved []Info
+	m.OnAttention = func(a Attention) { alerted = append(alerted, a) }
+	m.OnLocalResolved = func(i Info) { resolved = append(resolved, i) }
+
+	dir := t.TempDir()
+	s := newSession(m, Info{ID: "chat1", Provider: "claude", ProviderName: "Claude Code", Title: "Deploy check", Cwd: dir, Status: StatusWorking})
+	m.registerChat(s)
+
+	// Marking a request blocked as the agent immediately fires OnAttention with question + choice buttons.
+	code, _, body := requestsCall(t, m, "POST", "/sessions/chat1/requests",
+		`{"agent":true,"items":[{"title":"Deploy to dubai","status":"blocked","note":"May I deploy covey-core to dubai now?","options":["Yes, deploy","Not now"]}]}`, "")
+	if code != http.StatusOK {
+		t.Fatalf("save blocked: %d %s", code, body)
+	}
+	if len(alerted) != 1 {
+		t.Fatalf("expected 1 blocked alert, got %d", len(alerted))
+	}
+	a := alerted[0]
+	if !a.Waiting || a.Request != RequestQuestion || a.RequestID != "tracked-1" || a.Body != "May I deploy covey-core to dubai now?" {
+		t.Fatalf("unexpected alert: %+v", a)
+	}
+	if opts := AlertOptions(a.Choices, a.Questions); strings.Join(opts, "|") != "Yes, deploy|Not now" {
+		t.Fatalf("alert buttons = %v", opts)
+	}
+
+	// Re-saving the exact same blocked request without changing note/options does not spam another alert.
+	requestsCall(t, m, "POST", "/sessions/chat1/requests",
+		`{"agent":true,"items":[{"id":1,"status":"blocked","note":"May I deploy covey-core to dubai now?","options":["Yes, deploy","Not now"]}]}`, "")
+	if len(alerted) != 1 {
+		t.Fatalf("duplicate alert fired: %d", len(alerted))
+	}
+
+	// Finishing the turn cleanly while that blocked request is still active does NOT dismiss
+	// or overwrite the question notification with a generic "Finished" alert.
+	m.turnEnded(s, "", false)
+	if len(alerted) != 1 || len(resolved) != 0 {
+		t.Fatalf("turnEnded disturbed blocked-request alert: alerted=%d resolved=%d", len(alerted), len(resolved))
+	}
+
+	// Changing the blocking question re-alerts the owner.
+	requestsCall(t, m, "POST", "/sessions/chat1/requests",
+		`{"agent":true,"items":[{"id":1,"status":"blocked","note":"Also install 0.3.18 on phones?","options":["Yes, both","Dubai only"]}]}`, "")
+	if len(alerted) != 2 || alerted[1].Body != "Also install 0.3.18 on phones?" {
+		t.Fatalf("updated question did not re-alert: %+v", alerted)
+	}
+
+	// Answering directly from the notification button moves the request back to pending,
+	// clears the notification, and queues the answer message into the chat.
+	if err := m.AlertAnswer(AlertAgent("chat1", "tracked-1"), "2", ""); err != nil {
+		t.Fatalf("AlertAnswer: %v", err)
+	}
+	list := m.TrackedRequests(requestScope(s.Info()))
+	if len(list.Items) != 1 || list.Items[0].Status != TrackPending || !strings.HasPrefix(list.Items[0].Note, "Answer: Dubai only") {
+		t.Fatalf("after AlertAnswer: %+v", list.Items)
+	}
+	if len(resolved) == 0 {
+		t.Fatalf("expected notification to be cleared on answer")
+	}
+	var gotUserMsg string
+	s.mu.Lock()
+	for _, it := range s.items {
+		if it.Kind == KindUser {
+			gotUserMsg = it.Text
+		}
+	}
+	s.mu.Unlock()
+	if !strings.Contains(gotUserMsg, "About request #1 (Deploy to dubai): Dubai only") {
+		t.Fatalf("chat did not receive formatted answer message: %q", gotUserMsg)
+	}
+
+	// Owner unblocking a request from the panel also clears the alert cleanly.
+	requestsCall(t, m, "POST", "/sessions/chat1/requests",
+		`{"agent":true,"items":[{"id":1,"status":"blocked","note":"Ready?"}]}`, "")
+	beforeResolved := len(resolved)
+	requestsCall(t, m, "POST", "/sessions/chat1/requests",
+		`{"items":[{"id":1,"status":"pending","note":"Answer: Ready"}]}`, "")
+	if len(resolved) <= beforeResolved {
+		t.Fatalf("owner unblocking in panel did not clear alert")
+	}
+}
