@@ -6,6 +6,7 @@ these notes after an update and when a newer release is offered.
 ## Unreleased
 
 - Antigravity (`agy`) chats' private keyring now forwards non-Antigravity Secret Service lookups, writes, and deletes (such as `gh` CLI tokens) to the desktop keyring while keeping each Antigravity sign-in isolated, so `gh` and `git push` work seamlessly inside `agy` chats.
+- Steered Antigravity (`agy`) chats no longer drop to `idle` on the project and chat list tiles while still working: `endText` now clears the stale text state across tool calls, the steered idle timeout is raised to 45 s, and continued streaming on an open steered turn automatically restores `working` status and live activity.
 
 ## 0.3.16
 

@@ -293,3 +293,148 @@ func TestACPSteerCompletesWhenSecondRPCLingers(t *testing.T) {
 		t.Fatalf("expected steered turn with lingering P2 RPC to return to idle, got %q", st)
 	}
 }
+
+func (f *fakeACPServer) sendToolCall(id, title, status string) {
+	f.send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "session/update",
+		"params": map[string]any{
+			"update": map[string]any{
+				"sessionUpdate": "tool_call",
+				"toolCallId":    id,
+				"title":         title,
+				"kind":          "execute",
+				"status":        status,
+			},
+		},
+	})
+}
+
+func TestACPSteerToolPauseDoesNotEndTurnEarly(t *testing.T) {
+	m, s, drv, srv := startFakeACP(t, "c-tool-pause")
+	drv.steerAckWait = 30 * time.Millisecond
+	drv.steerIdleTimeout = 80 * time.Millisecond
+	p1Ready := make(chan json.RawMessage, 1)
+	p2Ready := make(chan json.RawMessage, 1)
+	srv.onPrompt = func(id json.RawMessage, text string, index int) {
+		if index == 1 {
+			p1Ready <- id
+			return
+		}
+		srv.replyPrompt(<-p1Ready, "end_turn", nil)
+		// Progress text before a tool batch, then a completed tool, then a pause longer than steerIdleTimeout.
+		srv.sendChunk("Checking files now.")
+		srv.sendToolCall("tc-1", "Run tests", "in_progress")
+		srv.sendToolCall("tc-1", "Run tests", "completed")
+		p2Ready <- id
+	}
+
+	s.setStatus(StatusWorking, "Working")
+	if err := drv.prompt(t.Context(), "start"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := m.Prompt(s.Info().ID, "also check calls"); err != nil {
+		t.Fatal(err)
+	}
+	p2ID := <-p2Ready
+
+	// Wait longer than steerIdleTimeout after the tool completed; turn must stay working
+	// because endText() cleared curKind and the tool cleared sawPostSteerText.
+	time.Sleep(150 * time.Millisecond)
+	if st := s.Info().Status; st != StatusWorking {
+		t.Fatalf("status after post-tool pause = %q, want %q", st, StatusWorking)
+	}
+
+	srv.sendChunk("All checks passed.")
+	srv.replyPrompt(p2ID, "end_turn", nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && s.Info().Status != StatusIdle {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := s.Info().Status; st != StatusIdle {
+		t.Fatalf("final status = %q, want %q", st, StatusIdle)
+	}
+}
+
+func TestACPSteerRevivesWorkingIfStreamingResumesAfterIdleTimeout(t *testing.T) {
+	m, s, drv, srv := startFakeACP(t, "c-revive")
+	drv.steerAckWait = 30 * time.Millisecond
+	drv.steerIdleTimeout = 80 * time.Millisecond
+	var mu sync.Mutex
+	finishedAlerts := 0
+	m.OnAttention = func(a Attention) {
+		if a.Body == "Finished" {
+			mu.Lock()
+			finishedAlerts++
+			mu.Unlock()
+		}
+	}
+	p1Ready := make(chan json.RawMessage, 1)
+	p2Ready := make(chan json.RawMessage, 1)
+	srv.onPrompt = func(id json.RawMessage, text string, index int) {
+		if index == 1 {
+			p1Ready <- id
+			return
+		}
+		srv.replyPrompt(<-p1Ready, "end_turn", nil)
+		// Emit a progress sentence and pause > steerIdleTimeout before the next tool arrives.
+		srv.sendChunk("Preparing edits now.")
+		p2Ready <- id
+	}
+
+	s.setStatus(StatusWorking, "Working")
+	if err := drv.prompt(t.Context(), "start"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := m.Prompt(s.Info().ID, "launch subagents"); err != nil {
+		t.Fatal(err)
+	}
+	p2ID := <-p2Ready
+
+	// Wait until watchSteerIdle marks the chat idle during the long pause after text.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && s.Info().Status != StatusIdle {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := s.Info().Status; st != StatusIdle {
+		t.Fatalf("expected idle after long text pause, got %q", st)
+	}
+
+	// Now agy resumes work on the still-open P2 RPC: status and turn_started must revive.
+	srv.sendToolCall("tc-2", "Edit app/lib/main.dart", "in_progress")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && s.Info().Status != StatusWorking {
+		time.Sleep(10 * time.Millisecond)
+	}
+	info := s.Info()
+	if info.Status != StatusWorking || info.TurnStarted == 0 || info.Activity != "Edit app/lib/main.dart" {
+		t.Fatalf("resumed work not reflected in status: %+v", info)
+	}
+
+	// Complete the tool, send final text, and let watchSteerIdle finish cleanly again.
+	srv.sendToolCall("tc-2", "Edit app/lib/main.dart", "completed")
+	srv.sendChunk("Finished all edits.")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && s.Info().Status != StatusIdle {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := s.Info().Status; st != StatusIdle {
+		t.Fatalf("status after resumed final text = %q, want %q", st, StatusIdle)
+	}
+
+	mu.Lock()
+	alertsBeforeRPCClose := finishedAlerts
+	mu.Unlock()
+
+	// When the lingering P2 RPC later resolves cleanly, it must not fire a duplicate Finished alert.
+	srv.replyPrompt(p2ID, "end_turn", nil)
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	alertsAfterRPCClose := finishedAlerts
+	mu.Unlock()
+	if alertsAfterRPCClose != alertsBeforeRPCClose {
+		t.Fatalf("duplicate finished alert on late P2 return: before=%d after=%d", alertsBeforeRPCClose, alertsAfterRPCClose)
+	}
+}

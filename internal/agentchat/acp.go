@@ -20,7 +20,7 @@ const (
 	defaultACPSteerAckWait = 250 * time.Millisecond
 	// defaultACPSteerIdleTimeout finishes a steered turn when agy's second session/prompt RPC stays
 	// open after the final assistant message finished streaming with no tools or requests open.
-	defaultACPSteerIdleTimeout = 15 * time.Second
+	defaultACPSteerIdleTimeout = 45 * time.Second
 )
 
 var (
@@ -57,6 +57,7 @@ type acpDriver struct {
 	inFlight         int
 	turnGen          uint64
 	steered          bool
+	idleEnded        bool
 	sawPostSteerText bool
 	runningTools     map[string]bool
 	lastNotify       time.Time
@@ -372,6 +373,7 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 	gen := d.turnGen
 	d.inFlight = 1
 	d.steered = false
+	d.idleEnded = false
 	d.sawPostSteerText = false
 	d.curText = ""
 	d.curKind = ""
@@ -400,7 +402,7 @@ func (d *acpDriver) steer(ctx context.Context, text string) error {
 		d.mu.Unlock()
 		return errSteerWaitingPermission
 	}
-	if d.inFlight == 0 {
+	if d.inFlight == 0 || d.idleEnded {
 		d.mu.Unlock()
 		return errSteerNoActiveTurn
 	}
@@ -506,13 +508,18 @@ func (d *acpDriver) runPromptRPC(gen uint64, text string, isSteer bool, immediat
 		d.mu.Unlock()
 		return
 	}
+	alreadyEnded := d.idleEnded
 	d.turnGen++
 	d.steered = false
+	d.idleEnded = false
 	d.sawPostSteerText = false
 	d.runningTools = map[string]bool{}
 	last, lastKind := d.curText, d.curKind
-	d.curText = ""
+	d.curText, d.curKind = "", ""
 	d.mu.Unlock()
+	if alreadyEnded && err == nil {
+		return
+	}
 	msg := ""
 	switch {
 	case errors.Is(err, errConnClosed):
@@ -551,7 +558,7 @@ func (d *acpDriver) watchSteerIdle(gen uint64) {
 		case <-t.C:
 		}
 		d.mu.Lock()
-		if d.turnGen != gen || d.inFlight == 0 || !d.steered {
+		if d.turnGen != gen || d.inFlight == 0 || !d.steered || d.idleEnded {
 			d.mu.Unlock()
 			return
 		}
@@ -568,13 +575,12 @@ func (d *acpDriver) watchSteerIdle(gen uint64) {
 			d.mu.Unlock()
 			continue
 		}
-		d.turnGen++
-		d.inFlight = 0
-		d.steered = false
+		// Keep turnGen, inFlight and steered intact so continued streaming on the still-open
+		// steered RPC revives StatusWorking instead of leaving the chat stuck idle.
+		d.idleEnded = true
 		d.sawPostSteerText = false
-		d.runningTools = map[string]bool{}
 		last, lastKind := d.curText, d.curKind
-		d.curText = ""
+		d.curText, d.curKind = "", ""
 		d.mu.Unlock()
 		msg := ""
 		if lastKind == KindText && acpSignInReply(d.s, last) {
@@ -901,18 +907,20 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		}
 		if kind == KindText && d.steered && !replaying {
 			d.sawPostSteerText = true
+		} else if kind == KindThought && !replaying {
+			d.sawPostSteerText = false
 		}
 		id := d.curText
 		d.mu.Unlock()
 		d.s.appendText(id, kind, chunk.Text)
 		if !replaying && kind == KindThought {
 			if it, ok := d.s.item(id); ok {
-				d.s.setStatusIfWorking(thoughtHeadline(it.Text))
+				d.activityUpdate(thoughtHeadline(it.Text))
 			} else {
-				d.s.setStatusIfWorking("Thinking")
+				d.activityUpdate("Thinking")
 			}
 		} else if !replaying && kind == KindText {
-			d.s.setStatusIfWorking("Writing")
+			d.activityUpdate("Writing")
 		}
 	case "tool_call", "tool_call_update":
 		d.endText()
@@ -934,6 +942,9 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		if d.runningTools == nil {
 			d.runningTools = map[string]bool{}
 		}
+		if !replaying {
+			d.sawPostSteerText = false
+		}
 		if t.Status == "running" {
 			d.runningTools[c.ID] = true
 		} else {
@@ -942,7 +953,7 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		d.mu.Unlock()
 		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
 		if !replaying && t.Status == "running" {
-			d.s.setStatusIfWorking(firstNonEmpty(t.Title, "Working"))
+			d.activityUpdate(firstNonEmpty(t.Title, "Working"))
 		}
 	case "plan":
 		d.endText()
@@ -989,11 +1000,37 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 func (d *acpDriver) endText() {
 	d.mu.Lock()
 	id := d.curText
-	d.curText = ""
+	d.curText, d.curKind = "", ""
 	d.mu.Unlock()
 	if id != "" {
 		d.s.finishStreaming(id)
 	}
+}
+
+// activityUpdate records live agent work and revives StatusWorking if watchSteerIdle ended a
+// steered turn early while the agent's session/prompt RPC was still actively streaming.
+func (d *acpDriver) activityUpdate(activity string) {
+	var rearm bool
+	var gen uint64
+	d.mu.Lock()
+	wasIdleEnded := d.idleEnded
+	hasOpenRPC := d.inFlight > 0
+	if wasIdleEnded {
+		d.idleEnded = false
+		if d.steered && d.closed != nil && d.steerIdleTimeout > 0 {
+			rearm = true
+			gen = d.turnGen
+		}
+	}
+	d.mu.Unlock()
+	if wasIdleEnded || (hasOpenRPC && d.s.Info().Status == StatusIdle) {
+		d.s.setStatus(StatusWorking, activity)
+		if rearm {
+			go d.watchSteerIdle(gen)
+		}
+		return
+	}
+	d.s.setStatusIfWorking(activity)
 }
 
 // setStatusIfWorking updates the activity line while a turn runs.
