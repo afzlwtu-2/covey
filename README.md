@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.18
+
+- Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your Covey Server (`dubai`), verified by XXH64, so your other devices keep access even when one device is offline. Choose what auto-syncs under **Settings → Sync → Covey server sync**.
+- Projects now show a direct **Secrets & env** key icon on project tiles, folder headers, and chat menus so you can view `.env`/signing files (redacted by default with an on-demand Reveal toggle) and inspect, reveal, copy, or add project credentials without going into Agent Hub first.
+- Marking an item `blocked` (Needs you) in the Requests panel now immediately alerts and notifies you with the agent's question and tappable choice buttons, stays visible when the turn finishes, and accepts your answer straight from the notification.
+
 ## What's new in 0.3.17
 
 - Unmetered Wi-Fi now lives in **Networks → Links**, syncs across devices through the Seat Hub, and feeds Covey MCP `session_start` (`network`) and `covey metered` directly so agents never rely on hardcoded Wi-Fi names.

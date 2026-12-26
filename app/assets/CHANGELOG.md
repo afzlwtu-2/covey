@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.18
 
 - Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your configured Covey Server (such as `dubai`), verified by XXH64, so your other devices keep access to credentials and Hub files even when one device is offline. Your PIN and recovery key never leave your devices.
 - Added **Settings → Sync → Covey server sync** so you can choose which categories auto-sync to your Covey server (Agent Hub docs, MCP servers, Encrypted secrets, Unmetered Wi-Fi) and trigger an immediate sync.
