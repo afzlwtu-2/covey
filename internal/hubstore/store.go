@@ -124,18 +124,19 @@ type Status struct {
 }
 
 type meta struct {
-	V         int    `json:"v"`
-	Pub       []byte `json:"pub"`
-	Salt      []byte `json:"salt"`
-	N         int    `json:"n"`
-	PINWrap   []byte `json:"pin_wrap"`
-	RecSalt   []byte `json:"rec_salt"`
-	RecWrap   []byte `json:"rec_wrap"`
-	IndexDev  []byte `json:"index_dev"`  // the index key under the device key
-	IndexSeal []byte `json:"index_seal"` // the index key sealed to Pub, for recovery on a new device
-	Failures  int    `json:"failures,omitempty"`
-	RetryAt   int64  `json:"retry_at,omitempty"`
-	Created   int64  `json:"created"`
+	V           int    `json:"v"`
+	Pub         []byte `json:"pub"`
+	Salt        []byte `json:"salt"`
+	N           int    `json:"n"`
+	PINWrap     []byte `json:"pin_wrap"`
+	RecSalt     []byte `json:"rec_salt"`
+	RecWrap     []byte `json:"rec_wrap"`
+	IndexDev    []byte `json:"index_dev"`  // the index key under the device key
+	IndexSeal   []byte `json:"index_seal"` // the index key sealed to Pub, for recovery on a new device
+	Failures    int    `json:"failures,omitempty"`
+	RetryAt     int64  `json:"retry_at,omitempty"`
+	Created     int64  `json:"created"`
+	SyncUpdated int64  `json:"sync_updated,omitempty"`
 }
 
 // Store is one device's credential store. Its methods are safe for concurrent use; one
@@ -378,7 +379,8 @@ func (s *Store) Setup(pin string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m := meta{V: 1, Pub: priv.PublicKey().Bytes(), Salt: randBytes(16), N: s.ScryptN, RecSalt: randBytes(16), Created: s.now().UnixMilli()}
+	nowMS := s.now().UnixMilli()
+	m := meta{V: 1, Pub: priv.PublicKey().Bytes(), Salt: randBytes(16), N: s.ScryptN, RecSalt: randBytes(16), Created: nowMS, SyncUpdated: nowMS}
 	pk, err := s.pinKey(m, pin, dev)
 	if err != nil {
 		return "", err
@@ -870,7 +872,15 @@ func (s *Store) Put(e Entry, value []byte) (Entry, error) {
 	} else {
 		list[at] = e
 	}
-	return e, s.writeIndex(ik, list)
+	if err := s.writeIndex(ik, list); err != nil {
+		return e, err
+	}
+	if now <= m.SyncUpdated {
+		now = m.SyncUpdated + 1
+	}
+	m.SyncUpdated = now
+	_ = s.writeMeta(m)
+	return e, nil
 }
 
 func validKind(k string) bool {
@@ -886,7 +896,7 @@ func validKind(k string) bool {
 func (s *Store) Delete(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	list, ik, _, err := s.readIndex()
+	list, ik, m, err := s.readIndex()
 	if err != nil {
 		return err
 	}
@@ -898,6 +908,12 @@ func (s *Store) Delete(name string) error {
 			}
 			_ = os.Remove(s.blobPath(e.ID))
 			s.dropLease(name)
+			now := s.now().UnixMilli()
+			if now <= m.SyncUpdated {
+				now = m.SyncUpdated + 1
+			}
+			m.SyncUpdated = now
+			_ = s.writeMeta(m)
 			return nil
 		}
 	}

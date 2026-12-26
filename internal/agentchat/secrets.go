@@ -561,6 +561,7 @@ func (m *Manager) WriteSecret(req SecretWrite, peer string) (hubstore.Entry, err
 		act.Device = m.deviceName(peer)
 	}
 	st.Log(act)
+	m.kickServerSync()
 	return e, nil
 }
 
@@ -574,6 +575,7 @@ func (m *Manager) DeleteSecret(name, peer string) error {
 		return err
 	}
 	st.Log(hubstore.Activity{Action: "delete", Name: name})
+	m.kickServerSync()
 	return nil
 }
 
@@ -694,6 +696,7 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		rec, err := st.Setup(req.PIN)
 		if err == nil {
 			st.Log(hubstore.Activity{Action: "setup"})
+			m.kickServerSync()
 		}
 		reply(w, map[string]any{"recovery_key": rec, "status": st.Status()}, err)
 	})

@@ -1210,12 +1210,22 @@ Future<bool> showCredentialEditor(
   required ChatClient client,
   required String? host,
   Map? entry,
+  String? initialName,
+  String? initialKind,
+  List<String>? initialTags,
 }) async {
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _CredentialEditor(client: client, host: host, entry: entry),
+    builder: (_) => _CredentialEditor(
+      client: client,
+      host: host,
+      entry: entry,
+      initialName: initialName,
+      initialKind: initialKind,
+      initialTags: initialTags,
+    ),
   );
   return ok == true;
 }
@@ -1225,25 +1235,35 @@ class _CredentialEditor extends StatefulWidget {
     required this.client,
     required this.host,
     this.entry,
+    this.initialName,
+    this.initialKind,
+    this.initialTags,
   });
 
   final ChatClient client;
   final String? host;
   final Map? entry;
+  final String? initialName;
+  final String? initialKind;
+  final List<String>? initialTags;
 
   @override
   State<_CredentialEditor> createState() => _CredentialEditorState();
 }
 
 class _CredentialEditorState extends State<_CredentialEditor> {
-  late final _name = TextEditingController(text: _s('name'));
+  late final _name = TextEditingController(
+    text: _s('name').isNotEmpty ? _s('name') : (widget.initialName ?? ''),
+  );
   late final _host = TextEditingController(text: _s('host'));
   late final _port = TextEditingController(text: _s('port'));
   late final _user = TextEditingController(text: _s('user'));
   late final _url = TextEditingController(text: _s('url'));
   late final _note = TextEditingController(text: _s('note'));
   final _value = TextEditingController();
-  late String _kind = _s('kind').isEmpty ? 'token' : _s('kind');
+  late String _kind = _s('kind').isNotEmpty
+      ? _s('kind')
+      : (widget.initialKind ?? 'token');
   late bool _rotating = widget.entry?['rotating'] == true;
   bool _showValue = false;
   bool _busy = false;
@@ -1281,6 +1301,12 @@ class _CredentialEditorState extends State<_CredentialEditor> {
     });
     try {
       if (_kind == 'ssh') _fillLogin(name);
+      final existingTags = [
+        for (final t in (widget.entry?['tags'] as List?) ?? const []) '$t',
+      ];
+      final tags = existingTags.isNotEmpty
+          ? existingTags
+          : (widget.initialTags ?? const <String>[]);
       final entry = <String, dynamic>{
         'name': name,
         'kind': _kind,
@@ -1289,6 +1315,7 @@ class _CredentialEditorState extends State<_CredentialEditor> {
         if (_user.text.trim().isNotEmpty) 'user': _user.text.trim(),
         if (_url.text.trim().isNotEmpty) 'url': _url.text.trim(),
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+        if (tags.isNotEmpty) 'tags': tags,
         if (_rotating) 'rotating': true,
         if (_s('file_name').isNotEmpty) 'file_name': _s('file_name'),
         if (_s('source').isNotEmpty) 'source': _s('source'),

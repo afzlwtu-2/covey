@@ -44,10 +44,12 @@ import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'compact_size.dart';
 import 'diff_view.dart';
+import 'folder_chat_tile.dart' show isQuickChatInfo;
 import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
 import 'live_voice.dart';
 import 'markdown.dart';
 import 'port_forward.dart';
+import 'project_secrets_sheet.dart';
 import 'provider_mark.dart';
 import 'working_line.dart';
 import 'keep_reading_place.dart';
@@ -2030,6 +2032,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ? 'Lock credentials for this chat'
                     : 'Unlock credentials for this chat',
               ),
+              if (!isQuickChatInfo(info) &&
+                  '${info['cwd'] ?? ''}'.trim().isNotEmpty)
+                _menuItem(
+                  p,
+                  'project-secrets',
+                  Icons.vpn_key_outlined,
+                  'Project secrets & env…',
+                ),
               if (chatRequestCounts(info)?.open == 0)
                 _menuItem(p, 'requests', Icons.checklist, 'Finished requests'),
               _menuItem(
@@ -2890,6 +2900,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           await _run(() => client.lockChatCredentials(t.host, t.id));
         } else {
           await _unlockChat();
+        }
+      case 'project-secrets':
+        final cwd = '${t.info['cwd'] ?? ''}'.trim();
+        if (cwd.isNotEmpty && !isQuickChatInfo(t.info)) {
+          await showProjectSecretsSheet(
+            context,
+            client: client,
+            hostId: t.host,
+            hostName: widget.hostName(t.host),
+            folderPath: cwd,
+          );
         }
       case 'loop':
         await _pickLoop();

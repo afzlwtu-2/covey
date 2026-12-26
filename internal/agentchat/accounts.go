@@ -140,6 +140,8 @@ type Settings struct {
 	// device lends its own); HubBackup takes over while the Hub is down (seat_hub.go).
 	Hub       string `json:"hub,omitempty"`
 	HubBackup string `json:"hub_backup,omitempty"`
+	// ServerSync chooses which items auto-sync with the Covey Server (server_sync.go).
+	ServerSync ServerSyncConfig `json:"server_sync,omitempty"`
 	// StuckAfter is how many times the same failure comes back before a chat is marked stuck
 	// (nil: DefaultStuckAfter, 0: off); StuckNote also tells the working agent (stuck.go).
 	StuckAfter *int `json:"stuck_after,omitempty"`

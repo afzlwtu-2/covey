@@ -79,7 +79,11 @@ func (m *Manager) editMCP(fn func(*mcpreg.Registry) error) error {
 	if err := fn(&r); err != nil {
 		return err
 	}
-	return mcpreg.Save(o.Hub, r)
+	if err := mcpreg.Save(o.Hub, r); err != nil {
+		return err
+	}
+	m.kickServerSync()
+	return nil
 }
 
 // MCPServerEdit is a server added or changed from the Hub screen.

@@ -671,18 +671,20 @@ func (m *Manager) syncHubProfileGroups(ctx context.Context) {
 		s.ProfileGroups = st.Groups
 		_ = m.SaveSettings(s)
 	}
-	// Sync fleet-wide unmetered Wi-Fi list: pull newer Hub settings, or seed the Hub once
-	// if this device has a list and the Hub does not yet.
-	if st.FreeWiFiSet {
-		if m.OnFreeWiFiSync != nil {
-			m.OnFreeWiFiSync(slices.Clone(st.FreeWiFi), st.FreeWiFiUpdated)
-		}
-	} else if m.GetFreeWiFi != nil {
-		if local, upd := m.GetFreeWiFi(); len(local) > 0 {
-			if upd == 0 {
-				upd = time.Now().UnixMilli()
+	// Sync fleet-wide unmetered Wi-Fi list when enabled in Settings → Sync: pull newer Hub
+	// settings, or seed the Hub once if this device has a list and the Hub does not yet.
+	if m.ServerSyncConfig().UnmeteredWiFiOn() {
+		if st.FreeWiFiSet {
+			if m.OnFreeWiFiSync != nil {
+				m.OnFreeWiFiSync(slices.Clone(st.FreeWiFi), st.FreeWiFiUpdated)
 			}
-			go m.pushHubProfile(context.Background(), HubProfileUpdate{FreeWiFi: &local, FreeWiFiUpdated: upd})
+		} else if m.GetFreeWiFi != nil {
+			if local, upd := m.GetFreeWiFi(); len(local) > 0 {
+				if upd == 0 {
+					upd = time.Now().UnixMilli()
+				}
+				go m.pushHubProfile(context.Background(), HubProfileUpdate{FreeWiFi: &local, FreeWiFiUpdated: upd})
+			}
 		}
 	}
 }
@@ -699,6 +701,9 @@ func (m *Manager) SyncFreeWiFiUpdate(list []string, updated int64) {
 	}
 	if m.assignmentHub() || m.Settings().ServerAgent() {
 		_, _ = m.saveHubProfileUpdate(HubProfileUpdate{FreeWiFi: &cp, FreeWiFiUpdated: updated})
+		return
+	}
+	if !m.ServerSyncConfig().UnmeteredWiFiOn() {
 		return
 	}
 	go m.pushHubProfile(context.Background(), HubProfileUpdate{FreeWiFi: &cp, FreeWiFiUpdated: updated})

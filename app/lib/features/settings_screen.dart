@@ -24,6 +24,7 @@ import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
 import 'process_network.dart';
 import 'public_shares.dart';
+import 'server_sync_screen.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
 import '../core/ui_helpers.dart';
@@ -973,6 +974,27 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ],
                   ]),
+                section('Sync', Icons.cloud_sync_outlined, [
+                  ListTile(
+                    key: const ValueKey('settings-server-sync'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.cloud_sync_outlined),
+                    title: const Text('Covey server sync'),
+                    subtitle: const Text(
+                      'Auto-sync Agent Hub docs, MCP servers, encrypted secrets and unmetered Wi-Fi',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ServerSyncScreen(core: widget.core),
+                      ),
+                    ),
+                  ),
+                ]),
                 section('Data', Icons.inventory_2_outlined, [
                   ListTile(
                     key: const ValueKey('app-data-backup'),

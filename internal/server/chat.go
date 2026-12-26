@@ -95,6 +95,9 @@ func chatBodyLimit(path string) int64 {
 	if strings.HasSuffix(path, "/attachments") {
 		return chatMaxAttachment + 1
 	}
+	if strings.HasPrefix(path, chatPrefix+"/seat-hub/sync/") {
+		return 8 << 20
+	}
 	return 1 << 20
 }
 

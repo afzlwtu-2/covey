@@ -25,6 +25,7 @@ import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'folder_chat_tile.dart';
 import 'project_inspect_sheet.dart';
+import 'project_secrets_sheet.dart';
 import 'new_project_sheet.dart';
 import 'projects_screen.dart';
 import 'provider_mark.dart';
@@ -2599,6 +2600,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (mounted) unawaited(_refresh(force: true));
   }
 
+  Future<void> _openProjectSecrets(String? hostId, String cwd) async {
+    final client = _client;
+    if (client == null || cwd.isEmpty) return;
+    await showProjectSecretsSheet(
+      context,
+      client: client,
+      hostId: hostId,
+      hostName: _hostName(hostId),
+      folderPath: cwd,
+      onChanged: () => unawaited(_refresh(force: true)),
+    );
+  }
+
   Future<void> _openProjectInspect(
     String? hostId,
     String cwd, {
@@ -2716,6 +2730,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       tileKey: ValueKey('project-$key'),
       openListKey: ValueKey('project-list-$key'),
       inspectKey: ValueKey('project-inspect-$key'),
+      secretsKey: ValueKey('project-secrets-$key'),
       folderName: isWs ? workspaceName(name) : name,
       fullPath: cwd,
       hostName: hostLabel,
@@ -2748,6 +2763,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       onInspect: (_client == null || isQuick || cwd.isEmpty)
           ? null
           : () => unawaited(_openProjectInspect(hostId, cwd)),
+      onSecrets: (_client == null || isQuick || cwd.isEmpty)
+          ? null
+          : () => unawaited(_openProjectSecrets(hostId, cwd)),
       onBorrow: (_client == null || isQuick || cwd.isEmpty || hostId == null)
           ? null
           : () => unawaited(_openProjectInspect(hostId, cwd, initialTab: 2)),
@@ -2802,6 +2820,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         isPinned: pinned,
         onBack: () => setState(() => _openFolderKey = null),
         refreshButton: _refreshChatsButton(key),
+        onSecrets: (_client == null || isQuick || cwd.isEmpty)
+            ? null
+            : () => unawaited(_openProjectSecrets(hostId, cwd)),
         onNewChat: _client == null
             ? null
             : () => unawaited(

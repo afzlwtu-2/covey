@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your configured Covey Server (such as `dubai`), verified by XXH64, so your other devices keep access to credentials and Hub files even when one device is offline. Your PIN and recovery key never leave your devices.
+- Added **Settings → Sync → Covey server sync** so you can choose which categories auto-sync to your Covey server (Agent Hub docs, MCP servers, Encrypted secrets, Unmetered Wi-Fi) and trigger an immediate sync.
+- Projects now have a direct **Secrets & env** key icon on project tiles, folder headers, and chat menus so you can view project `.env`/signing files (keys-only by default with an on-demand Reveal toggle) and inspect, reveal, copy, or add project credentials from the encrypted store without navigating into Agent Hub first.
+
 ## 0.3.17
 
 - Unmetered Wi-Fi now lives in **Networks → Links** (with a live Unmetered/Metered status pill and chips to add or remove Wi-Fi names), syncs across linked devices through the Seat Hub, and powers Covey MCP `session_start` (`network`) and `covey metered` so agents no longer rely on hardcoded SSID lists.

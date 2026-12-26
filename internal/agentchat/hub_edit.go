@@ -125,6 +125,7 @@ func (m *Manager) HubWrite(req HubWriteRequest) (HubFile, error) {
 		return HubFile{}, err
 	}
 	f, _ := hubFile(path)
+	m.kickServerSync()
 	return f, nil
 }
 

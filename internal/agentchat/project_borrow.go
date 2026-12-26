@@ -949,7 +949,9 @@ func (m *Manager) projectRoutes(mux *http.ServeMux) {
 		reply(w, info, err)
 	})
 	mux.HandleFunc("GET "+Prefix+"/project-file", func(w http.ResponseWriter, r *http.Request) {
-		preview, err := m.ReadProjectFile(r.URL.Query().Get("path"), r.URL.Query().Get("file"))
+		reveal := r.URL.Query().Get("reveal") == "1" &&
+			(r.Header.Get(PeerHeader) == "" || r.Header.Get(HubAccessHeader) == "manage")
+		preview, err := m.ReadProjectFileRevealed(r.URL.Query().Get("path"), r.URL.Query().Get("file"), reveal)
 		reply(w, preview, err)
 	})
 	mux.HandleFunc("GET "+projectAPI, func(w http.ResponseWriter, r *http.Request) {

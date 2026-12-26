@@ -100,6 +100,7 @@ type seatHubRuntime struct {
 	chatsSent   string
 	chatsSentAt time.Time
 	cmu         sync.Mutex
+	sync        serverSyncRuntime
 }
 
 func (m *Manager) selfID() string {
@@ -340,6 +341,7 @@ func (m *Manager) watchHub(ctx context.Context) {
 	m.reportSeatChats(ctx)
 	m.syncDirtySeats(ctx)
 	m.syncHubProfileGroups(ctx)
+	m.syncWithServerPeriodic(ctx)
 }
 
 func backupID(st HubState) string {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"covey/internal/filesproviders"
+	"covey/internal/hubstore"
 )
 
 // ProjectDoc describes a key project documentation file (AGENTS.md, INDEX.md, PROGRESS.md, HANDOFF.md, etc.).
@@ -96,21 +97,25 @@ type ProjectLoanState struct {
 
 // ProjectInspection is returned by GET /v1/chat/project-inspect.
 type ProjectInspection struct {
-	Path          string                 `json:"path"`
-	Name          string                 `json:"name"`
-	HomeRelative  string                 `json:"home_relative,omitempty"`
-	ProjectsRel   string                 `json:"projects_relative,omitempty"`
-	CanBorrow     bool                   `json:"can_borrow"`
-	BorrowReason  string                 `json:"borrow_reason,omitempty"`
-	GitBranch     string                 `json:"git_branch,omitempty"`
-	HasGit        bool                   `json:"has_git"`
-	Docs          []ProjectDoc           `json:"docs"`
-	Stacks        []ProjectStack         `json:"stacks"`
-	EnvFiles      []ProjectEnvFile       `json:"env_files"`
-	BorrowOptions []ProjectBorrowOption  `json:"borrow_options"`
-	Readiness     []ProjectReadinessItem `json:"readiness"`
-	HubSecrets    []string               `json:"hub_secrets,omitempty"`
-	Loan          ProjectLoanState       `json:"loan"`
+	Path           string                 `json:"path"`
+	Name           string                 `json:"name"`
+	HomeRelative   string                 `json:"home_relative,omitempty"`
+	ProjectsRel    string                 `json:"projects_relative,omitempty"`
+	CanBorrow      bool                   `json:"can_borrow"`
+	BorrowReason   string                 `json:"borrow_reason,omitempty"`
+	GitBranch      string                 `json:"git_branch,omitempty"`
+	HasGit         bool                   `json:"has_git"`
+	Docs           []ProjectDoc           `json:"docs"`
+	Stacks         []ProjectStack         `json:"stacks"`
+	EnvFiles       []ProjectEnvFile       `json:"env_files"`
+	BorrowOptions  []ProjectBorrowOption  `json:"borrow_options"`
+	Readiness      []ProjectReadinessItem `json:"readiness"`
+	HubSecrets     []string               `json:"hub_secrets,omitempty"`
+	ProjectSecrets []hubstore.Entry       `json:"project_secrets,omitempty"`
+	AllSecrets     []hubstore.Entry       `json:"all_secrets,omitempty"`
+	SecretLeases   []hubstore.Lease       `json:"secret_leases,omitempty"`
+	StoreStatus    hubstore.Status        `json:"store_status"`
+	Loan           ProjectLoanState       `json:"loan"`
 }
 
 // ProjectFilePreview is returned by GET /v1/chat/project-file.
@@ -377,10 +382,19 @@ func (m *Manager) InspectProject(rawPath string) (ProjectInspection, error) {
 		}
 	}
 
-	// List available Agent Hub credential names (names only, never values).
-	if metas, err := m.Secrets().List(); err == nil {
+	// List available Agent Hub credential metadata (names & fields only, never values)
+	// and highlight entries matching this project folder so users can inspect them directly.
+	st := m.Secrets()
+	out.StoreStatus = st.Status()
+	out.SecretLeases = st.Leases()
+	if metas, err := st.List(); err == nil {
+		out.AllSecrets = metas
+		tokens := projectMatchTokens(dir, out.HomeRelative)
 		for _, meta := range metas {
 			out.HubSecrets = append(out.HubSecrets, meta.Name)
+			if secretMatchesProject(meta, dir, tokens) {
+				out.ProjectSecrets = append(out.ProjectSecrets, meta)
+			}
 		}
 		sort.Strings(out.HubSecrets)
 	}
@@ -394,6 +408,16 @@ func (m *Manager) InspectProject(rawPath string) (ProjectInspection, error) {
 // Env/signing/credential files are redacted to keys-only (values replaced with "•••")
 // unless the file is an example template, so secrets are never leaked into previews/logs.
 func (m *Manager) ReadProjectFile(rawPath, rel string) (ProjectFilePreview, error) {
+	return m.readProjectFile(rawPath, rel, false)
+}
+
+// ReadProjectFileRevealed reads a project file, optionally revealing .env/config values for
+// the device owner (binary keystores are never revealed).
+func (m *Manager) ReadProjectFileRevealed(rawPath, rel string, reveal bool) (ProjectFilePreview, error) {
+	return m.readProjectFile(rawPath, rel, reveal)
+}
+
+func (m *Manager) readProjectFile(rawPath, rel string, reveal bool) (ProjectFilePreview, error) {
 	dir, err := m.resolveInspectDir(rawPath)
 	if err != nil {
 		return ProjectFilePreview{}, err
@@ -441,7 +465,7 @@ func (m *Manager) ReadProjectFile(rawPath, rel string) (ProjectFilePreview, erro
 	}
 	content := string(data)
 	redacted := false
-	if shouldRedactPreview(base) {
+	if shouldRedactPreview(base) && !reveal {
 		content = redactKeyValues(content)
 		redacted = true
 	}
@@ -453,6 +477,93 @@ func (m *Manager) ReadProjectFile(rawPath, rel string) (ProjectFilePreview, erro
 		Truncate: truncated,
 		Size:     info.Size(),
 	}, nil
+}
+
+// projectMatchTokens extracts normalized lowercase identifiers for matching Agent Hub
+// credentials to a project folder (folder basename and hyphen/underscore variants).
+func projectMatchTokens(dir, homeRel string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(raw string) {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		s = strings.TrimPrefix(s, "@")
+		if len(s) < 2 || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	base := filepath.Base(dir)
+	add(base)
+	add(strings.ReplaceAll(base, "-", "_"))
+	add(strings.ReplaceAll(base, "_", "-"))
+	// Also match compact alphanumeric form for multi-word names like "dark-gem" -> "darkgem".
+	compact := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(base))
+	if len(compact) >= 4 {
+		add(compact)
+	}
+	// If the folder sits directly inside an @-workspace (e.g. @Projects/@Teresol/panel),
+	// keep the basename primary; do not pull in unrelated projects sharing a generic folder like "mine".
+	_ = homeRel
+	return out
+}
+
+func secretMatchesProject(e hubstore.Entry, dir string, tokens []string) bool {
+	if len(tokens) == 0 {
+		return false
+	}
+	lowDir := strings.ToLower(filepath.ToSlash(dir))
+	if e.Source != "" && strings.Contains(strings.ToLower(filepath.ToSlash(e.Source)), lowDir) {
+		return true
+	}
+	lowName := strings.ToLower(e.Name)
+	segments := strings.FieldsFunc(lowName, func(r rune) bool {
+		return r == '/' || r == ':' || r == '.' || r == '@'
+	})
+	for _, tok := range tokens {
+		if lowName == tok || strings.HasPrefix(lowName, tok+"/") || strings.HasPrefix(lowName, tok+"-") || strings.HasPrefix(lowName, tok+"_") {
+			return true
+		}
+		for _, seg := range segments {
+			if seg == tok {
+				return true
+			}
+		}
+		for _, tag := range e.Tags {
+			if strings.EqualFold(strings.TrimSpace(tag), tok) {
+				return true
+			}
+		}
+		if e.Note != "" && containsWordToken(strings.ToLower(e.Note), tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsWordToken(text, tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for i := 0; i < len(text); {
+		idx := strings.Index(text[i:], tok)
+		if idx < 0 {
+			return false
+		}
+		start := i + idx
+		end := start + len(tok)
+		leftOK := start == 0 || !isTokenWordByte(text[start-1])
+		rightOK := end == len(text) || !isTokenWordByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		i = start + 1
+	}
+	return false
+}
+
+func isTokenWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 }
 
 func joinRel(base, name string) string {

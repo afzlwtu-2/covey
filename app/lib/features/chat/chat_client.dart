@@ -1613,14 +1613,49 @@ class ChatClient {
   Future<Map<String, dynamic>> readProjectFile(
     String? host,
     String path,
-    String file,
-  ) async {
+    String file, {
+    bool reveal = false,
+  }) async {
     final result = await request(
       'GET',
       host,
       '/project-file',
-      query: {'path': path, 'file': file},
+      query: {'path': path, 'file': file, if (reveal) 'reveal': '1'},
       timeout: const Duration(seconds: 20),
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> serverSyncStatus() async {
+    final result = await request(
+      'GET',
+      null,
+      '/server-sync',
+      timeout: const Duration(seconds: 15),
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> updateServerSync(
+    Map<String, dynamic> patch,
+  ) async {
+    final result = await request(
+      'PUT',
+      null,
+      '/server-sync',
+      body: patch,
+      timeout: const Duration(seconds: 15),
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> triggerServerSync() async {
+    final result = await request(
+      'POST',
+      null,
+      '/server-sync/now',
+      body: const {},
+      timeout: const Duration(seconds: 60),
     );
     return Map<String, dynamic>.from(result as Map);
   }

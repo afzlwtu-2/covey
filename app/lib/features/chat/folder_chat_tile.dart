@@ -323,6 +323,7 @@ class FolderChatTile extends StatelessWidget {
     required this.tileKey,
     this.openListKey,
     this.inspectKey,
+    this.secretsKey,
     required this.folderName,
     required this.fullPath,
     this.hostName,
@@ -338,6 +339,7 @@ class FolderChatTile extends StatelessWidget {
     required this.onTap,
     this.onOpenList,
     this.onInspect,
+    this.onSecrets,
     this.onBorrow,
     this.onReturnProject,
     this.onNewChat,
@@ -347,6 +349,7 @@ class FolderChatTile extends StatelessWidget {
   final Key tileKey;
   final Key? openListKey;
   final Key? inspectKey;
+  final Key? secretsKey;
   final String folderName;
   final String fullPath;
   final String? hostName;
@@ -362,6 +365,7 @@ class FolderChatTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onOpenList;
   final VoidCallback? onInspect;
+  final VoidCallback? onSecrets;
   final VoidCallback? onBorrow;
   final VoidCallback? onReturnProject;
   final VoidCallback? onNewChat;
@@ -417,6 +421,7 @@ class FolderChatTile extends StatelessWidget {
     final hasMenu =
         onTogglePin != null ||
         onInspect != null ||
+        onSecrets != null ||
         onBorrow != null ||
         onReturnProject != null ||
         (!isQuickChat && !isLent && onNewChat != null);
@@ -632,6 +637,20 @@ class FolderChatTile extends StatelessWidget {
                           count: summary.processCount,
                           where: 'chats here',
                         ),
+                      if (onSecrets != null && !isQuickChat && !isLent)
+                        IconButton(
+                          key: secretsKey,
+                          tooltip: 'Secrets & env in $folderName',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          icon: Icon(Icons.key_outlined, color: p.muted),
+                          onPressed: onSecrets,
+                        ),
                       if (onNewChat != null && !isLent)
                         IconButton(
                           tooltip: isQuickChat
@@ -661,6 +680,7 @@ class FolderChatTile extends StatelessWidget {
                               color: p.muted,
                             ),
                             onSelected: (v) {
+                              if (v == 'secrets') onSecrets?.call();
                               if (v == 'inspect') onInspect?.call();
                               if (v == 'borrow') onBorrow?.call();
                               if (v == 'return') onReturnProject?.call();
@@ -668,6 +688,11 @@ class FolderChatTile extends StatelessWidget {
                               if (v == 'pin') onTogglePin?.call();
                             },
                             itemBuilder: (_) => [
+                              if (onSecrets != null && !isQuickChat)
+                                const PopupMenuItem(
+                                  value: 'secrets',
+                                  child: Text('Secrets & env files…'),
+                                ),
                               if (onInspect != null && !isQuickChat)
                                 const PopupMenuItem(
                                   value: 'inspect',
@@ -772,6 +797,7 @@ class FolderChatsHeader extends StatelessWidget {
     this.isQuickChat = false,
     this.isPinned = false,
     required this.onBack,
+    this.onSecrets,
     this.onNewChat,
     this.onTogglePin,
     this.onDeleteFolder,
@@ -786,6 +812,7 @@ class FolderChatsHeader extends StatelessWidget {
   final bool isQuickChat;
   final bool isPinned;
   final VoidCallback onBack;
+  final VoidCallback? onSecrets;
   final VoidCallback? onNewChat;
   final VoidCallback? onTogglePin;
   final VoidCallback? onDeleteFolder;
@@ -863,6 +890,15 @@ class FolderChatsHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (onSecrets != null && !isQuickChat)
+            IconButton(
+              key: const ValueKey('folder-secrets'),
+              tooltip: 'Secrets & env in $folderName',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              icon: const Icon(Icons.key_outlined),
+              onPressed: onSecrets,
+            ),
           if (onNewChat != null)
             IconButton(
               key: const ValueKey('folder-new-chat'),

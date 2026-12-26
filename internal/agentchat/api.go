@@ -286,6 +286,7 @@ func (m *Manager) Handler() http.Handler {
 	})
 	m.holdBorrowRoutes(mux)
 	m.custodyRoutes(mux)
+	m.serverSyncRoutes(mux)
 	m.chatCredentialRoutes(mux)
 	m.projectRoutes(mux)
 	// Lending sign-ins to the owner's other devices (lend.go).
