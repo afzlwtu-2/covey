@@ -689,6 +689,9 @@ func run() error {
 	if a[0] == "netstats" {
 		return netstatsCommand(*state, a[1:])
 	}
+	if a[0] == "metered" {
+		return meteredCommand(*state, a[1:])
+	}
 	if a[0] == "chat" {
 		// Talks to the running agent over its private socket; no store access.
 		return chatCommand(*state, a, os.Stdin)

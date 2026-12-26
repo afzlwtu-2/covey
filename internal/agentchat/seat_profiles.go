@@ -34,16 +34,23 @@ type HubProfilesStore struct {
 	Profiles map[string]HubProfile `json:"profiles,omitempty"`
 	// Deleted are the tombstones of deleted profiles' seats, by seat ID (profile_delete.go).
 	Deleted map[string]DeletedSeat `json:"deleted,omitempty"`
+	// FreeWiFi is the fleet-wide unmetered Wi-Fi list synced to every linked device.
+	FreeWiFi        []string `json:"free_wifi,omitempty"`
+	FreeWiFiSet     bool     `json:"free_wifi_set,omitempty"`
+	FreeWiFiUpdated int64    `json:"free_wifi_updated,omitempty"`
 }
 
 // HubProfileUpdate modifies a profile's shared group or warm-up setting (or adds a custom
-// group) on the Hub so every linked device sees the same profile structure.
+// group or updates the fleet-wide unmetered Wi-Fi list) on the Hub so every linked device
+// sees the same settings.
 type HubProfileUpdate struct {
-	Provider string   `json:"provider,omitempty"`
-	Account  string   `json:"account,omitempty"`
-	Group    *string  `json:"group,omitempty"`
-	Warmup   *bool    `json:"warmup,omitempty"`
-	Groups   []string `json:"groups,omitempty"`
+	Provider        string    `json:"provider,omitempty"`
+	Account         string    `json:"account,omitempty"`
+	Group           *string   `json:"group,omitempty"`
+	Warmup          *bool     `json:"warmup,omitempty"`
+	Groups          []string  `json:"groups,omitempty"`
+	FreeWiFi        *[]string `json:"free_wifi,omitempty"`
+	FreeWiFiUpdated int64     `json:"free_wifi_updated,omitempty"`
 }
 
 // hubWarmupResult is returned by a seat-owning device after running a Hub-dispatched warm-up.
@@ -106,6 +113,27 @@ func (m *Manager) saveHubProfileUpdate(req HubProfileUpdate) (HubProfilesStore, 
 	st := m.loadHubProfiles()
 	if len(req.Groups) > 0 {
 		st.Groups = cleanProfileGroups(req.Groups)
+	}
+	if req.FreeWiFi != nil {
+		clean := make([]string, 0, len(*req.FreeWiFi))
+		for _, raw := range *req.FreeWiFi {
+			n := strings.TrimSpace(raw)
+			if n == "" || len(n) > 64 {
+				return HubProfilesStore{}, fmt.Errorf("%w: a Wi-Fi name must be 1–64 characters", ErrBadRequest)
+			}
+			if !slices.Contains(clean, n) {
+				clean = append(clean, n)
+			}
+		}
+		updAt := req.FreeWiFiUpdated
+		if updAt == 0 {
+			updAt = time.Now().UnixMilli()
+		}
+		if !st.FreeWiFiSet || updAt >= st.FreeWiFiUpdated {
+			st.FreeWiFi = clean
+			st.FreeWiFiSet = true
+			st.FreeWiFiUpdated = updAt
+		}
 	}
 	if strings.TrimSpace(req.Provider) != "" {
 		fam := loginFamily(req.Provider)
@@ -643,6 +671,37 @@ func (m *Manager) syncHubProfileGroups(ctx context.Context) {
 		s.ProfileGroups = st.Groups
 		_ = m.SaveSettings(s)
 	}
+	// Sync fleet-wide unmetered Wi-Fi list: pull newer Hub settings, or seed the Hub once
+	// if this device has a list and the Hub does not yet.
+	if st.FreeWiFiSet {
+		if m.OnFreeWiFiSync != nil {
+			m.OnFreeWiFiSync(slices.Clone(st.FreeWiFi), st.FreeWiFiUpdated)
+		}
+	} else if m.GetFreeWiFi != nil {
+		if local, upd := m.GetFreeWiFi(); len(local) > 0 {
+			if upd == 0 {
+				upd = time.Now().UnixMilli()
+			}
+			go m.pushHubProfile(context.Background(), HubProfileUpdate{FreeWiFi: &local, FreeWiFiUpdated: upd})
+		}
+	}
+}
+
+// SyncFreeWiFiUpdate propagates a local unmetered Wi-Fi change to the Seat Hub (or stores it
+// directly when this device is the Hub) so all linked devices share the same list.
+func (m *Manager) SyncFreeWiFiUpdate(list []string, updated int64) {
+	cp := slices.Clone(list)
+	if cp == nil {
+		cp = []string{}
+	}
+	if updated == 0 {
+		updated = time.Now().UnixMilli()
+	}
+	if m.assignmentHub() || m.Settings().ServerAgent() {
+		_, _ = m.saveHubProfileUpdate(HubProfileUpdate{FreeWiFi: &cp, FreeWiFiUpdated: updated})
+		return
+	}
+	go m.pushHubProfile(context.Background(), HubProfileUpdate{FreeWiFi: &cp, FreeWiFiUpdated: updated})
 }
 
 // pushHubProfile forwards a profile group or warm-up change from a client device to the Hub
@@ -684,6 +743,9 @@ func (m *Manager) profileRoutes(mux *http.ServeMux) {
 			return
 		}
 		st, err := m.saveHubProfileUpdate(req)
+		if err == nil && req.FreeWiFi != nil && st.FreeWiFiSet && m.OnFreeWiFiSync != nil {
+			m.OnFreeWiFiSync(slices.Clone(st.FreeWiFi), st.FreeWiFiUpdated)
+		}
 		reply(w, st, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/seat-hub/refresh-profile", func(w http.ResponseWriter, r *http.Request) {

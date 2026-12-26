@@ -13,6 +13,9 @@ type Network struct {
 	Source  string `json:"source"` // networkmanager, android, unknown
 }
 
+// CurrentNetwork returns this device's live default network as seen by Covey.
+func CurrentNetwork(state string) Network { return networkFromState(state) }
+
 // Free reports whether downloads cost nothing here. With free Wi-Fi names set, only those
 // networks count (when the system tells the name; Android does not without location access,
 // and then its own metered flag decides); otherwise the system's flag does. Unknown is metered.
@@ -46,11 +49,18 @@ func (n Network) Why(s Settings) string {
 	return "metered network"
 }
 
+// NetworkPolicy returns this device's current network, saved settings, whether downloads are
+// free right now, and a plain-language reason.
+func NetworkPolicy(state string) (Network, Settings, bool, string) {
+	n := networkFromState(state)
+	s := (&Manager{State: state}).Settings()
+	return n, s, n.Free(s), n.Why(s)
+}
+
 // MeteredNow reports whether this device's network costs data now, decided as for updates
 // (the owner's free Wi-Fi list, else the system's flag), and why in a few words. Offline is
 // not metered: nothing can be spent.
 func MeteredNow(state string) (bool, string) {
-	n := networkFromState(state)
-	s := (&Manager{State: state}).Settings()
-	return n.Online && !n.Free(s), n.Why(s)
+	n, _, free, why := NetworkPolicy(state)
+	return n.Online && !free, why
 }

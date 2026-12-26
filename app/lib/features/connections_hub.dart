@@ -8,7 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import '../core/ui_helpers.dart' show EnterSubmitField, plainError;
+import '../core/ui_helpers.dart'
+    show EnterSubmitField, plainError, showCoveyPrompt;
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
@@ -84,6 +85,7 @@ typedef _ConnectionsSnapshot = ({
   NetworkRules rules,
   Map<String, dynamic> relay,
   Map<String, dynamic> relayLive,
+  Map<String, dynamic> metered,
 });
 
 class ConnectionsHub extends StatefulWidget {
@@ -130,6 +132,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   /// covey-relay: saved settings (local) and live per-relay state (needs the network).
   Map<String, dynamic> _relay = const {};
   Map<String, dynamic> _relayLive = const {};
+  Map<String, dynamic> _metered = const {};
   StreamSubscription<Map<String, dynamic>>? _netSub;
 
   bool get _busy => _working;
@@ -174,6 +177,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       _rules = cached.rules;
       _relay = cached.relay;
       _relayLive = cached.relayLive;
+      _metered = cached.metered;
     }
     if (ConnectionsHub._runtimeCache[widget.core] case final runtime?) {
       _applyRuntime(runtime);
@@ -208,6 +212,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       rules: _rules,
       relay: _relay,
       relayLive: _relayLive,
+      metered: _metered,
     );
   }
 
@@ -220,6 +225,10 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       widget.core.runtimeStatus().catchError((_) => _runtime),
       widget.core.appSettings().catchError((_) => _settings),
       NetworkRules.load(widget.core).catchError((_) => _rules),
+      widget.core
+          .run(['metered', '--json'])
+          .then((r) => r is Map ? Map<String, dynamic>.from(r) : _metered)
+          .catchError((_) => _metered),
     ]);
     if (!mounted || generation != _loadGeneration) return;
     setState(() {
@@ -228,10 +237,99 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       _applyRuntime(results[2] as Map<String, dynamic>);
       _settings = results[3] as Map<String, dynamic>;
       _rules = results[4] as NetworkRules;
+      _metered = results[5] as Map<String, dynamic>;
     });
     ConnectionsHub.rememberRuntime(widget.core, _runtime);
     _saveSnapshot();
     unawaited(_loadRelay());
+  }
+
+  Future<void> _editFreeWiFi(List<String> args) async {
+    if (_busy) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.core.run(['metered', ...args]);
+      if (!mounted) return;
+      if (res is Map) {
+        setState(() => _metered = Map<String, dynamic>.from(res));
+        _saveSnapshot();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = plainError(e));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _promptAddFreeWiFi() async {
+    final name = await showCoveyPrompt(
+      context,
+      title: 'Unmetered Wi-Fi',
+      hintText: 'Exact Wi-Fi network name (SSID)',
+      confirmLabel: 'Add',
+    );
+    if (!mounted || name == null || name.trim().isEmpty) return;
+    await _editFreeWiFi(['add', name.trim()]);
+  }
+
+  Widget _unmeteredWiFiCard() {
+    final freeWiFi = [
+      for (final w in (_metered['free_wifi'] as List?) ?? const [])
+        if ('$w'.trim().isNotEmpty) '$w'.trim(),
+    ];
+    final hasReading = _metered.isNotEmpty;
+    final isFree = _metered['free'] == true;
+    final ssid = '${_metered['ssid'] ?? ''}'.trim();
+    final why = '${_metered['detail'] ?? ''}'.trim();
+    final desc = freeWiFi.isEmpty
+        ? '${why.isNotEmpty ? '$why · ' : ''}System metered flag decides. Syncs across devices via the Hub.'
+        : '${why.isNotEmpty ? '$why · ' : ''}Only listed Wi-Fi networks count as unmetered for agents, MCP and updates. Syncs via the Hub.';
+    return NetworkCard(
+      key: const ValueKey('networks-unmetered-wifi-card'),
+      icon: Icons.data_usage,
+      title: 'Unmetered Wi-Fi',
+      status: hasReading ? (isFree ? 'Unmetered' : 'Metered') : null,
+      level: isFree ? TrafficLightLevel.green : TrafficLightLevel.amber,
+      detail: desc,
+      extra: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final name in freeWiFi)
+              InputChip(
+                key: ValueKey('networks-free-wifi-$name'),
+                label: Text(name),
+                visualDensity: VisualDensity.compact,
+                onDeleted: _busy
+                    ? null
+                    : () => unawaited(_editFreeWiFi(['remove', name])),
+              ),
+            if (ssid.isNotEmpty && !freeWiFi.contains(ssid))
+              ActionChip(
+                key: const ValueKey('networks-free-wifi-current'),
+                avatar: const Icon(Icons.add, size: 16),
+                label: Text('$ssid (this one)'),
+                visualDensity: VisualDensity.compact,
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(_editFreeWiFi(['add', ssid])),
+              ),
+            ActionChip(
+              key: const ValueKey('networks-free-wifi-add'),
+              avatar: const Icon(Icons.add, size: 16),
+              label: const Text('Add'),
+              visualDensity: VisualDensity.compact,
+              onPressed: _busy ? null : () => unawaited(_promptAddFreeWiFi()),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _loadRelay() async {
@@ -1182,6 +1280,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ?_bindAction(_LinkKind.wifi),
           ],
         ),
+      _unmeteredWiFiCard(),
       if (ethernet.isNotEmpty)
         NetworkCard(
           icon: _LinkKind.ethernet.icon,

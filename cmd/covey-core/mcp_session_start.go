@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 
 	"covey/internal/agentchat"
+	"covey/internal/toolupdate"
 )
 
 // Size budgets the shared rules set for files every session reads.
@@ -86,25 +86,31 @@ func ruleFiles(folder string) []map[string]any {
 	return out
 }
 
-// netState mirrors ~/.local/bin/net-unmetered: only office Wi-Fi is free data.
-func netState(ctx context.Context) map[string]any {
-	home, _ := os.UserHomeDir()
-	script := filepath.Join(home, ".local", "bin", "net-unmetered")
-	if _, err := os.Stat(script); err != nil {
-		return map[string]any{"metered": true, "detail": "unknown network (no net-unmetered on this device): treat it as metered"}
+// sessionNetProbe reads the current network for session_start (overridable in tests).
+var sessionNetProbe = toolupdate.CurrentNetwork
+
+// netState reports whether this device's internet is metered using Covey's own network policy
+// (the owner's synced unmetered Wi-Fi list in STATE/toolupdate/settings.json, else the system's
+// metered flag; unknown or offline counts as metered).
+func netState(state string) map[string]any {
+	rep := buildMeteredReport(state, sessionNetProbe)
+	res := map[string]any{
+		"metered": rep.Metered,
+		"online":  rep.Online,
+		"source":  rep.Source,
+		"detail":  rep.Detail,
 	}
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(cctx, script).Output()
-	detail := strings.TrimSpace(string(out))
-	res := map[string]any{"metered": err != nil, "detail": detail}
-	if i := strings.Index(detail, `"`); i >= 0 {
-		if j := strings.Index(detail[i+1:], `"`); j >= 0 {
-			res["wifi"] = detail[i+1 : i+1+j]
-		}
+	if rep.SSID != "" {
+		res["wifi"] = rep.SSID
 	}
-	if err != nil {
-		res["rule"] = "Defer non-blocking transfers over about 10 MB to office Wi-Fi."
+	if rep.Device != "" {
+		res["device"] = rep.Device
+	}
+	if len(rep.FreeWiFi) > 0 {
+		res["free_wifi"] = rep.FreeWiFi
+	}
+	if rep.Metered {
+		res["rule"] = "Defer non-blocking transfers over about 10 MB to an unmetered network."
 	}
 	return res
 }
@@ -345,7 +351,7 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 		}
 		out["detached_jobs"] = dj
 	}
-	out["network"] = netState(ctx)
+	out["network"] = netState(e.state)
 	out["credentials"] = e.credentialState(ctx)
 	if len(warnings) > 0 {
 		out["warnings"] = warnings

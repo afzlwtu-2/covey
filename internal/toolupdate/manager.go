@@ -29,6 +29,8 @@ type Settings struct {
 	Hold *bool `json:"hold,omitempty"`
 	// FreeWiFi names the unmetered Wi-Fi networks; empty trusts the system's metered flag.
 	FreeWiFi []string `json:"free_wifi,omitempty"`
+	// FreeWiFiUpdated is when FreeWiFi was last changed (Unix ms), used for Hub sync.
+	FreeWiFiUpdated int64 `json:"free_wifi_updated,omitempty"`
 	// FromPeers takes newer installations from paired devices on the same LAN (default on).
 	FromPeers *bool `json:"from_peers,omitempty"`
 	// Skip lists tools never updated by Covey.
@@ -99,6 +101,8 @@ type Manager struct {
 	Peers           PeerSource
 	OnUpdated       func(t ToolStatus)
 	OnCoveyArtifact func(peer Peer, art OfferArtifact, filePath string)
+	// OnFreeWiFiChanged fires when the owner edits FreeWiFi locally so the Hub can sync it.
+	OnFreeWiFiChanged func(list []string, updated int64)
 
 	mu       sync.Mutex
 	status   Status
@@ -160,13 +164,66 @@ func (m *Manager) Settings() Settings {
 	return s
 }
 
-// SaveSettings stores the owner's choices and re-plans.
-func (m *Manager) SaveSettings(s Settings) error {
-	for _, n := range s.FreeWiFi {
-		if strings.TrimSpace(n) == "" || len(n) > 64 {
-			return fmt.Errorf("%w: a Wi-Fi name must be 1–64 characters", ErrBadRequest)
+// CleanFreeWiFi trims, validates (1-64 chars), and deduplicates Wi-Fi SSID names.
+func CleanFreeWiFi(list []string) ([]string, error) {
+	var out []string
+	for _, raw := range list {
+		n := strings.TrimSpace(raw)
+		if n == "" || len(n) > 64 {
+			return nil, fmt.Errorf("%w: a Wi-Fi name must be 1–64 characters", ErrBadRequest)
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
 		}
 	}
+	return out, nil
+}
+
+// SaveSettings stores the owner's choices and re-plans.
+func (m *Manager) SaveSettings(s Settings) error {
+	clean, err := CleanFreeWiFi(s.FreeWiFi)
+	if err != nil {
+		return err
+	}
+	s.FreeWiFi = clean
+	prev := m.Settings()
+	wifiChanged := !slices.Equal(prev.FreeWiFi, s.FreeWiFi)
+	if wifiChanged {
+		if s.FreeWiFiUpdated == 0 {
+			s.FreeWiFiUpdated = time.Now().UnixMilli()
+		}
+	} else if s.FreeWiFiUpdated == 0 {
+		s.FreeWiFiUpdated = prev.FreeWiFiUpdated
+	}
+	if err := m.writeSettings(s); err != nil {
+		return err
+	}
+	if wifiChanged && m.OnFreeWiFiChanged != nil {
+		m.OnFreeWiFiChanged(slices.Clone(s.FreeWiFi), s.FreeWiFiUpdated)
+	}
+	return nil
+}
+
+// ApplySyncedFreeWiFi applies an unmetered Wi-Fi list synced from the Hub when it is newer
+// than this device's last local edit, preserving all other local toolupdate settings.
+func (m *Manager) ApplySyncedFreeWiFi(list []string, updated int64) bool {
+	clean, err := CleanFreeWiFi(list)
+	if err != nil {
+		return false
+	}
+	cur := m.Settings()
+	if updated <= cur.FreeWiFiUpdated && cur.FreeWiFiUpdated > 0 {
+		return false
+	}
+	if slices.Equal(cur.FreeWiFi, clean) && cur.FreeWiFiUpdated >= updated {
+		return false
+	}
+	cur.FreeWiFi = clean
+	cur.FreeWiFiUpdated = updated
+	return m.writeSettings(cur) == nil
+}
+
+func (m *Manager) writeSettings(s Settings) error {
 	b, _ := json.MarshalIndent(s, "", " ")
 	if err := os.MkdirAll(m.dir(), 0o700); err != nil {
 		return err

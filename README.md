@@ -86,6 +86,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ## What's new in 0.3.17
 
+- Unmetered Wi-Fi now lives in **Networks → Links**, syncs across devices through the Seat Hub, and feeds Covey MCP `session_start` (`network`) and `covey metered` directly so agents never rely on hardcoded Wi-Fi names.
 - Antigravity (`agy`) chats' private keyring now forwards non-Antigravity Secret Service lookups, writes and deletes (such as `gh` CLI tokens) to the desktop keyring while keeping each Antigravity sign-in isolated, so `gh` and `git push` work inside `agy` chats.
 - Steered Antigravity (`agy`) chats stay marked `working` across tool pauses and resumed streaming instead of dropping to `idle` on the project and chat list tiles while still running.
 

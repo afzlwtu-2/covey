@@ -128,6 +128,10 @@ type Manager struct {
 	// PeerKnownOS is a paired device's operating system as last seen (stored, never dialed,
 	// so asking never wakes a phone); "" when unknown. Laptops warm up before phones.
 	PeerKnownOS func(peer string) string
+	// OnFreeWiFiSync applies an unmetered Wi-Fi list received from the Hub onto this device.
+	OnFreeWiFiSync func(list []string, updated int64)
+	// GetFreeWiFi reads this device's current unmetered Wi-Fi list and timestamp for Hub sync.
+	GetFreeWiFi func() (list []string, updated int64)
 	// selfOS overrides runtime.GOOS in tests.
 	selfOS string
 

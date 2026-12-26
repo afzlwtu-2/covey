@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"covey/internal/agentchat"
+	"covey/internal/toolupdate"
 )
 
 // fakeChatAPI serves canned JSON on the agent's chat socket; set changes a route's reply.
@@ -57,6 +58,10 @@ func shortState(t *testing.T) string {
 }
 
 func TestSessionStartClaimsAndReportsOwners(t *testing.T) {
+	oldProbe := sessionNetProbe
+	sessionNetProbe = func(string) toolupdate.Network { return toolupdate.Network{Source: "unknown", Metered: true} }
+	t.Cleanup(func() { sessionNetProbe = oldProbe })
+
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	hub := filepath.Join(home, ".afzl-covey")
@@ -503,5 +508,50 @@ func TestMemoryAddDeduplicatesAndWarnsOverBudget(t *testing.T) {
 	}
 	if r := res.(map[string]any); r["added"] == nil || !strings.Contains(r["warning"].(string), "MEMORIES.md") {
 		t.Fatalf("expected budget warning: %+v", r)
+	}
+}
+
+func TestSessionStartUsesCoveyFreeWiFiPolicy(t *testing.T) {
+	oldProbe := sessionNetProbe
+	t.Cleanup(func() { sessionNetProbe = oldProbe })
+
+	state := shortState(t)
+	m := &toolupdate.Manager{State: state}
+	if err := m.SaveSettings(toolupdate.Settings{FreeWiFi: []string{"T3-Floor-2", "afzl.me"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Connected to afzl.me (marked unmetered in Covey settings): must be unmetered.
+	sessionNetProbe = func(string) toolupdate.Network {
+		return toolupdate.Network{Online: true, Metered: true, WiFi: true, SSID: "afzl.me", Device: "wlan0", Source: "networkmanager"}
+	}
+	got := netState(state)
+	if got["metered"] != false || got["wifi"] != "afzl.me" || got["rule"] != nil {
+		t.Fatalf("afzl.me should be unmetered: %+v", got)
+	}
+
+	// Connected to an unlisted Wi-Fi: must be metered with deferral rule.
+	sessionNetProbe = func(string) toolupdate.Network {
+		return toolupdate.Network{Online: true, Metered: false, WiFi: true, SSID: "cafe-wifi", Device: "wlan0", Source: "networkmanager"}
+	}
+	got = netState(state)
+	if got["metered"] != true || got["wifi"] != "cafe-wifi" || got["rule"] == nil {
+		t.Fatalf("unlisted wifi should be metered: %+v", got)
+	}
+
+	// meteredCommand add/remove updates the saved list cleanly.
+	if err := meteredCommand(state, []string{"add", "cafe-wifi"}); err != nil {
+		t.Fatal(err)
+	}
+	got = netState(state)
+	if got["metered"] != false {
+		t.Fatalf("after metered add cafe-wifi: %+v", got)
+	}
+	if err := meteredCommand(state, []string{"remove", "cafe-wifi"}); err != nil {
+		t.Fatal(err)
+	}
+	got = netState(state)
+	if got["metered"] != true {
+		t.Fatalf("after metered remove cafe-wifi: %+v", got)
 	}
 }

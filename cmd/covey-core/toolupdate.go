@@ -38,6 +38,16 @@ func newToolUpdater(state string, chats *agentchat.Manager) *toolupdate.Manager 
 	tu.OnCoveyArtifact = func(peer toolupdate.Peer, art toolupdate.OfferArtifact, filePath string) {
 		applyLANCoveyArtifact(state, chats, peer, art, filePath)
 	}
+	tu.OnFreeWiFiChanged = func(list []string, updated int64) {
+		chats.SyncFreeWiFiUpdate(list, updated)
+	}
+	chats.OnFreeWiFiSync = func(list []string, updated int64) {
+		tu.ApplySyncedFreeWiFi(list, updated)
+	}
+	chats.GetFreeWiFi = func() ([]string, int64) {
+		s := tu.Settings()
+		return s.FreeWiFi, s.FreeWiFiUpdated
+	}
 	return tu
 }
 
