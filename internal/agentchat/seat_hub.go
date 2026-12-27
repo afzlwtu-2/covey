@@ -337,6 +337,7 @@ func (m *Manager) watchHub(ctx context.Context) {
 	// Hub is reachable: reconcile ownership (retiring any seat taken while offline) and
 	// flush any dirty tokens whose earlier sync failed while offline.
 	m.flushProfileDeletes(ctx)
+	m.flushSeatDeletes(ctx)
 	m.reconcileOwnedSeats(ctx)
 	m.reportSeatChats(ctx)
 	m.syncDirtySeats(ctx)

@@ -21,6 +21,9 @@ type DeletedSeat struct {
 	By       string `json:"by,omitempty"`
 	// Pending marks a tombstone this device has not told its Hub yet (it was unreachable).
 	Pending bool `json:"pending,omitempty"`
+	// PendingSeat is Pending for one deleted seat (seat_delete.go). It is a field of its own so
+	// that no version ever sends it as a profile delete, which would remove the other seats too.
+	PendingSeat bool `json:"pending_seat,omitempty"`
 }
 
 // ProfileDelete asks to delete one profile (provider and account label) everywhere. Seats are
@@ -65,7 +68,7 @@ func (m *Manager) storeLocalTombstones(all map[string]DeletedSeat) error {
 func pruneTombstones(all map[string]DeletedSeat) map[string]DeletedSeat {
 	cut := time.Now().Add(-tombstoneKeep).Unix()
 	for id, d := range all {
-		if d.At < cut && !d.Pending {
+		if d.At < cut && !d.Pending && !d.PendingSeat {
 			delete(all, id)
 		}
 	}

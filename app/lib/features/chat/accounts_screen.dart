@@ -278,7 +278,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (!isEmptySignin(a)) a,
     ];
     if (hub == null) return local;
-    final fromHub = hubOnlySeats(hubAccounts: _hubRaw, local: local, hub: hub);
+    final fromHub = hubOnlySeats(
+      hubAccounts: _hubRaw,
+      local: local,
+      hub: hub,
+      signedOut: true,
+    );
     final hubNumbers = {
       for (final a in _hubRaw)
         if (a['seat_id'] != null) a['seat_id']: a,
@@ -943,10 +948,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
           return;
         case 'return':
           await widget.client.returnSignin(provider, name);
-        case 'signout':
-          await _removeSignin(a);
+        case 'delete':
+          await _deleteSeat(a);
           return;
         case 'again':
+          if ('${a['hold_state'] ?? ''}' == 'borrowed') {
+            await _replaceSeat(a);
+            return;
+          }
           await _agyLogin(provider: provider, again: name);
           return;
         case 'move':
@@ -984,35 +993,84 @@ class _AccountsScreenState extends State<AccountsScreen> {
     await _load(refresh: true);
   }
 
-  Future<void> _removeSignin(Map a) async {
-    final name = '${a['account']}';
-    final agent = agentDisplayName('${a['provider']}');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Sign out $agent · $name?'),
-        content: const Text(
-          'Covey forgets this sign-in. Chats on it stop working until you sign in again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
+  /// Whether [a] is a seat Covey can delete: a sign-in it holds here, one held from the Hub, or
+  /// the Hub's own; not an agent's default sign-in, a login command or a seat on the move.
+  bool _canDeleteSeat(Map a) {
+    final hold = '${a['hold_state'] ?? ''}';
+    return const {'claude', 'codex', 'agy', 'qwen'}.contains(a['provider']) &&
+        '${a['account'] ?? ''}'.isNotEmpty &&
+        hold != 'moving' &&
+        (a['hub_seat'] == true
+            // A chat elsewhere uses it: the Hub refuses until that chat is done.
+            ? a['in_chat'] != true && '${a['seat_id'] ?? ''}'.isNotEmpty
+            : a['covey'] == true || hold.isNotEmpty);
+  }
+
+  /// Deletes one seat on every device after the owner confirms exactly what goes.
+  Future<void> _deleteSeat(Map a) async {
+    final hub = widget.hub;
+    final title = '${agentDisplayName('${a['provider']}')} · ${_label(a)}';
+    final broken =
+        a['signed_out'] == true || (a['quota'] as Map?)?['signin'] == true;
+    final others = _seatsBeside(a);
+    final ok = await showCoveyConfirm(
+      context,
+      title: broken
+          ? 'Delete the signed-out $title seat?'
+          : 'Delete $title seat #${a['seat'] ?? 1}?',
+      message:
+          'This removes the seat from this device'
+          '${hub == null ? '' : ', ${hub.name}'} and every other device. Devices '
+          'that are offline remove it when they next connect. '
+          '${others == 0
+              ? 'It is the only seat of this profile.'
+              : others == 1
+              ? 'The profile\'s other seat stays.'
+              : 'The profile\'s $others other seats stay.'}'
+          ' Chats on this seat stay; pick another sign-in to continue them.',
+      confirmLabel: 'Delete seat',
+      destructive: true,
+      confirmKey: const ValueKey('seat-delete-confirm'),
     );
-    if (ok != true) return;
+    if (ok && mounted) await _sendSeatDelete(a);
+  }
+
+  /// How many other seats the profile of [a] has.
+  int _seatsBeside(Map a) => _accounts
+      .where(
+        (b) =>
+            b['provider'] == a['provider'] &&
+            b['account'] != a['account'] &&
+            _label(b).toLowerCase() == _label(a).toLowerCase(),
+      )
+      .length;
+
+  Future<void> _sendSeatDelete(Map a) async {
     try {
-      await widget.client.removeSignin(widget.host, '${a['provider']}', name);
-      await _load();
+      final r = await widget.client.deleteSeat(
+        widget.host,
+        '${a['provider']}',
+        name: a['hub_seat'] == true ? '' : '${a['account']}',
+        seatId: '${a['seat_id'] ?? ''}',
+        account: _label(a),
+      );
+      if (!mounted) return;
+      if (r.hubPending) {
+        showCoveyNotice(
+          context,
+          'Deleted here. ${r.hub.isEmpty ? 'The Hub' : r.hub} removes it '
+          'everywhere when it can be reached.',
+        );
+      }
+      await Future.wait([_load(refresh: true), _loadHub()]);
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
     }
+  }
+
+  /// Signs a signed-out Hub seat in again: a new seat of the same profile, then the old one goes.
+  Future<void> _replaceSeat(Map a) async {
+    if (await _addSeat(a) && mounted) await _sendSeatDelete(a);
   }
 
   Future<void> _addLogin() async {
@@ -2073,27 +2131,43 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final taking = _taking.contains(key);
     final free = hubSeatOwnable(a);
     final many = ((a['seats'] as num?)?.toInt() ?? 1) > 1;
+    final broken =
+        a['signed_out'] == true || (a['quota'] as Map?)?['signin'] == true;
     final owner = '${a['lent_to'] ?? ''}'.isEmpty
         ? 'another device'
         : '${a['lent_to']}';
     final kept = a['in_chat'] == true ? 'in a chat on $owner' : 'on $owner';
-    return ActionChip(
+    return InputChip(
       key: ValueKey('seat-${a['provider']}-${a['account']}'),
       visualDensity: VisualDensity.compact,
       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      // One tap owns a free seat, so its card (Delete seat) opens from the chip's own button.
+      deleteIcon: Icon(
+        Icons.more_vert,
+        key: ValueKey('seat-more-${a['provider']}-${a['account']}'),
+        size: 16,
+      ),
+      deleteButtonTooltipMessage: 'Seat options',
+      onDeleted: free && !taking ? () => unawaited(_seatSheet(a)) : null,
       avatar: taking
           ? const SizedBox.square(
               dimension: 14,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : Icon(
-              free ? Icons.download_outlined : Icons.lock_outline,
+              broken
+                  ? Icons.error_outline
+                  : free
+                  ? Icons.download_outlined
+                  : Icons.lock_outline,
               size: 16,
-              color: free ? p.primary : p.muted,
+              color: broken ? p.warning : (free ? p.primary : p.muted),
             ),
       label: Text(
-        '${many ? '#${a['seat'] ?? 1} ' : ''}${taking
+        '${many && !broken ? '#${a['seat'] ?? 1} ' : ''}${taking
             ? 'Taking…'
+            : broken
+            ? 'Signed out'
             : free
             ? 'Own here'
             : kept}',
@@ -2173,12 +2247,19 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final assigned = a['assigned'] == true;
     final assignable = a['assignable'] == true;
     final owner = lentTo.isEmpty ? 'another device' : lentTo;
+    // A signed-out seat held from the Hub is signed in as a new seat that takes its place.
+    final replaceable =
+        widget.host == null &&
+        hold == 'borrowed' &&
+        a['signed_out'] == true &&
+        kSigninAgentIds.contains('${a['provider']}');
     final actions = <(String, IconData, String)>[
       if (hubSeat && hubSeatOwnable(a))
         ('assign-here', Icons.download_outlined, 'Own on this device'),
       if (!hubSeat) ...[
         if (a['can_terminal'] == true &&
             a['active'] != true &&
+            a['signed_out'] != true &&
             !isTargetLentOut(a))
           ('terminal', Icons.terminal, 'Use in new terminals'),
         if (_canMove &&
@@ -2199,11 +2280,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
             Icons.keyboard_return,
             'Release to ${a['borrowed_from'] ?? 'its owner'}',
           ),
-        if (a['covey'] == true && hold != 'lent' && hold != 'moving')
+        if (a['covey'] == true && hold != 'lent' && hold != 'moving' ||
+            replaceable)
           ('again', Icons.login, 'Sign in again'),
-        if (a['covey'] == true && hold != 'lent' && hold != 'moving')
-          ('signout', Icons.logout, 'Sign out'),
       ],
+      if (_canDeleteSeat(a)) ('delete', Icons.delete_outline, 'Delete seat'),
     ];
     final detail = [
       if (hubSeat) ...[
@@ -2257,8 +2338,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
             for (final (id, icon, text) in actions)
               ListTile(
                 key: ValueKey('seat-action-$id'),
-                leading: Icon(icon),
-                title: Text(text),
+                leading: Icon(
+                  icon,
+                  color: id == 'delete'
+                      ? Theme.of(context).colorScheme.error
+                      : null,
+                ),
+                title: Text(
+                  text,
+                  style: id == 'delete'
+                      ? TextStyle(color: Theme.of(context).colorScheme.error)
+                      : null,
+                ),
                 onTap: () => Navigator.pop(context, id),
               ),
           ],
@@ -2293,7 +2384,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
         ),
       );
 
-  Future<void> _addSeat(Map a) async {
+  /// Signs in another seat of [a]'s account; answers whether it was signed in.
+  Future<bool> _addSeat(Map a) async {
     final provider = '${a['provider']}';
     final label = _label(a);
     final added = await showSigninDialog(
@@ -2304,8 +2396,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
       seatOf: label == 'Default' ? '${a['account'] ?? ''}' : label,
       seatLabel: label,
     );
-    if (added == null || !mounted) return;
+    if (added == null || !mounted) return false;
     await _load(refresh: true);
+    return true;
   }
 
   Future<void> _setPrefs(List<Map> seats, String key, bool value) async {

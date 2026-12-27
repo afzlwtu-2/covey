@@ -1,5 +1,15 @@
 # Implementation status
 
+**Unreleased · Delete one seat; cheaper limit reads (2026-12-27).**
+
+- Cause (live): a signed-out `codex/hrm` seat held from the `dubai` Hub had no delete or sign-in action, because the seat menu offered Sign out and Sign in again only for sign-ins stored on the device, and `RemoveSignin` refuses the rest. Delete profile everywhere would also have removed the working `hrm-2` seat.
+- Code: `internal/agentchat/seat_delete.go` (`POST /v1/chat/seats/delete`, `POST /seat-hub/seat-delete`, seat-ID tombstones shared with profile delete). A delete the Hub has not heard waits as `pending_seat`, a field of its own, so no version sends it as a profile delete. The Hub refuses a seat in a chat on another device. App: Delete seat replaces Sign out in the seat menu, a ⋮ on free Hub seats, signed-out Hub seats listed; Sign in again on a signed-out Hub seat adds a new seat and deletes the old one.
+- Go: `go test -race ./...` and `go vet` passed; `seat_delete_test.go` covers the other seat staying, an away device, a Hub that is down or too old, a seat in a chat elsewhere, and no Hub.
+- Flutter: seat and account tests pass. 14 wide-layout tests in `agent_chats_test.dart` fail with a 31 px row overflow or a missing chat row; the same 14 fail at `97b5684` without this change.
+- Waydroid, 360 dp portrait, canned data (`app/tool/seats_preview.dart`): seat list, menus, confirmation, list after deleting; no runtime errors. Not exercised: a delete across real devices, and Sign in again with a real account.
+- App freezes on the ProBook (2026-12-27T07:33Z): load 82 on 12 cores; the app's main thread ran 1.8 s and waited 4.2 s for a CPU in about 8 s. `ananicy-cpp` runs COSMIC at nice -12 and the Waydroid games ran at -10; Covey has no rule (nice 0). Earlier freezes that day left no log, so this cause is inferred for them.
+- Limit reads used about 870 CPU-seconds in 15 minutes, because `claude` and `agy usage` start every MCP server. `claudeQuota` now passes `--strict-mcp-config` (11.7 to 4.5 CPU-seconds, measured once each); `agy` has no such switch and is read every 10 minutes instead of 2.
+
 **0.3.15 · Models agents change themselves, choosing before answering, waiting on one sign-in.**
 
 - `Info.model_switch` (`internal/agentchat/model_switch.go`) records a model the agent picked itself: Claude Code's `model_refusal_fallback` (lasting, kept across restarts), `model_fallback` (one turn), `model_consent_fallback`, a reply from another model than the chosen one, Codex's `model/rerouted` (one turn; it no longer overwrites the chosen model) and an ACP agent's config update. Go tests replay the refusal event of a real chat (2026-12-24) and the `model_fallback` format Claude Code 2.1.358 sent for a model that does not exist. The Codex, ACP and consent paths are tested with written events only; switching back has not been tried on a live refused chat.

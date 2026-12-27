@@ -49,10 +49,12 @@ String hubSeatName(Map seat) {
 /// The accounts of [hubAccounts] (the Hub's own reading) this device can borrow: every
 /// signed-in seat that is not already held here, as copies tagged `hub_seat`, `hub_id` and
 /// `hub_name`. A seat this device borrowed from the Hub is already in [local] and is left out.
+/// With [signedOut] the Hub's signed-out seats are listed too, so they can be deleted.
 List<Map<String, dynamic>> hubOnlySeats({
   required Iterable hubAccounts,
   required Iterable<Map> local,
   required HubRef hub,
+  bool signedOut = false,
 }) {
   final held = local.where(
     (a) => const {'pending', 'borrowed', 'returning'}.contains(a['hold_state']),
@@ -68,7 +70,7 @@ List<Map<String, dynamic>> hubOnlySeats({
   return [
     for (final a in hubAccounts)
       if (a is Map &&
-          a['signed_out'] != true &&
+          (a['signed_out'] != true || signedOut && !isEmptySignin(a)) &&
           a['seatless'] != true &&
           !const [
             'moving',
@@ -110,6 +112,7 @@ bool hubSeatOwnable(Map seat) =>
     seat['lendable'] == true &&
     seat['assignable'] == true &&
     seat['in_chat'] != true &&
+    seat['signed_out'] != true &&
     (seat['quota'] is! Map || (seat['quota'] as Map)['signin'] != true);
 
 /// "Read 12m ago by probook" for a limits reading the Hub serves (a borrower read it and

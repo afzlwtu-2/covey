@@ -2864,11 +2864,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('seat-action-signout')));
+    await tester.tap(find.byKey(const ValueKey('seat-action-delete')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    expect(client.bodies.containsKey('POST /seats/delete'), isFalse);
+    await tester.tap(find.byKey(const ValueKey('seat-delete-confirm')));
     await tester.pumpAndSettle();
-    expect(client.calls, contains('DELETE /accounts/agy/work'));
+    expect((client.bodies['POST /seats/delete'] as Map)['name'], 'work');
+    expect((client.bodies['POST /seats/delete'] as Map)['provider'], 'agy');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -4310,6 +4312,7 @@ class _DevicesClient extends _FakeClient {
             'lendable': true,
             'assignable': true,
             'seat_account': 'spare',
+            'seat_id': 'id-spare',
             'seat': 1,
             'seats': 1,
           },
@@ -4449,6 +4452,97 @@ void _agentsDevicesMain() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'agents tab: a signed-out Hub seat can be signed in again or deleted alone',
+    (tester) async {
+      Map<String, dynamic> seat(String account, String source, String id) => {
+        'provider': 'codex',
+        'account': account,
+        'name': 'Codex · hrm',
+        'borrowed_from': 'dubai',
+        'peer': 'dubai',
+        'source_account': source,
+        'hold_state': 'borrowed',
+        'assigned': true,
+        'seat_account': 'hrm',
+        'seat_id': id,
+      };
+      final client = _DevicesClient()
+        ..localExtra = [
+          {
+            ...seat('borrower-bad', 'hrm', 'id-bad'),
+            'signed_out': true,
+            'quota': {'error': '401 Unauthorized'},
+          },
+          {...seat('borrower-good', 'hrm-2', 'id-good'), 'seat': 2, 'seats': 2},
+        ];
+      await open(tester, client);
+      final bad = await reveal(
+        tester,
+        find.byKey(const ValueKey('seat-codex-borrower-bad')),
+      );
+      await tester.ensureVisible(bad);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: bad, matching: find.text('Signed out')),
+        findsOneWidget,
+      );
+      await tester.tap(bad);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in again'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('seat-action-delete')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Delete the signed-out Codex · hrm seat?'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('other seat stays'), findsOneWidget);
+      expect(client.bodies.containsKey('POST /seats/delete'), isFalse);
+      await tester.tap(find.byKey(const ValueKey('seat-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /seats/delete'], {
+        'provider': 'codex',
+        'name': 'borrower-bad',
+        'seat_id': 'id-bad',
+        'account': 'hrm',
+      });
+      expect(client.bodies.containsKey('POST /profiles/delete'), isFalse);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('agents tab: a free Hub seat is deleted from its own button', (
+    tester,
+  ) async {
+    final client = _DevicesClient();
+    await open(tester, client);
+    final more = await reveal(
+      tester,
+      find.byKey(const ValueKey('seat-more-codex-spare')),
+    );
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    // Opening the options must not take the seat.
+    expect(client.bodies['POST /borrow/signin'], isNull);
+    expect(
+      find.byKey(const ValueKey('seat-action-assign-here')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('seat-action-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('seat-delete-confirm')));
+    await tester.pumpAndSettle();
+    final sent = client.bodies['POST /seats/delete'] as Map;
+    expect(sent['provider'], 'codex');
+    expect(sent.containsKey('name'), isFalse);
+    expect(sent['seat_id'], 'id-spare');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'agents tab: a seat an older device holds is released from the list',

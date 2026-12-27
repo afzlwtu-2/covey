@@ -1772,7 +1772,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'every seat it keeps to your devices, and it can also use them itself. Its 5-hour warm-ups '
                             'stay off until you turn them on for an account, so the agents\' companies see a server '
                             'address on your sign-ins only when you choose; your laptops warm up first, then phones, '
-                            'then borrowed seats. Filters: All, Here, Lent, Borrowed. These moves use the same paired, encrypted '
+                            'then borrowed seats. Filters: All, Here, Lent, Borrowed. Delete seat in a seat\'s menu (⋮ on '
+                            'a free Hub seat) removes only that seat, signed in or not, from this device, the Hub and '
+                            'every other device; the profile\'s other seats stay, and a seat a chat is using is refused '
+                            'until that chat stops. Sign in again on a signed-out Hub seat replaces it with a new one. '
+                            'These moves use the same paired, encrypted '
                             'links on Standard, Shizuku and Root; no tier changes them.',
                       ),
                       (

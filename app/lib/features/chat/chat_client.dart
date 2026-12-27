@@ -1539,10 +1539,6 @@ class ChatClient {
   Future<void> cancelAgyLogin(String? host, String id) =>
       request('DELETE', host, '/accounts/agy-login/$id');
 
-  /// Forgets an Antigravity account signed in through Covey.
-  Future<void> removeAgyAccount(String? host, String account) =>
-      removeSignin(host, 'agy', account);
-
   /// Deletes a profile (every seat of [provider]/[account]) on this device, the Hub and every
   /// other device; devices that are offline remove it when they next reach the Hub. Answers
   /// whether the Hub still has to be told (it did not answer).
@@ -1565,13 +1561,29 @@ class ChatClient {
     );
   }
 
-  /// Signs out of a sign-in Covey holds.
-  Future<void> removeSignin(String? host, String provider, String account) =>
-      request(
-        'DELETE',
-        host,
-        '/accounts/$provider/${Uri.encodeComponent(account)}',
-      );
+  /// Deletes one seat on every device (the profile's other seats stay): here and on the Hub
+  /// now, on the others when they next reach the Hub. Answers like [deleteProfile].
+  Future<({bool hubPending, String hub})> deleteSeat(
+    String? host,
+    String provider, {
+    String name = '',
+    String seatId = '',
+    String account = '',
+  }) async {
+    final r = await request(
+      'POST',
+      host,
+      '/seats/delete',
+      body: {
+        'provider': provider,
+        if (name.isNotEmpty) 'name': name,
+        if (seatId.isNotEmpty) 'seat_id': seatId,
+        if (account.isNotEmpty) 'account': account,
+      },
+    );
+    final m = r is Map ? r : const {};
+    return (hubPending: m['hub_pending'] == true, hub: '${m['hub'] ?? ''}');
+  }
 
   /// Makes [name] the sign-in new terminals use for [provider] (empty: the default).
   Future<void> useInTerminal(String? host, String provider, String name) =>

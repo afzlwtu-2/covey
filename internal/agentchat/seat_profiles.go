@@ -736,6 +736,7 @@ func (m *Manager) pushHubProfile(ctx context.Context, upd HubProfileUpdate) {
 
 func (m *Manager) profileRoutes(mux *http.ServeMux) {
 	m.profileDeleteRoutes(mux)
+	m.seatDeleteRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/seat-hub/profiles", func(w http.ResponseWriter, r *http.Request) {
 		m.seatHub.pmu.Lock()
 		st := m.loadHubProfiles()

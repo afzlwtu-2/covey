@@ -22,6 +22,10 @@ var (
 	QuotaEvery = 2 * time.Minute
 	// quotaStale: an older readout is read again when asked (the background read is not running).
 	quotaStale = QuotaEvery + 30*time.Second
+	// agyQuotaEvery is how often Antigravity's limits are read in the background: every
+	// `agy usage` starts all of the owner's MCP servers (about 30 s of CPU) and has no switch
+	// to skip them.
+	agyQuotaEvery = 10 * time.Minute
 	// quotaFresh: a refresh asked on this device reuses a readout this young.
 	quotaFresh = 30 * time.Second
 	// quotaInterest: how long after the last ask the background reads go on.
@@ -68,10 +72,18 @@ func (m *Manager) runQuotas(ctx context.Context) {
 // once: devices asking while a read runs wait for that read. A failed read keeps the last
 // good limits, with the error.
 func (m *Manager) cachedQuota(key string, maxAge time.Duration, read func() Quota) Quota {
+	goodAge := maxAge // how old a readout without an error may be
+	if provider, _ := quotaKeyParts(key); provider == "agy" && maxAge > quotaFresh {
+		goodAge = max(maxAge, agyQuotaEvery) // the owner's own refresh still reads now
+	}
 	m.quotaMu.Lock()
 	for {
 		q, ok := m.quotas[key]
-		if ok && time.Since(m.quotaChecked[key]) < maxAge {
+		age := maxAge
+		if q.Error == "" {
+			age = goodAge
+		}
+		if ok && time.Since(m.quotaChecked[key]) < age {
 			m.quotaMu.Unlock()
 			return q
 		}
@@ -82,7 +94,7 @@ func (m *Manager) cachedQuota(key string, maxAge time.Duration, read func() Quot
 		m.quotaMu.Unlock()
 		<-wait
 		m.quotaMu.Lock()
-		maxAge = time.Hour // that read is the answer, whatever it found
+		maxAge, goodAge = time.Hour, time.Hour // that read is the answer, whatever it found
 	}
 	done := make(chan struct{})
 	m.quotaFlight[key] = done
@@ -342,7 +354,7 @@ func (m *Manager) readQuota(ctx context.Context, p Provider) Quota {
 }
 
 func (m *Manager) claudeQuota(ctx context.Context, p Provider, dir string) ([]Limit, string, error) {
-	cmd, err := m.Launcher.command(ctx, p, dir, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	cmd, err := m.Launcher.command(ctx, p, dir, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config")
 	if err != nil {
 		return nil, "", err
 	}
