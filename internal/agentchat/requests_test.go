@@ -153,7 +153,7 @@ func TestMessageDuringATurnCarriesTheRequestNote(t *testing.T) {
 
 func TestBlockedRequestsOfferAnswers(t *testing.T) {
 	m, _ := newTestManager(t)
-	m.registerChat(newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping}))
+	m.registerChat(newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping, Interaction: ModeAttended}))
 	_, l, body := requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"title":"Build the APK","status":"blocked",
 		"note":"May I push to Forgejo?","options":["Yes, push  it","Yes, push it","","Not now","3","4","5"]}]}`, "")
 	if got := strings.Join(l.Items[0].Options, "|"); got != "Yes, push it|Not now|3|4" {
@@ -178,7 +178,7 @@ func TestBlockedRequestAlertsOwnerAndAnswersFromNotification(t *testing.T) {
 	m.OnLocalResolved = func(i Info) { resolved = append(resolved, i) }
 
 	dir := t.TempDir()
-	s := newSession(m, Info{ID: "chat1", Provider: "claude", ProviderName: "Claude Code", Title: "Deploy check", Cwd: dir, Status: StatusWorking})
+	s := newSession(m, Info{ID: "chat1", Provider: "claude", ProviderName: "Claude Code", Title: "Deploy check", Cwd: dir, Status: StatusWorking, Interaction: ModeAttended})
 	m.registerChat(s)
 
 	// Marking a request blocked as the agent immediately fires OnAttention with question + choice buttons.

@@ -146,6 +146,7 @@ type Manager struct {
 	quotas       map[string]Quota
 	quotaChecked map[string]time.Time     // key → when the CLI was last asked (errors included)
 	quotaFlight  map[string]chan struct{} // key → a read in progress, which other askers wait for
+	agyFullReads atomic.Bool              // `agy usage` only works in the owner's home here (agyQuota)
 	quotaWanted  time.Time                // the last time any device asked for limits
 	quotaSeq     int64                    // counts readouts, so a device can wait for a newer one
 	quotaNews    chan struct{}            // closed (and replaced) at each new readout

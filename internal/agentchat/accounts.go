@@ -780,7 +780,10 @@ func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string,
 		if err != nil {
 			return Quota{Provider: provider, Account: account, Error: err.Error(), Updated: time.Now().Unix()}
 		}
-		q := m.readAccountQuota(ctx, p, account)
+		q, ok := m.liveQuota(ctx, p, account)
+		if !ok {
+			q = m.readAccountQuota(ctx, p, account)
+		}
 		if b := m.heldBorrow(provider, account); b != nil && b.Ready && m.PeerJSON != nil {
 			hb := *b
 			if q.Error == "" {
@@ -1013,9 +1016,22 @@ func countProcs(name string) int {
 
 // agyQuota reads `agy usage --json` for an account (through its private keyring).
 func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]Limit, string, error) {
-	run := func() ([]Limit, string, error) {
-		cmd, err := m.Launcher.command(ctx, Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: p.Env},
-			envValue(m.Launcher.environ(), "HOME"), "usage", "--json")
+	if account == "" {
+		return m.agyUsage(ctx, p, false) // the desktop's own sign-in may live in its home
+	}
+	prepared, release, err := m.prepareAccount(ctx, p, account)
+	if err != nil {
+		return nil, "", err
+	}
+	release()
+	defer prepared.finish()
+	return m.agyUsage(ctx, prepared, m.login(p.ID, account) == nil) // a wrapper may need the home
+}
+
+// agyUsage runs `agy usage --json`, with small first from agyUsageHome.
+func (m *Manager) agyUsage(ctx context.Context, p Provider, small bool) ([]Limit, string, error) {
+	run := func(env map[string]string, dir string) ([]Limit, string, error) {
+		cmd, err := m.Launcher.command(ctx, Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: env}, dir, "usage", "--json")
 		if err != nil {
 			return nil, "", err
 		}
@@ -1040,17 +1056,20 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 		}
 		return nil, "", err
 	}
-	if account == "" {
-		return run()
+	if !small {
+		return run(p.Env, m.home())
 	}
-	prepared, release, err := m.prepareAccount(ctx, p, account)
-	if err != nil {
-		return nil, "", err
+	if home, err := m.agyUsageHome(); err == nil {
+		if limits, text, err := run(withEnv(p.Env, map[string]string{"HOME": home}), home); err == nil {
+			m.agyFullReads.Store(false)
+			return limits, text, nil
+		}
 	}
-	release()
-	defer prepared.finish()
-	p = prepared
-	return run()
+	limits, text, err := run(p.Env, m.home())
+	if err == nil {
+		m.agyFullReads.Store(true)
+	}
+	return limits, text, err
 }
 
 // agyLogRE matches Antigravity's Go log lines ("I1211 11:25:12.904890 1 file.go:66] …"),

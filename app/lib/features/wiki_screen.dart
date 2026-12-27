@@ -1703,6 +1703,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'chat\'s own choice. An old ~/.agent-mode is moved into the settings once (kept under '
                             '~/.afzl-covey/.rollback). Unattended answers a question at once with the recommended option and '
                             'tells the agent to record the decision; attended waits two minutes for you first. '
+                            'Unattended also answers requests that an agent marks "needs you"; one it asks again, or '
+                            'asks more than three things about, waits for you. '
                             'Permissions wait for you unless YOLO is on. YOLO still lets some safety checks ask (Claude '
                             'Code: commands it cannot read for sure, removals of top-level paths); Covey approves those '
                             'at once, attended or not, but refuses removing /, the home folder '

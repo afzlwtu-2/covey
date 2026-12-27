@@ -1,4 +1,4 @@
-// Tests that Antigravity's limits are read in the background at most every agyQuotaEvery, while the owner's refresh and a failed read are not held back.
+// Tests that Antigravity's limits are read in the background at most every agyQuotaEvery when the read needs the owner's home, while the owner's refresh and a failed read are not held back.
 package agentchat
 
 import (
@@ -8,6 +8,7 @@ import (
 
 func TestAgyLimitsAreReadLessOften(t *testing.T) {
 	m, _ := newTestManager(t)
+	m.agyFullReads.Store(true)
 	n := map[string]int{}
 	read := func(key, fail string) func() Quota {
 		return func() Quota { n[key]++; return Quota{Error: fail} }
@@ -38,5 +39,12 @@ func TestAgyLimitsAreReadLessOften(t *testing.T) {
 	m.cachedQuota("agy/a", quotaStale, read("agy/a", ""))
 	if n["agy/a"] != 4 {
 		t.Fatal("never read again")
+	}
+	// From the small home a read is cheap, so it follows the usual interval.
+	m.agyFullReads.Store(false)
+	ago("agy/a", 3*time.Minute)
+	m.cachedQuota("agy/a", quotaStale, read("agy/a", ""))
+	if n["agy/a"] != 5 {
+		t.Fatal("a cheap read was held back")
 	}
 }

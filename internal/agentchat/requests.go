@@ -48,6 +48,8 @@ type TrackedRequest struct {
 	Note   string `json:"note,omitempty"` // the latest result, or the question that blocks it
 	// Options are the answers a blocked request offers the owner as buttons.
 	Options []string `json:"options,omitempty"`
+	// AutoAsked are the questions Covey answered while the owner was unattended.
+	AutoAsked []string `json:"auto_asked,omitempty"`
 	// Chat is the chat it was added in, with its title then.
 	Chat      string `json:"chat,omitempty"`
 	ChatTitle string `json:"chat_title,omitempty"`
@@ -204,6 +206,10 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 			}
 		}
 	}
+	var answered []answeredRequest
+	if chat != nil && !owner && m.interaction(*chat) == ModeUnattended {
+		answered, newlyBlocked = next.answerUnattended(newlyBlocked)
+	}
 	next.Rev++
 	b, _ := json.MarshalIndent(next, "", " ")
 	err := os.MkdirAll(filepath.Dir(m.requestsFile(scope)), 0o700)
@@ -245,6 +251,9 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 				}
 			}
 		}
+	}
+	if len(answered) > 0 {
+		go m.tellAnswered(scope, *chat, answered)
 	}
 	if len(newlyBlocked) > 0 && m.OnAttention != nil {
 		m.alertBlockedRequest(scope, chat, sessions, newlyBlocked[len(newlyBlocked)-1])
@@ -465,6 +474,9 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		if r.Status != TrackBlocked {
 			r.Options = nil
 		}
+		if owner {
+			r.AutoAsked = nil // the owner is here again
+		}
 		r.Updated = now
 	}
 	open, closed := 0, []TrackedRequest{}
@@ -540,7 +552,7 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
-			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer — Covey alerts them immediately; use `ask_user` too if you must pause mid-turn for their answer). " +
+			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer, recommended first — Covey alerts them immediately, or in unattended mode answers at once with the first; use `ask_user` too if you must pause mid-turn for their answer). " +
 			"Plain questions and chat need no item.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")

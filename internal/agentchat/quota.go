@@ -22,9 +22,9 @@ var (
 	QuotaEvery = 2 * time.Minute
 	// quotaStale: an older readout is read again when asked (the background read is not running).
 	quotaStale = QuotaEvery + 30*time.Second
-	// agyQuotaEvery is how often Antigravity's limits are read in the background: every
-	// `agy usage` starts all of the owner's MCP servers (about 30 s of CPU) and has no switch
-	// to skip them.
+	// agyQuotaEvery is how often Antigravity's limits are read in the background when the read
+	// must run in the owner's home (see agyUsageHome): it then starts all of the owner's MCP
+	// servers (about 30 s of CPU) and has no switch to skip them.
 	agyQuotaEvery = 10 * time.Minute
 	// quotaFresh: a refresh asked on this device reuses a readout this young.
 	quotaFresh = 30 * time.Second
@@ -73,7 +73,7 @@ func (m *Manager) runQuotas(ctx context.Context) {
 // good limits, with the error.
 func (m *Manager) cachedQuota(key string, maxAge time.Duration, read func() Quota) Quota {
 	goodAge := maxAge // how old a readout without an error may be
-	if provider, _ := quotaKeyParts(key); provider == "agy" && maxAge > quotaFresh {
+	if provider, account := quotaKeyParts(key); provider == "agy" && (account == "" || m.agyFullReads.Load()) && maxAge > quotaFresh {
 		goodAge = max(maxAge, agyQuotaEvery) // the owner's own refresh still reads now
 	}
 	m.quotaMu.Lock()
@@ -230,6 +230,9 @@ func (m *Manager) Quotas(refresh bool) []Quota {
 			q := m.cachedQuota(p.ID, quotaAge(refresh), func() Quota {
 				ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 				defer cancel()
+				if q, ok := m.liveQuota(ctx, p, ""); ok {
+					return q
+				}
 				return m.readQuota(ctx, p)
 			})
 			mu.Lock()
@@ -375,14 +378,10 @@ func (m *Manager) claudeQuota(ctx context.Context, p Provider, dir string) ([]Li
 		var l struct {
 			Type     string `json:"type"`
 			Response struct {
-				ID       string `json:"request_id"`
-				Subtype  string `json:"subtype"`
-				Error    string `json:"error"`
-				Response struct {
-					Plan      *string         `json:"subscription_type"`
-					Available bool            `json:"rate_limits_available"`
-					Limits    json.RawMessage `json:"rate_limits"`
-				} `json:"response"`
+				ID       string           `json:"request_id"`
+				Subtype  string           `json:"subtype"`
+				Error    string           `json:"error"`
+				Response claudeUsageReply `json:"response"`
 			} `json:"response"`
 		}
 		if err := dec.Decode(&l); err != nil {
@@ -397,15 +396,7 @@ func (m *Manager) claudeQuota(ctx context.Context, p Provider, dir string) ([]Li
 		if l.Response.Subtype == "error" {
 			return nil, "", fmt.Errorf("Claude Code: %s", l.Response.Error)
 		}
-		plan := ""
-		if l.Response.Response.Plan != nil {
-			plan = *l.Response.Response.Plan
-		}
-		limits := parseLimits(l.Response.Response.Limits)
-		if len(limits) == 0 && !l.Response.Response.Available {
-			return nil, plan, fmt.Errorf("this Claude sign-in does not report usage limits")
-		}
-		return limits, plan, nil
+		return l.Response.Response.read()
 	}
 }
 
@@ -419,17 +410,7 @@ func (m *Manager) codexQuota(ctx context.Context, p Provider, dir string) ([]Lim
 		_ = killGroup(cmd, true)
 		<-closed
 	}()
-	var rl struct {
-		RateLimits json.RawMessage `json:"rateLimits"`
-	}
-	if err := conn.Call(ctx, "account/rateLimits/read", nil, &rl); err != nil {
-		return nil, "", err
-	}
-	var plan struct {
-		PlanType string `json:"planType"`
-	}
-	_ = json.Unmarshal(rl.RateLimits, &plan)
-	return codexLimits(rl.RateLimits), plan.PlanType, nil
+	return codexReadLimits(ctx, conn)
 }
 
 var ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)

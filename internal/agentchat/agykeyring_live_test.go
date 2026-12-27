@@ -46,3 +46,27 @@ func TestAgyKeyringLive(t *testing.T) {
 	wg.Wait()
 	m.stopKeyrings()
 }
+
+// COVEY_LIVE_AGY_KEYRING=<keyring.json>: one account's limits through agyQuota's own small
+// home, from a temporary copy of its keyring file.
+func TestAgyQuotaLive(t *testing.T) {
+	src := os.Getenv("COVEY_LIVE_AGY_KEYRING")
+	if src == "" {
+		t.Skip("set COVEY_LIVE_AGY_KEYRING to an Antigravity keyring file")
+	}
+	m := &Manager{State: t.TempDir(), Launcher: &Launcher{}}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, m.agyKeyringFile("live"), string(b))
+	defer m.stopKeyrings()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	start := time.Now()
+	limits, _, err := m.agyQuota(ctx, Provider{ID: "agy", Name: "agy", Command: []string{"agy"}}, "live")
+	t.Logf("%d limits in %s, full home needed: %v, err: %v", len(limits), time.Since(start).Round(time.Millisecond), m.agyFullReads.Load(), err)
+	if err != nil || m.agyFullReads.Load() {
+		t.Fail()
+	}
+}
