@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.19
+
+- **Delete seat**: the ⋮ menu of a seat now deletes just that seat on every device, also a signed-out one, while the profile's other seats stay. A signed-out seat held by the Hub can be signed in again from the same menu. Every device and the Covey server need this version; until then a deleted seat waits.
+- Unattended chats no longer wait on "needs you" requests: Covey answers each one at once with the recommended option and tells the agent to go on. It alerts you when a question comes back, a fourth one about the same request is asked, or the answer cannot be delivered.
+- Covey never says yes for you to using a real device, installing, releasing, deploying or pushing, neither unattended nor after a timeout. The agent goes on with Waydroid, an emulator or the web, and a request stays open for your own answer.
+- Reading usage limits takes far less CPU: a Claude or Codex chat that already runs on the profile is asked first, and the separate reads for Claude and for named Antigravity accounts no longer start your MCP servers.
+
 ## 0.3.18
 
 - Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your configured Covey Server (such as `dubai`), verified by XXH64, so your other devices keep access to credentials and Hub files even when one device is offline. Your PIN and recovery key never leave your devices.

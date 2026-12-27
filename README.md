@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.19
+
+- **Delete seat** removes one seat, also a signed-out one, on every device and keeps the profile's other seats.
+- Unattended chats no longer wait on "needs you" requests: Covey answers with the recommended option. It never says yes for you to real devices, installs, releases, deploys or pushes; agents use Waydroid, an emulator or the web until you answer.
+- Reading usage limits takes far less CPU: chats already running are asked first, and the separate reads no longer start MCP servers for Claude and named Antigravity accounts.
+
 ## What's new in 0.3.18
 
 - Agent Hub docs (`AGENTS.md`, `memories/*.md`, `guides/*.md`), the shared MCP server registry, and the zero-knowledge encrypted credential store now auto-sync to your Covey Server (`dubai`), verified by XXH64, so your other devices keep access even when one device is offline. Choose what auto-syncs under **Settings → Sync → Covey server sync**.
