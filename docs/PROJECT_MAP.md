@@ -591,6 +591,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `model_switch.go` — Agents that change a chat's model by themselves (a safety check, an overloaded or retired model, a reroute): what was chosen, what answers now and why, so the model chip… · ModelSwitch
 - `operator.go` — The device operating a chat: which Covey (this device or a paired one) last sent the chat a message, the note that tells the agent, and `covey operator` (open a page in… · Operator
 - `operator_grant.go` — The operator grant on the chat's side: the token the operating device sent with its last message, kept in a 0600 file in the chat folder (never in the chat's Info or jou… · OperatorGrant
+- `owner_only.go` — Questions Covey must not answer yes to for an absent owner: using a real device, installing, releasing, deploying or pushing needs their explicit permission, so the agen… · OwnerOnlyAnswer
 - `permit.go` — Automatic answers to an agent's permission prompts in YOLO mode (Covey chats), refusing only removals of /, the home folder or a top-level system folder. · ReadInteractionMode, AutoPermit, DangerousRemoval
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID, pidAlive
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID, pidAlive
@@ -1290,4 +1291,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1090 files indexed, 101 without a descriptive header._
+_1091 files indexed, 101 without a descriptive header._

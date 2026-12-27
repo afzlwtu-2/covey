@@ -214,6 +214,7 @@ func (e *mcpEnv) cliAsk(ctx context.Context, a map[string]any) (any, error) {
 		return agentchat.AskResult{State: "ask_in_terminal", Mode: mode,
 			Hint: "The owner is at this agent's terminal: ask with your own question tool (AskUserQuestion, request_user_input, …) and wait for the answer."}, nil
 	}
+	q := agentchat.Question{Header: argString(a, "header"), Question: argString(a, "question")}
 	first := ""
 	if opts, ok := a["options"].([]any); ok && len(opts) > 0 {
 		switch v := opts[0].(type) {
@@ -222,6 +223,19 @@ func (e *mcpEnv) cliAsk(ctx context.Context, a map[string]any) (any, error) {
 		case map[string]any:
 			first = argString(v, "label")
 		}
+	}
+	if opts, ok := a["options"].([]any); ok {
+		for _, o := range opts {
+			switch v := o.(type) {
+			case string:
+				q.Options = append(q.Options, agentchat.QOption{Label: v})
+			case map[string]any:
+				q.Options = append(q.Options, agentchat.QOption{Label: argString(v, "label"), Description: argString(v, "description")})
+			}
+		}
+	}
+	if answer, needed := agentchat.OwnerOnlyAnswer(q); needed {
+		first = answer
 	}
 	if first == "" {
 		return agentchat.AskResult{State: "cancelled", Mode: mode,

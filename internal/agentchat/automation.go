@@ -240,7 +240,8 @@ func (m *Manager) OwnerTyping(id string) error {
 }
 
 // defaultAnswer picks each question's recommended option (or the first one) and tells the agent
-// the choice was automatic, so it records the decision.
+// the choice was automatic, so it records the decision. What only the owner may permit is not
+// chosen for them (OwnerOnlyAnswer).
 func defaultAnswer(r Request, mode string, waited time.Duration) Answer {
 	note := " (chosen by Covey: the owner is unattended; record this decision)"
 	if waited > 0 {
@@ -248,6 +249,10 @@ func defaultAnswer(r Request, mode string, waited time.Duration) Answer {
 	}
 	a := Answer{Answers: map[string][]string{}}
 	for _, q := range r.Questions {
+		if answer, needed := OwnerOnlyAnswer(q); needed {
+			a.Answers[q.ID] = []string{answer + note}
+			continue
+		}
 		pick := ""
 		for _, o := range q.Options {
 			if strings.Contains(strings.ToLower(o.Label), "recommended") {

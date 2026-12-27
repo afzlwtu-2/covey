@@ -18,7 +18,8 @@ type answeredRequest struct {
 
 // answerUnattended answers the newly blocked requests in l: each goes back to pending with the
 // recommended option (or the first) as its answer. A question Covey already answered, and one
-// past autoAnswersMax, stays blocked and is returned in waiting.
+// past autoAnswersMax, stays blocked and is returned in waiting. One that needs the owner's
+// permission is in both: it waits for them while the chat goes on without it.
 func (l *RequestList) answerUnattended(blocked []TrackedRequest) (done []answeredRequest, waiting []TrackedRequest) {
 	for _, b := range blocked {
 		at := slices.IndexFunc(l.Items, func(r TrackedRequest) bool { return r.ID == b.ID })
@@ -27,16 +28,20 @@ func (l *RequestList) answerUnattended(blocked []TrackedRequest) (done []answere
 			waiting = append(waiting, b)
 			continue
 		}
-		q := Question{ID: "q"}
+		q := Question{ID: "q", Header: b.Title, Question: b.Note}
 		for _, o := range b.Options {
 			q.Options = append(q.Options, QOption{Label: o})
 		}
 		answer := defaultAnswer(Request{Questions: []Question{q}}, ModeUnattended, 0).Answers["q"][0]
 		r := &l.Items[at]
-		r.Status, r.Options = TrackPending, nil
-		r.Note = clipN(strings.TrimSpace("Answer: "+answer+"\n"+b.Note), trackedTextMax)
 		r.AutoAsked = append(slices.Clone(b.AutoAsked), asked)
 		done = append(done, answeredRequest{b, answer})
+		if strings.HasPrefix(answer, notApproved) {
+			waiting = append(waiting, *r)
+			continue
+		}
+		r.Status, r.Options = TrackPending, nil
+		r.Note = clipN(strings.TrimSpace("Answer: "+answer+"\n"+b.Note), trackedTextMax)
 	}
 	return done, waiting
 }
@@ -50,6 +55,7 @@ func (m *Manager) tellAnswered(scope string, chat Info, answered []answeredReque
 		fmt.Fprintf(&b, "About %s: %s\n", trackedRequestMention(a.asked), a.answer)
 	}
 	b.WriteString("\nCovey answered because this chat is unattended. Go on with the work. " +
+		"A request that was not approved stays open for the owner, whose answer comes as a message. " +
 		"If only the owner can do a step, set that request to blocked again and work on something else.")
 	if err := m.Prompt(chat.ID, b.String()); err == nil {
 		return

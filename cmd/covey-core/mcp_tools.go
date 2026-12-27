@@ -45,7 +45,7 @@ func mcpTools() []mcpTool {
 			"three times), the latest cases, and this chat's own if it is stuck now. Covey records these by itself; session_status also shows " +
 			"`stuck` when this chat repeats a failure. When you are stuck, stop retrying the same way: find the root cause, change the approach, or tell the owner what blocks you.",
 			Schema: schema(nil), run: toolStuckReport},
-		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). In unattended mode Covey answers at once with the recommended (first) option. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
+		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
 				"question": map[string]any{"type": "string", "description": "The question, standing on its own."},
 				"header":   map[string]any{"type": "string", "description": "A short label (max 12 chars)."},
@@ -233,9 +233,9 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	}
 	mode["mode"] = effective
 	if effective == agentchat.ModeAttended {
-		mode["meaning"] = "Attended: ask the owner (ask_user) when a decision is theirs and wait for the answer; Covey answers with your recommended option if they do not reply in time."
+		mode["meaning"] = "Attended: ask the owner (ask_user) when a decision is theirs and wait for the answer; Covey answers with your recommended option if they do not reply in time. Real devices, installs, releases, deploys and pushes are never approved that way: without the owner's own yes, test on Waydroid, an emulator or the web."
 	} else {
-		mode["meaning"] = "Unattended: do not wait for the owner; take the best authorized default and record the decision (the project's DECISSIONS.md). ask_user still works but Covey answers at once with the recommended option."
+		mode["meaning"] = "Unattended: do not wait for the owner; take the best authorized default and record the decision (the project's DECISSIONS.md). ask_user still works but Covey answers at once with the recommended option. Real devices, installs, releases, deploys and pushes are never approved that way: without the owner's own yes, test on Waydroid, an emulator or the web."
 	}
 	out["mode"] = mode
 	if e.chat != "" {
