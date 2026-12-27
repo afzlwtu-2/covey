@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Quick Chats now recreate their temporary `/tmp/chat-id-…` folder automatically after a reboot or `/tmp` cleanup when waking, resuming, or handing off, keep a shared temp folder while sibling handoff chats still use it, and chats whose real project folder was removed now report that the folder does not exist instead of `fork/exec /usr/bin/systemd-run: no such file or directory`.
+
 ## 0.3.19
 
 - **Delete seat**: the ⋮ menu of a seat now deletes just that seat on every device, also a signed-out one, while the profile's other seats stay. A signed-out seat held by the Hub can be signed in again from the same menu. Every device and the Covey server need this version; until then a deleted seat waits.

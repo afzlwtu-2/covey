@@ -6,6 +6,7 @@ import (
 	netprocess "covey/internal/netgw/process"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +154,18 @@ func (l *Launcher) command(ctx context.Context, p Provider, dir string, args ...
 	}
 	if len(p.Command) == 0 {
 		return nil, errors.New("provider has no command")
+	}
+	if dir != "" {
+		st, err := os.Stat(dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("folder %s does not exist", dir)
+			}
+			return nil, fmt.Errorf("cannot open folder %s: %w", dir, err)
+		}
+		if !st.IsDir() {
+			return nil, fmt.Errorf("%s is not a folder", dir)
+		}
 	}
 	path := l.lookPath(p.Command[0])
 	if path == "" {

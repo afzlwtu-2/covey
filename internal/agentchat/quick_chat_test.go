@@ -132,3 +132,114 @@ func TestStartupPurgesLegacyHomeSessions(t *testing.T) {
 		t.Fatalf("expected project session preserved, err=%v", err)
 	}
 }
+
+func TestQuickChatRecreatesWipedTempDirOnWakeAndHandoff(t *testing.T) {
+	m, _ := newTestManager(t)
+	waitIdle := func(id string) {
+		t.Helper()
+		waitFor(t, m, id, "idle", func(i Info, _ []Item) bool { return i.Live && i.Status == StatusIdle })
+	}
+	q, err := m.Create(CreateRequest{Provider: "fake-acp", Quick: true})
+	if err != nil {
+		t.Fatalf("Create(quick): %v", err)
+	}
+	waitIdle(q.ID)
+	if err := m.Stop(q.ID); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	// Simulate a reboot or /tmp cleanup removing the Quick Chat folder while the chat sleeps.
+	if err := os.RemoveAll(q.Cwd); err != nil {
+		t.Fatalf("RemoveAll(%s): %v", q.Cwd, err)
+	}
+	if _, err := os.Stat(q.Cwd); !os.IsNotExist(err) {
+		t.Fatalf("expected %s removed, err=%v", q.Cwd, err)
+	}
+
+	// Sending a prompt wakes the chat and recreates its isolated /tmp/chat-id-* folder with 0750.
+	if err := m.Prompt(q.ID, "hello after reboot"); err != nil {
+		t.Fatalf("Prompt after /tmp wipe: %v", err)
+	}
+	waitFor(t, m, q.ID, "reply after reboot", func(i Info, items []Item) bool {
+		if !i.Live || i.Status != StatusIdle {
+			return false
+		}
+		for _, it := range items {
+			if it.Kind == KindText && strings.TrimSpace(it.Text) != "" {
+				return true
+			}
+		}
+		return false
+	})
+	st, err := os.Stat(q.Cwd)
+	if err != nil || !st.IsDir() {
+		t.Fatalf("quick chat dir not recreated on wake: %v", err)
+	}
+	if perm := st.Mode().Perm(); perm != 0o750 {
+		t.Fatalf("expected 0750 permissions on recreated quick chat dir, got %o", perm)
+	}
+
+	// A handoff or resume pointing at a wiped Quick Chat folder also recreates it instead of failing.
+	if err := m.Stop(q.ID); err != nil {
+		t.Fatalf("Stop before handoff: %v", err)
+	}
+	if err := os.RemoveAll(q.Cwd); err != nil {
+		t.Fatalf("RemoveAll(%s): %v", q.Cwd, err)
+	}
+	sibling, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: q.Cwd, from: q.ID})
+	if err != nil {
+		t.Fatalf("Create(handoff into wiped quick dir): %v", err)
+	}
+	if !sibling.Quick || sibling.Cwd != q.Cwd {
+		t.Fatalf("expected sibling quick chat in %s, got %+v", q.Cwd, sibling)
+	}
+	waitIdle(sibling.ID)
+
+	// Deleting the first chat keeps the shared Quick Chat folder while its handoff sibling still uses it.
+	if err := m.Delete(q.ID); err != nil {
+		t.Fatalf("Delete(first): %v", err)
+	}
+	if st, err := os.Stat(q.Cwd); err != nil || !st.IsDir() {
+		t.Fatalf("shared quick dir removed while sibling still exists: %v", err)
+	}
+	if err := m.Delete(sibling.ID); err != nil {
+		t.Fatalf("Delete(sibling): %v", err)
+	}
+	if _, err := os.Stat(q.Cwd); !os.IsNotExist(err) {
+		t.Fatalf("expected quick dir removed after last sibling deleted, err=%v", err)
+	}
+}
+
+func TestMissingProjectDirReportsClearError(t *testing.T) {
+	m, _ := newTestManager(t)
+	proj := filepath.Join(t.TempDir(), "vanished-project")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: proj})
+	if err != nil {
+		t.Fatalf("Create(proj): %v", err)
+	}
+	waitFor(t, m, p.ID, "idle", func(i Info, _ []Item) bool { return i.Live && i.Status == StatusIdle })
+	if err := m.Stop(p.ID); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := os.RemoveAll(proj); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := m.Get(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = m.ensureLive(s)
+	if err == nil {
+		t.Fatal("expected error waking chat in deleted project folder")
+	}
+	if !strings.Contains(err.Error(), "does not exist") || strings.Contains(err.Error(), "fork/exec") {
+		t.Fatalf("expected clear missing-folder error without fork/exec, got: %v", err)
+	}
+	if _, statErr := os.Stat(proj); !os.IsNotExist(statErr) {
+		t.Fatalf("deleted project folder must not be silently recreated, err=%v", statErr)
+	}
+}

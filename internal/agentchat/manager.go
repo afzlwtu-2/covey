@@ -440,6 +440,11 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if !quick && isQuickChatDir(cwd, env) {
 		quick = true
 	}
+	if quick && isQuickChatDir(cwd, env) {
+		if qerr := ensureQuickChatDir(cwd, env); qerr != nil {
+			return Info{}, fmt.Errorf("%w: %v", ErrBadRequest, qerr)
+		}
+	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
 		return Info{}, fmt.Errorf("%w: folder %s does not exist", ErrBadRequest, cwd)
 	}
@@ -613,6 +618,34 @@ func (m *Manager) ensureLiveLocked(s *Session) error {
 	if err != nil {
 		s.fail(err)
 		return err
+	}
+	env := m.Launcher.environ()
+	if info.Quick || isQuickChatDir(info.Cwd, env) {
+		if strings.TrimSpace(info.Cwd) == "" {
+			qdir, qerr := createQuickChatDir(env, info.ID)
+			if qerr != nil {
+				s.fail(qerr)
+				return qerr
+			}
+			info.Cwd = qdir
+			s.updateQuiet(func(i *Info) { i.Cwd = qdir })
+		} else if err := ensureQuickChatDir(info.Cwd, env); err != nil {
+			s.fail(err)
+			return err
+		}
+	}
+	if info.Cwd != "" {
+		if st, err := os.Stat(info.Cwd); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				err = fmt.Errorf("folder %s does not exist", info.Cwd)
+			}
+			s.fail(err)
+			return err
+		} else if !st.IsDir() {
+			err := fmt.Errorf("%s is not a folder", info.Cwd)
+			s.fail(err)
+			return err
+		}
 	}
 	m.refreshCompactLimit(s) // the sign-in may have changed since
 	s.setStatus(StatusStarting, "Starting "+p.Name)
@@ -1386,14 +1419,26 @@ func (m *Manager) Delete(id string) error {
 	if err := s.removeJournal(); err != nil {
 		return err
 	}
+	env := m.Launcher.environ()
+	cleanCwd := filepath.Clean(strings.TrimSpace(info.Cwd))
+	isQuickDir := isQuickChatDir(cleanCwd, env)
+	inUse := false
 	m.mu.Lock()
 	delete(m.sessions, id)
+	if isQuickDir {
+		for _, other := range m.sessions {
+			if filepath.Clean(strings.TrimSpace(other.Info().Cwd)) == cleanCwd {
+				inUse = true
+				break
+			}
+		}
+	}
 	m.mu.Unlock()
 	m.saveMu.Lock()
 	delete(m.pending, s)
 	m.saveMu.Unlock()
-	if info.Quick || isQuickChatDir(info.Cwd, m.Launcher.environ()) {
-		_ = os.RemoveAll(info.Cwd)
+	if isQuickDir && !inUse {
+		_ = os.RemoveAll(cleanCwd)
 	}
 	return nil
 }

@@ -60,7 +60,7 @@ func isHomeDir(dir string, env []string) bool {
 // (chat-id-<hex> directly inside a temporary directory).
 func isQuickChatDir(dir string, env []string) bool {
 	clean := filepath.Clean(strings.TrimSpace(dir))
-	if clean == "" || clean == "." || clean == string(filepath.Separator) {
+	if clean == "" || clean == "." || clean == string(filepath.Separator) || !filepath.IsAbs(clean) {
 		return false
 	}
 	base := filepath.Base(clean)
@@ -72,6 +72,28 @@ func isQuickChatDir(dir string, env []string) bool {
 		return true
 	}
 	return strings.HasSuffix(filepath.ToSlash(parent), "/usr/tmp")
+}
+
+// ensureQuickChatDir recreates a Quick Chat's isolated temporary folder (<tmp>/chat-id-xxxxxxx)
+// with mode 0750 when it was cleared by a reboot or /tmp cleanup. Non-quick paths are left
+// untouched so a deleted or unmounted project folder is never silently recreated.
+func ensureQuickChatDir(dir string, env []string) error {
+	clean := filepath.Clean(strings.TrimSpace(dir))
+	if !isQuickChatDir(clean, env) {
+		return nil
+	}
+	if st, err := os.Stat(clean); err == nil && st.IsDir() {
+		return nil
+	}
+	base := filepath.Dir(clean)
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return fmt.Errorf("could not prepare quick chat folder %s: %w", base, err)
+	}
+	if err := os.MkdirAll(clean, 0o750); err != nil {
+		return fmt.Errorf("could not recreate quick chat folder %s: %w", clean, err)
+	}
+	_ = os.Chmod(clean, 0o750)
+	return nil
 }
 
 // createQuickChatDir creates an isolated temporary folder <tmp>/chat-id-<7-hex> owned by the

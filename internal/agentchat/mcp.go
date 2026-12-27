@@ -284,6 +284,12 @@ func (m *Manager) cliMCPSet(ctx context.Context, p Provider, info Info, name str
 
 // runCLI runs the provider's program (its command's first word) with args in the chat's folder.
 func (m *Manager) runCLI(ctx context.Context, p Provider, info Info, args ...string) (string, error) {
+	env := m.Launcher.environ()
+	if info.Quick || isQuickChatDir(info.Cwd, env) {
+		if err := ensureQuickChatDir(info.Cwd, env); err != nil {
+			return "", err
+		}
+	}
 	cp := Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: p.Env}
 	cp, release, err := m.prepareAccount(ctx, cp, info.Account)
 	if err != nil {
