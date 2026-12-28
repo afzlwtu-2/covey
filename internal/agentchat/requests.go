@@ -770,6 +770,9 @@ func (m *Manager) requestNote(s *Session, text string) string {
 			b.WriteString(" If the owner says it is not right, set it to in_progress and look into it again instead of adding a new one.")
 		}
 	}
+	if fb := m.feedbackNote(text); fb != "" {
+		b.WriteString(fb)
+	}
 	b.WriteString(" This note is from Covey, not the owner.)")
 	return b.String()
 }

@@ -390,6 +390,46 @@ class MentionList extends StatelessWidget {
         onTap: () => onPick(h),
       );
     }
+    if (h['feedback'] case final Map f) {
+      final done = f['done'] == true;
+      final kind = switch (f['kind']) {
+        'bug' => 'Bug',
+        'workflow' => 'Workflow',
+        _ => 'Improvement',
+      };
+      final project = '${f['project'] ?? ''}'.trim();
+      return ListTile(
+        key: ValueKey('mention-feedback-${f['id']}'),
+        dense: true,
+        selected: i == selected,
+        selectedTileColor: p.subtle,
+        visualDensity: VisualDensity.compact,
+        leading: Icon(
+          done ? Icons.check_circle_outline : Icons.feedback_outlined,
+          size: 18,
+          color: done ? p.success : p.muted,
+        ),
+        minLeadingWidth: 20,
+        title: Text(
+          '${f['title']}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: p.foreground),
+        ),
+        subtitle: Text(
+          [
+            'Feedback #${f['id']}',
+            kind,
+            if (project.isNotEmpty) project,
+            if (done) 'Done',
+          ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11.5, color: p.muted),
+        ),
+        onTap: () => onPick(h),
+      );
+    }
     final dir = h['dir'] == true;
     final path = '${h['path']}';
     final trimmed = dir ? path.substring(0, path.length - 1) : path;

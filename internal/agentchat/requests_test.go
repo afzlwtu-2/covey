@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -293,5 +294,37 @@ func TestBlockedRequestAlertsOwnerAndAnswersFromNotification(t *testing.T) {
 		`{"items":[{"id":1,"status":"pending","note":"Answer: Ready"}]}`, "")
 	if len(resolved) <= beforeResolved {
 		t.Fatalf("owner unblocking in panel did not clear alert")
+	}
+}
+
+func TestFeedbackMentionExpandsInChatNote(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return true }
+	s := newSession(m, Info{ID: "c1", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping})
+	m.registerChat(s)
+	// Seed a legacy feedback item without an ID to verify migration + mention expansion.
+	legacy := `[{"kind":"bug","title":"Composer loses focus","detail":"Focus jumps while typing","project":"covey","created":1700000000000}]`
+	fbPath := filepath.Join(m.State, "agentchat", "feedback.json")
+	if err := os.MkdirAll(filepath.Dir(fbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fbPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	note := m.requestNote(s, "Please fix feedback #1 (Composer loses focus)")
+	if !strings.Contains(note, `Feedback #1 (bug, from covey, open): "Composer loses focus".`) ||
+		!strings.Contains(note, "Focus jumps while typing") ||
+		!strings.Contains(note, `covey_feedback (action="done", id=1`) {
+		t.Fatalf("feedback mention missing from note: %q", note)
+	}
+	done := true
+	res := "Fixed in 0.3.22"
+	list, err := m.UpdateFeedback(1, FeedbackUpdate{Done: &done, Resolution: &res})
+	if err != nil || len(list.Reports) != 1 || !list.Reports[0].Done || list.Reports[0].Resolution != res {
+		t.Fatalf("UpdateFeedback done: %+v, %v", list, err)
+	}
+	note2 := m.requestNote(s, "Check feedback #1")
+	if !strings.Contains(note2, "done") || !strings.Contains(note2, res) {
+		t.Fatalf("done feedback mention missing resolution: %q", note2)
 	}
 }

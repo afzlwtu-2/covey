@@ -26,7 +26,7 @@ const AndroidCDP = "127.0.0.1:9222"
 var ErrAndroidOff = errors.New("Covey's built-in browser does not accept agents on this device: in Covey open a terminal's or chat's browser pane, ⋮ → Agent control (CDP), then try again")
 
 // Candidates are the browsers tried on Linux, in order.
-var Candidates = []string{"chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "microsoft-edge-stable", "brave-browser", "brave"}
+var Candidates = []string{"chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "microsoft-edge-stable", "brave-origin", "brave-origin-browser", "brave-browser", "brave"}
 
 var mu sync.Mutex
 
@@ -37,7 +37,7 @@ type Options struct {
 	// Accounts starts it from a copy of the owner's signed-in profile instead of Covey's clean
 	// one, so sites the owner is logged in to stay logged in.
 	Accounts bool `json:"accounts,omitempty"`
-	// Browser picks chromium, chrome, edge, brave or firefox for Accounts (default: the one
+	// Browser picks chromium, chrome, edge, brave-origin, brave or firefox for Accounts (default: the one
 	// used last). Firefox's cookies run in a Chromium (see firefox.go).
 	Browser string `json:"browser,omitempty"`
 	// Profile is the browser's profile folder for Accounts ("Default", "Profile 1"; default:

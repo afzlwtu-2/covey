@@ -56,6 +56,7 @@ import 'chat_new.dart' show signinTargets;
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'compact_size.dart';
+import 'covey_feedback.dart' show CoveyFeedbackScreen, feedbackMention;
 import 'diff_view.dart';
 import 'folder_chat_tile.dart' show isQuickChatInfo;
 import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
@@ -1540,11 +1541,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final asked = m;
     _mentionTimer = Timer(const Duration(milliseconds: 120), () async {
       try {
-        final (requests, files) = await (
+        final (requests, feedback, files) = await (
           _requestHits(asked.query),
+          _feedbackHits(asked.query),
           client.files(t.host, t.id, asked.query),
         ).wait;
-        final hits = [...requests, ...files];
+        final hits = [...requests, ...feedback, ...files];
         if (!mounted || _mention != asked) return;
         setState(() {
           _mentionHits = hits;
@@ -1556,6 +1558,37 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         }
       }
     });
+  }
+
+  bool get _isCoveyProject {
+    final cwd = '${t.info['cwd'] ?? ''}'.toLowerCase();
+    return cwd == 'covey' ||
+        cwd.endsWith('/covey') ||
+        cwd.contains('/covey/') ||
+        cwd.contains('/covey.covey/');
+  }
+
+  /// Covey feedback items an @ offers (open first): shown on bare @ in the Covey project,
+  /// and in any chat when querying feedback / #id / matching words.
+  Future<List<Map<String, dynamic>>> _feedbackHits(String query) async {
+    final q = query.trim().toLowerCase();
+    if (!_isCoveyProject && q.isEmpty) return const [];
+    final all = await CoveyFeedbackScreen.fresh(client, t.host);
+    final hits = <Map<String, dynamic>>[];
+    for (final f in all) {
+      final id = (f['id'] as num?)?.toInt() ?? 0;
+      if (id <= 0) continue;
+      final hay = 'feedback #$id ${f['kind'] ?? ''} ${f['project'] ?? ''} ${f['title'] ?? ''}'
+          .toLowerCase();
+      if (q.isEmpty) {
+        if (f['done'] != true) hits.add({'feedback': f});
+      } else if (hay.contains(q)) {
+        hits.add({'feedback': f});
+      }
+    }
+    final open = hits.where((h) => (h['feedback'] as Map)['done'] != true);
+    final done = hits.where((h) => (h['feedback'] as Map)['done'] == true);
+    return [...open, ...done].take(4).toList();
   }
 
   /// The requests an @ offers: by number or words of the title, open ones first.
@@ -1592,6 +1625,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final end = v.selection.isValid ? v.selection.baseOffset : v.text.length;
     final insert = hit['request'] is Map
         ? requestMention(hit['request'] as Map)
+        : hit['feedback'] is Map
+        ? feedbackMention(hit['feedback'] as Map)
         : path.contains(' ')
         ? '@"$path" '
         : hit['dir'] == true

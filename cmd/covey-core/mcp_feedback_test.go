@@ -85,4 +85,34 @@ func TestFeedbackTool(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("peer writing local feedback: %d %s", w.Code, w.Body)
 	}
+
+	// Mark done with resolution, reopen, then delete through MCP.
+	id := list.Reports[0].ID
+	if id <= 0 {
+		t.Fatalf("expected assigned feedback id, got %+v", list.Reports[0])
+	}
+	got, err = toolFeedback(ctx, env, map[string]any{"action": "done", "id": id, "resolution": "Fixed in 0.3.23"})
+	if err != nil {
+		t.Fatalf("mark done: %v", err)
+	}
+	list = got.(agentchat.FeedbackList)
+	if len(list.Reports) != 1 || !list.Reports[0].Done || list.Reports[0].Resolution != "Fixed in 0.3.23" {
+		t.Fatalf("after mark done: %+v", list.Reports)
+	}
+	got, err = toolFeedback(ctx, env, map[string]any{"action": "reopen", "id": id})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	list = got.(agentchat.FeedbackList)
+	if len(list.Reports) != 1 || list.Reports[0].Done || list.Reports[0].Resolution != "" {
+		t.Fatalf("after reopen: %+v", list.Reports)
+	}
+	got, err = toolFeedback(ctx, env, map[string]any{"action": "delete", "id": id})
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	list = got.(agentchat.FeedbackList)
+	if len(list.Reports) != 0 {
+		t.Fatalf("after delete: %+v", list.Reports)
+	}
 }

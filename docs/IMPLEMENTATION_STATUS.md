@@ -1,6 +1,13 @@
 # Implementation status
 
-**Unreleased · Chat link targets, pausable restart countdown, and stable composer focus/caret (2026-12-28).**
+**Unreleased · Covey feedback done/delete/mentions and Brave Origin browser host (2026-12-28).**
+
+- `internal/agentchat/feedback.go` assigns stable ascending IDs (`#1`, `#2`, …) while keeping `feedback.json` as a backward-compatible JSON array, adds `POST /v1/chat/feedback/{id}` (done/reopen/resolution) and `DELETE /v1/chat/feedback/{id}`, and expands `feedback #N` references inside `requestNote` with the full report and a `covey_feedback(action="done", ...)` hint. `cmd/covey-core/mcp_feedback.go` exposes `done`, `reopen`, and `delete` actions on `covey_feedback`.
+- `CoveyFeedbackScreen` sorts open items before done items, adds a 40×40 dp done/reopen checkbox and green `Done` label + `Fixed:` resolution line, a **Mention in chat** action (`feedback #N (...)`), and **Delete** with a confirmation dialog naming the item. Chat `@` autocomplete (`ChatThreadView` + `MentionList`) offers open feedback items on bare `@` in Covey project chats (and on query in any chat).
+- `internal/browserhost` adds `brave-origin` (`~/.config/BraveSoftware/Brave-Origin`) to `Candidates` and `flavors`, with `"brave"` falling back to `"brave-origin"` when standard Brave is absent.
+- Verified with `go test -race` (`internal/browserhost`, `internal/agentchat`, `cmd/covey-core`), `go vet ./...`, `dart analyze`, and Flutter widget tests (`covey_feedback_test.dart`, `chat_requests_test.dart`, `chat_paths_test.dart`). Inspected `CoveyFeedbackScreen` (open + done tiles, expanded resolution/actions, delete confirmation) and `ChatThreadView` (`@` feedback popup and insertion) at 360 dp portrait on a disposable Waydroid profile (`720×1280`) via `app/tool/chat_requests_preview.dart` with zero Flutter runtime errors, then released the profile.
+
+**0.3.22 · Chat link targets, pausable restart countdown, and stable composer focus/caret (2026-12-28).**
 
 - Tapping a credential name or secret path in chat opens Agent Hub → Credentials (selecting the entry and prompting for the PIN when locked) instead of File Manager. Tapping a local file link opens it in its relevant viewer or player (default desktop app on Linux; built-in media viewers or Android `ACTION_VIEW` on Android; streaming viewer for paired-device media); directories still open in Files and web URLs in the browser.
 - Linux in-app updates and local release restarts now show a pausable countdown dialog (`RestartCountdownDialog` + `RestartCountdownWatcher` on `STATE/restart-pending.json`) with a 5–120 s timeout slider, Pause/Resume, Later, and Restart now.

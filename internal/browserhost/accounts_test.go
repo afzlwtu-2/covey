@@ -36,6 +36,39 @@ func TestCopyProfileLeavesCaches(t *testing.T) {
 	}
 }
 
+func TestFindAccountsDetectsBraveOrigin(t *testing.T) {
+	home := t.TempDir()
+	binDir := t.TempDir()
+	fakeBin := filepath.Join(binDir, "brave-origin")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, ".config", "BraveSoftware", "Brave-Origin")
+	if err := os.MkdirAll(filepath.Join(data, "Default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "Local State"), []byte(`{"profile":{"last_used":"Default","info_cache":{"Default":{"name":"Owner"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", binDir)
+	got, err := FindAccounts("brave-origin", "")
+	if err != nil {
+		t.Fatalf("FindAccounts brave-origin: %v", err)
+	}
+	if got.Browser != "brave-origin" || got.Profile != "Default" || got.Bin != fakeBin {
+		t.Fatalf("unexpected source: %+v", got)
+	}
+	// Asking for "brave" falls back cleanly to brave-origin when standard Brave is absent.
+	alias, err := FindAccounts("brave", "")
+	if err != nil || alias.Browser != "brave-origin" {
+		t.Fatalf("FindAccounts brave alias: %+v, %v", alias, err)
+	}
+	if bin, err := Find(); err != nil || bin != fakeBin {
+		t.Fatalf("Find = %q (%v), want %q", bin, err, fakeBin)
+	}
+}
+
 func TestDesktopEnvFillsBus(t *testing.T) {
 	env := desktopEnv([]string{"PATH=/usr/bin"})
 	run := filepath.Join("/run/user", itoa(os.Getuid()))

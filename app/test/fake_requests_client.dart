@@ -17,6 +17,7 @@ class FakeRequestsClient extends ChatClient {
   Completer<dynamic>? nextEvents;
   int profileTokens = 0;
   bool offline = false;
+  List<Map<String, dynamic>> feedbackReports = [];
   List<Map<String, dynamic>> list = [
     {
       'id': 1,
@@ -128,10 +129,39 @@ class FakeRequestsClient extends ChatClient {
       case 'POST /compact-limit':
         profileTokens = (body as Map)['tokens'] as int;
         return {'profile': 'gymfi', 'tokens': profileTokens};
+      case 'GET /feedback':
+        return {'reporting_enabled': true, 'reports': feedbackReports};
       case 'POST /sessions/c1/config':
         extra = {...extra, ...Map<String, dynamic>.from(body as Map)};
         return info;
       default:
+        if (method == 'POST' && path.startsWith('/feedback/')) {
+          final id = int.tryParse(path.substring('/feedback/'.length));
+          final upd = body is Map ? body : const {};
+          feedbackReports = [
+            for (final r in feedbackReports)
+              if (r['id'] == id)
+                {
+                  ...r,
+                  if (upd.containsKey('done')) 'done': upd['done'] == true,
+                  if (upd['done'] == false && !upd.containsKey('resolution'))
+                    'resolution': '',
+                  if (upd.containsKey('resolution'))
+                    'resolution': upd['resolution'],
+                }
+              else
+                r,
+          ];
+          return {'reporting_enabled': true, 'reports': feedbackReports};
+        }
+        if (method == 'DELETE' && path.startsWith('/feedback/')) {
+          final id = int.tryParse(path.substring('/feedback/'.length));
+          feedbackReports = [
+            for (final r in feedbackReports)
+              if (r['id'] != id) r,
+          ];
+          return {'reporting_enabled': true, 'reports': feedbackReports};
+        }
         return {'status': 'ok'};
     }
   }

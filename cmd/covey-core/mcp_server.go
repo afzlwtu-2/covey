@@ -501,6 +501,8 @@ func argString(a map[string]any, k string) string {
 
 func argInt(a map[string]any, k string, def int) int {
 	switch v := a[k].(type) {
+	case int:
+		return v
 	case float64:
 		return int(v)
 	case string:

@@ -16,7 +16,7 @@ import (
 
 // AccountsSource is a signed-in profile Covey can copy.
 type AccountsSource struct {
-	Browser string `json:"browser"` // chromium, chrome, edge, brave
+	Browser string `json:"browser"` // chromium, chrome, edge, brave-origin, brave, firefox
 	Bin     string `json:"bin"`
 	Data    string `json:"data"`    // the browser's user-data folder
 	Profile string `json:"profile"` // the profile folder in it
@@ -50,6 +50,7 @@ var flavors = []flavor{
 	{"chromium", "chromium", []string{"chromium", "chromium-browser"}},
 	{"chrome", "google-chrome", []string{"google-chrome-stable", "google-chrome"}},
 	{"edge", "microsoft-edge", []string{"microsoft-edge-stable", "microsoft-edge"}},
+	{"brave-origin", "BraveSoftware/Brave-Origin", []string{"brave-origin", "brave-origin-browser"}},
 	{"brave", "BraveSoftware/Brave-Browser", []string{"brave-browser", "brave"}},
 }
 
@@ -128,17 +129,27 @@ func AccountsSources() []AccountsSource {
 }
 
 // FindAccounts picks a signed-in profile: browser and profile narrow it (empty: the most
-// recently used).
+// recently used). Asking for "brave" also matches "brave-origin" when no standard Brave
+// profile is present.
 func FindAccounts(browser, profile string) (AccountsSource, error) {
 	list := AccountsSources()
+	matchProfile := func(s AccountsSource) bool {
+		return profile == "" || strings.EqualFold(s.Profile, profile) || strings.EqualFold(s.Name, profile)
+	}
 	for _, s := range list {
-		if (browser == "" || strings.EqualFold(s.Browser, browser)) &&
-			(profile == "" || strings.EqualFold(s.Profile, profile) || strings.EqualFold(s.Name, profile)) {
+		if (browser == "" || strings.EqualFold(s.Browser, browser)) && matchProfile(s) {
 			return s, nil
 		}
 	}
+	if strings.EqualFold(browser, "brave") {
+		for _, s := range list {
+			if strings.EqualFold(s.Browser, "brave-origin") && matchProfile(s) {
+				return s, nil
+			}
+		}
+	}
 	if len(list) == 0 {
-		return AccountsSource{}, errors.New("no signed-in Chromium, Chrome, Edge, Brave or Firefox profile on this device (Firefox also needs a Chromium-based browser installed)")
+		return AccountsSource{}, errors.New("no signed-in Chromium, Chrome, Edge, Brave Origin, Brave or Firefox profile on this device (Firefox also needs a Chromium-based browser installed)")
 	}
 	var have []string
 	for _, s := range list {

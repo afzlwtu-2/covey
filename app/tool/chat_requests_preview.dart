@@ -2,6 +2,7 @@
 import 'package:covey/features/chat/accounts_screen.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_thread.dart';
+import 'package:covey/features/chat/covey_feedback.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_requests_client.dart';
@@ -132,9 +133,74 @@ class _Scenes extends StatelessWidget {
                   ],
               ),
             ),
+            ListTile(
+              title: const Text('Covey feedback'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CoveyFeedbackScreen(
+                    client: FakeRequestsClient()
+                      ..feedbackReports = _previewFeedback(),
+                    hosts: const [
+                      ChatHost(null, 'This device'),
+                      ChatHost('poco', 'POCO X6 Pro'),
+                    ],
+                    cache: <String?, List<Map<String, dynamic>>>{},
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              title: const Text('Covey chat (@ feedback)'),
+              onTap: () => open(
+                FakeRequestsClient()
+                  ..extra = {'cwd': '/home/u/@Projects/mine/covey'}
+                  ..feedbackReports = _previewFeedback()
+                  ..items = [
+                    {
+                      'id': 'u1',
+                      'kind': 'user',
+                      'text': 'Ready to fix Covey feedback items.',
+                    },
+                  ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 }
+
+List<Map<String, dynamic>> _previewFeedback() => [
+  {
+    'id': 2,
+    'kind': 'workflow',
+    'title': 'Composer focus drops when status updates',
+    'detail':
+        'Typing in the composer lost cursor focus whenever the live status strip rebuilt.',
+    'project': 'covey',
+    'created': 1700000010000,
+  },
+  {
+    'id': 3,
+    'kind': 'improvement',
+    'title': 'Show Done state and delete option on Covey feedback tiles',
+    'detail':
+        'Mark fixed bugs done on each tile, allow deleting items, and mention them in Covey chats.',
+    'project': 'covey',
+    'created': 1700000020000,
+  },
+  {
+    'id': 1,
+    'kind': 'bug',
+    'title': "Owner's late answer to ask_user does not wake an idle chat",
+    'detail':
+        'Answering ask_user after the turn ended left the chat idle until another message was sent.',
+    'project': 'gymfi',
+    'created': 1700000000000,
+    'done': true,
+    'resolution':
+        'Late ask_user answers now survive clean turn ends and auto-resume idle chats in 0.3.22.',
+  },
+];

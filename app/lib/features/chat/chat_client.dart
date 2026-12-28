@@ -919,6 +919,39 @@ class ChatClient {
     ];
   }
 
+  /// Marks a Covey feedback item done/reopened (with optional resolution note) on [host].
+  Future<List<Map<String, dynamic>>> updateFeedback(
+    String? host,
+    int id, {
+    bool? done,
+    String? resolution,
+  }) async {
+    final response =
+        await request(
+              'POST',
+              host,
+              '/feedback/$id',
+              body: {'done': ?done, 'resolution': ?resolution},
+            )
+            as Map;
+    return [
+      for (final report in response['reports'] as List)
+        Map<String, dynamic>.from(report as Map),
+    ];
+  }
+
+  /// Deletes a Covey feedback item on [host].
+  Future<List<Map<String, dynamic>>> deleteFeedback(
+    String? host,
+    int id,
+  ) async {
+    final response = await request('DELETE', host, '/feedback/$id') as Map;
+    return [
+      for (final report in response['reports'] as List)
+        Map<String, dynamic>.from(report as Map),
+    ];
+  }
+
   /// [host]'s Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
   Future<Map<String, dynamic>> hub(String? host) async =>
       Map<String, dynamic>.from(
