@@ -1,12 +1,18 @@
 # Implementation status
 
-**Unreleased · Chat autofocus and unfocused window effects (2026-12-28).**
+**0.3.21 · Refocus an open chat and resolve Android SDK in detached builds (2026-12-28).**
+
+- The installed Linux release on the ProBook focused the composer when its chat tile was clicked. Moving focus to Projects search and clicking the same tile focused the composer again. Flutter reported zero runtime errors. At 1400 dp, the regression test also covered the project tile and confirmed the draft stayed intact.
+- On a disposable 360 dp portrait Waydroid, opening a fixture chat from its project tile focused the composer. The Projects and chat screenshots were inspected, and Flutter reported zero runtime errors. The profile was released and deleted.
+- The complete local release build passed with both Android SDK environment variables unset. The build resolved the SDK from `app/android/local.properties`, used the pinned NDK and build tools, and verified the signed 0.3.21 APK. Device installation was scoped to the ProBook.
+
+**0.3.20 · Chat autofocus and unfocused window effects (2026-12-28).**
 
 - Chat widget tests at 360 and 1400 dp open a chat, enter a draft without tapping the message box, and confirm a sleeping agent starts only after typing. On portrait Waydroid, opening a chat focused the composer and accepted a key using Covey's on-screen keyboard with hardware input disabled in the test session.
 - Flutter tests verify that losing focus mutes UI tickers, freezes Circuit motion, makes the window opaque, and preserves the view and saved opacity on return. On portrait Waydroid, opening the notification shade froze the running Circuit clock at the same phase. Dismissing it resumed motion with the draft intact.
 - Flutter analysis and all focused tests passed. The broader chat widget run passed 84 tests and reproduced three previously observed failures.
 
-**Unreleased · Chat settings, developer feedback, and owner attention (2026-12-28).**
+**0.3.20 · Chat settings, developer feedback, and owner attention (2026-12-28).**
 
 - Desktop settings tests reopen the saved Off value and exercise concurrent settings writes. On a disposable 360 dp portrait Waydroid, Settings kept **Device use in the message box** off after a cold app restart, and the chat composer opened without the meters.
 - The `covey_feedback` MCP test reports from another project, checks the Developer Mode gate and startup hint, and reads the report after the agent restarts. The Waydroid app opened and expanded a report submitted through its running core's feedback API.
