@@ -25,6 +25,13 @@ log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
 build() {
   [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "commit first: tracked files changed" >&2; exit 1; }
+  source scripts/android_target.sh
+  export ANDROID_HOME="$sdk_root"
+  local build_tools="$sdk_root/build-tools/36.0.0"
+  [[ -x "$build_tools/aapt" && -x "$build_tools/apksigner" ]] || {
+    echo "Android build tools 36.0.0 not found at $build_tools" >&2
+    exit 1
+  }
   [[ "${SKIP_CHECK:-0}" == 1 ]] || bash scripts/check.sh
   # Linux binaries the bundle embeds (CMake installs them from artifacts/linux).
   mkdir -p artifacts/linux
@@ -55,7 +62,7 @@ PY
   cp app/build/app/outputs/flutter-apk/app-release.apk "$apk"
   local tmp; tmp=$(mktemp -d)
   cp "$apk" "$tmp/covey-android-arm64-v8a.apk"
-  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$HOME/Android/sdk/build-tools/36.0.0" --only arm64-v8a
+  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$build_tools" --only arm64-v8a
   rm -rf "$tmp"
   local stamped; stamped=$("$bundle/covey-core" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["software"]["core"])')
   [[ "$stamped" == "$version" ]] || { echo "bundle covey-core is $stamped, not $version" >&2; exit 1; }
