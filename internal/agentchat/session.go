@@ -87,6 +87,8 @@ type Session struct {
 	blockedAlertID  int    // tracked request ID whose blocked-question alert is active for this turn
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
+	// askMu serializes answers to Covey questions across the request list and timeline.
+	askMu sync.Mutex
 
 	// Automation (automation.go).
 	queue        []queuedMsg // messages for the end of the running turn

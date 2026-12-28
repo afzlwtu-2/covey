@@ -19,6 +19,8 @@ type AskRequest struct {
 	Header   string    `json:"header,omitempty"`
 	Options  []QOption `json:"options,omitempty"`
 	Multi    bool      `json:"multi,omitempty"`
+	// TrackedRequestID links this question to an existing blocked request in this list.
+	TrackedRequestID int `json:"tracked_request_id,omitempty"`
 	// Wait is how long the call waits for the answer (seconds, 0 to 55; default 45). A
 	// question still open after that is "pending" and AskResult keeps waiting.
 	Wait int `json:"wait,omitempty"`
@@ -54,6 +56,10 @@ func (m *Manager) AskOwner(ctx context.Context, id string, req AskRequest) (AskR
 	if req.Question == "" || len(req.Question) > 4000 || len(req.Options) > 12 {
 		return AskResult{}, fmt.Errorf("%w: a question (up to 4000 characters) and at most 12 options", ErrBadRequest)
 	}
+	tracked, err := m.trackedQuestion(s.Info(), req.Question, req.TrackedRequestID)
+	if err != nil {
+		return AskResult{}, err
+	}
 	opts := make([]QOption, 0, len(req.Options))
 	for _, o := range req.Options {
 		if l := strings.TrimSpace(o.Label); l != "" {
@@ -61,7 +67,7 @@ func (m *Manager) AskOwner(ctx context.Context, id string, req AskRequest) (AskR
 		}
 	}
 	title := firstNonEmpty(strings.TrimSpace(req.Header), "The agent asks")
-	it := Item{ID: askPrefix + newID(), Time: nowMS(), Request: &Request{Kind: RequestQuestion, Title: clipN(title, 120),
+	it := Item{ID: askPrefix + newID(), Time: nowMS(), Request: &Request{Kind: RequestQuestion, Title: clipN(title, 120), tracked: tracked,
 		Questions: []Question{{ID: "q1", Header: clipN(strings.TrimSpace(req.Header), 60), Question: req.Question, Options: opts, Multi: req.Multi, Other: true}}}}
 	m.openRequest(s, it)
 	return m.AskResult(ctx, id, it.ID, req.Wait)
@@ -110,9 +116,21 @@ func (m *Manager) AskResult(ctx context.Context, id, req string, wait int) (AskR
 
 // answerAsk records the owner's (or Covey's) answer to a question Covey raised.
 func (m *Manager) answerAsk(s *Session, a Answer) error {
+	s.askMu.Lock()
+	defer s.askMu.Unlock()
+	current, ok := s.item(a.Request)
+	if !ok || current.Request == nil || current.Request.State != "open" {
+		return fmt.Errorf("%w: already answered", ErrBadRequest)
+	}
+	answer := answerSummary(*current.Request, a)
+	if !a.automatic {
+		if err := m.clearTrackedQuestion(s, current.Request, answer); err != nil {
+			return err
+		}
+	}
 	s.modify(a.Request, func(it *Item) {
 		it.Request.State = "answered"
-		it.Request.Answer = answerSummary(*it.Request, a)
+		it.Request.Answer = answer
 	})
 	m.resolved(s)
 	if s.openRequests() == 0 {

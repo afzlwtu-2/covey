@@ -14,6 +14,7 @@ class FakeRequestsClient extends ChatClient {
   final bodies = <String, Object?>{};
   Map<String, dynamic> extra = {};
   List<Map<String, dynamic>> items = [];
+  Completer<dynamic>? nextEvents;
   int profileTokens = 0;
   bool offline = false;
   List<Map<String, dynamic>> list = [
@@ -70,9 +71,12 @@ class FakeRequestsClient extends ChatClient {
     bodies[key] = body;
     switch (key) {
       case 'GET /sessions/c1/events':
-        return query?['after'] == '0'
-            ? {'seq': 5, 'reset': true, 'info': info, 'items': items}
-            : Completer<dynamic>().future;
+        if (query?['after'] == '0') {
+          return {'seq': 5, 'reset': true, 'info': info, 'items': items};
+        }
+        final next = nextEvents;
+        nextEvents = null;
+        return next?.future ?? Completer<dynamic>().future;
       case 'GET /accounts':
         return {
           'mode': 'attended',

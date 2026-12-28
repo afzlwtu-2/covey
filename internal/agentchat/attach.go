@@ -228,7 +228,7 @@ func (m *Manager) PromptFiles(id, text string, paths []string, now bool) error {
 		}
 		files = append(files, a)
 	}
-	return m.prompt(s, strings.TrimRight(text, " \n\t"), files, now)
+	return m.prompt(s, strings.TrimRight(text, " \n\t"), files, now, true)
 }
 
 // fileIndex caches a folder's file list for the @ search while the owner types.

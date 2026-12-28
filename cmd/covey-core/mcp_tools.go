@@ -45,14 +45,15 @@ func mcpTools() []mcpTool {
 			"three times), the latest cases, and this chat's own if it is stuck now. Covey records these by itself; session_status also shows " +
 			"`stuck` when this chat repeats a failure. When you are stuck, stop retrying the same way: find the root cause, change the approach, or tell the owner what blocks you.",
 			Schema: schema(nil), run: toolStuckReport},
-		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
+		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). If this is a blocked Requests panel item, set tracked_request_id so the owner's chat answer clears its Needs you status. In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
 				"question": map[string]any{"type": "string", "description": "The question, standing on its own."},
 				"header":   map[string]any{"type": "string", "description": "A short label (max 12 chars)."},
 				"options": map[string]any{"type": "array", "description": "2–12 choices, recommended first. Strings or {label, description}. The owner can always type another answer.",
 					"items": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "object", "properties": map[string]any{"label": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"}}, "required": []string{"label"}}}}},
-				"multi": map[string]any{"type": "boolean", "description": "Allow several options."},
-				"wait":  map[string]any{"type": "integer", "description": "Seconds to wait for the answer (0–55)."},
+				"multi":              map[string]any{"type": "boolean", "description": "Allow several options."},
+				"wait":               map[string]any{"type": "integer", "description": "Seconds to wait for the answer (0–55)."},
+				"tracked_request_id": map[string]any{"type": "integer", "description": "Number of the already blocked Requests panel item that this question answers. Use only for that same decision."},
 			}}, run: toolAsk},
 		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45).",
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
@@ -280,7 +281,7 @@ func toolAsk(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 		}
 		return nil, errors.New("ask_user works inside a Covey chat or an agent CLI on a device running Covey")
 	}
-	req := agentchat.AskRequest{Question: argString(a, "question"), Header: argString(a, "header"), Multi: argBool(a, "multi"), Wait: argInt(a, "wait", 45)}
+	req := agentchat.AskRequest{Question: argString(a, "question"), Header: argString(a, "header"), Multi: argBool(a, "multi"), Wait: argInt(a, "wait", 45), TrackedRequestID: argInt(a, "tracked_request_id", 0)}
 	if opts, ok := a["options"].([]any); ok {
 		for _, o := range opts {
 			switch v := o.(type) {

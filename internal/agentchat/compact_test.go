@@ -48,7 +48,7 @@ func TestCompactNextRunsBeforeTheMessage(t *testing.T) {
 		i.Commands = []Command{{Name: "compact"}}
 		i.CompactNext = true
 	})
-	if err := m.prompt(s, "next task", nil, false); err != nil {
+	if err := m.prompt(s, "next task", nil, false, true); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { return strings.Contains(in.String(), "/compact") })

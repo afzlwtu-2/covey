@@ -840,7 +840,7 @@ func (m *Manager) Prompt(id, text string) error {
 	if err != nil {
 		return err
 	}
-	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil, false)
+	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil, false, false)
 }
 
 // checkPromptTarget prevents a turn from writing to a session or folder in use elsewhere.
@@ -856,7 +856,9 @@ func (m *Manager) checkPromptTarget(s *Session) error {
 }
 
 // prompt shows the owner's message (with its attached files) and hands it to the agent.
-func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
+// ownerPrompt is true when the owner directly sent this message (from the app, CLI or
+// notification reply), rather than an automated Covey continuation.
+func (m *Manager) prompt(s *Session, text string, files []Attachment, now, ownerPrompt bool) error {
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
 	}
@@ -867,9 +869,13 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 	if err := m.checkPromptTarget(s); err != nil {
 		return err
 	}
+	wasBusy := s.Info().busy() || s.Info().Status == StatusStarting
 	id := "u-" + newID()
 	s.upsert(Item{ID: id, Kind: KindUser, Text: text, Files: files})
 	m.resolved(s)
+	if ownerPrompt && !wasBusy && s.openRequests() == 0 {
+		m.answerBlockedFromPrompt(s, text)
+	}
 	s.mu.Lock()
 	s.promptGen++
 	s.mu.Unlock()
@@ -966,10 +972,14 @@ func (m *Manager) Answer(id string, a Answer) error {
 	if err := d.answer(ctx, a); err != nil {
 		return err
 	}
+	answer := answerSummary(*it.Request, a)
 	s.modify(a.Request, func(it *Item) {
 		it.Request.State = "answered"
-		it.Request.Answer = answerSummary(*it.Request, a)
+		it.Request.Answer = answer
 	})
+	if !a.automatic {
+		_ = m.clearTrackedQuestion(s, it.Request, answer)
+	}
 	m.resolved(s)
 	if s.openRequests() == 0 {
 		s.mu.Lock()
@@ -1009,6 +1019,11 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	it.Kind = KindRequest
 	it.Request.State = "open"
 	info := s.Info()
+	if it.Request.Kind == RequestQuestion && it.Request.tracked.id == 0 && len(it.Request.Questions) == 1 {
+		if tracked, err := m.trackedQuestion(info, it.Request.Questions[0].Question, 0); err == nil {
+			it.Request.tracked = tracked
+		}
+	}
 	mode := m.interaction(info)
 	it.Request.AnswerAt = m.answerDeadline(it.Request, mode)
 	s.upsert(it)

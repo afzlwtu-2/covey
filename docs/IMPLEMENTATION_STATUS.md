@@ -1,5 +1,10 @@
 # Implementation status
 
+**Unreleased · Main chat answers clear linked Requests rows (2026-12-28).**
+
+- Covey chat questions (`ask_user`) and native agent question cards (`AskUserQuestion`, `requestUserInput`) link to a blocked request by request number or unique matching wording (including across Quick Chat handoffs and parallel tool calls). Replying directly in an idle main chat also clears a single waiting blocked request. An owner answer records the reply and advances the shared list revision so Requests refreshes immediately; unrelated questions, ambiguous multiple blockers, newer blockers, slash commands, busy steering messages, and automatic answers leave blockers intact.
+- Regression tests cover Covey `ask_user`, native agent questions, Quick Chat handoff and parallel-call ordering, idle main-chat replies vs busy/multiple/automated prompts, and a desktop Quick Chat receiving the updated sidebar list while open.
+
 **Unreleased · One fixed Needs you action (2026-12-28).**
 
 - Projects and the desktop chat sidebar show one fixed button for questions and blocked requests. The button opens the relevant chats from the current workspace, even while scrolling in a folder. Affected tiles keep their alert outline.

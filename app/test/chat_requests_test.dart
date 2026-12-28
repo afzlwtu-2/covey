@@ -1,5 +1,7 @@
 // Tests a chat's question box (the whole question, its countdown and what stops it), the owner's requests (side panel, phone sheet, mention) and the auto-compact size, at phone and desktop widths.
 
+import 'dart:async';
+
 import 'package:covey/features/chat/answer_timer.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_thread.dart';
@@ -335,6 +337,58 @@ void main() {
     expect(find.text('Needs you'), findsNothing);
     expect(find.textContaining('Could not send'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('answer in Quick Chat refreshes the Requests side panel', (
+    tester,
+  ) async {
+    final events = Completer<dynamic>();
+    final question = fakeAsk(held: true);
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts, 'quick': true}
+      ..items = [question]
+      ..nextEvents = events;
+    await _pump(tester, client, width: 1300);
+    final panel = find.byKey(const ValueKey('requests-panel'));
+    final needsYou = find.descendant(
+      of: panel,
+      matching: find.text('Needs you'),
+    );
+    expect(needsYou, findsOneWidget);
+
+    await tester.tap(find.text('Read the log once'));
+    await tester.tap(find.byKey(const ValueKey('question-answer')));
+    await _settle(tester);
+    expect(client.calls, contains('POST /sessions/c1/answer'));
+
+    client.list = [
+      for (final r in client.list)
+        if (r['id'] == 3)
+          {...r, 'status': 'pending', 'note': 'Answer: Read the log once'}
+        else
+          r,
+    ];
+    events.complete({
+      'seq': 6,
+      'info': {
+        ...client.info,
+        'requests': {...fakeRequestCounts, 'rev': 2, 'blocked': 0},
+      },
+      'items': [
+        {
+          ...question,
+          'request': {
+            ...question['request'] as Map,
+            'state': 'answered',
+            'answer': 'Read the log once',
+          },
+        },
+      ],
+    });
+    await _settle(tester);
+    expect(panel, findsOneWidget);
+    expect(needsYou, findsNothing);
+    expect(find.text('Fix the update prompt'), findsOneWidget);
   });
 
   testWidgets('phone: my own answer to a request', (tester) async {

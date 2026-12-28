@@ -247,7 +247,7 @@ func defaultAnswer(r Request, mode string, waited time.Duration) Answer {
 	if waited > 0 {
 		note = fmt.Sprintf(" (chosen by Covey after %s without an answer; record this decision)", waited.Round(time.Second))
 	}
-	a := Answer{Answers: map[string][]string{}}
+	a := Answer{Answers: map[string][]string{}, automatic: true}
 	for _, q := range r.Questions {
 		if answer, needed := OwnerOnlyAnswer(q); needed {
 			a.Answers[q.ID] = []string{answer + note}
@@ -1279,7 +1279,11 @@ func (m *Manager) AlertAnswer(agent, option, text string) error {
 		if strings.TrimSpace(text) == "" {
 			return fmt.Errorf("%w: type the next message", ErrBadRequest)
 		}
-		return m.Prompt(rest, text)
+		s, err := m.Get(rest)
+		if err != nil {
+			return err
+		}
+		return m.prompt(s, strings.TrimRight(text, " \n\t"), nil, false, true)
 	}
 	chat, prefix, ok2 := strings.Cut(rest, ":")
 	if !ok || !ok2 || chat == "" || prefix == "" {

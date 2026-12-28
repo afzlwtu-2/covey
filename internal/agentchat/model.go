@@ -110,6 +110,7 @@ type Request struct {
 	tool         string          // the tool a permission is for (Bash, exec, …), for automatic answers
 	input        json.RawMessage // its input
 	requireOwner bool            // an MCP server requested a user confirmation
+	tracked      trackedQuestion // the Requests panel entry linked to this Covey question
 }
 
 // Choice is one permission button.
@@ -141,6 +142,8 @@ type Answer struct {
 	Choice  string              `json:"choice,omitempty"`
 	Answers map[string][]string `json:"answers,omitempty"` // question ID → labels or typed text
 	Text    string              `json:"text,omitempty"`
+
+	automatic bool // Covey, rather than the owner, chose an answer
 }
 
 // Option is a model, mode or effort the agent offers.

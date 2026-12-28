@@ -113,7 +113,11 @@ An agent CLI started in a terminal, whether from `covey agents` or by hand (`cla
 | Agent Hub | `agent_rules`, `hub_overview`, `hub_read`, `hub_write`, `memory_add`, `tool_installed_add`, `mcp_servers`, `cli_tools` | Shared rules, memories, guides, sessions, installed-tools log, MCP registry, agent CLI versions, credential names only. Writes stay inside the hub folder, Markdown only, with a backup under `.rollback/hub-edit-<UTC ms>/`. |
 
 `ask_user` returns `pending` after at most 55 s (Codex stops MCP calls after about a minute);
-`ask_result` keeps waiting. Files over the CLI (`files_send`, `files_pull`) still need a shared
+`ask_result` keeps waiting. Pass an already blocked item's number as `tracked_request_id`
+when both surfaces are asking the same question. The owner's chat answer moves that item
+back to pending and records the answer in the shared Requests panel.
+
+Files over the CLI (`files_send`, `files_pull`) still need a shared
 LAN; listing goes over any route.
 
 ## Operator grant (a temporary operating token)

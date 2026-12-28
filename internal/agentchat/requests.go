@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -54,8 +55,10 @@ type TrackedRequest struct {
 	Chat      string `json:"chat,omitempty"`
 	ChatTitle string `json:"chat_title,omitempty"`
 	BlockedBy string `json:"blocked_by,omitempty"` // the chat that marked it blocked
-	Created   int64  `json:"created"`              // Unix ms
-	Updated   int64  `json:"updated"`
+	// BlockRevision identifies the current question even when unrelated request fields change.
+	BlockRevision int64 `json:"block_revision,omitempty"`
+	Created       int64 `json:"created"` // Unix ms
+	Updated       int64 `json:"updated"`
 }
 
 func (r TrackedRequest) open() bool { return r.Status != TrackDone && r.Status != TrackDropped }
@@ -88,6 +91,143 @@ type RequestChange struct {
 	Options *[]string `json:"options,omitempty"`
 	// Remove deletes the request; only the owner can.
 	Remove bool `json:"remove,omitempty"`
+
+	// A chat answer must only clear the same blocker that was shown to the owner.
+	expectedBlockRevision *int64
+}
+
+type trackedQuestion struct {
+	id       int
+	revision int64
+}
+
+var errTrackedQuestionChanged = errors.New("the tracked question changed")
+
+// sameTrackedChat reports whether r was blocked in this chat, its direct handoff
+// predecessor, or anywhere in a Quick Chat's isolated scope.
+func sameTrackedChat(info Info, scope string, r TrackedRequest) bool {
+	by := firstNonEmpty(r.BlockedBy, r.Chat)
+	return by == info.ID || (info.From != "" && by == info.From) || strings.HasPrefix(scope, "chat:")
+}
+
+// trackedQuestion links a chat question by ID, or by matching wording when there is
+// exactly one matching blocked request raised by this chat (or its Quick Chat chain).
+func (m *Manager) trackedQuestion(info Info, question string, id int) (trackedQuestion, error) {
+	if m.State == "" && id == 0 {
+		return trackedQuestion{}, nil
+	}
+	normalize := func(text string) string {
+		return strings.TrimRight(strings.Join(strings.Fields(text), " "), "?!.:")
+	}
+	scope := requestScope(info)
+	wording := normalize(question)
+	var match trackedQuestion
+	for _, r := range m.TrackedRequests(scope).Items {
+		if r.Status != TrackBlocked {
+			continue
+		}
+		if id != 0 {
+			if r.ID == id {
+				return trackedQuestion{r.ID, r.BlockRevision}, nil
+			}
+			continue
+		}
+		if sameTrackedChat(info, scope, r) && wording != "" && strings.EqualFold(normalize(r.Note), wording) {
+			if match.id != 0 {
+				return trackedQuestion{}, nil
+			}
+			match = trackedQuestion{r.ID, r.BlockRevision}
+		}
+	}
+	if id != 0 {
+		return trackedQuestion{}, fmt.Errorf("%w: request #%d is not blocked in this chat's request list", ErrBadRequest, id)
+	}
+	return match, nil
+}
+
+// clearTrackedQuestion moves the blocked request linked to req back to pending after the
+// owner answers it in chat. When no link was captured at open time (for example, parallel
+// tool calls), it falls back to a unique matching blocked request.
+func (m *Manager) clearTrackedQuestion(s *Session, req *Request, answer string) error {
+	if req == nil || req.Kind != RequestQuestion || answer == "" {
+		return nil
+	}
+	info := s.Info()
+	tracked := req.tracked
+	question := ""
+	if len(req.Questions) > 0 {
+		question = req.Questions[0].Question
+	}
+	if tracked.id == 0 && len(req.Questions) == 1 && question != "" {
+		var err error
+		tracked, err = m.trackedQuestion(info, question, 0)
+		if err != nil {
+			return err
+		}
+	}
+	if tracked.id == 0 {
+		return nil
+	}
+	note := trackedAnswerNote(question, answer)
+	pending := TrackPending
+	_, err := m.ChangeRequests(requestScope(info), &info, []RequestChange{{
+		ID:                    tracked.id,
+		Status:                &pending,
+		Note:                  &note,
+		expectedBlockRevision: &tracked.revision,
+	}}, true)
+	if errors.Is(err, errTrackedQuestionChanged) {
+		return nil
+	}
+	return err
+}
+
+// answerBlockedFromPrompt clears the single blocked request waiting in an idle chat
+// when the owner replies directly in the main chat composer instead of the Requests panel.
+func (m *Manager) answerBlockedFromPrompt(s *Session, text string) {
+	if m.State == "" {
+		return
+	}
+	said := strings.TrimSpace(text)
+	if said == "" {
+		return
+	}
+	if _, _, slash := slashCommand(said); slash {
+		return
+	}
+	info := s.Info()
+	scope := requestScope(info)
+	var match *TrackedRequest
+	for _, r := range m.TrackedRequests(scope).Items {
+		if r.Status != TrackBlocked || !sameTrackedChat(info, scope, r) {
+			continue
+		}
+		if match != nil {
+			return // multiple blocked requests wait for the owner: do not guess
+		}
+		copyReq := r
+		match = &copyReq
+	}
+	if match == nil {
+		return
+	}
+	note := trackedAnswerNote(match.Note, said)
+	pending := TrackPending
+	rev := match.BlockRevision
+	_, _ = m.ChangeRequests(scope, &info, []RequestChange{{
+		ID:                    match.ID,
+		Status:                &pending,
+		Note:                  &note,
+		expectedBlockRevision: &rev,
+	}}, true)
+}
+
+func trackedAnswerNote(question, answer string) string {
+	note := "Answer: " + answer
+	if question = strings.TrimSpace(question); question != "" {
+		note += "\n" + question
+	}
+	return note
 }
 
 func (l *RequestList) counts() *RequestCounts {
@@ -408,10 +548,7 @@ func (m *Manager) answerTrackedAlert(s *Session, idStr, option, text string) err
 		return fmt.Errorf("%w: no such answer", ErrBadRequest)
 	}
 	prevNote := strings.TrimSpace(r.Note)
-	nextNote := "Answer: " + said
-	if prevNote != "" {
-		nextNote += "\n" + prevNote
-	}
+	nextNote := trackedAnswerNote(prevNote, said)
 	pending := TrackPending
 	if _, err := m.ChangeRequests(scope, &info, []RequestChange{{
 		ID:     reqID,
@@ -450,8 +587,15 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		at := -1
 		if c.ID != 0 {
 			if at = slices.IndexFunc(l.Items, func(r TrackedRequest) bool { return r.ID == c.ID }); at < 0 {
+				if c.expectedBlockRevision != nil {
+					return errTrackedQuestionChanged
+				}
 				return fmt.Errorf("%w: there is no request #%d", ErrBadRequest, c.ID)
 			}
+		}
+		if expected := c.expectedBlockRevision; expected != nil &&
+			(at < 0 || l.Items[at].Status != TrackBlocked || l.Items[at].BlockRevision != *expected) {
+			return errTrackedQuestionChanged
 		}
 		if c.Remove {
 			if !owner || at < 0 {
@@ -482,6 +626,7 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 			}
 		}
 		r := &l.Items[at]
+		before := *r
 		if c.Title != nil && trackedLine(*c.Title) != "" {
 			r.Title = trackedLine(*c.Title)
 		}
@@ -505,8 +650,13 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		if r.Status != TrackBlocked {
 			r.Options = nil
 			r.BlockedBy = ""
-		} else if c.Status != nil && chat != nil {
-			r.BlockedBy = chat.ID
+		} else {
+			if c.Status != nil && chat != nil {
+				r.BlockedBy = chat.ID
+			}
+			if before.Status != TrackBlocked || before.Note != r.Note || !slices.Equal(before.Options, r.Options) {
+				r.BlockRevision = l.Rev + 1
+			}
 		}
 		if owner {
 			r.AutoAsked = nil // the owner is here again
@@ -586,7 +736,7 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
-			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer, recommended first — Covey alerts them immediately, or in unattended mode answers at once with the first; use `ask_user` too if you must pause mid-turn for their answer). " +
+			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer, recommended first — Covey alerts them immediately, or in unattended mode answers at once with the first; if you must pause, call `ask_user` with `tracked_request_id` set to that request's number so the chat answer clears the blocker). " +
 			"Plain questions and chat need no item.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")

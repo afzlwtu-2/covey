@@ -3,7 +3,9 @@ package agentchat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +55,232 @@ func TestAskAttendedWaitsForOwner(t *testing.T) {
 	}
 	if _, err := m.AskOwner(context.Background(), info.ID, AskRequest{Question: " "}); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("empty question: %v", err)
+	}
+}
+
+func TestChatAnswerUpdatesLinkedQuickChatRequest(t *testing.T) {
+	for _, test := range []struct {
+		name, question, beforeAnswer, answer string
+		trackedID                            int
+		blockedOnFirst                       bool
+		saveAfterAsk                         bool
+		wantPending                          bool
+		automatic                            bool
+	}{
+		{name: "same wording", question: "Which  colour?", answer: "Blue", wantPending: true},
+		{name: "punctuation drift", question: "Which colour", answer: "Blue", wantPending: true},
+		{name: "handoff blocker from first chat", question: "Which colour?", blockedOnFirst: true, answer: "Blue", wantPending: true},
+		{name: "parallel save after ask", question: "Which colour?", saveAfterAsk: true, answer: "Blue", wantPending: true},
+		{name: "explicit link", question: "What colour should I use?", trackedID: 1, answer: "Blue", wantPending: true},
+		{name: "same blocker saved again", question: "Which colour?", beforeAnswer: "Which colour?", answer: "Blue", wantPending: true},
+		{name: "unrelated question", question: "Which size?", answer: "Small"},
+		{name: "new blocker", question: "Which colour?", beforeAnswer: "Which shade?", answer: "Blue"},
+		{name: "automatic answer", question: "Which colour?", answer: "Blue (chosen by Covey after 2m0s without an answer; record this decision)", automatic: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m, _ := newTestManager(t)
+			first := newSession(m, Info{ID: "first", Quick: true, Status: StatusSleeping, Interaction: ModeAttended})
+			next := newSession(m, Info{
+				ID: "next", Quick: true, From: "first", RequestScope: requestScope(first.Info()),
+				Status: StatusWorking, Interaction: ModeAttended,
+			})
+			m.registerChat(first)
+			m.registerChat(next)
+			blockerChat := "next"
+			if test.blockedOnFirst {
+				blockerChat = "first"
+			}
+			saveBlocked := func() {
+				t.Helper()
+				code, initial, body := requestsCall(t, m, "POST", "/sessions/"+blockerChat+"/requests",
+					`{"agent":true,"items":[{"title":"Choose a colour","status":"blocked","note":"Which colour?"},{"title":"Choose a date","status":"blocked","note":"Which date?"}]}`, "")
+				if code != http.StatusOK || len(initial.Items) != 2 {
+					t.Fatalf("save blocked requests: %d %s", code, body)
+				}
+			}
+			if !test.saveAfterAsk {
+				saveBlocked()
+			}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel() // Open the question but leave the answer to the next API call.
+			ask, err := m.AskOwner(ctx, "next", AskRequest{
+				Question: test.question, TrackedRequestID: test.trackedID,
+			})
+			if err != nil || ask.State != "pending" {
+				t.Fatalf("open chat question: %+v, %v", ask, err)
+			}
+			if test.saveAfterAsk {
+				saveBlocked()
+			}
+			if test.beforeAnswer != "" {
+				note, err := json.Marshal(test.beforeAnswer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, _, body := requestsCall(t, m, "POST", "/sessions/next/requests",
+					`{"agent":true,"items":[{"id":1,"note":`+string(note)+`}]}`, "")
+				if code != http.StatusOK {
+					t.Fatalf("change blocker: %d %s", code, body)
+				}
+			}
+			if err := m.Answer("next", Answer{Request: ask.Request, Text: test.answer, automatic: test.automatic}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := m.AskResult(ctx, "next", ask.Request, 1)
+			if err != nil || result.State != "answered" || result.Answer != test.answer {
+				t.Fatalf("chat answer: %+v, %v", result, err)
+			}
+
+			wantStatus, wantBlocked := TrackBlocked, 2
+			if test.wantPending {
+				wantStatus, wantBlocked = TrackPending, 1
+			}
+			for _, s := range []*Session{first, next} {
+				code, list, body := requestsCall(t, m, "GET", "/sessions/"+s.Info().ID+"/requests", "", "")
+				if code != http.StatusOK || len(list.Items) != 2 || list.Items[0].Status != wantStatus || list.Items[1].Status != TrackBlocked {
+					t.Fatalf("shared requests after reply: %d %s", code, body)
+				}
+				if test.wantPending && !strings.HasPrefix(list.Items[0].Note, "Answer: Blue\n") {
+					t.Fatalf("tracked reply lost: %+v", list.Items[0])
+				}
+				if counts := s.Info().Requests; counts == nil || counts.Blocked != wantBlocked || counts.Rev != list.Rev {
+					t.Fatalf("panel revision or counts did not update: %+v", counts)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeAgentQuestionClearsLinkedBlockedRequest(t *testing.T) {
+	m, s, d, in := queueTestChat(t)
+	m.State = t.TempDir()
+	s.update(func(i *Info) {
+		i.Quick = true
+		i.Interaction = ModeAttended
+	})
+	code, _, body := requestsCall(t, m, "POST", "/sessions/"+s.Info().ID+"/requests",
+		`{"agent":true,"items":[{"title":"Pick theme","status":"blocked","note":"Light or dark?"}]}`, "")
+	if code != http.StatusOK {
+		t.Fatalf("save blocked: %d %s", code, body)
+	}
+	feedClaude(t, d, `{"type":"control_request","request_id":"q-native-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"tu1","input":{"questions":[{"question":"Light or dark?","header":"Theme","multiSelect":false,"options":[{"label":"Dark"},{"label":"Light"}]}]}}}`)
+	var reqID string
+	s.mu.Lock()
+	for _, it := range s.items {
+		if it.Kind == KindRequest && it.Request != nil && it.Request.State == "open" {
+			reqID = it.ID
+		}
+	}
+	s.mu.Unlock()
+	if reqID == "" {
+		t.Fatal("native AskUserQuestion did not open a chat request")
+	}
+	if err := m.Answer(s.Info().ID, Answer{Request: reqID, Answers: map[string][]string{"0": {"Dark"}}}); err != nil {
+		t.Fatalf("Answer native question: %v", err)
+	}
+	if !strings.Contains(in.String(), `"Light or dark?":"Dark"`) {
+		t.Fatalf("driver did not receive native answer: %q", in.String())
+	}
+	code, list, body := requestsCall(t, m, "GET", "/sessions/"+s.Info().ID+"/requests", "", "")
+	if code != http.StatusOK || len(list.Items) != 1 || list.Items[0].Status != TrackPending || !strings.HasPrefix(list.Items[0].Note, "Answer: Dark\n") {
+		t.Fatalf("native answer did not clear blocker: %d %s", code, body)
+	}
+	if counts := s.Info().Requests; counts == nil || counts.Blocked != 0 || counts.Rev != list.Rev {
+		t.Fatalf("counts did not refresh: %+v", counts)
+	}
+}
+
+func TestMainChatPromptClearsSingleIdleBlockedRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		itemsJSON   string
+		status      string
+		text        string
+		ownerPrompt bool
+		wantCleared bool
+	}{
+		{
+			name:        "idle Quick Chat single blocker cleared by owner reply",
+			itemsJSON:   `[{"title":"Deploy","status":"blocked","note":"Deploy now?"}]`,
+			status:      StatusIdle,
+			text:        "Yes, go ahead",
+			ownerPrompt: true,
+			wantCleared: true,
+		},
+		{
+			name:        "multiple blockers stay blocked on plain reply",
+			itemsJSON:   `[{"title":"Deploy","status":"blocked","note":"Deploy now?"},{"title":"Branch","status":"blocked","note":"Which branch?"}]`,
+			status:      StatusIdle,
+			text:        "Yes",
+			ownerPrompt: true,
+			wantCleared: false,
+		},
+		{
+			name:        "busy chat steering leaves blocker alone",
+			itemsJSON:   `[{"title":"Deploy","status":"blocked","note":"Deploy now?"}]`,
+			status:      StatusWorking,
+			text:        "Also check logs",
+			ownerPrompt: true,
+			wantCleared: false,
+		},
+		{
+			name:        "slash command leaves blocker alone",
+			itemsJSON:   `[{"title":"Deploy","status":"blocked","note":"Deploy now?"}]`,
+			status:      StatusIdle,
+			text:        "/compact",
+			ownerPrompt: true,
+			wantCleared: false,
+		},
+		{
+			name:        "automated prompt leaves blocker alone",
+			itemsJSON:   `[{"title":"Deploy","status":"blocked","note":"Deploy now?"}]`,
+			status:      StatusIdle,
+			text:        "continue",
+			ownerPrompt: false,
+			wantCleared: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newTestManager(t)
+			first := newSession(m, Info{ID: "first", Quick: true, Status: StatusSleeping, Interaction: ModeAttended})
+			next := newSession(m, Info{
+				ID: "next", Quick: true, From: "first", RequestScope: requestScope(first.Info()),
+				Status: tc.status, Interaction: ModeAttended,
+			})
+			m.registerChat(first)
+			m.registerChat(next)
+			code, _, body := requestsCall(t, m, "POST", "/sessions/first/requests",
+				`{"agent":true,"items":`+tc.itemsJSON+`}`, "")
+			if code != http.StatusOK {
+				t.Fatalf("save blocked: %d %s", code, body)
+			}
+			var err error
+			if tc.ownerPrompt {
+				err = m.PromptFiles("next", tc.text, nil, false)
+			} else {
+				err = m.Prompt("next", tc.text)
+			}
+			if err != nil {
+				t.Fatalf("prompt: %v", err)
+			}
+			code, list, body := requestsCall(t, m, "GET", "/sessions/next/requests", "", "")
+			if code != http.StatusOK || len(list.Items) == 0 {
+				t.Fatalf("get requests: %d %s", code, body)
+			}
+			gotCleared := list.Items[0].Status == TrackPending
+			if gotCleared != tc.wantCleared {
+				t.Fatalf("cleared = %t, want %t: %s", gotCleared, tc.wantCleared, body)
+			}
+			if tc.wantCleared {
+				if !strings.HasPrefix(list.Items[0].Note, "Answer: "+tc.text+"\n") {
+					t.Fatalf("reply note missing: %+v", list.Items[0])
+				}
+				if counts := next.Info().Requests; counts == nil || counts.Blocked != 0 || counts.Rev != list.Rev {
+					t.Fatalf("panel counts did not refresh: %+v", counts)
+				}
+			}
+		})
 	}
 }
 
