@@ -1841,6 +1841,15 @@ class ChatThread extends ChangeNotifier {
   int _seq = 0;
   bool _focus = false;
 
+  int _composerFocusRequest = 0;
+  int get composerFocusRequest => _composerFocusRequest;
+
+  /// Focusing an open chat should leave its draft and history in place.
+  void requestComposerFocus() {
+    _composerFocusRequest++;
+    notifyListeners();
+  }
+
   /// The views showing this chat, and whether each is on the screen in front. The chat
   /// counts as watched only while one is, so a chat left under the New chat screen, a
   /// dialog or another page still alerts the owner (2026-12-19: a question in a chat under

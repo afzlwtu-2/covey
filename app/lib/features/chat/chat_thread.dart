@@ -371,7 +371,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       );
     }
     _typedText[_input] = _input.text;
-    _focusOnOpen();
+    _focusComposer();
     t.addListener(_changed);
     t.focus = chatFocusMode.value;
     chatFocusMode.addListener(_focusModeChanged);
@@ -415,7 +415,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (old.thread != widget.thread) {
       _removingChat = false;
       _woke = false;
-      _focusOnOpen();
+      _focusComposer();
       old.thread.removeView(this);
       widget.thread.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
       _earlierAutoPaused = false;
@@ -431,9 +431,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   bool _woke = false;
+  int _handledComposerFocusRequest = 0;
 
-  void _focusOnOpen() {
+  void _focusComposer() {
     final thread = t;
+    _handledComposerFocusRequest = thread.composerFocusRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           t == thread &&
@@ -752,6 +754,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         }
       });
       return;
+    }
+    if (_handledComposerFocusRequest != t.composerFocusRequest) {
+      _focusComposer();
     }
     _followHandoff();
     // A turn that ends while the chat is open has been seen.

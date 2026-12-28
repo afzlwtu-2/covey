@@ -1127,6 +1127,26 @@ void main() {
       await tester.pump();
       expect(composer.controller!.text, draft);
       expect(client.calls, contains('POST /sessions/c1/start'));
+      if (width == 1400) {
+        composer.focusNode!.unfocus();
+        await tester.pump();
+        expect(composer.focusNode!.hasFocus, isFalse);
+        await _openChatRow(tester, 'c1');
+        expect(composer.focusNode!.hasFocus, isTrue);
+        expect(composer.controller!.text, draft);
+
+        await tester.tap(find.byKey(const ValueKey('folder-back')));
+        await tester.pumpAndSettle();
+        composer.focusNode!.unfocus();
+        await tester.pump();
+        expect(composer.focusNode!.hasFocus, isFalse);
+        await tester.tap(
+          find.byKey(const ValueKey('project-null|/home/u/proj')),
+        );
+        await tester.pumpAndSettle();
+        expect(composer.focusNode!.hasFocus, isTrue);
+        expect(composer.controller!.text, draft);
+      }
       tester.testTextInput.enterText('');
       await tester.pump();
       await tester.pumpWidget(const SizedBox());

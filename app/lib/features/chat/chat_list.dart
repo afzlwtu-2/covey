@@ -1389,13 +1389,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final was = _currentKey;
     if (was != null && was != '$host|$id') _lastChat = was;
     if (wide || widget.recent) {
-      if (_thread?.id == id && _thread?.host == host) {
+      final open = _thread;
+      if (open != null && open.id == id && open.host == host) {
         if (_composing != null || cwd.isNotEmpty) {
           setState(() {
             _composing = null;
             _noteActiveFolder(host, cwd);
           });
         }
+        open.requestComposerFocus();
         return;
       }
       _thread?.dispose();

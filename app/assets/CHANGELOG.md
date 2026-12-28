@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Clicking an already open chat returns focus to its message box while keeping its draft.
+
 ## 0.3.20
 
 - Quick Chats now recreate their temporary `/tmp/chat-id-…` folder automatically after a reboot or `/tmp` cleanup when waking, resuming, or handing off, keep a shared temp folder while sibling handoff chats still use it, and chats whose real project folder was removed now report that the folder does not exist instead of `fork/exec /usr/bin/systemd-run: no such file or directory`.
