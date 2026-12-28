@@ -1,3 +1,4 @@
+import 'package:covey/core/window_effects.dart';
 import 'package:covey/features/appearance.dart' show mattePaperTheme;
 import 'package:covey/features/circuit_theme.dart';
 import 'package:flutter/rendering.dart';
@@ -7,6 +8,52 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   circuitTransitionTests();
+  testWidgets('an unfocused window freezes its theme and becomes opaque', (
+    tester,
+  ) async {
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final opacity = ValueNotifier<double>(0.65);
+    addTearDown(opacity.dispose);
+    addTearDown(
+      () => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) =>
+            WindowEffects(opacity: opacity, child: child!),
+        home: const CircuitBackdrop(motion: true),
+      ),
+    );
+    final backdrop = find.byType(CircuitBackdrop);
+    final context = tester.element(backdrop);
+    final state = tester.state<CircuitBackdropState>(backdrop);
+    final layer = find.ancestor(of: backdrop, matching: find.byType(Opacity));
+    expect(state.animating, isTrue);
+    expect(tester.widget<Opacity>(layer).opacity, 0.65);
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    final phase = state.phase.value;
+    await tester.pump(const Duration(seconds: 1));
+    expect(state.phase.value, phase);
+    expect(state.animating, isFalse);
+    expect(TickerMode.valuesOf(context).enabled, isFalse);
+    expect(MediaQuery.disableAnimationsOf(context), isTrue);
+    expect(tester.widget<Opacity>(layer).opacity, 1);
+
+    opacity.value = 0.8;
+    await tester.pump();
+    expect(tester.widget<Opacity>(layer).opacity, 1);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(tester.state<CircuitBackdropState>(backdrop), same(state));
+    expect(TickerMode.valuesOf(context).enabled, isTrue);
+    expect(MediaQuery.disableAnimationsOf(context), isFalse);
+    expect(state.animating, isTrue);
+    expect(tester.widget<Opacity>(layer).opacity, 0.8);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('settings subtitles transition from Matte to Circuit', (
     tester,
   ) async {

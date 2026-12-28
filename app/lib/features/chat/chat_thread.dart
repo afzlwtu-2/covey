@@ -75,7 +75,6 @@ class ChatThreadView extends StatefulWidget {
     this.deviceMode,
     this.stepWidth,
     this.onStepWidth,
-    this.focusComposer = false,
     this.selfId,
     this.onOpenChat,
     this.fallbackKnownModels = const {},
@@ -93,8 +92,6 @@ class ChatThreadView extends StatefulWidget {
 
   final ChatThread thread;
 
-  /// Puts the cursor in the message box at once (a chat opened from the keyboard).
-  final bool focusComposer;
   final HostName hostName;
 
   /// This device's Covey (the browser pane keeps its address and choices in its settings).
@@ -373,11 +370,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         selection: TextSelection.collapsed(offset: draft.length),
       );
     }
-    if (widget.focusComposer) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focus.requestFocus();
-      });
-    }
+    _typedText[_input] = _input.text;
+    _focusOnOpen();
     t.addListener(_changed);
     t.focus = chatFocusMode.value;
     chatFocusMode.addListener(_focusModeChanged);
@@ -420,6 +414,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     super.didUpdateWidget(old);
     if (old.thread != widget.thread) {
       _removingChat = false;
+      _woke = false;
+      _focusOnOpen();
       old.thread.removeView(this);
       widget.thread.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
       _earlierAutoPaused = false;
@@ -436,17 +432,23 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   bool _woke = false;
 
+  void _focusOnOpen() {
+    final thread = t;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          t == thread &&
+          t.openRequest == null &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _focus.requestFocus();
+      }
+    });
+  }
+
   void _focusChanged() {
     // Covey's keyboard offers its Paste to this box first, for files and images.
     final keys = CoveyKeyboardService.instance;
     if (_focus.hasFocus) {
       keys.pasteFiles = _pasteFiles;
-      // An idle agent is stopped after a while; starting it while the owner types
-      // hides most of its cold start (resume plus MCP servers) before Send.
-      if (t.status == 'sleeping' && !_woke) {
-        _woke = true;
-        unawaited(t.client.startChat(t.host, t.id).catchError((_) {}));
-      }
     } else if (keys.pasteFiles == _pasteFiles) {
       keys.pasteFiles = null;
     }
@@ -1199,6 +1201,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (_typedText[key] == now) return; // a caret move, not typing
     _typedText[key] = now;
     if (now.isEmpty) return;
+    // Start a sleeping agent once there is a draft to send.
+    if (key == _input && t.status == 'sleeping' && !_woke) {
+      _woke = true;
+      unawaited(client.startChat(t.host, t.id).catchError((_) {}));
+    }
     final last = _typingSent;
     if (!_stopAnswerTimer() &&
         last != null &&

@@ -9,6 +9,8 @@ these notes after an update and when a newer release is offered.
 - **Device use in the message box** now stays off after reopening Covey. Chat Focus mode, the Requests panel, Antigravity limit visibility, the wide Agents layout, and Linux external terminal settings also save where supported.
 - **Agents → Covey feedback** shows bugs and suggestions logged by agents working in any project. With Developer Mode enabled, agents can file a report using the `covey_feedback` MCP tool.
 - Chats and their project folders show **Needs you** with a short pulse while an answer, approval, or other owner action is pending.
+- Opening a chat puts the cursor in the message box on desktop and mobile. A sleeping agent starts warming up once you type.
+- Covey pauses UI motion when it loses focus. A translucent Linux window turns opaque until focus returns.
 
 ## 0.3.19
 

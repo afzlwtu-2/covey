@@ -1102,6 +1102,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final width in [360.0, 1400.0]) {
+    testWidgets('opening a chat focuses its composer at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..status = 'sleeping'
+        ..items = [];
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
+
+      final composer = tester.widget<TextField>(
+        find.byKey(const ValueKey('chat-input')),
+      );
+      expect(composer.focusNode!.hasFocus, isTrue);
+      expect(client.calls, isNot(contains('POST /sessions/c1/start')));
+
+      final draft = 'Draft from the focused composer at $width';
+      tester.testTextInput.enterText(draft);
+      await tester.pump();
+      expect(composer.controller!.text, draft);
+      expect(client.calls, contains('POST /sessions/c1/start'));
+      tester.testTextInput.enterText('');
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('blocked request marks its folder and chat at 360 dp', (
     tester,
   ) async {

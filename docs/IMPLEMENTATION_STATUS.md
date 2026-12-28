@@ -1,5 +1,11 @@
 # Implementation status
 
+**Unreleased · Chat autofocus and unfocused window effects (2026-12-28).**
+
+- Chat widget tests at 360 and 1400 dp open a chat, enter a draft without tapping the message box, and confirm a sleeping agent starts only after typing. On portrait Waydroid, opening a chat focused the composer and accepted a key using Covey's on-screen keyboard with hardware input disabled in the test session.
+- Flutter tests verify that losing focus mutes UI tickers, freezes Circuit motion, makes the window opaque, and preserves the view and saved opacity on return. On portrait Waydroid, opening the notification shade froze the running Circuit clock at the same phase. Dismissing it resumed motion with the draft intact.
+- Flutter analysis and all focused tests passed. The broader chat widget run passed 84 tests and reproduced three previously observed failures.
+
 **Unreleased · Chat settings, developer feedback, and owner attention (2026-12-28).**
 
 - Desktop settings tests reopen the saved Off value and exercise concurrent settings writes. On a disposable 360 dp portrait Waydroid, Settings kept **Device use in the message box** off after a cold app restart, and the chat composer opened without the meters.

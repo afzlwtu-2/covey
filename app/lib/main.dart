@@ -12,6 +12,7 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
+import 'core/window_effects.dart';
 import 'features/chat/chat_device_stats.dart' show applyChatStatsSettings;
 import 'features/chat/chat_limits_panel.dart' show bindOtherModelLimits;
 import 'features/chat/chat_thread.dart' show applyChatThreadSettings;
@@ -177,24 +178,6 @@ class _CoveyAppState extends State<CoveyApp> {
   /// The Linux window can show the desktop behind it (see [LinuxShell.windowOpacity]).
   bool _translucent = false;
 
-  /// With a see-through window the whole app fades evenly, bars, tabs and cards included,
-  /// like a compositor's opacity rule (Hyprland's decoration:blur frosts what shows through).
-  Widget _glass(BuildContext context, Widget child) {
-    if (!_translucent) return child;
-    return ValueListenableBuilder<double>(
-      valueListenable: LinuxShell.windowOpacity,
-      builder: (context, opacity, _) {
-        final base = Theme.of(context).scaffoldBackgroundColor;
-        // Themes with their own backdrop (Circuit) paint it; under it, black.
-        final body = ColoredBox(
-          color: base.a == 0 ? Colors.black : base.withValues(alpha: 1),
-          child: child,
-        );
-        return opacity >= 1 ? body : Opacity(opacity: opacity, child: body);
-      },
-    );
-  }
-
   ThemeData get dark {
     if (isCircuitTheme(appearance)) return circuitTheme();
     if (isAmoledTheme(appearance)) {
@@ -237,9 +220,9 @@ class _CoveyAppState extends State<CoveyApp> {
       // The boundary lets Developer Mode capture screenshots, dialogs included.
       builder: (context, child) => RepaintBoundary(
         key: DevServer.boundaryKey,
-        child: _glass(
-          context,
-          AppearanceSurface(
+        child: WindowEffects(
+          opacity: _translucent ? LinuxShell.windowOpacity : null,
+          child: AppearanceSurface(
             appearance: appearance,
             matteItems: matteItems,
             matteNight: matteNight,

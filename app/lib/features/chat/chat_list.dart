@@ -395,12 +395,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Route<void>? _chatRoute;
   ValueNotifier<ChatThread>? _routeThread;
 
-  /// Chats opened from the keyboard, whose message box takes the cursor when shown.
-  final _focusOnOpen = <ChatThread>{};
-
-  /// True while a key command opens a chat.
-  bool _fromKeys = false;
-
   /// The chat open before the current one (Ctrl+B l), as host|id.
   String? _lastChat;
 
@@ -1406,7 +1400,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
       _thread?.dispose();
       final next = ChatThread(client, host, id);
-      if (_fromKeys) _focusOnOpen.add(next);
       setState(() {
         _composing = null;
         _thread = next;
@@ -1423,13 +1416,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (shown.value.id == id && shown.value.host == host) return;
       final old = shown.value;
       final next = ChatThread(client, host, id);
-      if (_fromKeys) _focusOnOpen.add(next);
       shown.value = next;
       old.dispose();
       return;
     }
     final current = ValueNotifier(ChatThread(client, host, id));
-    if (_fromKeys) _focusOnOpen.add(current.value);
     final route = MaterialPageRoute<void>(
       // A Scaffold of its own, so the chat's messages (snack bars) show above it.
       builder: (c) => Scaffold(
@@ -1446,7 +1437,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 selfId: widget.selfId,
                 hostName: _hostName,
                 deviceMode: _deviceMode,
-                focusComposer: _focusOnOpen.remove(thread),
                 fallbackKnownModels: _fallbackKnownModels(),
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => _chatsRemoved(thread.host, {thread.id}),
@@ -1543,15 +1533,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   void _onKey(ChatKeyCommand cmd) {
     if (!mounted || _client == null) return;
-    _fromKeys = true;
-    try {
-      _runKey(cmd);
-    } finally {
-      _fromKeys = false;
-    }
-  }
-
-  void _runKey(ChatKeyCommand cmd) {
     final wide = _lastWide;
     switch (cmd.key) {
       case ChatKey.next || ChatKey.previous:
@@ -1642,12 +1623,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         ),
     ]);
     if (pick == null || !mounted || pick >= chats.length) return;
-    _fromKeys = true;
-    try {
-      _open(chats[pick].host.id, chats[pick].info, wide: _lastWide);
-    } finally {
-      _fromKeys = false;
-    }
+    _open(chats[pick].host.id, chats[pick].info, wide: _lastWide);
   }
 
   Future<void> _keysHelp() => showDialog<void>(
@@ -2188,7 +2164,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         selfId: widget.selfId,
         hostName: _hostName,
         deviceMode: _deviceMode,
-        focusComposer: _focusOnOpen.remove(t),
         fallbackKnownModels: _fallbackKnownModels(),
         onClose: compact ? () => Navigator.pop(context) : null,
         stepWidth: _stepWidth,

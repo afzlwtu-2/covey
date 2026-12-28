@@ -49,7 +49,7 @@ configures the policy, the app-UID Root firewall and the loopback proxy.
 
 | Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
 | --- | --- | --- | --- |
-| App shell, navigation (Home, Devices, Share, Agents), Home's Workspace button | `../main.dart`, `home_dashboard.dart` | — | `MainActivity.kt`, `CoreRuntime.kt` (core runner, private `files/covey` state dir) |
+| App shell, navigation (Home, Devices, Share, Agents), Home's Workspace button | `../main.dart`, `home_dashboard.dart`, `../core/window_effects.dart` (focus gates UI motion and desktop translucency) | — | `MainActivity.kt`, `CoreRuntime.kt` (core runner, private `files/covey` state dir) |
 | Pairing, invitations, introduce | `pair_dialog.dart`, `incoming_pair.dart`, `device_introduce.dart` | `cmd/covey-core/pairing.go`, `introduce.go`, `protocol/invitation.go`, `internal/server` | — |
 | Devices, access, ACL, groups | `remote_files.dart` (DeviceDetail), `device_access.dart`, `access_screen.dart`, `acl_screen.dart`, `device_groups.dart` | `internal/storage/acl.go`, `device_groups.go`, `cmd/covey-core/acl.go`, `groups.go` | — |
 | File transfer and file manager | `phone_files.dart` (two-pane selection, drag and drop, verified copies and byte progress), `remote_files.dart`, `quick_share.dart`, `media_viewer.dart` | `internal/transfer`, `internal/files`, `internal/filesproviders`, `cmd/covey-core/pull.go`, `local_files.go`, `termux_files.go` | `LocalFiles.kt`, `TransferService.kt`, `DocumentsGateway.kt` |
@@ -238,6 +238,7 @@ first comment does not describe it yet; adding one improves this map.
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
 - `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, auto-dismissing notice and plain error text helpers enforcing Covey's UI/UX rules in one place. · LateProgress, EnterSubmitField
+- `window_effects.dart` — Pauses Covey's visual effects while the window or activity lacks focus. · WindowEffects
 
 ### `app/lib/features/`
 
@@ -1295,4 +1296,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1095 files indexed, 101 without a descriptive header._
+_1096 files indexed, 101 without a descriptive header._
