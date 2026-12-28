@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.22
 
 - One **Needs you** button stays visible while you scroll through Projects or the desktop chat list. Tap it to open a chat with a question or blocked request.
 - Answering a **Needs you** question in the main chat (through a question card or a direct reply when the chat is waiting on one item) clears **Needs you** in the Requests panel, including after a Quick Chat handoff.

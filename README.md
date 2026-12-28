@@ -84,6 +84,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.22
+
+- One fixed **Needs you** button stays visible while scrolling Projects or the desktop chat list, and main-chat answers (including native question cards and direct replies when a chat waits on one item) clear linked **Needs you** items in the Requests panel across Quick Chat handoffs.
+- Tapping a credential name or secret path in chat opens **Agent Hub → Credentials** and prompts for your PIN when locked; tapping a local file link opens it in its default viewer or player instead of Files.
+- A pausable restart countdown with a timeout slider lets you save work, pause, or defer before Covey restarts for an update.
+- Opening or clicking a chat keeps the composer mounted across live status and Requests panel updates so typing keeps focus and displays a blinking cursor on laptop and Android.
+- Late answers to `ask_user` questions survive clean turn ends and automatically deliver your reply to resume an idle or sleeping chat.
+
 ## What's new in 0.3.21
 
 - Clicking the tile for an already open chat returns the cursor to its message box and keeps the draft.
