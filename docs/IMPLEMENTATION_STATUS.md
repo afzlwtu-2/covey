@@ -1,5 +1,10 @@
 # Implementation status
 
+**Unreleased · One fixed Needs you action (2026-12-28).**
+
+- Projects and the desktop chat sidebar show one fixed button for questions and blocked requests. The button opens the relevant chats from the current workspace, even while scrolling in a folder. Affected tiles keep their alert outline.
+- Widget checks at 360 and 1400 dp cover scrolling, opening a waiting chat, and clearing the last alert. On portrait Waydroid, the button stayed in place at the bottom of the Projects list, opened the blocked chat, and disappeared after the request was cleared. Inspected the list and picker screenshots and found zero Flutter runtime errors. The broader chat suite reproduced its three baseline failures.
+
 **0.3.21 · Refocus an open chat and resolve Android SDK in detached builds (2026-12-28).**
 
 - The installed Linux release on the ProBook focused the composer when its chat tile was clicked. Moving focus to Projects search and clicking the same tile focused the composer again. Flutter reported zero runtime errors. At 1400 dp, the regression test also covered the project tile and confirmed the draft stayed intact.

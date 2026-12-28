@@ -238,6 +238,80 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ),
   );
 
+  Widget _attentionButton(
+    AgentsPalette p,
+    List<_Chat> chats, {
+    required bool wide,
+  }) {
+    final waiting = [
+      for (final chat in chats) ...[
+        if (chat.needsAttention) chat,
+        for (final earlier in chat.earlier)
+          if (earlier.needsAttention) earlier,
+      ],
+    ];
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(wide ? 12 : 16, 2, 12, 4),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: const ValueKey('chats-need-you'),
+          style: TextButton.styleFrom(
+            foregroundColor: p.warning,
+            backgroundColor: p.warningBg,
+            minimumSize: const Size(0, 40),
+          ),
+          icon: const Icon(Icons.front_hand_outlined, size: 16),
+          label: Text('Needs you · ${waiting.length}'),
+          onPressed: () => unawaited(_showAttentionChats(waiting)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAttentionChats(List<_Chat> chats) async {
+    final chosen = await showDialog<_Chat>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Needs you'),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        children: [
+          for (final chat in chats)
+            ListTile(
+              key: ValueKey('attention-chat-${chat.key}'),
+              leading: ProviderMark(
+                providerId: '${chat.info['provider']}',
+                size: 22,
+              ),
+              title: Text(
+                '${chat.info['title'] ?? ''}'.isEmpty
+                    ? 'New chat'
+                    : '${chat.info['title']}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                [
+                  if (isQuickChatInfo(chat.info))
+                    'Quick Chat'
+                  else if ('${chat.info['cwd'] ?? ''}'.isNotEmpty)
+                    _tail('${chat.info['cwd']}'),
+                  chat.host.name,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => Navigator.pop(context, chat),
+            ),
+        ],
+      ),
+    );
+    if (mounted && chosen != null) {
+      _open(chosen.host.id, chosen.info, wide: _lastWide);
+    }
+  }
+
   /// New project or Borrow, from one button, so the bar keeps its room.
   Future<void> _projectMenu(BuildContext anchor, {required bool wide}) async {
     final box = anchor.findRenderObject() as RenderBox?;
@@ -2277,14 +2351,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     // activity, so two working chats do not swap places under the pointer. The current
     // working folder sits cleanly at the top while remaining stable.
     final chats = widget.recent ? _chats : _chatsByStart.reversed.toList();
-    final waiting = chats
-        .where((c) => c.status == 'waiting' && _chatMatches(c))
-        .toList();
     final (:groups, :order) = widget.recent
         ? (groups: const <String, List<_Chat>>{}, order: const <String>[])
         : _groupedChats(chats);
     final recentMatches = widget.recent
-        ? chats.where((c) => c.status != 'waiting' && _chatMatches(c))
+        ? chats.where(_chatMatches)
         : const <_Chat>[];
     final openFolder = _openFolderKey;
     final localError = _errors[null];
@@ -2378,6 +2449,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
               ),
             ),
+          _attentionButton(p, chats, wide: true),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _refreshChatList(openFolder),
@@ -2396,18 +2468,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       wide: true,
                     )
                   else ...[
-                    if (waiting.isNotEmpty) ...[
-                      AgentsSectionHeader(
-                        key: const ValueKey('chats-need-you'),
-                        label: 'Needs you · ${waiting.length}',
-                      ),
-                      for (final c in waiting) ..._rows(p, c, wide: true),
-                    ],
                     if (widget.recent) ...[
                       for (final c in recentMatches) ..._rows(p, c, wide: true),
-                      if (_query.trim().isNotEmpty &&
-                          waiting.isEmpty &&
-                          recentMatches.isEmpty)
+                      if (_query.trim().isNotEmpty && recentMatches.isEmpty)
                         _noMatch(p),
                     ] else ...[
                       for (final k in order)
@@ -2840,14 +2903,88 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ];
   }
 
+  Widget _projectsHeader(AgentsPalette p, {required bool wide}) => Padding(
+    padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 10, 8, 0),
+    child: IconButtonTheme(
+      data: IconButtonThemeData(
+        style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Projects',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: p.foreground,
+              ),
+            ),
+          ),
+          _modeChip(p),
+          _refreshChatsButton(),
+          IconButton(
+            key: const ValueKey('agent-devices'),
+            tooltip: 'Chats from devices',
+            icon: const Icon(Icons.devices_outlined),
+            onPressed: _deviceAlerts,
+          ),
+          PopupMenuButton<String>(
+            key: const ValueKey('project-button'),
+            tooltip: 'More project actions',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (v) {
+              if (v == 'new') {
+                unawaited(_newProject(wide: wide));
+              } else if (v == 'borrow') {
+                unawaited(_openBorrowProjects());
+              } else if (v == 'history') {
+                unawaited(_history(wide: wide));
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                key: ValueKey('project-menu-new'),
+                value: 'new',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.create_new_folder_outlined),
+                  title: Text('Create project folder'),
+                ),
+              ),
+              PopupMenuItem(
+                key: ValueKey('project-menu-borrow'),
+                value: 'borrow',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.folder_copy_outlined),
+                  title: Text('Borrow from a device'),
+                ),
+              ),
+              PopupMenuItem(
+                key: ValueKey('agent-history'),
+                value: 'history',
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(Icons.history),
+                  title: Text('Resume a session'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget _list(AgentsPalette p, {required bool wide}) {
     // Rows keep their start order (never last-activity order) so chats and folders do
     // not jump up and down while agents work; the current working folder stays at the top.
     final chats = _chatsByStart.reversed.toList();
     final terminals = _terminalSessions.where(_chatMatches).toList();
-    final waiting = chats
-        .where((c) => c.status == 'waiting' && _chatMatches(c))
-        .toList();
     final (:groups, :order) = _groupedChats(chats);
     final openFolder = _openFolderKey;
     final localError = _errors[null];
@@ -2862,177 +2999,95 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         color: p.screen,
         child: Stack(
           children: [
-            RefreshIndicator(
-              onRefresh: () => _refreshChatList(openFolder),
-              child: ListView(
-                key: const ValueKey('agent-chats'),
-                padding: const EdgeInsets.only(bottom: 96),
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  if (openFolder != null)
-                    ..._openFolderWidgets(
-                      p,
-                      openFolder,
-                      groups[openFolder] ?? const [],
-                      wide: wide,
-                    )
-                  else ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        kAgentsPagePadding,
-                        10,
-                        8,
-                        0,
-                      ),
-                      child: IconButtonTheme(
-                        data: IconButtonThemeData(
-                          style: IconButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Projects',
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.fade,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.foreground,
+            Column(
+              children: [
+                if (openFolder == null) _projectsHeader(p, wide: wide),
+                _attentionButton(p, chats, wide: wide),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => _refreshChatList(openFolder),
+                    child: ListView(
+                      key: const ValueKey('agent-chats'),
+                      padding: const EdgeInsets.only(bottom: 96),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        if (openFolder != null)
+                          ..._openFolderWidgets(
+                            p,
+                            openFolder,
+                            groups[openFolder] ?? const [],
+                            wide: wide,
+                          )
+                        else ...[
+                          _workspaceStrip(p, horizontal: 16),
+                          if (_query.isNotEmpty ||
+                              order.length > 1 ||
+                              chats.isNotEmpty)
+                            _searchBox(horizontal: 16),
+                          if (_clientError != null || localError != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: AgentsCard(
+                                color: p.warningBg,
+                                padding: const EdgeInsets.all(12),
+                                child: Text(
+                                  _clientError ?? localError!,
+                                  style: TextStyle(color: p.warning),
                                 ),
                               ),
                             ),
-                            _modeChip(p),
-                            _refreshChatsButton(),
-                            IconButton(
-                              key: const ValueKey('agent-devices'),
-                              tooltip: 'Chats from devices',
-                              icon: const Icon(Icons.devices_outlined),
-                              onPressed: _deviceAlerts,
+                          _quotaStrip(p),
+                          _notifyOffers(p),
+                          if (terminals.isNotEmpty) ...[
+                            AgentsSectionHeader(
+                              label: 'In terminals · ${terminals.length}',
                             ),
-                            PopupMenuButton<String>(
-                              key: const ValueKey('project-button'),
-                              tooltip: 'More project actions',
-                              icon: const Icon(Icons.more_vert),
-                              onSelected: (v) {
-                                if (v == 'new') {
-                                  unawaited(_newProject(wide: wide));
-                                } else if (v == 'borrow') {
-                                  unawaited(_openBorrowProjects());
-                                } else if (v == 'history') {
-                                  unawaited(_history(wide: wide));
-                                }
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(
-                                  key: ValueKey('project-menu-new'),
-                                  value: 'new',
-                                  child: ListTile(
-                                    dense: true,
-                                    leading: Icon(
-                                      Icons.create_new_folder_outlined,
+                            for (final c in terminals) _terminalRow(p, c),
+                          ],
+                          for (final k in order)
+                            if (_folderMatches(k, groups[k]!))
+                              _folderTile(p, k, groups[k]!, wide: wide),
+                          if (_query.trim().isNotEmpty &&
+                              !order.any((k) => _folderMatches(k, groups[k]!)))
+                            _noMatch(p),
+                          if (chats.isEmpty &&
+                              terminals.isEmpty &&
+                              order.length <= 1 &&
+                              _client != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.smart_toy_outlined,
+                                    size: 44,
+                                    color: p.tertiary,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                                    'on this device or a paired one, without a terminal.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: p.muted),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        unawaited(_history(wide: wide)),
+                                    icon: const Icon(Icons.history),
+                                    label: const Text(
+                                      'Resume a session started in a terminal',
                                     ),
-                                    title: Text('Create project folder'),
                                   ),
-                                ),
-                                PopupMenuItem(
-                                  key: ValueKey('project-menu-borrow'),
-                                  value: 'borrow',
-                                  child: ListTile(
-                                    dense: true,
-                                    leading: Icon(Icons.folder_copy_outlined),
-                                    title: Text('Borrow from a device'),
-                                  ),
-                                ),
-                                PopupMenuItem(
-                                  key: ValueKey('agent-history'),
-                                  value: 'history',
-                                  child: ListTile(
-                                    dense: true,
-                                    leading: Icon(Icons.history),
-                                    title: Text('Resume a session'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    _workspaceStrip(p, horizontal: 16),
-                    if (_query.isNotEmpty ||
-                        order.length > 1 ||
-                        chats.isNotEmpty)
-                      _searchBox(horizontal: 16),
-                    if (_clientError != null || localError != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                        child: AgentsCard(
-                          color: p.warningBg,
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            _clientError ?? localError!,
-                            style: TextStyle(color: p.warning),
-                          ),
-                        ),
-                      ),
-                    _quotaStrip(p),
-                    _notifyOffers(p),
-                    if (waiting.isNotEmpty) ...[
-                      AgentsSectionHeader(
-                        label: 'Needs you · ${waiting.length}',
-                      ),
-                      for (final c in waiting) ..._rows(p, c, wide: wide),
-                    ],
-                    if (terminals.isNotEmpty) ...[
-                      AgentsSectionHeader(
-                        label: 'In terminals · ${terminals.length}',
-                      ),
-                      for (final c in terminals) _terminalRow(p, c),
-                    ],
-                    for (final k in order)
-                      if (_folderMatches(k, groups[k]!))
-                        _folderTile(p, k, groups[k]!, wide: wide),
-                    if (_query.trim().isNotEmpty &&
-                        !order.any((k) => _folderMatches(k, groups[k]!)))
-                      _noMatch(p),
-                    if (chats.isEmpty &&
-                        terminals.isEmpty &&
-                        order.length <= 1 &&
-                        _client != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.smart_toy_outlined,
-                              size: 44,
-                              color: p.tertiary,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
-                              'on this device or a paired one, without a terminal.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: p.muted),
-                            ),
-                            const SizedBox(height: 12),
-                            TextButton.icon(
-                              onPressed: () => unawaited(_history(wide: wide)),
-                              icon: const Icon(Icons.history),
-                              label: const Text(
-                                'Resume a session started in a terminal',
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ],
-              ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (openFolder == null)
               Positioned(
@@ -3261,11 +3316,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final stuck =
         info['stuck'] is Map && status != 'error' && status != 'waiting';
     final row = Material(
-      color: needsAttention
-          ? p.warningBg
-          : selected
-          ? p.primary.withValues(alpha: 0.10)
-          : Colors.transparent,
+      color: selected ? p.primary.withValues(alpha: 0.10) : Colors.transparent,
       child: InkWell(
         key: ValueKey('chat-row-${c.id}'),
         onTap: () {
@@ -3380,11 +3431,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   const SizedBox(height: 4),
                   switch (status) {
-                    _ when needsAttention => AgentsPill(
-                      label: 'Needs you',
-                      color: p.warning,
-                      icon: Icons.front_hand_outlined,
-                    ),
                     'working' || 'starting' => AgentsPill(
                       label: 'Working',
                       color: p.working,

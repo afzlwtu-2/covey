@@ -129,6 +129,7 @@ class _FakeClient extends ChatClient {
   /// Answers the POCO's usage limits when completed (null: answer at once).
   Completer<dynamic>? phoneQuota;
   Map<String, dynamic> extra = {};
+  List<Map<String, dynamic>> additionalChats = [];
   final creates = <Object?>[];
 
   Map<String, dynamic> get info => {
@@ -361,6 +362,7 @@ class _FakeClient extends ChatClient {
           'sessions': host == null
               ? [
                   {...info, 'models': null, 'modes': null},
+                  ...additionalChats,
                   if (showC2)
                     {
                       'id': 'c2',
@@ -1073,7 +1075,9 @@ void main() {
     );
     expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.tap(find.byKey(const ValueKey('chats-need-you')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('attention-chat-null|c1')));
     await tester.pumpAndSettle();
     expect(find.text('Pick a fruit'), findsOneWidget);
     expect(find.text('Edit main.go'), findsOneWidget);
@@ -1178,17 +1182,83 @@ void main() {
     await _openFolder(tester, 'null|/home/u/proj');
     final chat = find.byKey(const ValueKey('chat-row-c1'));
     expect(find.ancestor(of: chat, matching: attention), findsOneWidget);
-    expect(
-      find.descendant(of: chat, matching: find.text('Needs you')),
-      findsOneWidget,
-    );
+    expect(find.text('Needs you · 1'), findsOneWidget);
+    expect(find.text('Needs you'), findsNothing);
     client.extra = {};
     await tester.tap(find.byKey(const ValueKey('refresh-folder-chats')));
     await tester.pumpAndSettle();
     expect(find.ancestor(of: chat, matching: attention), findsNothing);
+    expect(find.byKey(const ValueKey('chats-need-you')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final width in [360.0, 1400.0]) {
+    testWidgets(
+      'one Needs you action stays visible while scrolling at $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final client = _FakeClient()
+          ..additionalChats = [
+            {
+              'id': 'blocked',
+              'provider': 'claude',
+              'title': 'Blocked request',
+              'cwd': '/home/u/blocked',
+              'status': 'sleeping',
+              'needs_attention': true,
+              'updated': 500,
+            },
+            for (var i = 0; i < 24; i++)
+              {
+                'id': 'older-$i',
+                'provider': 'codex',
+                'title': 'Archived chat $i',
+                'cwd': width == 1400 ? '/home/u/proj' : '/home/u/archive-$i',
+                'status': 'sleeping',
+                'updated': 400 - i,
+              },
+          ];
+        await tester.pumpWidget(_app(client));
+        await tester.pumpAndSettle();
+
+        final action = find.byKey(const ValueKey('chats-need-you'));
+        expect(find.text('Needs you · 2'), findsOneWidget);
+        expect(find.text('Needs you'), findsNothing);
+        expect(find.byKey(const ValueKey('chat-row-c1')), findsNothing);
+        if (width == 1400) await _openFolder(tester, 'null|/home/u/proj');
+        final before = tester.getTopLeft(action);
+        final scroll = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('agent-chats')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(scroll.position.maxScrollExtent, greaterThan(0));
+        scroll.position.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+
+        expect(scroll.position.pixels, greaterThan(0));
+        expect(tester.getTopLeft(action), before);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('attention-chat-null|blocked')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('attention-chat-null|c1')));
+        await tester.pumpAndSettle();
+        expect(find.text('Which fruit?'), findsWidgets);
+        expect(client.calls, contains('POST /sessions/c1/read'));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   testWidgets('Agents shows feedback details and can switch devices', (
     tester,
@@ -1233,14 +1303,17 @@ void main() {
         find.byKey(const ValueKey('project-null|/home/u/other')),
       );
       expect(proj.dy, lessThan(other.dy));
-      // A chat that needs you stays reachable at top and says so.
+      // The folder stays marked, and the single action can open its chat.
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-row-c1')),
-          matching: find.textContaining('Needs you'),
+        find.ancestor(
+          of: find.byKey(const ValueKey('project-null|/home/u/proj')),
+          matching: find.byWidgetPredicate(
+            (w) => w is ChatAttentionOutline && w.active,
+          ),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
+      expect(find.text('Needs you · 1'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -1579,8 +1652,7 @@ void main() {
     client.items = [client.open];
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
     expect(find.text('Run rm -rf build?'), findsOneWidget);
     await tester.tap(find.text('Always allow'));
     await tester.pumpAndSettle();
@@ -1748,7 +1820,9 @@ void main() {
     ];
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.tap(find.byKey(const ValueKey('chats-need-you')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('attention-chat-null|c1')));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Back'), findsOneWidget);
     final send = find.byKey(const ValueKey('chat-send'));
@@ -3442,8 +3516,7 @@ void main() {
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
     expect(client.queries['GET '], {'active': '1'});
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
     expect(client.queries['GET /sessions/c1/events']?['active'], '1');
 
     ChatPresence.debugActive = false;
@@ -3468,7 +3541,7 @@ void main() {
       // Not following POCO: its chats are not listed.
       expect(find.text('Phone chat'), findsNothing);
       expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-      expect(find.byKey(const ValueKey('chat-device-c1')), findsOneWidget);
+      expect(find.text('Needs you · 1'), findsOneWidget);
       // This device's usage limits show, never another device's.
       expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -3488,9 +3561,14 @@ void main() {
       expect(find.byKey(const ValueKey('chat-device-p1')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('folder-back')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chats-need-you')));
+      await tester.pumpAndSettle();
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('chat-device-c1'))).data,
-        'This device',
+        find.descendant(
+          of: find.byKey(const ValueKey('attention-chat-null|c1')),
+          matching: find.textContaining('This device'),
+        ),
+        findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());
 
@@ -3592,8 +3670,7 @@ void main() {
     client.items.insert(1, {'id': 'text-0', 'kind': 'text', 'text': 'First,'});
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
     expect(find.byKey(const ValueKey('reply-text-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('reply-text-1')), findsNothing);
     // Touch screen (no mouse): no buttons under messages; a long press copies a prompt.
@@ -4000,8 +4077,7 @@ void _signinsSheetMain() {
       );
       expect(find.byType(ProfileLimitTile), findsWidgets);
       // Open a chat: sidebar limits panel MUST keep hideHighlightedLimits false and show all limits.
-      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
-      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
       final panel = tester.widget<AccountLimitsPanel>(
         find.byType(AccountLimitsPanel),
       );

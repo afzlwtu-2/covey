@@ -382,11 +382,8 @@ class FolderChatTile extends StatelessWidget {
     final p = AgentsPalette.of(context);
     final isLent = loanStatus == 'lent';
     final isBorrowed = loanStatus == 'borrowed';
-    final hasWaiting = summary.waitingCount > 0;
     final hasWorking = summary.workingCount > 0 || summary.backgroundCount > 0;
     final iconColor = isLent
-        ? p.warning
-        : hasWaiting
         ? p.warning
         : hasWorking
         ? p.working
@@ -399,13 +396,9 @@ class FolderChatTile extends StatelessWidget {
         ? p.primary.withValues(alpha: 0.65)
         : isQuickChat
         ? p.primary.withValues(alpha: 0.35)
-        : hasWaiting
-        ? p.warning.withValues(alpha: 0.55)
         : p.border;
     final bgColor = isLent
         ? p.subtle.withValues(alpha: 0.25)
-        : hasWaiting
-        ? p.warningBg
         : isCurrentFolder
         ? p.primary.withValues(alpha: 0.08)
         : isQuickChat
@@ -610,13 +603,13 @@ class FolderChatTile extends StatelessWidget {
                           bg: p.primary.withValues(alpha: 0.14),
                           fg: p.primary,
                         )
-                      else if (!hasWaiting && summary.workingCount > 0)
+                      else if (summary.workingCount > 0)
                         _CountPill(
                           label: '${summary.workingCount} working',
                           bg: p.working.withValues(alpha: 0.14),
                           fg: p.working,
                         )
-                      else if (!hasWaiting && summary.backgroundCount > 0)
+                      else if (summary.backgroundCount > 0)
                         _CountPill(
                           label: summary.backgroundCount == 1
                               ? 'Background'
@@ -624,7 +617,7 @@ class FolderChatTile extends StatelessWidget {
                           bg: p.working.withValues(alpha: 0.14),
                           fg: p.working,
                         )
-                      else if (!hasWaiting)
+                      else
                         Text(
                           '${summary.chatCount}',
                           style: TextStyle(
@@ -770,14 +763,6 @@ class FolderChatTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (hasWaiting) ...[
-                        const SizedBox(width: 8),
-                        _CountPill(
-                          label: 'Needs you',
-                          bg: p.warningBg,
-                          fg: p.warning,
-                        ),
-                      ],
                     ],
                   ),
                   if (stats.isNotEmpty) ...[
@@ -795,7 +780,7 @@ class FolderChatTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
       child: ChatAttentionOutline(
-        active: hasWaiting,
+        active: summary.waitingCount > 0,
         color: p.warning,
         radius: const BorderRadius.all(Radius.circular(12)),
         child: tile(),

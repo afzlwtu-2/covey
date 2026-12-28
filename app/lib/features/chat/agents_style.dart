@@ -42,7 +42,7 @@ class ChatAttentionOutline extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: reduceMotion ? 3 : 0, end: 3),
       duration: reduceMotion ? Duration.zero : const Duration(seconds: 5),
-      child: child,
+      child: Semantics(label: 'Needs you', child: child),
       builder: (context, phase, child) => DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
