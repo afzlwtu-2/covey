@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.21
+
+- Clicking the tile for an already open chat returns the cursor to its message box and keeps the draft.
+
 ## What's new in 0.3.20
 
 - Clicking a chat opens it with the cursor in the message box. A sleeping agent starts warming up when you type.
