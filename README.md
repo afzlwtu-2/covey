@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.23
+
+- **Covey feedback** now marks fixed bugs and requests as **Done** directly on each tile (with resolution notes when expanded), lets you toggle done/reopen or delete items (with confirmation), and supports mentioning `feedback #N` from feedback tiles or via `@` in chats so agents automatically receive the full report and mark it done when fixed.
+- Browser host discovery and signed-in profile copying on Linux now support **Brave Origin** (`brave-origin` / `~/.config/BraveSoftware/Brave-Origin`) in place of Firefox.
+
 ## What's new in 0.3.22
 
 - One fixed **Needs you** button stays visible while scrolling Projects or the desktop chat list, and main-chat answers (including native question cards and direct replies when a chat waits on one item) clear linked **Needs you** items in the Requests panel across Quick Chat handoffs.

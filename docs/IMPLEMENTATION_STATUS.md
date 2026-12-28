@@ -1,6 +1,6 @@
 # Implementation status
 
-**Unreleased · Covey feedback done/delete/mentions and Brave Origin browser host (2026-12-28).**
+**0.3.23 · Covey feedback done/delete/mentions and Brave Origin browser host (2026-12-28).**
 
 - `internal/agentchat/feedback.go` assigns stable ascending IDs (`#1`, `#2`, …) while keeping `feedback.json` as a backward-compatible JSON array, adds `POST /v1/chat/feedback/{id}` (done/reopen/resolution) and `DELETE /v1/chat/feedback/{id}`, and expands `feedback #N` references inside `requestNote` with the full report and a `covey_feedback(action="done", ...)` hint. `cmd/covey-core/mcp_feedback.go` exposes `done`, `reopen`, and `delete` actions on `covey_feedback`.
 - `CoveyFeedbackScreen` sorts open items before done items, adds a 40×40 dp done/reopen checkbox and green `Done` label + `Fixed:` resolution line, a **Mention in chat** action (`feedback #N (...)`), and **Delete** with a confirmation dialog naming the item. Chat `@` autocomplete (`ChatThreadView` + `MentionList`) offers open feedback items on bare `@` in Covey project chats (and on query in any chat).

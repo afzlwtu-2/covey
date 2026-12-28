@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.23
 
 - **Covey feedback** now marks fixed bugs and requests as **Done** directly on each tile (with resolution notes when expanded), lets you toggle done/reopen or delete items (with confirmation), and supports mentioning `feedback #N` from feedback tiles or via `@` in chats so agents in the Covey project automatically receive the full report and mark it done when fixed.
 - Browser host discovery and signed-in profile copying on Linux now support **Brave Origin** (`brave-origin` / `~/.config/BraveSoftware/Brave-Origin`) in place of Firefox.
