@@ -239,12 +239,8 @@ class LinuxShell {
         await core.run(['app-update', 'check', '--dir', bundleDir]) as Map,
       );
 
-  /// Installs [version] over this bundle (and the agent service binaries),
-  /// then starts the new bundle once this process has exited.
-  static Future<void> installUpdateAndRestart(
-    CoreBridge core,
-    String version,
-  ) async {
+  /// Installs [version] over this bundle (and the agent service binaries) without restarting yet.
+  static Future<void> installUpdate(CoreBridge core, String version) async {
     await core.run([
       'app-update',
       'install',
@@ -254,16 +250,28 @@ class LinuxShell {
       version,
       '--agent',
     ]);
+  }
+
+  /// Installs [version] over this bundle (and the agent service binaries),
+  /// then starts the new bundle once this process has exited.
+  static Future<void> installUpdateAndRestart(
+    CoreBridge core,
+    String version,
+  ) async {
+    await installUpdate(core, version);
     await relaunch();
   }
 
-  static Future<void> relaunch() async {
+  static Future<void> relaunch({String? executable}) async {
+    final target = (executable != null && executable.trim().isNotEmpty)
+        ? executable.trim()
+        : Platform.resolvedExecutable;
     await Process.start('sh', [
       '-c',
       'while kill -0 "\$1" 2>/dev/null; do sleep 0.2; done; exec "\$2"',
       'covey-relaunch',
       '$pid',
-      Platform.resolvedExecutable,
+      target,
     ], mode: ProcessStartMode.detached);
     exit(0);
   }

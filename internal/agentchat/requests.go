@@ -321,9 +321,17 @@ func (m *Manager) TrackedRequests(scope string) RequestList {
 func (m *Manager) markChatAttention(chats []Info) {
 	byID := make(map[string]int, len(chats))
 	firstInScope := map[string]int{}
+	m.mu.Lock()
+	openAsks := make(map[string]bool, len(m.sessions))
+	for id, s := range m.sessions {
+		if s.hasOpenAsk() {
+			openAsks[id] = true
+		}
+	}
+	m.mu.Unlock()
 	for index := range chats {
 		info := &chats[index]
-		info.NeedsAttention = info.Status == StatusWaiting || info.SecretWait != nil
+		info.NeedsAttention = info.Status == StatusWaiting || info.SecretWait != nil || openAsks[info.ID]
 		byID[info.ID] = index
 		scope := requestScope(*info)
 		if _, exists := firstInScope[scope]; !exists && scope != "" {

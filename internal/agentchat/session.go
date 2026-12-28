@@ -443,12 +443,22 @@ func (s *Session) openRequests() int {
 	return n
 }
 
-// closeOpenRequests marks every open request cancelled (the turn ended or the agent quit).
+// closeOpenRequests marks every open request with state (the agent stopped or errored).
 func (s *Session) closeOpenRequests(state string) {
+	s.closeOpenRequestsWhere(state, func(Item) bool { return true })
+}
+
+// closeOpenDriverRequests closes only driver-owned permissions/questions, preserving Covey
+// ask_user items so a late owner answer can still wake an idle or sleeping chat.
+func (s *Session) closeOpenDriverRequests(state string) {
+	s.closeOpenRequestsWhere(state, func(it Item) bool { return !strings.HasPrefix(it.ID, askPrefix) })
+}
+
+func (s *Session) closeOpenRequestsWhere(state string, match func(Item) bool) {
 	s.mu.Lock()
 	var ids []string
 	for _, it := range s.items {
-		if it.Request != nil && it.Request.State == "open" {
+		if it.Request != nil && it.Request.State == "open" && match(*it) {
 			c := cloneItem(*it)
 			c.Request.State = state
 			*it = c
@@ -462,6 +472,18 @@ func (s *Session) closeOpenRequests(state string) {
 	if len(ids) > 0 {
 		s.m.saveSoon(s)
 	}
+}
+
+// hasOpenAsk reports whether an ask_user question raised through Covey is still awaiting an answer.
+func (s *Session) hasOpenAsk() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, it := range s.items {
+		if it.Request != nil && it.Request.State == "open" && strings.HasPrefix(it.ID, askPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // endRunning marks every command, tool and helper still shown as running as failed: the

@@ -127,10 +127,40 @@ for p in \$(pgrep -x covey); do
   [[ "\$exe" == "\$state"/* && "\$exe" != "\$state/app/covey" ]] && old+=("\$p")
 done
 if (( \${#old[@]} )); then
-  kill -TERM "\${old[@]}" 2>/dev/null || true
-  for _ in \$(seq 20); do kill -0 "\${old[@]}" 2>/dev/null || break; sleep 0.5; done
-  kill -KILL "\${old[@]}" 2>/dev/null || true
-  systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$state/app/covey" || true
+  # Ask the running Covey window to show its pausable restart countdown first so the owner
+  # can save work or pause/defer the restart. Fall back to direct relaunch only for older
+  # builds that do not acknowledge restart-pending.json.
+  sig="\$state/restart-pending.json"
+  now_ms=\$(date +%s%3N)
+  printf '{"version":"%s","reason":"Covey %s is installed and ready.","executable":"%s","seconds":15,"state":"pending","created_ms":%s}\n' \
+    "$version" "$version" "\$state/app/covey" "\$now_ms" > "\$sig.tmp" && mv -f "\$sig.tmp" "\$sig"
+  ack=0
+  for _ in \$(seq 12); do
+    st=\$(jq -r '.state // ""' "\$sig" 2>/dev/null || true)
+    if [[ "\$st" == "acknowledged" || "\$st" == "paused" || "\$st" == "cancelled" ]] || ! kill -0 "\${old[@]}" 2>/dev/null; then
+      ack=1
+      break
+    fi
+    sleep 0.5
+  done
+  if (( ack )); then
+    while kill -0 "\${old[@]}" 2>/dev/null; do
+      st=\$(jq -r '.state // ""' "\$sig" 2>/dev/null || true)
+      if [[ "\$st" == "cancelled" ]]; then
+        rm -f "\$sig"
+        printf '%s Covey $version window restart deferred by user\n' "\$(date -u +%FT%TZ)" >> "\$log"
+        exit 0
+      fi
+      [[ -f "\$sig" ]] || break
+      sleep 1
+    done
+  else
+    rm -f "\$sig"
+    kill -TERM "\${old[@]}" 2>/dev/null || true
+    for _ in \$(seq 20); do kill -0 "\${old[@]}" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "\${old[@]}" 2>/dev/null || true
+    systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$state/app/covey" || true
+  fi
 fi
 printf '%s restarted Covey $version%s\n' "\$(date -u +%FT%TZ)" "\${old:+ and reopened its window}" >> "\$log"
 EOF

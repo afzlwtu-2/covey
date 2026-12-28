@@ -711,7 +711,11 @@ func (m *Manager) ensureLiveLocked(s *Session) error {
 		if !current {
 			return
 		}
-		s.closeOpenRequests("cancelled")
+		if st := s.Info().Status; st == StatusWorking || st == StatusWaiting || st == StatusStarting {
+			s.closeOpenRequests("cancelled")
+		} else {
+			s.closeOpenDriverRequests("cancelled")
+		}
 		s.endRunning()
 		s.finishStreaming()
 		if g, ok := d.(gatherer); ok {
@@ -1126,8 +1130,16 @@ var gatherWait = 20 * time.Second
 // (Claude Code answers them in its next turn on its own), so the chat stays working.
 func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.finishStreaming()
-	s.closeOpenRequests("cancelled")
-	if !m.hasActiveBlockedAlert(s) {
+	s.mu.Lock()
+	wasCancelled := s.cancelled
+	s.mu.Unlock()
+	if errText == "" && !wasCancelled {
+		s.closeOpenDriverRequests("cancelled")
+	} else {
+		s.closeOpenRequests("cancelled")
+	}
+	openAsk := s.hasOpenAsk()
+	if !m.hasActiveBlockedAlert(s) && !openAsk {
 		m.resolvedLocal(s)
 	}
 	if errText != "" && !s.lastErrorIs(errText) {
@@ -1152,7 +1164,7 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	// only once the retries run out.
 	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
 		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText) ||
-		(errText == "" && m.hasActiveBlockedAlert(s))
+		(errText == "" && (m.hasActiveBlockedAlert(s) || openAsk))
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

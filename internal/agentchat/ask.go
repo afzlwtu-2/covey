@@ -100,7 +100,7 @@ func (m *Manager) AskResult(ctx context.Context, id, req string, wait int) (AskR
 		case "open":
 			if !time.Now().Before(deadline) || ctx.Err() != nil {
 				res.State = "pending"
-				res.Hint = "Still waiting for the owner. Call ask_result with this request to keep waiting, and go on with work that does not need the answer."
+				res.Hint = "Still waiting for the owner. Call ask_result with this request to keep waiting while you do independent work, or end your turn and Covey will deliver the owner's late answer as a new message when they reply."
 				return res, nil
 			}
 		default:
@@ -115,18 +115,26 @@ func (m *Manager) AskResult(ctx context.Context, id, req string, wait int) (AskR
 }
 
 // answerAsk records the owner's (or Covey's) answer to a question Covey raised.
+// When the agent's turn has already ended (idle or sleeping), an owner answer is also
+// delivered as a new message so the chat resumes automatically.
 func (m *Manager) answerAsk(s *Session, a Answer) error {
 	s.askMu.Lock()
-	defer s.askMu.Unlock()
 	current, ok := s.item(a.Request)
 	if !ok || current.Request == nil || current.Request.State != "open" {
+		s.askMu.Unlock()
 		return fmt.Errorf("%w: already answered", ErrBadRequest)
 	}
 	answer := answerSummary(*current.Request, a)
 	if !a.automatic {
 		if err := m.clearTrackedQuestion(s, current.Request, answer); err != nil {
+			s.askMu.Unlock()
 			return err
 		}
+	}
+	wasBusy := s.Info().busy() || s.Info().Status == StatusStarting
+	question := ""
+	if len(current.Request.Questions) > 0 {
+		question = strings.TrimSpace(current.Request.Questions[0].Question)
 	}
 	s.modify(a.Request, func(it *Item) {
 		it.Request.State = "answered"
@@ -139,6 +147,20 @@ func (m *Manager) answerAsk(s *Session, a Answer) error {
 		s.mu.Unlock()
 		if waiting {
 			s.setStatus(StatusWorking, "Working")
+		}
+	}
+	s.askMu.Unlock()
+	if !wasBusy && !a.automatic && answer != "" {
+		msg := "Answer: " + answer
+		if question != "" {
+			msg = fmt.Sprintf("Answer to %q: %s", clipN(question, 200), answer)
+		}
+		if err := m.prompt(s, msg, nil, false, false); err != nil {
+			s.upsert(Item{
+				ID:   "n-" + newID(),
+				Kind: KindNotice,
+				Text: "Your answer was saved, but the agent is idle and could not resume automatically. Send a message to continue.",
+			})
 		}
 	}
 	return nil

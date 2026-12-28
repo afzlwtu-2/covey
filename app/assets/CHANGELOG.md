@@ -7,6 +7,10 @@ these notes after an update and when a newer release is offered.
 
 - One **Needs you** button stays visible while you scroll through Projects or the desktop chat list. Tap it to open a chat with a question or blocked request.
 - Answering a **Needs you** question in the main chat (through a question card or a direct reply when the chat is waiting on one item) clears **Needs you** in the Requests panel, including after a Quick Chat handoff.
+- Clicking a credential name or secret path in chat opens Agent Hub → Credentials and prompts for your PIN when locked; clicking a local file link (such as a photo, video, audio or PDF) opens it in its relevant viewer or player instead of Files.
+- Before Covey restarts for an update, a pausable countdown dialog with a timeout slider lets you save work, pause or defer the restart, or restart right away.
+- Opening or clicking a chat keeps the composer mounted across live status and Requests panel updates so the focused composer keeps focus while typing and shows a blinking cursor on laptop and Android.
+- Answering an `ask_user` question after the agent's turn has ended keeps the question open and automatically delivers your answer as a new message so the idle or sleeping chat resumes.
 
 ## 0.3.21
 

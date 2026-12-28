@@ -846,6 +846,7 @@ class StoreCredentialDetail extends StatefulWidget {
     required this.entry,
     this.lease,
     required this.onChanged,
+    this.autoReveal = false,
   });
 
   final ChatClient client;
@@ -855,6 +856,9 @@ class StoreCredentialDetail extends StatefulWidget {
   final Map? lease;
   final VoidCallback onChanged;
 
+  /// Prompts to unlock and reveal immediately when opened from a chat credential link.
+  final bool autoReveal;
+
   @override
   State<StoreCredentialDetail> createState() => _StoreCredentialDetailState();
 }
@@ -863,6 +867,13 @@ class _StoreCredentialDetailState extends State<StoreCredentialDetail> {
   String? _value; // revealed
   bool _binary = false;
   bool _busy = false;
+  bool _didAutoReveal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeAutoReveal();
+  }
 
   @override
   void didUpdateWidget(StoreCredentialDetail old) {
@@ -870,7 +881,19 @@ class _StoreCredentialDetailState extends State<StoreCredentialDetail> {
     if (old.entry['name'] != widget.entry['name']) {
       _value = null;
       _binary = false;
+      _didAutoReveal = false;
+      _maybeAutoReveal();
+    } else if (widget.autoReveal && !old.autoReveal) {
+      _maybeAutoReveal();
     }
+  }
+
+  void _maybeAutoReveal() {
+    if (!widget.autoReveal || _didAutoReveal) return;
+    _didAutoReveal = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _value == null && !_busy) unawaited(_reveal());
+    });
   }
 
   String get _name => '${widget.entry['name']}';

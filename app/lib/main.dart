@@ -51,6 +51,7 @@ import 'features/local_terminal.dart';
 import 'features/system_stats.dart';
 import 'features/peer_link_badge.dart';
 import 'features/ssh_names.dart';
+import 'features/restart_countdown.dart';
 import 'features/update_migrations.dart';
 import 'features/terminal_font.dart';
 
@@ -196,7 +197,10 @@ class _CoveyAppState extends State<CoveyApp> {
 
   /// The real app finishes an update on screen before it opens; test fakes open directly.
   Widget _gated(Widget home) => widget.core is LocalCore
-      ? UpdateGate.platform(core: widget.core, child: home)
+      ? UpdateGate.platform(
+          core: widget.core,
+          child: RestartCountdownWatcher(core: widget.core, child: home),
+        )
       : home;
 
   @override

@@ -11,6 +11,7 @@ import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/agents_tab.dart';
 import 'package:covey/features/chat/hub_seats.dart';
 import 'package:covey/features/chat/projects_screen.dart';
@@ -32,6 +33,8 @@ import 'package:flutter/services.dart';
 import 'package:covey/features/chat/chat_new.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'fake_requests_client.dart';
 
 Future<void> _chooseModel(
   WidgetTester tester,
@@ -1124,6 +1127,25 @@ void main() {
         find.byKey(const ValueKey('chat-input')),
       );
       expect(composer.focusNode!.hasFocus, isTrue);
+      final editable = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-input')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.renderEditable.selection?.isValid, isTrue);
+      expect(editable.renderEditable.selection?.isCollapsed, isTrue);
+      final blinkBefore = editable.cursorCurrentlyVisible;
+      await tester.pump(editable.cursorBlinkInterval);
+      final blinkMid = editable.cursorCurrentlyVisible;
+      await tester.pump(editable.cursorBlinkInterval);
+      final blinkAfter = editable.cursorCurrentlyVisible;
+      expect(
+        blinkBefore != blinkMid && blinkAfter == blinkBefore,
+        isTrue,
+        reason:
+            'before=$blinkBefore mid=$blinkMid after=$blinkAfter showCursor=${editable.widget.showCursor} renderShow=${editable.renderEditable.showCursor.value} color=${editable.renderEditable.cursorColor}',
+      );
       expect(client.calls, isNot(contains('POST /sessions/c1/start')));
 
       final draft = 'Draft from the focused composer at $width';
@@ -1156,6 +1178,79 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+    'composer keeps focus and blinking cursor when WorkingLine and Requests panel appear mid-turn',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final events = Completer<dynamic>();
+      final client = FakeRequestsClient()
+        ..extra = {}
+        ..nextEvents = events;
+      chatRequestsPanel.value = true;
+      final thread = ChatThread(client, null, 'c1');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatThreadView(
+            thread: thread,
+            hostName: (_) => 'laptop',
+            onClose: () {},
+          ),
+        ),
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        thread.dispose();
+      });
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+
+      final beforeEditable = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-input')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(beforeEditable.widget.focusNode.hasFocus, isTrue);
+      tester.testTextInput.enterText('Typing while agent updates');
+      await tester.pump();
+
+      // Now the agent starts working (WorkingLine appears) AND opens the Requests side panel!
+      events.complete({
+        'seq': 6,
+        'info': {
+          ...client.info,
+          'status': 'working',
+          'activity': 'Running tests',
+          'requests': fakeRequestCounts,
+        },
+        'items': const [],
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byKey(const ValueKey('requests-panel')), findsOneWidget);
+      final afterEditable = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-input')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      // The exact same EditableTextState survived without unmounting or dropping focus!
+      expect(identical(beforeEditable, afterEditable), isTrue);
+      expect(afterEditable.widget.focusNode.hasFocus, isTrue);
+      expect(afterEditable.renderEditable.selection?.isValid, isTrue);
+      final b0 = afterEditable.cursorCurrentlyVisible;
+      await tester.pump(afterEditable.cursorBlinkInterval);
+      final b1 = afterEditable.cursorCurrentlyVisible;
+      await tester.pump(afterEditable.cursorBlinkInterval);
+      final b2 = afterEditable.cursorCurrentlyVisible;
+      expect(b0 != b1 && b2 == b0, isTrue);
+    },
+  );
 
   testWidgets('blocked request marks its folder and chat at 360 dp', (
     tester,

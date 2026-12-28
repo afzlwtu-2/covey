@@ -2,9 +2,17 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show File, Platform, Process, ProcessStartMode;
+import 'dart:io'
+    show
+        Directory,
+        File,
+        FileSystemEntity,
+        FileSystemEntityType,
+        Platform,
+        Process,
+        ProcessStartMode;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,19 +27,23 @@ import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
+import '../media_viewer.dart' show MediaItem, MediaKind, MediaUrls, mediaKindOf, openMedia;
 import '../path_text.dart';
 import '../peer_link_badge.dart';
 import '../read_aloud.dart';
+import '../remote_stream.dart' show RemoteFile, RemoteStreamServer, streamKeepDir;
 import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
+import 'agent_hub.dart' show HubSection, openAgentHub;
 import 'agent_tiles.dart'
     show explicitModeLabel, knownModelsForTarget, mergeKnownModels;
 import 'agents_style.dart';
 import 'answer_timer.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
+import 'chat_link_target.dart';
 import 'chat_processes.dart';
 import 'chat_requests.dart';
 
@@ -57,6 +69,10 @@ import 'keep_reading_place.dart';
 
 /// Display name of a Covey host (null is this device).
 typedef HostName = String Function(String? host);
+
+/// Test hook replacing `xdg-open` when a local file link is tapped in chat on Linux.
+@visibleForTesting
+Future<void> Function(String path)? chatOpenLocalFileOverride;
 
 /// Unsent messages per chat (host|id), kept while the app runs so switching chats, by tap or
 /// by Ctrl+B n/p, never loses what was typed.
@@ -405,7 +421,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // ModalRoute.of rebuilds this when another screen or a dialog covers the chat or leaves.
-    t.setView(this, ModalRoute.of(context)?.isCurrent ?? true);
+    final route = ModalRoute.of(context);
+    t.setView(this, route?.isCurrent ?? true);
+    final anim = route?.animation;
+    if (!identical(_routeAnimation, anim)) {
+      _routeAnimation?.removeStatusListener(_routeAnimationStatus);
+      _routeAnimation = anim;
+      _routeAnimation?.addStatusListener(_routeAnimationStatus);
+    }
     _followHandoff();
   }
 
@@ -432,18 +455,57 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   bool _woke = false;
   int _handledComposerFocusRequest = 0;
+  Animation<double>? _routeAnimation;
+
+  EditableTextState? _composerEditable() {
+    final ctx = _focus.context;
+    if (ctx == null) return null;
+    if (ctx is StatefulElement && ctx.state is EditableTextState) {
+      return ctx.state as EditableTextState;
+    }
+    return ctx.findAncestorStateOfType<EditableTextState>();
+  }
+
+  void _ensureComposerSelection() {
+    if (!_input.selection.isValid) {
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    }
+  }
 
   void _focusComposer() {
     final thread = t;
     _handledComposerFocusRequest = thread.composerFocusRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          t == thread &&
-          t.openRequest == null &&
-          (ModalRoute.of(context)?.isCurrent ?? true)) {
-        _focus.requestFocus();
+      if (!mounted ||
+          t != thread ||
+          t.openRequest != null ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        return;
       }
+      _ensureComposerSelection();
+      _focus.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && t == thread && _focus.hasFocus) {
+          _ensureComposerSelection();
+          _composerEditable()?.requestKeyboard();
+        }
+      });
     });
+  }
+
+  void _routeAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        t.openRequest == null &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        !_focus.hasFocus) {
+      final primary = FocusManager.instance.primaryFocus;
+      final otherEditable = primary?.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      if (otherEditable == null) {
+        _focusComposer();
+      }
+    }
   }
 
   void _focusChanged() {
@@ -602,25 +664,219 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
   }
 
-  /// A path the chat names: Markdown opens in the viewer, anything else in Files at that folder
-  /// on the chat's device.
-  void _openPath(String raw) {
-    final clean = raw
-        .replaceFirst(RegExp(r'^file://'), '')
-        .split('#')
-        .first
-        .replaceFirst(RegExp(r':\d+(?::\d+)?$'), '');
+  /// A path or credential link the chat names:
+  /// - Credential paths/names open Agent Hub → Credentials (prompting for PIN when locked).
+  /// - Markdown files open in Covey's Markdown viewer.
+  /// - Local files open in their relevant viewer or player (not File Manager); folders open in Files.
+  /// - Remote media streams directly in Covey's media viewer/player.
+  void _openPath(String raw) => unawaited(_openPathAsync(raw));
+
+  void _openHubCredentials(String? credentialName) {
+    if (!mounted) return;
+    final host = t.host;
+    final hosts = <ChatHost>[
+      if (host != null) ChatHost(null, widget.hostName(null)),
+      ChatHost(host, widget.hostName(host)),
+    ];
+    unawaited(
+      openAgentHub(
+        context,
+        client: client,
+        hosts: hosts,
+        host: host,
+        initialSection: HubSection.credentials,
+        initialCredential: credentialName,
+        promptUnlock: true,
+      ),
+    );
+  }
+
+  /// Checks whether [clean] or [resolvedPath] matches a credential in the chat host's Agent Hub.
+  Future<({bool isCredential, String? name})> _matchHubCredential(
+    String clean,
+    String resolvedPath,
+  ) async {
+    try {
+      final host = t.host;
+      final hub = await client.hub(host);
+      final secretsDir = '${hub['secrets_dir'] ?? ''}'.trim();
+      final names = <String>[
+        for (final c in (hub['credentials'] as List?) ?? const [])
+          if (c is Map && '${c['name'] ?? ''}'.trim().isNotEmpty)
+            '${c['name']}'.trim(),
+      ];
+      final st = hub['store'] is Map ? hub['store'] as Map : const {};
+      if (st['exists'] == true && st['needs_recovery'] != true) {
+        try {
+          final secrets = await client.hubSecrets(host);
+          for (final e in (secrets['entries'] as List?) ?? const []) {
+            if (e is Map && '${e['name'] ?? ''}'.trim().isNotEmpty) {
+              names.add('${e['name']}'.trim());
+            }
+          }
+        } catch (_) {}
+      }
+      final matched = matchHubCredentialName(
+        clean,
+        names,
+        secretsDir: secretsDir,
+      );
+      if (matched != null) return (isCredential: true, name: matched);
+      if (secretsDir.isNotEmpty) {
+        final dir = secretsDir.replaceFirst(RegExp(r'/+$'), '');
+        if (resolvedPath == dir || resolvedPath.startsWith('$dir/')) {
+          final rel = resolvedPath == dir
+              ? null
+              : resolvedPath.substring(dir.length + 1);
+          return (
+            isCredential: true,
+            name: rel == null ? null : matchHubCredentialName(rel, names) ?? rel,
+          );
+        }
+      }
+    } catch (_) {}
+    return (isCredential: false, name: null);
+  }
+
+  Future<bool> _openLocalFile(String path) async {
+    final override = chatOpenLocalFileOverride;
+    if (override != null) {
+      await override(path);
+      return true;
+    }
+    if (Platform.isLinux) {
+      await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
+      return true;
+    }
+    final core = widget.core;
+    if (core == null) return false;
+    final kind = mediaKindOf(path);
+    if (kind != MediaKind.other) {
+      final cut = path.lastIndexOf('/');
+      final name = cut >= 0 ? path.substring(cut + 1) : path;
+      final media = MediaUrls(core);
+      if (!mounted) return true;
+      await openMedia(context, [
+        MediaItem(name: name, url: () => media.local(path)),
+      ], 0);
+      return true;
+    }
+    try {
+      final rawRoots = await core.localFiles('roots', {}) as List;
+      final roots = rawRoots
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final place = fileInRoots(path, roots);
+      if (place != null) {
+        await core.localFiles('open', {
+          'kind': place.root,
+          'path': place.path,
+        });
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<bool> _openRemoteMediaFile(
+    CoreBridge core,
+    String host,
+    String path,
+  ) async {
+    try {
+      final rawRemote = await core.run(['roots', host]) as List;
+      final remoteRoots = rawRemote
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final place = fileInRoots(path, remoteRoots);
+      if (place == null) return false;
+      final rawLocal = await core.localFiles('roots', {}) as List;
+      final localRoots = rawLocal
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final keepDir = await streamKeepDir(core, localRoots);
+      final server = await RemoteStreamServer.forPeer(core, host, keepDir);
+      final cut = place.path.lastIndexOf('/');
+      final name = cut >= 0 ? place.path.substring(cut + 1) : place.path;
+      final remote = RemoteFile(
+        control: server,
+        root: place.root,
+        path: place.path,
+        name: name,
+        device: widget.hostName(host),
+      );
+      if (!mounted) return true;
+      await openMedia(context, [
+        MediaItem(
+          name: name,
+          url: () async => remote.url,
+          remote: () async => remote,
+        ),
+      ], 0);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openPathAsync(String raw) async {
+    final explicitCred = credentialRefFromLink(raw);
+    if (explicitCred.isCredential) {
+      _openHubCredentials(explicitCred.name);
+      return;
+    }
+    final clean = cleanChatPath(raw);
+    if (clean.isEmpty) return;
     if (isMarkdownPath(clean)) {
       _openMarkdown(clean);
       return;
     }
-    final core = widget.core;
-    if (core == null) return;
-    var path = clean.trim();
-    if (!path.startsWith('/') && !path.startsWith('~')) {
-      final cwd = '${t.info['cwd'] ?? ''}'.replaceFirst(RegExp(r'/+$'), '');
-      path = '$cwd/${path.replaceFirst(RegExp(r'^\./'), '')}';
+    final host = t.host;
+    final path = resolveChatFilePath(
+      clean,
+      cwd: '${t.info['cwd'] ?? ''}',
+      home: host == null ? (Platform.environment['HOME'] ?? '') : '',
+    );
+    FileSystemEntityType? localType;
+    if (host == null && path.startsWith('/')) {
+      localType = FileSystemEntity.typeSync(path);
+      if (localType == FileSystemEntityType.file) {
+        try {
+          if (await _openLocalFile(path)) return;
+        } catch (e) {
+          if (mounted) _snack(plainError(e));
+          return;
+        }
+      } else if (localType == FileSystemEntityType.directory) {
+        _openFileManager(path);
+        return;
+      }
     }
+    final hubCred = await _matchHubCredential(clean, path);
+    if (!mounted) return;
+    if (hubCred.isCredential) {
+      _openHubCredentials(hubCred.name);
+      return;
+    }
+    final core = widget.core;
+    if (host != null && core != null && mediaKindOf(clean) != MediaKind.other) {
+      if (await _openRemoteMediaFile(core, host, path)) return;
+    }
+    if (host == null && localType == FileSystemEntityType.notFound) {
+      final cut = path.lastIndexOf('/');
+      final parent = cut > 0 ? path.substring(0, cut) : '';
+      if (parent.isEmpty || !Directory(parent).existsSync()) {
+        final name = cut >= 0 ? path.substring(cut + 1) : path;
+        _snack('File not found: $name');
+        return;
+      }
+    }
+    _openFileManager(path);
+  }
+
+  void _openFileManager(String path) {
+    final core = widget.core;
+    if (core == null || !mounted) return;
     final host = t.host;
     unawaited(
       Navigator.of(context).push(
@@ -679,6 +935,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       }
       browser.dispose();
     }
+    _routeAnimation?.removeStatusListener(_routeAnimationStatus);
+    _routeAnimation = null;
     _focus.removeListener(_focusChanged);
     chatFocusMode.removeListener(_focusModeChanged);
     CoveyKeyboardService.instance.keyConfig.removeListener(
@@ -1476,6 +1734,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
         ..._stateBanners(p),
         Expanded(
+          key: const ValueKey('chat-timeline-slot'),
           child: _browser == null
               ? _timeline(p)
               : TerminalBrowserSplit(
@@ -1498,6 +1757,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (req != null) _dock(p, req),
         if (_live != null)
           LivePanel(
+            key: const ValueKey('chat-live-panel'),
             live: _live!,
             onEnd: () => unawaited(_endLive()),
             onStopAgent: () =>
@@ -1517,50 +1777,55 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             final step = _steps.isEmpty ? null : t.byId(_steps.last);
             // A step the owner opened takes the place of the requests until it is closed.
             final requests = _requestsShown;
-            if (!_sideBySide || step == null && !requests) {
-              // Wide windows use the room, up to a width that keeps lines readable.
-              return Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1280),
-                  child: chat,
-                ),
-              );
-            }
+            final showSide = _sideBySide && (step != null || requests);
             final max = c.maxWidth - 420;
             // The list needs less room than a step's output until the owner sizes the panel.
             final width = (step == null && !_stepSized ? 340.0 : _stepWidth)
                 .clamp(340.0, max < 340 ? 340.0 : max);
+            // Keep the chat in a single stable subtree so opening/closing Requests or a
+            // step pane never unmounts the composer, drops focus, or stops cursor blink.
             return Row(
               children: [
-                Expanded(child: chat),
-                PaneResizeHandle(
-                  key: const ValueKey('step-resize'),
-                  color: p.border,
-                  onDrag: (dx) => setState(() {
-                    _stepSized = true;
-                    _stepWidth = (width - dx).clamp(
-                      340.0,
-                      max < 340 ? 340.0 : max,
-                    );
-                  }),
-                  onDragEnd: () => widget.onStepWidth?.call(_stepWidth),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: showSide ? double.infinity : 1280,
+                      ),
+                      child: chat,
+                    ),
+                  ),
                 ),
-                SizedBox(
-                  width: width,
-                  child: step == null
-                      ? _requestsPanel(
-                          onClose: () => unawaited(_toggleRequests()),
-                        )
-                      : _stepPanel(
-                          p,
-                          step,
-                          onClose: () => setState(_steps.clear),
-                          onOpen: (id) => setState(() => _steps.add(id)),
-                          onBack: _steps.length > 1
-                              ? () => setState(_steps.removeLast)
-                              : null,
-                        ),
-                ),
+                if (showSide) ...[
+                  PaneResizeHandle(
+                    key: const ValueKey('step-resize'),
+                    color: p.border,
+                    onDrag: (dx) => setState(() {
+                      _stepSized = true;
+                      _stepWidth = (width - dx).clamp(
+                        340.0,
+                        max < 340 ? 340.0 : max,
+                      );
+                    }),
+                    onDragEnd: () => widget.onStepWidth?.call(_stepWidth),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: step == null
+                        ? _requestsPanel(
+                            onClose: () => unawaited(_toggleRequests()),
+                          )
+                        : _stepPanel(
+                            p,
+                            step,
+                            onClose: () => setState(_steps.clear),
+                            onOpen: (id) => setState(() => _steps.add(id)),
+                            onBack: _steps.length > 1
+                                ? () => setState(_steps.removeLast)
+                                : null,
+                          ),
+                  ),
+                ],
               ],
             );
           },
@@ -4209,7 +4474,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       data: '${agent['summary']}',
                       selectable: false,
                       onLinkTap: _openLink,
-                      onPathTap: _openMarkdown,
+                      onPathTap: _openPath,
                     ),
                   ],
                   if (children.isNotEmpty) ...[
@@ -4699,6 +4964,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final retries = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
     final unattended = _answerMode() == 'unattended';
     return LayoutBuilder(
+      key: const ValueKey('chat-composer'),
       builder: (context, c) {
         // Give the model its own line on phones so an exact ID can stay visible.
         final wide = c.maxWidth >= 640;
@@ -4841,6 +5107,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         key: const ValueKey('chat-input'),
                         controller: _input,
                         focusNode: _focus,
+                        showCursor: true,
                         minLines: 1,
                         maxLines: 6,
                         textInputAction: TextInputAction.newline,

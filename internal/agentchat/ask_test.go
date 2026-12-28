@@ -284,6 +284,90 @@ func TestMainChatPromptClearsSingleIdleBlockedRequest(t *testing.T) {
 	}
 }
 
+func TestLateAskUserAnswerResumesIdleChat(t *testing.T) {
+	m, s, _, in := queueTestChat(t)
+	m.State = t.TempDir()
+	m.OperatorNotes = func() bool { return false }
+	var alerts []Attention
+	m.OnAttention = func(a Attention) { alerts = append(alerts, a) }
+	s.update(func(i *Info) {
+		i.Status = StatusWorking
+		i.Interaction = ModeAttended
+	})
+
+	// Agent asks a question and its wait times out (returns pending).
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ask, err := m.AskOwner(ctx, s.Info().ID, AskRequest{
+		Question: "Build the dev APK anyway?",
+		Options:  []QOption{{Label: "Yes"}, {Label: "No"}},
+	})
+	if err != nil || ask.State != "pending" {
+		t.Fatalf("open ask: %+v, %v", ask, err)
+	}
+	if !strings.Contains(ask.Hint, "late answer") {
+		t.Fatalf("pending hint missing late-answer guidance: %q", ask.Hint)
+	}
+	alertsBeforeEnd := len(alerts)
+
+	// Agent ends its turn cleanly while the ask_user question is still pending.
+	m.turnEnded(s, "", false)
+	if len(alerts) != alertsBeforeEnd {
+		t.Fatalf("clean turnEnded fired generic Finished alert over open ask_user: %+v", alerts[alertsBeforeEnd:])
+	}
+	if s.Info().Status != StatusIdle {
+		t.Fatalf("status after turnEnded = %q, want idle", s.Info().Status)
+	}
+	if !s.hasOpenAsk() {
+		t.Fatal("open ask_user question was cancelled on clean turn end")
+	}
+	var listed Info
+	for _, c := range m.List() {
+		if c.ID == s.Info().ID {
+			listed = c
+		}
+	}
+	if !listed.NeedsAttention {
+		t.Fatal("idle chat with open ask_user lost NeedsAttention")
+	}
+
+	// Owner answers later: answer is recorded AND delivered to resume the idle chat.
+	if err := m.Answer(s.Info().ID, Answer{Request: ask.Request, Answers: map[string][]string{"q1": {"Yes"}}}); err != nil {
+		t.Fatalf("late Answer: %v", err)
+	}
+	got, err := m.AskResult(context.Background(), s.Info().ID, ask.Request, 1)
+	if err != nil || got.State != "answered" || got.Answer != "Yes" {
+		t.Fatalf("AskResult after late answer: %+v, %v", got, err)
+	}
+	waitUntil(t, func() bool {
+		return strings.Contains(in.String(), "Build the dev APK anyway?") && strings.Contains(in.String(), ": Yes")
+	})
+
+	// If delivery fails (for example, Covey is restarting), the answer is still saved and
+	// the chat gets a notice telling the owner to send a message to continue.
+	ask2, err := m.AskOwner(ctx, s.Info().ID, AskRequest{Question: "Push now?"})
+	if err != nil || ask2.State != "pending" {
+		t.Fatalf("second ask: %+v, %v", ask2, err)
+	}
+	m.turnEnded(s, "", false)
+	m.stopping.Store(true)
+	defer m.stopping.Store(false)
+	if err := m.Answer(s.Info().ID, Answer{Request: ask2.Request, Text: "Yes"}); err != nil {
+		t.Fatalf("late Answer while stopping: %v", err)
+	}
+	var foundNotice bool
+	s.mu.Lock()
+	for _, it := range s.items {
+		if it.Kind == KindNotice && strings.Contains(it.Text, "could not resume automatically") {
+			foundNotice = true
+		}
+	}
+	s.mu.Unlock()
+	if !foundNotice {
+		t.Fatal("expected fallback notice when late answer could not auto-resume")
+	}
+}
+
 func TestHubWriteStaysInsideAndKeepsBackup(t *testing.T) {
 	m, _ := newTestManager(t)
 	home := m.hubPlaces().home

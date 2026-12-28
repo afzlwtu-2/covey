@@ -42,9 +42,19 @@ Future<void> openAgentHub(
   required ChatClient client,
   required List<ChatHost> hosts,
   String? host,
+  HubSection initialSection = HubSection.rules,
+  String? initialCredential,
+  bool promptUnlock = false,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => AgentHubScreen(client: client, hosts: hosts, host: host),
+    builder: (_) => AgentHubScreen(
+      client: client,
+      hosts: hosts,
+      host: host,
+      initialSection: initialSection,
+      initialCredential: initialCredential,
+      promptUnlock: promptUnlock,
+    ),
   ),
 );
 
@@ -54,11 +64,17 @@ class AgentHubScreen extends StatefulWidget {
     required this.client,
     required this.hosts,
     this.host,
+    this.initialSection = HubSection.rules,
+    this.initialCredential,
+    this.promptUnlock = false,
   });
 
   final ChatClient client;
   final List<ChatHost> hosts;
   final String? host;
+  final HubSection initialSection;
+  final String? initialCredential;
+  final bool promptUnlock;
 
   @override
   State<AgentHubScreen> createState() => _AgentHubScreenState();
@@ -74,9 +90,11 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
   ); // bumps at each load, so open pages refresh
   Object? _error;
   bool _loading = false;
-  HubSection _section = HubSection.rules;
+  late HubSection _section = widget.initialSection;
   Object?
   _selected; // the wide layout's detail: a file, session, server or credential
+  bool _initialApplied = false;
+  String? _autoRevealCredential;
 
   @override
   void initState() {
@@ -116,6 +134,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
         _selected = _reselect(_selected);
       });
       _rev.value++;
+      _applyInitialTarget();
     } catch (e) {
       if (mounted && host == _host) {
         setState(() {
@@ -293,7 +312,83 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
     );
   }
 
-  void _openItem(HubSection s, Map item) {
+  /// Selects or opens the credential requested by a chat link, prompting for the PIN when locked.
+  void _applyInitialTarget() {
+    if (_initialApplied) return;
+    _initialApplied = true;
+    if (widget.initialSection != HubSection.credentials) return;
+    final items = _items(HubSection.credentials);
+    final want = widget.initialCredential?.trim();
+    Map? matched;
+    if (want != null && want.isNotEmpty) {
+      for (final item in items) {
+        if ('${item['name']}' == want) {
+          matched = item;
+          break;
+        }
+      }
+      if (matched == null) {
+        final lower = want.toLowerCase();
+        for (final item in items) {
+          if ('${item['name']}'.toLowerCase() == lower) {
+            matched = item;
+            break;
+          }
+        }
+      }
+    }
+    final canUnlock = _host == null || _hub?['can_unlock_store'] == true;
+    final needsPin =
+        widget.promptUnlock &&
+        _encrypted &&
+        _store['unlocked'] != true &&
+        canUnlock;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final wide = MediaQuery.sizeOf(context).width >= 900;
+      if (wide) {
+        if (matched != null) {
+          setState(() {
+            _selected = matched;
+            if (needsPin && matched!['store'] == true) {
+              _autoRevealCredential = '${matched['name']}';
+            }
+          });
+          return;
+        }
+        if (needsPin) {
+          unawaited(_promptUnlockStore());
+        }
+        return;
+      }
+      if (matched != null) {
+        _openItem(
+          HubSection.credentials,
+          matched,
+          autoReveal: needsPin && matched['store'] == true,
+        );
+        return;
+      }
+      _openSection(HubSection.credentials);
+      if (needsPin) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_promptUnlockStore());
+        });
+      }
+    });
+  }
+
+  Future<void> _promptUnlockStore() async {
+    final ok = await unlockHubDevice(
+      context,
+      client: widget.client,
+      host: _host,
+      hostName: _hostName,
+    );
+    if (ok && mounted) await _load();
+  }
+
+  void _openItem(HubSection s, Map item, {bool autoReveal = false}) {
     switch (s) {
       case HubSection.rules || HubSection.memories || HubSection.guides:
         _openFile(item);
@@ -331,7 +426,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                         ? const SizedBox.shrink()
                         : SingleChildScrollView(
                             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                            child: _storeDetail(now),
+                            child: _storeDetail(now, autoReveal: autoReveal),
                           ),
                   );
                 },
@@ -763,15 +858,23 @@ extension on _AgentHubScreenState {
     );
   }
 
-  Widget _storeDetail(Map item) => StoreCredentialDetail(
-    key: ValueKey('hub-store-${item['name']}'),
-    client: widget.client,
-    host: _host,
-    hostName: _hostName,
-    entry: item,
-    lease: _leaseOf('${item['name']}'),
-    onChanged: () => unawaited(_load()),
-  );
+  Widget _storeDetail(Map item, {bool autoReveal = false}) {
+    final name = '${item['name']}';
+    final shouldReveal = autoReveal || _autoRevealCredential == name;
+    return StoreCredentialDetail(
+      key: ValueKey('hub-store-$name'),
+      client: widget.client,
+      host: _host,
+      hostName: _hostName,
+      entry: item,
+      lease: _leaseOf(name),
+      autoReveal: shouldReveal,
+      onChanged: () {
+        if (_autoRevealCredential == name) _autoRevealCredential = null;
+        unawaited(_load());
+      },
+    );
+  }
 
   int get _plainCount => _list('credentials').length;
 

@@ -1,5 +1,13 @@
 # Implementation status
 
+**Unreleased · Chat link targets, pausable restart countdown, and stable composer focus/caret (2026-12-28).**
+
+- Tapping a credential name or secret path in chat opens Agent Hub → Credentials (selecting the entry and prompting for the PIN when locked) instead of File Manager. Tapping a local file link opens it in its relevant viewer or player (default desktop app on Linux; built-in media viewers or Android `ACTION_VIEW` on Android; streaming viewer for paired-device media); directories still open in Files and web URLs in the browser.
+- Linux in-app updates and local release restarts now show a pausable countdown dialog (`RestartCountdownDialog` + `RestartCountdownWatcher` on `STATE/restart-pending.json`) with a 5–120 s timeout slider, Pause/Resume, Later, and Restart now.
+- `ChatThreadView` now keeps the chat column in a stable widget subtree and keys the timeline and composer slots so `WorkingLine` and Requests side-panel changes no longer unmount `TextField`, steal focus while typing, or kill cursor blinking; `_focusComposer` also ensures a valid collapsed selection, `showCursor: true`, and `requestKeyboard()` on both desktop and Android.
+- Verified with `dart analyze` and Flutter widget tests (`chat_paths_test.dart`, `agent_hub_test.dart`, `chat_requests_test.dart`, `restart_countdown_test.dart`, and composer focus/cursor-blink tests in `agent_chats_test.dart`).
+- Late answers to `ask_user` questions now survive clean turn ends and idle agent sleep (`closeOpenDriverRequests`), keep `NeedsAttention` active, and automatically deliver the owner's reply as a resume message (with a plain-language notice if auto-delivery fails); `ask_result`'s pending hint documents late-answer delivery. Verified with `TestLateAskUserAnswerResumesIdleChat`.
+
 **Unreleased · Main chat answers clear linked Requests rows (2026-12-28).**
 
 - Covey chat questions (`ask_user`) and native agent question cards (`AskUserQuestion`, `requestUserInput`) link to a blocked request by request number or unique matching wording (including across Quick Chat handoffs and parallel tool calls). Replying directly in an idle main chat also clears a single waiting blocked request. An owner answer records the reply and advances the shared list revision so Requests refreshes immediately; unrelated questions, ambiguous multiple blockers, newer blockers, slash commands, busy steering messages, and automatic answers leave blockers intact.

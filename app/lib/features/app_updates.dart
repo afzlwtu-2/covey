@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'changelog.dart';
+import 'restart_countdown.dart';
 import '../core/ui_helpers.dart';
 
 class AppUpdates {
@@ -132,20 +133,29 @@ class AppUpdates {
           )
         : const <ChangelogRelease>[];
     if (!context.mounted) return null;
-    await showDialog<void>(
+    final installed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _UpdateDialog(
         version: version,
         bytes: (available['bytes'] as num?)?.toInt() ?? 0,
         notes: notes,
-        progress: 'Downloading, verifying and installing. Covey restarts when it is done…',
+        progress: 'Downloading, verifying and installing…',
+        closeOnInstall: true,
         install: () async {
-          await LinuxShell.installUpdateAndRestart(core, version);
+          await LinuxShell.installUpdate(core, version);
           return true;
         },
       ),
     );
+    if (installed == true && context.mounted) {
+      await showRestartCountdown(
+        context,
+        title: 'Covey $version is ready',
+        detail: 'Save any work before Covey restarts into the new version.',
+        onRestart: () => LinuxShell.relaunch(),
+      );
+    }
     _declined = version;
     return null;
   }
@@ -175,6 +185,7 @@ class _UpdateDialog extends StatefulWidget {
     required this.install,
     this.notes = const [],
     this.progress = 'Downloading, verifying, and opening the installation…',
+    this.closeOnInstall = false,
   });
 
   final String version;
@@ -182,6 +193,7 @@ class _UpdateDialog extends StatefulWidget {
   final List<ChangelogRelease> notes;
   final Future<bool> Function() install;
   final String progress;
+  final bool closeOnInstall;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -195,14 +207,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     setState(() => _installing = true);
     try {
       final installed = await widget.install();
-      if (mounted) {
-        setState(() {
-          _installing = false;
-          _message = installed
-              ? 'Update installed.'
-              : 'Installation ended. You can try again from Settings.';
-        });
+      if (!mounted) return;
+      if (installed && widget.closeOnInstall) {
+        Navigator.of(context).pop(true);
+        return;
       }
+      setState(() {
+        _installing = false;
+        _message = installed
+            ? 'Update installed.'
+            : 'Installation ended. You can try again from Settings.';
+      });
     } on PlatformException catch (error) {
       if (!mounted) return;
       setState(() {
