@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.20
+
+- Clicking a chat opens it with the cursor in the message box. A sleeping agent starts warming up when you type.
+- Covey pauses UI animations when it loses focus. Translucent Linux windows turn opaque until focus returns.
+- Project folders and chat tiles show **Needs you** while an answer or approval is pending. Agents → Covey feedback shows reports filed from any project.
+- Quick Chats recover temporary folders cleared after a reboot, and the chat device stats setting stays off when you reopen Covey.
+
 ## What's new in 0.3.19
 
 - **Delete seat** removes one seat, also a signed-out one, on every device and keeps the profile's other seats.
