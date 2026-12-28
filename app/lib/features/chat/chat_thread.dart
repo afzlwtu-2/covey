@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
+import '../../core/debug_trace.dart';
 import '../../core/formatters.dart' show shortPath;
 import '../../core/ui_helpers.dart'
     show EnterSubmitField, handleEnterSubmitKey, plainError, showCoveyNotice;
@@ -122,7 +123,13 @@ Future<void> _saveRequestsPanel(CoreBridge? core, bool on) async {
   if (core == null) return;
   try {
     await core.appSettings(update: {'chat_requests_panel': on ? '1' : '0'});
-  } catch (_) {}
+  } catch (e) {
+    DebugTrace.logError(
+      'Settings',
+      'Could not save requests panel state',
+      error: e,
+    );
+  }
 }
 
 /// Focus mode for every chat on this device: only the conversation, no tool runs, commands
@@ -130,13 +137,17 @@ Future<void> _saveRequestsPanel(CoreBridge? core, bool on) async {
 final chatFocusMode = ValueNotifier<bool>(false);
 bool _chatFocusLoaded = false;
 
+/// Applies saved chat focus and requests-panel settings from an `appSettings` map.
+void applyChatThreadSettings(Map<String, dynamic> saved) {
+  chatFocusMode.value = saved['chat_focus_mode'] == '1';
+  chatRequestsPanel.value = saved['chat_requests_panel'] != '0';
+  _chatFocusLoaded = true;
+}
+
 Future<void> _loadChatFocus(CoreBridge core) async {
   if (_chatFocusLoaded) return;
   try {
-    final saved = await core.appSettings();
-    chatFocusMode.value = saved['chat_focus_mode'] == '1';
-    chatRequestsPanel.value = saved['chat_requests_panel'] != '0';
-    _chatFocusLoaded = true;
+    applyChatThreadSettings(await core.appSettings());
   } catch (_) {}
 }
 
@@ -146,7 +157,9 @@ Future<void> _saveChatFocus(CoreBridge? core, bool on) async {
   if (core == null) return;
   try {
     await core.appSettings(update: {'chat_focus_mode': on ? '1' : '0'});
-  } catch (_) {}
+  } catch (e) {
+    DebugTrace.logError('Settings', 'Could not save chat focus mode', error: e);
+  }
 }
 
 class _ChatThreadViewState extends State<ChatThreadView> {

@@ -108,6 +108,7 @@ class _Chat {
   String get id => '${info['id']}';
   String get key => '${host.id}|$id';
   String get status => '${info['status'] ?? ''}';
+  bool get needsAttention => chatNeedsAttention(info);
   int get updated => (info['updated'] as num?)?.toInt() ?? 0;
 }
 
@@ -690,7 +691,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (client == null || !_manualRefreshes.add(folderKey)) return;
     setState(() {});
     final isQuickFolder =
-        folderKey != null && _parseFolderKey(folderKey).$2 == kQuickChatFolderKey;
+        folderKey != null &&
+        _parseFolderKey(folderKey).$2 == kQuickChatFolderKey;
     final hosts = folderKey != null && !isQuickFolder
         ? [_host(_parseFolderKey(folderKey).$1)]
         : _hosts.where((h) => _listed(h.id) || _started.contains(h.id));
@@ -1361,8 +1363,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       allKeys: [...primaryKeys, ...catalogOnlyKeys],
       primaryQuickKey: primaryQuickKey,
       pinnedKeys: pinnedKeys,
-      isWorking: (k) =>
-          (groups[k] ?? const []).any((c) => isChatActive(c.info)),
+      isWorking: (k) => (groups[k] ?? const []).any(
+        (c) => isChatActive(c.info) || c.earlier.any((e) => e.needsAttention),
+      ),
       currentFolderKey: _currentFolderKey,
       lastWorkedMs: (k) => [
         for (final c in groups[k] ?? const <_Chat>[]) chatLastWorkedMs(c.info),
@@ -1956,9 +1959,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       // here as a name would outlive its folder.
       final saved = _overviews[null]?['workspaces'];
       final next = [
-        for (final w in saved is List && saved.isNotEmpty
-            ? saved
-            : _defaultWorkspaces)
+        for (final w
+            in saved is List && saved.isNotEmpty ? saved : _defaultWorkspaces)
           '$w',
         name,
       ];
@@ -1980,7 +1982,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final counts = <String, int>{};
     for (final e in _overviews.entries) {
       for (final s in (e.value['sessions'] as List?) ?? const []) {
-        if (s is! Map || _removedChats.contains((e.key, '${s['id']}'))) continue;
+        if (s is! Map || _removedChats.contains((e.key, '${s['id']}'))) {
+          continue;
+        }
         final chat = _Chat(_host(e.key), Map<String, dynamic>.from(s));
         final key = workspaceKey(_chatWorkspace(chat));
         counts[key] = (counts[key] ?? 0) + 1;
@@ -2749,10 +2753,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           final lastId = '${last['id'] ?? ''}';
           final targetHost = isQuick
               ? (members
-                    .where((c) => c.id == lastId)
-                    .map((c) => c.host.id)
-                    .firstOrNull ??
-                hostId)
+                        .where((c) => c.id == lastId)
+                        .map((c) => c.host.id)
+                        .firstOrNull ??
+                    hostId)
               : hostId;
           _open(targetHost, last, wide: wide);
           return;
@@ -3248,6 +3252,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         _thread?.id == c.id &&
         _thread?.host == c.host.id;
     final running = status == 'working' || status == 'starting';
+    final hiddenAttention =
+        !_openChains.contains(c.key) && c.earlier.any((e) => e.needsAttention);
+    final needsAttention = c.needsAttention || hiddenAttention;
     final now = DateTime.now();
     final background = (info['background'] as num?)?.toInt() ?? 0;
     final lastRunMs = chatLastRunMs(info, now);
@@ -3276,11 +3283,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     // The agent keeps hitting the same failure (the chat's banner says which).
     final stuck =
         info['stuck'] is Map && status != 'error' && status != 'waiting';
-    return Material(
-      color: selected ? p.primary.withValues(alpha: 0.10) : Colors.transparent,
+    final row = Material(
+      color: needsAttention
+          ? p.warningBg
+          : selected
+          ? p.primary.withValues(alpha: 0.10)
+          : Colors.transparent,
       child: InkWell(
         key: ValueKey('chat-row-${c.id}'),
-        onTap: () => _open(c.host.id, info, wide: wide),
+        onTap: () {
+          if (hiddenAttention && !c.needsAttention) {
+            setState(() => _openChains.add(c.key));
+          } else {
+            _open(c.host.id, info, wide: wide);
+          }
+        },
         onLongPress: () => unawaited(_rowMenu(c)),
         onSecondaryTap: () => unawaited(_rowMenu(c)),
         child: Padding(
@@ -3318,8 +3335,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      status == 'waiting'
-                          ? 'Needs you${activity.isEmpty ? '' : ' · $activity'}'
+                      status == 'waiting' &&
+                              activity.isNotEmpty &&
+                              activity != 'Waiting for you'
+                          ? activity
                           : stuck
                           ? 'Repeats an error · ${status == 'working' && activity.isNotEmpty ? activity : subtitle}'
                           : status == 'working' && activity.isNotEmpty
@@ -3333,7 +3352,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         fontSize: 12,
                         color: status == 'error'
                             ? p.danger
-                            : status == 'waiting' || stuck
+                            : needsAttention || stuck
                             ? p.warning
                             : (running ? p.working : p.muted),
                       ),
@@ -3384,7 +3403,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   const SizedBox(height: 4),
                   switch (status) {
-                    'waiting' => AgentsPill(
+                    _ when needsAttention => AgentsPill(
                       label: 'Needs you',
                       color: p.warning,
                       icon: Icons.front_hand_outlined,
@@ -3428,6 +3447,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           ),
         ),
       ),
+    );
+    return ChatAttentionOutline(
+      active: needsAttention,
+      color: p.warning,
+      child: row,
     );
   }
 }

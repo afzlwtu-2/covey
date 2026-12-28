@@ -6,6 +6,9 @@ these notes after an update and when a newer release is offered.
 ## Unreleased
 
 - Quick Chats now recreate their temporary `/tmp/chat-id-…` folder automatically after a reboot or `/tmp` cleanup when waking, resuming, or handing off, keep a shared temp folder while sibling handoff chats still use it, and chats whose real project folder was removed now report that the folder does not exist instead of `fork/exec /usr/bin/systemd-run: no such file or directory`.
+- **Device use in the message box** now stays off after reopening Covey. Chat Focus mode, the Requests panel, Antigravity limit visibility, the wide Agents layout, and Linux external terminal settings also save where supported.
+- **Agents → Covey feedback** shows bugs and suggestions logged by agents working in any project. With Developer Mode enabled, agents can file a report using the `covey_feedback` MCP tool.
+- Chats and their project folders show **Needs you** with a short pulse while an answer, approval, or other owner action is pending.
 
 ## 0.3.19
 

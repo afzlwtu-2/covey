@@ -910,6 +910,15 @@ class ChatClient {
         ) as Map,
       );
 
+  /// Covey-specific development reports stored on [host].
+  Future<List<Map<String, dynamic>>> feedback(String? host) async {
+    final response = await request('GET', host, '/feedback') as Map;
+    return [
+      for (final report in response['reports'] as List)
+        Map<String, dynamic>.from(report as Map),
+    ];
+  }
+
   /// [host]'s Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
   Future<Map<String, dynamic>> hub(String? host) async =>
       Map<String, dynamic>.from(

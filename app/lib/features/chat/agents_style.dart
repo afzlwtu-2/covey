@@ -5,6 +5,8 @@
 // src/lib/designTokens.ts, src/features/usage/providerColors.ts). Neutral surfaces come from the
 // Covey theme so every Covey appearance (light, dark, AMOLED, matte) keeps working.
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/ui_helpers.dart';
@@ -17,6 +19,48 @@ const double kAgentsPagePadding = 20;
 
 /// Monospace family bundled with Covey.
 const String kAgentsMono = 'JetBrainsMono Nerd Font';
+
+/// Draws a persistent outline and briefly pulses it when a tile needs the owner.
+class ChatAttentionOutline extends StatelessWidget {
+  const ChatAttentionOutline({
+    super.key,
+    required this.active,
+    required this.color,
+    this.radius = BorderRadius.zero,
+    required this.child,
+  });
+
+  final bool active;
+  final Color color;
+  final BorderRadius radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!active) return child;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: reduceMotion ? 3 : 0, end: 3),
+      duration: reduceMotion ? Duration.zero : const Duration(seconds: 5),
+      child: child,
+      builder: (context, phase, child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+            color: color.withValues(
+              alpha: reduceMotion
+                  ? 0.55
+                  : 0.55 + 0.4 * math.pow(math.sin(math.pi * phase), 2),
+            ),
+            width: 2,
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
 
 class AgentsPalette {
   const AgentsPalette._({

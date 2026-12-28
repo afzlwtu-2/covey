@@ -182,6 +182,17 @@ class _FakeClient extends ChatClient {
     switch ((method, path)) {
       case ('GET', '/seat-hub'):
         return {'devices': <Map>[]};
+      case ('GET', '/feedback'):
+        return {
+          'reports': [
+            {
+              'kind': 'workflow',
+              'project': 'Sample project',
+              'title': 'Lost selected device',
+              'detail': 'Open Projects and select another device.',
+            },
+          ],
+        };
       case ('GET', '/dirs'):
         return {
           'path': '/home/u',
@@ -1088,6 +1099,67 @@ void main() {
     // The question is still open in this fake, so the composer stays blocked.
     expect(find.text('Answer the agent above first'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('blocked request marks its folder and chat at 360 dp', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()
+      ..status = 'sleeping'
+      ..extra = {'needs_attention': true};
+    final attention = find.byWidgetPredicate(
+      (w) => w is ChatAttentionOutline && w.active,
+    );
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('project-null|/home/u/proj')),
+        matching: attention,
+      ),
+      findsOneWidget,
+    );
+
+    await _openFolder(tester, 'null|/home/u/proj');
+    final chat = find.byKey(const ValueKey('chat-row-c1'));
+    expect(find.ancestor(of: chat, matching: attention), findsOneWidget);
+    expect(
+      find.descendant(of: chat, matching: find.text('Needs you')),
+      findsOneWidget,
+    );
+    client.extra = {};
+    await tester.tap(find.byKey(const ValueKey('refresh-folder-chats')));
+    await tester.pumpAndSettle();
+    expect(find.ancestor(of: chat, matching: attention), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Agents shows feedback details and can switch devices', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_agentsApp(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agents-feedback')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lost selected device'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Open Projects and select another device.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('feedback-host-phone')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('GET phone/feedback'));
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

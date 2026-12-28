@@ -14,6 +14,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 
 	"covey/internal/agentchat"
+	"covey/internal/devmode"
 	"covey/internal/toolupdate"
 )
 
@@ -352,6 +353,9 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 		out["detached_jobs"] = dj
 	}
 	out["network"] = netState(e.state)
+	if devmode.Enabled(e.state) {
+		out["covey_feedback"] = map[string]any{"reporting_enabled": true, "hint": feedbackHint}
+	}
 	out["credentials"] = e.credentialState(ctx)
 	if len(warnings) > 0 {
 		out["warnings"] = warnings

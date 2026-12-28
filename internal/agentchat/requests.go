@@ -53,7 +53,8 @@ type TrackedRequest struct {
 	// Chat is the chat it was added in, with its title then.
 	Chat      string `json:"chat,omitempty"`
 	ChatTitle string `json:"chat_title,omitempty"`
-	Created   int64  `json:"created"` // Unix ms
+	BlockedBy string `json:"blocked_by,omitempty"` // the chat that marked it blocked
+	Created   int64  `json:"created"`              // Unix ms
 	Updated   int64  `json:"updated"`
 }
 
@@ -173,6 +174,36 @@ func (m *Manager) TrackedRequests(scope string) RequestList {
 	l := *m.requestsLocked(scope)
 	l.Items = append([]TrackedRequest{}, l.Items...)
 	return l
+}
+
+// markChatAttention resolves persisted blocked requests to their chats even when the
+// notification was dismissed or the agent restarted. chats is newest first.
+func (m *Manager) markChatAttention(chats []Info) {
+	byID := make(map[string]int, len(chats))
+	firstInScope := map[string]int{}
+	for index := range chats {
+		info := &chats[index]
+		info.NeedsAttention = info.Status == StatusWaiting || info.SecretWait != nil
+		byID[info.ID] = index
+		scope := requestScope(*info)
+		if _, exists := firstInScope[scope]; !exists && scope != "" {
+			firstInScope[scope] = index
+		}
+	}
+	m.reqMu.Lock()
+	defer m.reqMu.Unlock()
+	for scope, fallback := range firstInScope {
+		for _, r := range m.requestsLocked(scope).Items {
+			if r.Status != TrackBlocked {
+				continue
+			}
+			index, found := byID[firstNonEmpty(r.BlockedBy, r.Chat)]
+			if !found || requestScope(chats[index]) != scope {
+				index = fallback
+			}
+			chats[index].NeedsAttention = true
+		}
+	}
 }
 
 // ChangeRequests adds and changes requests in scope for chat (nil outside one) and shows the
@@ -473,6 +504,9 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		}
 		if r.Status != TrackBlocked {
 			r.Options = nil
+			r.BlockedBy = ""
+		} else if c.Status != nil && chat != nil {
+			r.BlockedBy = chat.ID
 		}
 		if owner {
 			r.AutoAsked = nil // the owner is here again

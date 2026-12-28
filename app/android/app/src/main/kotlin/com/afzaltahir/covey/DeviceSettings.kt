@@ -53,6 +53,9 @@ class DeviceSettings(
         "amoled_config" to (prefs.getString("amoled_config", "") ?: ""),
         "circuit_config" to (prefs.getString("circuit_config", "") ?: ""),
         "keyboard_decoration" to (prefs.getString("keyboard_decoration", "") ?: ""),
+        "chat_stats_interval_ms" to (prefs.getString("chat_stats_interval_ms", "") ?: ""),
+        "chat_focus_mode" to (prefs.getString("chat_focus_mode", "") ?: ""),
+        "chat_requests_panel" to (prefs.getString("chat_requests_panel", "") ?: ""),
         "terminal_keyboard_config" to (
             prefs.getString("terminal_keyboard_config", null)
                 ?: prefs.getString("termux_keyboard_config", "")
@@ -96,6 +99,7 @@ class DeviceSettings(
             "terminal_browser_cdp" to prefs.getBoolean("terminal_browser_cdp", false),
             "terminal_browser_autohide" to prefs.getBoolean("terminal_browser_autohide", false),
             "show_hidden" to prefs.getBoolean("show_hidden", false),
+            "agents_layout" to (prefs.getString("agents_layout", "") ?: ""),
             // Antigravity's "other models" limit windows in every limits list (eye button).
             "show_other_model_limits" to prefs.getBoolean("show_other_model_limits", false),
             "verbose_logging" to prefs.getBoolean("verbose_logging", verboseDefault(context)),
@@ -162,6 +166,11 @@ class DeviceSettings(
                 "terminal_keyboard_config",
                 "termux_keyboard_config" -> value is String && value.length <= 8192
                 "tsnet_exit_node_id" -> value is String && value.length <= 1024
+                "agents_layout" -> value is String && value.length <= 1024
+                "chat_stats_interval_ms" ->
+                    value is String && value.length <= 16 && value.toIntOrNull()?.let { it in 0..600000 } == true
+                "chat_focus_mode",
+                "chat_requests_panel" -> value == "0" || value == "1"
                 "terminal_browser_url" -> value is String && value.length <= 8192
                 CoveySpeaker.PREF -> value is String && value.length <= 2048
                 "tsnet_socks5_port" -> value is Number && value.toInt() in 1024..65535
@@ -268,6 +277,7 @@ class DeviceSettings(
         for ((key, value) in values) {
             when (key) {
                 "matte_items", "amoled_config", "circuit_config", "keyboard_decoration", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id",
+                "agents_layout", "chat_stats_interval_ms", "chat_focus_mode", "chat_requests_panel",
                 "terminal_browser_url", CoveySpeaker.PREF ->
                     editor.putString(key, value as String)
                 "tsnet_socks5_port" ->

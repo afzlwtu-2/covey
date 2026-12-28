@@ -87,6 +87,48 @@ func TestRequestsAreSharedByTheProjectsChats(t *testing.T) {
 	}
 }
 
+func TestChatListAttentionFollowsOutstandingRequests(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	addChats := func(m *Manager) {
+		for _, info := range []Info{
+			{ID: "a", Cwd: dir, Status: StatusSleeping},
+			{ID: "b", Cwd: dir, Status: StatusSleeping, Interaction: ModeAttended},
+			{ID: "question", Cwd: t.TempDir(), Status: StatusWaiting},
+		} {
+			m.registerChat(newSession(m, info))
+		}
+	}
+	assertAttention := func(m *Manager, blocked string) {
+		t.Helper()
+		for _, info := range m.List() {
+			want := info.ID == blocked || info.ID == "question"
+			if info.NeedsAttention != want {
+				t.Errorf("%s attention = %t, want %t", info.ID, info.NeedsAttention, want)
+			}
+		}
+	}
+	addChats(m)
+	code, _, body := requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"title":"Update dependencies"}]}`, "")
+	if code != http.StatusOK {
+		t.Fatal(body)
+	}
+	code, list, body := requestsCall(t, m, "POST", "/sessions/b/requests",
+		`{"agent":true,"items":[{"id":1,"status":"blocked","note":"Update now?","options":["Now","Later"]}]}`, "")
+	if code != http.StatusOK || len(list.Items) != 1 || list.Items[0].Status != TrackBlocked {
+		t.Fatal(body)
+	}
+	assertAttention(m, "b")
+	reopened := NewManager(m.State, m.Launcher)
+	addChats(reopened)
+	assertAttention(reopened, "b")
+	code, _, body = requestsCall(t, reopened, "POST", "/sessions/b/requests", `{"items":[{"id":1,"status":"pending"}]}`, "")
+	if code != http.StatusOK {
+		t.Fatal(body)
+	}
+	assertAttention(reopened, "")
+}
+
 func TestAgentsAreRemindedOfRequests(t *testing.T) {
 	m, _ := newTestManager(t)
 	on := false

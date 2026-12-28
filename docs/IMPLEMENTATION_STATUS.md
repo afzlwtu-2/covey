@@ -1,5 +1,12 @@
 # Implementation status
 
+**Unreleased · Chat settings, developer feedback, and owner attention (2026-12-28).**
+
+- Desktop settings tests reopen the saved Off value and exercise concurrent settings writes. On a disposable 360 dp portrait Waydroid, Settings kept **Device use in the message box** off after a cold app restart, and the chat composer opened without the meters.
+- The `covey_feedback` MCP test reports from another project, checks the Developer Mode gate and startup hint, and reads the report after the agent restarts. The Waydroid app opened and expanded a report submitted through its running core's feedback API.
+- A blocked request marks its chat and collapsed project folder while an answer is due. Go tests cover the marker across restarts and after clearing the request. The portrait app showed the marked chat next to an ordinary chat, then cleared the mark when the request went back to pending.
+- Flutter analysis and the focused regressions passed. The broader chat widget run has the same 14 failures as pre-change commit `51e64d5`. The Go race suites passed for `internal/agentchat`, `cmd/covey-core`, and `internal/server`.
+
 **Unreleased · Delete one seat; cheaper limit reads (2026-12-27).**
 
 - Cause (live): a signed-out `codex/hrm` seat held from the `dubai` Hub had no delete or sign-in action, because the seat menu offered Sign out and Sign in again only for sign-ins stored on the device, and `RemoveSignin` refuses the rest. Delete profile everywhere would also have removed the working `hrm-2` seat.

@@ -191,6 +191,8 @@ type Manager struct {
 	reqMu    sync.Mutex // the owner's tracked requests by scope (requests.go)
 	reqLists map[string]*RequestList
 
+	feedbackMu sync.Mutex // developer feedback shared across projects on this device
+
 	cli cliRegistry // agent CLIs running in terminals (cli_sessions.go)
 }
 
@@ -389,6 +391,7 @@ func (m *Manager) List() []Info {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
+	m.markChatAttention(out)
 	return out
 }
 

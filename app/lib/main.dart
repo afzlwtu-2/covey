@@ -12,7 +12,9 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
+import 'features/chat/chat_device_stats.dart' show applyChatStatsSettings;
 import 'features/chat/chat_limits_panel.dart' show bindOtherModelLimits;
+import 'features/chat/chat_thread.dart' show applyChatThreadSettings;
 import 'features/chat/chat_client.dart';
 import 'features/chat/chat_list.dart';
 import 'features/chat/agents_tab.dart';
@@ -143,6 +145,8 @@ class _CoveyAppState extends State<CoveyApp> {
       final values = await (core is LocalCore
           ? core.startupSettings()
           : core.appSettings());
+      applyChatStatsSettings(values);
+      applyChatThreadSettings(values);
       if (values.containsKey('debug_mode')) {
         DebugTrace.setEnabled(values['debug_mode'] != false);
       }

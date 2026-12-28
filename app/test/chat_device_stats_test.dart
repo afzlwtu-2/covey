@@ -1,6 +1,8 @@
 // Tests the chat device's CPU/RAM/GPU hint in the empty message box: read only while empty, at the chosen interval, and never from a Covey without the endpoint.
 import 'dart:async';
+import 'dart:io';
 
+import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_device_stats.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,4 +194,89 @@ void main() {
     expect(c.hosts.length, 2);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('desktop appSettings persists chat stats, focus, panel, limits and terminal keys', () async {
+    final dir = Directory.systemTemp.createTempSync('covey-stats-persist-');
+    addTearDown(() {
+      resetChatStatsIntervalForTest();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    resetChatStatsIntervalForTest();
+
+    final firstCore = LocalCore.withStateForTest(dir.path);
+    await Future.wait([
+      saveChatStatsInterval(firstCore, 0),
+      LocalCore.withStateForTest(dir.path)
+          .appSettings(update: {'chat_focus_mode': '1'}),
+    ]);
+    expect(chatStatsIntervalMs.value, 0);
+
+    // Simulate reopening Covey with fresh in-memory state and a new LocalCore.
+    resetChatStatsIntervalForTest();
+    expect(chatStatsIntervalMs.value, 2000);
+    final reopenedCore = LocalCore.withStateForTest(dir.path);
+    await loadChatStatsInterval(reopenedCore);
+    expect(chatStatsIntervalMs.value, 0);
+    expect((await reopenedCore.appSettings())['chat_focus_mode'], '1');
+
+    // Other desktop settings that previously threw Unsupported desktop setting also persist.
+    await reopenedCore.appSettings(
+      update: {
+        'chat_focus_mode': '1',
+        'chat_requests_panel': '0',
+        'show_other_model_limits': true,
+        'linux_external_terminal': false,
+        'linux_terminal_emulator': 'alacritty -e',
+      },
+    );
+    final thirdCore = LocalCore.withStateForTest(dir.path);
+    final saved = await thirdCore.appSettings();
+    expect(saved['chat_stats_interval_ms'], '0');
+    expect(saved['chat_focus_mode'], '1');
+    expect(saved['chat_requests_panel'], '0');
+    expect(saved['show_other_model_limits'], true);
+    expect(saved['linux_external_terminal'], false);
+    expect(saved['linux_terminal_emulator'], 'alacritty -e');
+
+    await expectLater(
+      thirdCore.appSettings(update: {'chat_stats_interval_ms': 'not-a-number'}),
+      throwsArgumentError,
+    );
+    await expectLater(
+      thirdCore.appSettings(update: {'unknown_setting': true}),
+      throwsArgumentError,
+    );
+  });
+
+  testWidgets(
+    'ChatStatsSettings shows Off after reopening with saved Off setting',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('covey-stats-widget-');
+      addTearDown(() {
+        resetChatStatsIntervalForTest();
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      resetChatStatsIntervalForTest();
+
+      await tester.runAsync(() async {
+        final firstCore = LocalCore.withStateForTest(dir.path);
+        await saveChatStatsInterval(firstCore, 0);
+      });
+      resetChatStatsIntervalForTest();
+      final reopenedCore = LocalCore.withStateForTest(dir.path);
+      await tester.runAsync(() async {
+        applyChatStatsSettings(await reopenedCore.startupSettings());
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ChatStatsSettings(core: reopenedCore)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(chatStatsIntervalMs.value, 0);
+      expect(find.text('Off'), findsOneWidget);
+    },
+  );
 }

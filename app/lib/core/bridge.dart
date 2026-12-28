@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'debug_trace.dart';
@@ -186,7 +186,13 @@ class LocalTerminalLink {
 
 /// The Go core implements the network protocols and verifies remote identity.
 class LocalCore implements CoreBridge {
+  LocalCore();
+
+  @visibleForTesting
+  LocalCore.withStateForTest(this._state);
+
   static const channel = MethodChannel('dev.covey/core');
+  static Future<void> _desktopSettingsWrites = Future.value();
   static const _localTerminalChannel = EventChannel('dev.covey/local_terminal');
   late final Stream<String> _localTerminalFrames = _localTerminalChannel
       .receiveBroadcastStream()
@@ -500,6 +506,23 @@ class LocalCore implements CoreBridge {
       }
       return res;
     }
+    if (update == null) {
+      await _desktopSettingsWrites;
+      return _desktopAppSettings(null);
+    }
+    final write = _desktopSettingsWrites.then(
+      (_) => _desktopAppSettings(update),
+    );
+    _desktopSettingsWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
+  }
+
+  Future<Map<String, dynamic>> _desktopAppSettings(
+    Map<String, dynamic>? update,
+  ) async {
     final file = File('$_state/settings.json');
     final values = <String, dynamic>{
       'android': false,
@@ -522,10 +545,25 @@ class LocalCore implements CoreBridge {
       for (final entry in update.entries) {
         final ok = switch (entry.key) {
           'show_hidden' => entry.value is bool,
+          'show_other_model_limits' => entry.value is bool,
           'verbose_logging' => entry.value is bool,
           'debug_mode' => entry.value is bool,
           'linux_tray' => entry.value is bool,
+          'linux_external_terminal' => entry.value is bool,
           'matte_night' => entry.value is bool,
+          'chat_stats_interval_ms' => switch (entry.value) {
+            String value when value.length <= 16 => switch (int.tryParse(
+              value,
+            )) {
+              int interval when interval >= 0 && interval <= 600000 => true,
+              _ => false,
+            },
+            _ => false,
+          },
+          'chat_focus_mode' ||
+          'chat_requests_panel' => entry.value == '0' || entry.value == '1',
+          'linux_terminal_emulator' =>
+            entry.value is String && (entry.value as String).length <= 512,
           'matte_items' =>
             entry.value is String && (entry.value as String).length <= 32768,
           'amoled_config' ||
@@ -540,10 +578,11 @@ class LocalCore implements CoreBridge {
           _ => false,
         };
         if (!ok) {
-          throw ArgumentError('Unsupported desktop setting');
+          throw ArgumentError('Unsupported desktop setting: ${entry.key}');
         }
       }
       values.addAll(update);
+      await file.parent.create(recursive: true);
       final staged = File('${file.path}.tmp');
       await staged.writeAsString(jsonEncode(values), flush: true);
       await staged.rename(file.path);

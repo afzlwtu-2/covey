@@ -119,10 +119,16 @@ int chatLastWorkedMs(Map info) {
 /// background shells or subagents run).
 bool isChatActive(Map info) {
   final st = '${info['status'] ?? ''}';
-  if (st == 'working' || st == 'starting' || st == 'waiting') return true;
+  if (st == 'working' || st == 'starting' || chatNeedsAttention(info)) {
+    return true;
+  }
   return ((info['turn_started'] as num?)?.toInt() ?? 0) > 0 ||
       chatBackgroundCount(info) > 0;
 }
+
+/// Old agents also expose the waiting state for chat questions and approvals.
+bool chatNeedsAttention(Map info) =>
+    info['needs_attention'] == true || info['status'] == 'waiting';
 
 /// Background shells and subagents a chat's agent runs between turns (0 while it sleeps:
 /// those died with its process).
@@ -277,7 +283,7 @@ class FolderChatSummary {
       } else if (st != 'waiting' && chatBackgroundCount(c) > 0) {
         background++;
       }
-      if (st == 'waiting') waiting++;
+      if (chatNeedsAttention(c)) waiting++;
       allTotal += chatTotalWorkedMs(c, now);
       final lw = chatLastWorkedMs(c);
       if (lw > maxWorkedAt) maxWorkedAt = lw;
@@ -310,8 +316,8 @@ class FolderChatSummary {
 
   static int _recencyScore(Map info) {
     final base = chatLastWorkedMs(info);
-    final st = '${info['status'] ?? ''}';
-    if (st == 'working' || st == 'waiting') return base + 1000000000000;
+    if (chatNeedsAttention(info)) return base + 2000000000000;
+    if (info['status'] == 'working') return base + 1000000000000;
     return base;
   }
 }
@@ -398,6 +404,8 @@ class FolderChatTile extends StatelessWidget {
         : p.border;
     final bgColor = isLent
         ? p.subtle.withValues(alpha: 0.25)
+        : hasWaiting
+        ? p.warningBg
         : isCurrentFolder
         ? p.primary.withValues(alpha: 0.08)
         : isQuickChat
@@ -509,9 +517,8 @@ class FolderChatTile extends StatelessWidget {
         ),
     ];
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-      child: Material(
+    Widget tile() {
+      return Material(
         color: bgColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
@@ -603,19 +610,13 @@ class FolderChatTile extends StatelessWidget {
                           bg: p.primary.withValues(alpha: 0.14),
                           fg: p.primary,
                         )
-                      else if (hasWaiting)
-                        _CountPill(
-                          label: 'Needs you',
-                          bg: p.warningBg,
-                          fg: p.warning,
-                        )
-                      else if (summary.workingCount > 0)
+                      else if (!hasWaiting && summary.workingCount > 0)
                         _CountPill(
                           label: '${summary.workingCount} working',
                           bg: p.working.withValues(alpha: 0.14),
                           fg: p.working,
                         )
-                      else if (summary.backgroundCount > 0)
+                      else if (!hasWaiting && summary.backgroundCount > 0)
                         _CountPill(
                           label: summary.backgroundCount == 1
                               ? 'Background'
@@ -623,7 +624,7 @@ class FolderChatTile extends StatelessWidget {
                           bg: p.working.withValues(alpha: 0.14),
                           fg: p.working,
                         )
-                      else
+                      else if (!hasWaiting)
                         Text(
                           '${summary.chatCount}',
                           style: TextStyle(
@@ -769,6 +770,14 @@ class FolderChatTile extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (hasWaiting) ...[
+                        const SizedBox(width: 8),
+                        _CountPill(
+                          label: 'Needs you',
+                          bg: p.warningBg,
+                          fg: p.warning,
+                        ),
+                      ],
                     ],
                   ),
                   if (stats.isNotEmpty) ...[
@@ -780,6 +789,16 @@ class FolderChatTile extends StatelessWidget {
             ),
           ),
         ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: ChatAttentionOutline(
+        active: hasWaiting,
+        color: p.warning,
+        radius: const BorderRadius.all(Radius.circular(12)),
+        child: tile(),
       ),
     );
   }

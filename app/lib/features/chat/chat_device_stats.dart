@@ -1,10 +1,12 @@
 // Shows the CPU, RAM and GPU use of the device an agent chat runs on inside the empty message box, refreshed at the interval chosen in Settings → Agent chats.
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
+import '../../core/debug_trace.dart';
 import '../local_terminal.dart' show TerminalSystemStats;
 import '../system_stats.dart' show SystemStatsMeters, systemStatsFromMap;
 import 'chat_client.dart';
@@ -17,14 +19,32 @@ bool _intervalLoaded = false;
 /// The intervals Settings offers (0 = off).
 const chatStatsIntervals = [0, 1000, 2000, 5000, 10000, 30000];
 
+/// Applies the saved `chat_stats_interval_ms` value from an `appSettings` map (used at
+/// startup so turned-off stats never flash or poll before Settings opens).
+void applyChatStatsSettings(Map<String, dynamic> settings) {
+  final raw = settings['chat_stats_interval_ms'];
+  final v = int.tryParse('${raw ?? ''}');
+  if (v != null && v >= 0) chatStatsIntervalMs.value = v;
+  _intervalLoaded = true;
+}
+
+@visibleForTesting
+void resetChatStatsIntervalForTest({int value = 2000}) {
+  chatStatsIntervalMs.value = value;
+  _intervalLoaded = false;
+}
+
 Future<void> loadChatStatsInterval(CoreBridge core) async {
   if (_intervalLoaded) return;
   try {
-    final raw = (await core.appSettings())['chat_stats_interval_ms'];
-    final v = int.tryParse('${raw ?? ''}');
-    if (v != null && v >= 0) chatStatsIntervalMs.value = v;
-    _intervalLoaded = true;
-  } catch (_) {}
+    applyChatStatsSettings(await core.appSettings());
+  } catch (e) {
+    DebugTrace.logError(
+      'Settings',
+      'Could not load chat stats interval',
+      error: e,
+    );
+  }
 }
 
 Future<void> saveChatStatsInterval(CoreBridge? core, int ms) async {
@@ -33,7 +53,13 @@ Future<void> saveChatStatsInterval(CoreBridge? core, int ms) async {
   if (core == null) return;
   try {
     await core.appSettings(update: {'chat_stats_interval_ms': '$ms'});
-  } catch (_) {}
+  } catch (e) {
+    DebugTrace.logError(
+      'Settings',
+      'Could not save chat stats interval',
+      error: e,
+    );
+  }
 }
 
 /// "Off", "1 s", "2 s"…

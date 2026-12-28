@@ -205,6 +205,9 @@ type Info struct {
 	Limits          []Limit  `json:"limits,omitempty"`
 	ProjectSettings bool     `json:"project_settings,omitempty"` // alerts and modes are shared by folder
 
+	// NeedsAttention is set in list replies while an owner answer is outstanding.
+	NeedsAttention bool `json:"needs_attention,omitempty"`
+
 	// AccountLimits are the sign-in's windows from its last readout (the chat's own Limits come
 	// from the agent as it works and may name fewer windows).
 	AccountLimits []Limit  `json:"account_limits,omitempty"`
