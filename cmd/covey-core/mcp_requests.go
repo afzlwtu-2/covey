@@ -126,5 +126,13 @@ func toolRequests(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 		return nil, fmt.Errorf("unknown action %q: list or save", action)
 	}
 	rows := requestRows(l, argBool(a, "all"))
-	return map[string]any{"items": rows, "finished": len(l.Items) - len(requestRows(l, false))}, nil
+	res := map[string]any{"items": rows, "finished": len(l.Items) - len(requestRows(l, false))}
+	if argString(a, "action") == "save" {
+		if folder, ferr := resolveProjectFolder(ctx, e, argString(a, "folder")); ferr == nil {
+			if claimed := e.ensureNewProjectLock(ctx, folder); claimed != nil {
+				res["project_lock_claimed"] = claimed
+			}
+		}
+	}
+	return res, nil
 }

@@ -328,3 +328,45 @@ func TestFeedbackMentionExpandsInChatNote(t *testing.T) {
 		t.Fatalf("done feedback mention missing resolution: %q", note2)
 	}
 }
+
+func TestPanelAnswerDoesNotClearOtherBlockedRequest(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return true }
+	dir := t.TempDir()
+	s := newSession(m, Info{ID: "c1", Provider: "fake-acp", Cwd: dir, Status: StatusIdle})
+	m.registerChat(s)
+
+	// Block two requests in one save (#1 deploy approval, #2 phone number).
+	requestsCall(t, m, "POST", "/sessions/c1/requests",
+		`{"agent":true,"items":[{"title":"Deploy site","status":"blocked","note":"May I deploy and commit?","options":["Yes, deploy","Hold"]},{"title":"Pick phone number","status":"blocked","note":"Which phone number for the button?","options":["Ending 1234","Ending 5678"]}]}`, "")
+
+	// Simulate Requests panel answering ONLY #2: first marks #2 pending, then sends chat prompt.
+	requestsCall(t, m, "POST", "/sessions/c1/requests",
+		`{"items":[{"id":2,"status":"pending","note":"Answer: Ending 1234\nWhich phone number for the button?"}]}`, "")
+	m.answerBlockedFromPrompt(s, "About request #2 (Pick phone number): Ending 1234")
+
+	list := m.TrackedRequests(requestScope(s.Info()))
+	if len(list.Items) != 2 {
+		t.Fatalf("expected 2 items, got %+v", list.Items)
+	}
+	if list.Items[0].Status != TrackBlocked || list.Items[0].Note != "May I deploy and commit?" || len(list.Items[0].Options) != 2 {
+		t.Fatalf("answering #2 corrupted #1: %+v", list.Items[0])
+	}
+	if list.Items[1].Status != TrackPending || !strings.HasPrefix(list.Items[1].Note, "Answer: Ending 1234") {
+		t.Fatalf("#2 should be pending with answer: %+v", list.Items[1])
+	}
+
+	// Late panel answer arriving after agent already set #1 to in_progress keeps it in_progress.
+	requestsCall(t, m, "POST", "/sessions/c1/requests",
+		`{"agent":true,"items":[{"id":1,"status":"in_progress","note":"Deploying now"}]}`, "")
+	requestsCall(t, m, "POST", "/sessions/c1/requests",
+		`{"items":[{"id":1,"status":"pending","note":"Answer: Yes, deploy\nMay I deploy and commit?"}]}`, "")
+	list = m.TrackedRequests(requestScope(s.Info()))
+	if list.Items[0].Status != TrackInProgress {
+		t.Fatalf("late panel answer regressed in_progress to %q: %+v", list.Items[0].Status, list.Items[0])
+	}
+	note := m.requestNote(s, "About request #1 (Deploy site): Yes, deploy")
+	if !strings.Contains(note, "now in_progress") {
+		t.Fatalf("requestNote should report now in_progress, got: %q", note)
+	}
+}

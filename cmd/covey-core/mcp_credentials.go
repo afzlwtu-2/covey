@@ -188,20 +188,63 @@ func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 		}
 	}
 	// wait: ask the owner once for every credential the job needs, and wait for the PIN.
+	var waitOutcome *agentchat.SecretWaitResult
+	var waitErr error
 	if wait := min(max(argInt(a, "wait", 0), 0), 55); !unlocked && wait > 0 && e.chat != "" && len(found) > 0 {
 		req := map[string]any{"name": strings.Join(found, ", "), "wait": wait}
-		if err := e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/sessions/"+url.PathEscape(e.chat)+"/secret-wait", req, nil); err == nil {
+		var wr agentchat.SecretWaitResult
+		waitErr = e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/sessions/"+url.PathEscape(e.chat)+"/secret-wait", req, &wr)
+		if waitErr == nil {
 			unlocked = true
+			if wr.Status == "" {
+				wr.Status = "unlocked"
+			}
+			state = e.credentialState(ctx)
+		} else if wr.Status == "" {
+			wr.Status = "error"
+			wr.Message = waitErr.Error()
 		}
+		waitOutcome = &wr
 	}
 	res := map[string]any{"found": found, "unlocked": unlocked, "ready": len(missing) == 0 && unlocked}
+	if unlocked {
+		if scope, ok := state["unlock_scope"].(string); ok && scope != "" {
+			res["unlock_scope"] = scope
+		}
+		if until, ok := state["unlock_until"].(string); ok && until != "" {
+			res["unlock_until"] = until
+		}
+		if untilUTC, ok := state["unlock_until_utc"].(string); ok && untilUTC != "" {
+			res["unlock_until_utc"] = untilUTC
+		}
+	}
+	if waitOutcome != nil {
+		res["wait_outcome"] = waitOutcome.Status
+		res["prompt_shown"] = waitOutcome.PromptShown
+		if waitOutcome.PromptDevice != "" {
+			res["prompt_device"] = waitOutcome.PromptDevice
+		}
+		if waitOutcome.WaitedSec > 0 {
+			res["waited_sec"] = waitOutcome.WaitedSec
+		}
+		if waitOutcome.Pending {
+			res["prompt_pending"] = true
+		}
+		if waitOutcome.Message != "" {
+			res["wait_message"] = waitOutcome.Message
+		}
+	}
 	if len(missing) > 0 {
 		res["missing"] = missing
 		res["missing_hint"] = "Not in the Agent Hub: ask the owner for it, then seal it with credential_store_file."
 	}
 	if !unlocked {
 		if e.chat != "" {
-			res["unlock"] = "The owner must unlock the Agent Hub for this chat: call credential_check again with wait (up to 55 s) to ask them on their device, and repeat while they answer, before starting the job."
+			if waitOutcome != nil && waitOutcome.Pending {
+				res["unlock"] = "The PIN prompt stays open in Covey. You can keep waiting with credential_check(wait=55), or end your turn and Covey will message this chat once the owner unlocks."
+			} else {
+				res["unlock"] = "The owner must unlock the Agent Hub for this chat: call credential_check again with wait (up to 55 s) to ask them on their device, and repeat while they answer, before starting the job."
+			}
 		} else {
 			res["unlock"] = "The owner must unlock credentials for this terminal in `covey agents` (or the Agent Hub in Covey) before credential_run works."
 		}

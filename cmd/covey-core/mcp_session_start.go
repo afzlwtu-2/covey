@@ -116,16 +116,20 @@ func netState(state string) map[string]any {
 	return res
 }
 
-// credentialState says whether credential_run will work without the owner unlocking first.
+// credentialState says whether credential_run will work without the owner unlocking first,
+// and when an active unlock ends ("until_agent_restart" or a UTC timestamp).
 func (e *mcpEnv) credentialState(ctx context.Context) map[string]any {
 	chat := e.secretChat(ctx)
 	var st struct {
 		Status struct {
-			Exists   bool `json:"exists"`
-			Unlocked bool `json:"unlocked"`
-			Count    int  `json:"count"`
+			Exists   bool  `json:"exists"`
+			Unlocked bool  `json:"unlocked"`
+			Until    int64 `json:"until"`
+			Count    int   `json:"count"`
 		} `json:"status"`
-		ChatUnlocked bool `json:"chat_unlocked"`
+		ChatUnlocked    bool   `json:"chat_unlocked"`
+		UnlockScope     string `json:"unlock_scope"`
+		ChatUnlockUntil int64  `json:"chat_unlock_until"`
 	}
 	path := agentchat.Prefix + "/hub/store"
 	if chat != "" {
@@ -136,7 +140,22 @@ func (e *mcpEnv) credentialState(ctx context.Context) map[string]any {
 	}
 	unlocked := st.Status.Unlocked || st.ChatUnlocked
 	out := map[string]any{"store": st.Status.Exists, "count": st.Status.Count, "unlocked": unlocked}
-	if st.Status.Exists && !unlocked {
+	if unlocked {
+		scope := st.UnlockScope
+		untilMS := st.ChatUnlockUntil
+		if scope == "" && st.Status.Unlocked {
+			scope = "device"
+			untilMS = st.Status.Until
+		}
+		if scope != "" {
+			out["unlock_scope"] = scope
+		}
+		if untilMS > 0 {
+			out["unlock_until_utc"] = time.UnixMilli(untilMS).UTC().Format(time.RFC3339)
+		} else {
+			out["unlock_until"] = "until_agent_restart"
+		}
+	} else if st.Status.Exists {
 		if e.chat != "" {
 			out["hint"] = "credential_run asks the owner to unlock on their device and waits; ask before starting a long job that needs one (credential_check)."
 		} else {
@@ -144,6 +163,40 @@ func (e *mcpEnv) credentialState(ctx context.Context) map[string]any {
 		}
 	}
 	return out
+}
+
+// ensureNewProjectLock re-checks folder once a manifest or .git appears during a session and
+// claims the free project lock automatically (never taking over another owner's lock or
+// reclaiming a lock this session already released).
+func (e *mcpEnv) ensureNewProjectLock(ctx context.Context, folder string) map[string]any {
+	if folder == "" {
+		return nil
+	}
+	root, isProj := projectRoot(folder)
+	if !isProj || e.wasLockReleased(root) {
+		return nil
+	}
+	res, err := toolProjectLock(ctx, e, map[string]any{"action": "status", "folder": root})
+	if err != nil {
+		return nil
+	}
+	st, _ := res.(map[string]any)
+	if locked, _ := st["locked"].(bool); locked {
+		return nil
+	}
+	claimed, err := toolProjectLock(ctx, e, map[string]any{"action": "claim", "folder": root})
+	if err != nil {
+		return nil
+	}
+	cm, _ := claimed.(map[string]any)
+	if ok, _ := cm["claimed"].(bool); !ok {
+		return nil
+	}
+	return map[string]any{
+		"claimed": true,
+		"project": root,
+		"note":    "Detected a new coding project in " + root + " and claimed the free project lock.",
+	}
 }
 
 // asClaim reads the lock project_lock returned (a pointer for status, a value for claim).
@@ -166,8 +219,19 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if err != nil {
 		return nil, err
 	}
+	home, _ := os.UserHomeDir()
 	root, isProject := projectRoot(folder)
+	emptyDir := !isProject && agentchat.IsEmptyProjectDir(folder, home)
+	claim := a["claim"] == nil || argBool(a, "claim")
+	newProjectRequested := emptyDir && strings.TrimSpace(argString(a, "task")) != "" && claim
+	if newProjectRequested {
+		isProject = true
+		root = filepath.Clean(folder)
+	}
 	proj := map[string]any{"folder": root, "coding_project": isProject}
+	if emptyDir {
+		proj["empty_dir"] = true
+	}
 	out["project"] = proj
 	var warnings []string
 
@@ -189,7 +253,6 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 			locked, _ := st["locked"].(bool)
 			mine, _ := st["owned_by_me"].(bool)
 			active, _ := st["owner_active"].(bool)
-			claim := a["claim"] == nil || argBool(a, "claim")
 			switch {
 			case (!locked || mine) && claim:
 				args["action"] = "claim"
@@ -238,6 +301,8 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 				out["lock"] = st
 			}
 		}
+	} else if emptyDir {
+		out["lock"] = map[string]any{"state": "empty", "message": "Empty folder: if the task is to create a coding project here, call project_lock action=claim (AGENTS.md › Scope)."}
 	} else {
 		out["lock"] = map[string]any{"state": "none", "message": "Not a coding project: create no lock, PROGRESS.md, index or .git here (AGENTS.md › Scope)."}
 	}
@@ -344,7 +409,6 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if open := e.openRequests(ctx, root); len(open) > 0 {
 		out["open_requests"] = map[string]any{"items": open, "hint": "What the owner asked for in this project and is not finished. Keep it current with the requests tool; do not start another chat's in_progress item unless you take over its work."}
 	}
-	home, _ := os.UserHomeDir()
 	if jobsDir, jobs := agentchat.ListDetachedJobs(ctx, home, folder); jobsDir != "" {
 		dj := map[string]any{"folder": jobsDir, "jobs": jobs}
 		if len(jobs) > 0 {

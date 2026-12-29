@@ -485,7 +485,7 @@ Future<bool> unlockHubChat(
         : 'Let the agent read $need',
     subtitle:
         'Enter the Agent Hub PIN for $owner. The chat can read '
-        'credentials until it stops or you lock them.',
+        'credentials until Covey restarts or you lock them.',
     submit: (pin, _) =>
         client.unlockChatCredentials(host, chat, pin: pin, device: device),
     recover: host == null && device == null

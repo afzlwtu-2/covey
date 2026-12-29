@@ -671,6 +671,45 @@ func (s *Store) Granted(key string) bool {
 	return ok && s.priv != nil
 }
 
+// GrantInfo reports whether key is currently allowed, which grant permits it ("chat",
+// "terminal", or "device"), and when that grant expires (zero means until Lock or restart).
+func (s *Store) GrantInfo(key string) (until time.Time, scope string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	if s.priv == nil {
+		return time.Time{}, "", false
+	}
+	if key != "" {
+		if t, has := s.grants[key]; has {
+			if strings.HasPrefix(key, "chat:"+TerminalPrefix) || strings.HasPrefix(key, TerminalPrefix) {
+				return t, "terminal", true
+			}
+			return t, "chat", true
+		}
+	}
+	if t, has := s.grants[""]; has {
+		return t, "device", true
+	}
+	return time.Time{}, "", false
+}
+
+// CopyGrant copies an active grant from one key to another (for example, across chat handoff).
+func (s *Store) CopyGrant(from, to string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	if s.priv == nil {
+		return false
+	}
+	t, ok := s.grants[from]
+	if !ok {
+		return false
+	}
+	s.grants[to] = t
+	return true
+}
+
 // Rebind moves a grant to another key (a ticket from New chat to the chat it started).
 func (s *Store) Rebind(from, to string) bool {
 	s.mu.Lock()

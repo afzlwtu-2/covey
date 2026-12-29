@@ -563,6 +563,7 @@ func toolProjectLock(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 		if existing != nil && existing.LegacyFile != "" {
 			_ = os.Remove(existing.LegacyFile)
 		}
+		e.markLockReleased(project, false)
 		return map[string]any{"claimed": true, "project": project, "lock": caller}, nil
 
 	case "takeover":
@@ -584,6 +585,7 @@ func toolProjectLock(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 		if existing != nil && existing.LegacyFile != "" {
 			_ = os.Remove(existing.LegacyFile)
 		}
+		e.markLockReleased(project, false)
 		return map[string]any{"taken_over": true, "project": project, "lock": caller}, nil
 
 	case "release":
@@ -597,6 +599,7 @@ func toolProjectLock(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 		if existing.LegacyFile != "" {
 			_ = os.Remove(existing.LegacyFile)
 		}
+		e.markLockReleased(project, true)
 		return map[string]any{"released": true, "project": project, "was_locked": true}, nil
 
 	default:

@@ -71,6 +71,51 @@ func ProjectRoot(folder, home string) (string, bool) {
 	}
 }
 
+// IsEmptyProjectDir reports whether folder is an empty directory eligible to become a new
+// coding project (excluding $HOME, /, temp/Quick Chat folders, and standard non-project dirs).
+func IsEmptyProjectDir(folder, home string) bool {
+	if folder == "" || !filepath.IsAbs(folder) {
+		return false
+	}
+	clean := filepath.Clean(folder)
+	st, err := os.Stat(clean)
+	if err != nil || !st.IsDir() {
+		return false
+	}
+	if clean == filepath.Dir(clean) {
+		return false
+	}
+	if _, isProj := ProjectRoot(clean, home); isProj {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(clean), "chat-id-") {
+		return false
+	}
+	cleanHome := ""
+	if home != "" {
+		cleanHome = filepath.Clean(home)
+		if clean == cleanHome {
+			return false
+		}
+		for _, skip := range []string{"Downloads", "Documents", "Desktop", "Pictures", "Videos", "Music", ".config", ".claude", ".afzl-covey", ".local", ".cache", ".gemini"} {
+			p := filepath.Join(cleanHome, skip)
+			if clean == p || strings.HasPrefix(clean, p+string(filepath.Separator)) {
+				return false
+			}
+		}
+	}
+	underHome := cleanHome != "" && strings.HasPrefix(clean, cleanHome+string(filepath.Separator))
+	if !underHome {
+		for _, tmp := range []string{"/tmp", filepath.Clean(os.TempDir())} {
+			if tmp != "" && (clean == tmp || strings.HasPrefix(clean, tmp+string(filepath.Separator))) {
+				return false
+			}
+		}
+	}
+	entries, err := os.ReadDir(clean)
+	return err == nil && len(entries) == 0
+}
+
 func safeJobSlug(name string) string {
 	name = strings.TrimSpace(name)
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {

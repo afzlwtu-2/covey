@@ -1403,6 +1403,7 @@ func (m *Manager) notifyActivity() {
 }
 
 // Stop ends the chat's agent process; the chat stays and resumes on the next message.
+// Any credential unlock for this chat stays open until explicit Lock or Covey agent restart.
 func (m *Manager) Stop(id string) error {
 	s, err := m.Get(id)
 	if err != nil {
@@ -1410,7 +1411,6 @@ func (m *Manager) Stop(id string) error {
 	}
 	s.stopDriver()
 	m.resolved(s)
-	m.endChatUnlock(s)
 	return nil
 }
 

@@ -56,6 +56,35 @@ type mcpEnv struct {
 	cliMu   sync.Mutex
 	cliProc *cliProc
 	cliCur  agentchat.CLISession
+
+	// Projects whose lock this MCP process explicitly released, so auto-recheck does not reclaim them.
+	lockMu        sync.Mutex
+	releasedLocks map[string]bool
+}
+
+func (e *mcpEnv) markLockReleased(project string, released bool) {
+	if project == "" {
+		return
+	}
+	e.lockMu.Lock()
+	defer e.lockMu.Unlock()
+	if released {
+		if e.releasedLocks == nil {
+			e.releasedLocks = map[string]bool{}
+		}
+		e.releasedLocks[project] = true
+	} else if e.releasedLocks != nil {
+		delete(e.releasedLocks, project)
+	}
+}
+
+func (e *mcpEnv) wasLockReleased(project string) bool {
+	if project == "" {
+		return false
+	}
+	e.lockMu.Lock()
+	defer e.lockMu.Unlock()
+	return e.releasedLocks[project]
 }
 
 type mcpTool struct {
@@ -288,6 +317,9 @@ func (e *mcpEnv) chatAPI(ctx context.Context, method, path string, in, out any) 
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	if res.StatusCode >= 300 {
+		if out != nil {
+			_ = json.Unmarshal(raw, out)
+		}
 		var pe struct{ Code, Message string }
 		_ = json.Unmarshal(raw, &pe)
 		return errors.New(firstNonEmptyString(pe.Message, pe.Code, res.Status))

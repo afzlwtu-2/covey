@@ -271,6 +271,14 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 			out["operator"] = o
 		}
 	}
+	if cs := e.credentialState(ctx); cs["error"] == nil {
+		out["credentials"] = cs
+	}
+	if folder, ferr := resolveProjectFolder(ctx, e, ""); ferr == nil {
+		if claimed := e.ensureNewProjectLock(ctx, folder); claimed != nil {
+			out["project_lock_claimed"] = claimed
+		}
+	}
 	return out, nil
 }
 

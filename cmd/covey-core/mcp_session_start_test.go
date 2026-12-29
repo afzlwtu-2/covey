@@ -555,3 +555,79 @@ func TestSessionStartUsesCoveyFreeWiFiPolicy(t *testing.T) {
 		t.Fatalf("after metered remove cafe-wifi: %+v", got)
 	}
 }
+
+func TestSessionStartEmptyProjectDirAndAutoLock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	state := shortState(t)
+	_ = fakeChatAPI(t, state)
+	e := &mcpEnv{state: state}
+	ctx := context.Background()
+
+	// Empty project directory without a task: reports empty_dir and guides claiming.
+	emptyProj := filepath.Join(home, "@Projects", "new-portfolio")
+	if err := os.MkdirAll(emptyProj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	res, err := toolSessionStart(ctx, e, map[string]any{"folder": emptyProj})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := res.(map[string]any)
+	lock := out["lock"].(map[string]any)
+	if lock["state"] != "empty" || !strings.Contains(lock["message"].(string), "project_lock action=claim") {
+		t.Fatalf("empty dir without task: %+v", lock)
+	}
+
+	// Empty project directory WITH a task: claims the lock immediately as a new coding project.
+	res, err = toolSessionStart(ctx, e, map[string]any{"folder": emptyProj, "task": "build a portfolio site"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = res.(map[string]any)
+	if out["project"].(map[string]any)["coding_project"] != true || out["lock"].(map[string]any)["state"] != "claimed" {
+		t.Fatalf("empty dir with task should claim lock: %+v", out)
+	}
+
+	// A second empty dir started without a task auto-claims on session_status once package.json appears.
+	second := filepath.Join(home, "@Projects", "later-app")
+	if err := os.MkdirAll(second, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(second)
+	if err := os.WriteFile(filepath.Join(second, "package.json"), []byte(`{"name":"later-app"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := toolSessionStatus(ctx, e, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, _ := st.(map[string]any)["project_lock_claimed"].(map[string]any)
+	if claimed == nil || claimed["claimed"] != true || claimed["project"] != second {
+		t.Fatalf("expected auto-claim after manifest appeared: %+v", st)
+	}
+
+	// After explicitly releasing the lock, session_status must NOT auto-reclaim it.
+	if _, err := toolProjectLock(ctx, e, map[string]any{"action": "release", "folder": second}); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := toolSessionStatus(ctx, e, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st2.(map[string]any)["project_lock_claimed"] != nil {
+		t.Fatalf("should not reclaim after explicit release: %+v", st2)
+	}
+
+	// Quick chat temp folders and $HOME remain non-coding projects.
+	quick := filepath.Join(os.TempDir(), "chat-id-empty-test")
+	_ = os.MkdirAll(quick, 0o700)
+	t.Cleanup(func() { _ = os.RemoveAll(quick) })
+	qres, err := toolSessionStart(ctx, e, map[string]any{"folder": quick, "task": "quick note"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if qres.(map[string]any)["lock"].(map[string]any)["state"] != "none" {
+		t.Fatalf("quick chat dir should not be locked: %+v", qres)
+	}
+}

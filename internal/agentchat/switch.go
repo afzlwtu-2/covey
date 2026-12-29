@@ -107,7 +107,6 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 	label := p.Name + accountSuffix(t.Account)
 	if t.Provider == cur.Provider && (t.Account == cur.Account || m.sharesSessions(p.ID, cur.Account, t.Account)) {
 		s.stopDriver()
-		m.endChatUnlock(s)
 		s.update(func(i *Info) {
 			if i.Account != t.Account || (t.Model != "" && t.Model != i.Model) {
 				i.ResolvedModel, i.ModelSwitch = "", nil

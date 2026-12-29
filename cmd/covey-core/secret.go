@@ -172,6 +172,17 @@ func (c *secretClient) read(name string) (agentchat.SecretValue, error) {
 	if c.chat != "" {
 		q.Set("chat", c.chat)
 	}
+	if c.device == "" && c.chat != "" && c.wait > 0 && !strings.HasPrefix(c.chat, hubstore.TerminalPrefix) {
+		// Check without blocking first so we can tell stderr immediately when waiting for the PIN.
+		err := c.call("", http.MethodGet, agentchat.Prefix+"/hub/secrets/item?"+q.Encode(), nil, &v)
+		if err == nil || !isCode(err, "hub_locked") {
+			return v, explainLocked(err, c.chat)
+		}
+		fmt.Fprintf(os.Stderr, "covey secret: Hub locked, asking the owner for the PIN in Covey, waiting up to %ds…\n", c.wait)
+		q.Set("wait", strconv.Itoa(c.wait))
+		err = c.call("", http.MethodGet, agentchat.Prefix+"/hub/secrets/item?"+q.Encode(), nil, &v)
+		return v, explainLocked(err, c.chat)
+	}
 	if c.device == "" && c.chat != "" && c.wait > 0 {
 		q.Set("wait", strconv.Itoa(c.wait))
 	}
@@ -330,10 +341,22 @@ func secretCommand(state string, args []string, stdin io.Reader) error {
 		return err
 	case "lease":
 		var v agentchat.SecretValue
-		err := c.remote(name, func() error {
-			return c.call(c.device, http.MethodPost, agentchat.Prefix+"/hub/secrets/lease",
-				agentchat.SecretRead{Name: name, Chat: c.chat, Minutes: minutes, Wait: map[bool]int{true: c.wait}[c.device == ""]}, &v)
-		})
+		var err error
+		if c.device == "" && c.chat != "" && c.wait > 0 && !strings.HasPrefix(c.chat, hubstore.TerminalPrefix) {
+			err = c.call("", http.MethodPost, agentchat.Prefix+"/hub/secrets/lease",
+				agentchat.SecretRead{Name: name, Chat: c.chat, Minutes: minutes}, &v)
+			if isCode(err, "hub_locked") {
+				fmt.Fprintf(os.Stderr, "covey secret: Hub locked, asking the owner for the PIN in Covey, waiting up to %ds…\n", c.wait)
+				err = c.call("", http.MethodPost, agentchat.Prefix+"/hub/secrets/lease",
+					agentchat.SecretRead{Name: name, Chat: c.chat, Minutes: minutes, Wait: c.wait}, &v)
+			}
+			err = explainLocked(err, c.chat)
+		} else {
+			err = c.remote(name, func() error {
+				return c.call(c.device, http.MethodPost, agentchat.Prefix+"/hub/secrets/lease",
+					agentchat.SecretRead{Name: name, Chat: c.chat, Minutes: minutes, Wait: map[bool]int{true: c.wait}[c.device == ""]}, &v)
+			})
+		}
 		if err != nil {
 			return err
 		}

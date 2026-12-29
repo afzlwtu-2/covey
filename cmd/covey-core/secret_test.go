@@ -201,3 +201,78 @@ func TestSSHPassword(t *testing.T) {
 		}
 	}
 }
+
+func captureStderr(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	err = fn()
+	_ = w.Close()
+	os.Stderr = old
+	b, _ := io.ReadAll(r)
+	_ = r.Close()
+	return string(b), err
+}
+
+func TestSecretWaitPrintsStderrAndCredentialCheckReportsOutcome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	state := shortState(t)
+	m := hubManager(t, state)
+	m.OnAttention = func(agentchat.Attention) {}
+	lh := m.Handler()
+	ln, err := net.Listen("unix", chatSocket(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: lh}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	postJSON(t, lh, "/hub/store/setup", "", map[string]string{"pin": "111222"})
+	postJSON(t, lh, "/hub/secrets/item", "", map[string]any{"entry": hubEntry("svc/tok"), "value": []byte("SECRET")})
+	info, err := m.Create(agentchat.CreateRequest{Provider: "sh", Cwd: os.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COVEY_CHAT_ID", info.ID)
+
+	stderr, err := captureStderr(t, func() error {
+		return secretCommand(state, []string{"get", "svc/tok", "--wait", "1"}, nil)
+	})
+	if err == nil {
+		t.Fatal("expected locked error on timeout")
+	}
+	if !strings.Contains(stderr, "Hub locked, asking the owner for the PIN in Covey") {
+		t.Fatalf("expected stderr notice while waiting, got %q", stderr)
+	}
+
+	// credential_check(wait=1) returns structured outcome instead of matching wait=0.
+	env := &mcpEnv{state: state, chat: info.ID}
+	got, err := toolCredentialCheck(context.Background(), env, map[string]any{"names": []any{"svc/tok"}, "wait": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := got.(map[string]any)
+	if res["wait_outcome"] != "timed_out" || res["prompt_shown"] != true || res["prompt_pending"] != true {
+		t.Fatalf("unexpected credential_check wait outcome: %+v", res)
+	}
+	if msg, _ := res["wait_message"].(string); !strings.Contains(msg, "PIN prompt was shown") {
+		t.Fatalf("expected wait_message explaining prompt, got %+v", res)
+	}
+
+	// Unlocking for this chat keeps it open until Covey agent restart and reports unlock_until.
+	postJSON(t, lh, "/sessions/"+info.ID+"/credentials", "", map[string]any{"pin": "111222"})
+	got, err = toolCredentialCheck(context.Background(), env, map[string]any{"names": []any{"svc/tok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = got.(map[string]any)
+	if res["ready"] != true || res["unlock_scope"] != "chat" || res["unlock_until"] != "until_agent_restart" {
+		t.Fatalf("expected persistent chat unlock details: %+v", res)
+	}
+}

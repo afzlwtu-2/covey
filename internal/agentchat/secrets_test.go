@@ -155,12 +155,19 @@ func TestSecretStoreThroughChats(t *testing.T) {
 	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token", "", nil); code != http.StatusLocked {
 		t.Fatal("a read without a chat used a chat's unlock")
 	}
-	// Stopping the chat ends its unlock.
+	// Stopping the chat keeps its unlock open until explicit Lock, Delete, or Covey agent restart.
 	if err := m.Stop(info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "", nil); code != http.StatusLocked || m.mustInfo(t, info.ID).HubUnlocked {
-		t.Fatal("the unlock outlived the chat")
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "", nil); code != http.StatusOK || !m.mustInfo(t, info.ID).HubUnlocked {
+		t.Fatal("Stop should keep chat credentials unlocked until restart or Lock")
+	}
+	// Deleting the chat cleans up its unlock.
+	if err := m.Delete(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "", nil); code != http.StatusLocked {
+		t.Fatal("Delete did not revoke chat unlock")
 	}
 	// New chat: the PIN comes first, as a ticket the new chat claims.
 	code, out = c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "246810", Ticket: true})
@@ -255,6 +262,7 @@ func TestSecretStoreThroughChats(t *testing.T) {
 
 func TestSecretPromptTimesOut(t *testing.T) {
 	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return false }
 	home := envValue(m.Launcher.environ(), "HOME")
 	c := &hubCall{t: t, h: m.Handler()}
 	c.do("POST", "/hub/store/setup", "", map[string]string{"pin": "135790"})
@@ -265,9 +273,26 @@ func TestSecretPromptTimesOut(t *testing.T) {
 	if code != http.StatusLocked || time.Since(start) < time.Second || !strings.Contains(out["message"].(string), "nobody entered") {
 		t.Fatalf("timeout: %d %v", code, out)
 	}
-	if i := m.mustInfo(t, info.ID); i.SecretWait != nil || i.Status == StatusWaiting {
-		t.Fatalf("prompt left open: %+v", i)
+	// After timeout the agent is no longer stuck in StatusWaiting, but one pending PIN prompt
+	// stays open in Covey so the owner can unlock later and wake the idle chat.
+	if i := m.mustInfo(t, info.ID); i.Status == StatusWaiting || i.SecretWait == nil || !i.SecretWait.TimedOut {
+		t.Fatalf("expected timed-out pending prompt: %+v", i)
 	}
+	// Unlocking later clears the pending prompt and delivers a resume message to the idle chat.
+	if code, out := c.do("POST", "/sessions/"+info.ID+"/credentials", "", UnlockRequest{PIN: "135790"}); code != http.StatusOK {
+		t.Fatalf("late unlock: %d %v", code, out)
+	}
+	waitFor(t, m, info.ID, "late unlock clears prompt and wakes idle chat", func(i Info, items []Item) bool {
+		if i.SecretWait != nil || !i.HubUnlocked {
+			return false
+		}
+		for _, it := range items {
+			if it.Kind == KindUser && strings.Contains(it.Text, "Credentials are now unlocked") && strings.Contains(it.Text, "requested: a") {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func entryNamed(name, kind string) hubEntry { return hubEntry{Name: name, Kind: kind} }

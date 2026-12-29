@@ -182,8 +182,11 @@ func (m *Manager) clearTrackedQuestion(s *Session, req *Request, answer string) 
 	return err
 }
 
-// answerBlockedFromPrompt clears the single blocked request waiting in an idle chat
-// when the owner replies directly in the main chat composer instead of the Requests panel.
+// answerBlockedFromPrompt clears a blocked request waiting in an idle chat when the owner
+// replies directly in the main chat composer instead of the Requests panel.
+// If the message explicitly names a request number (such as a panel/notification answer
+// "About request #21 (...): ..."), it only targets that specific request and never touches
+// any other blocked request.
 func (m *Manager) answerBlockedFromPrompt(s *Session, text string) {
 	if m.State == "" {
 		return
@@ -195,10 +198,31 @@ func (m *Manager) answerBlockedFromPrompt(s *Session, text string) {
 	if _, _, slash := slashCommand(said); slash {
 		return
 	}
+	var mentionedIDs []int
+	for _, hit := range mentionedRequest.FindAllStringSubmatch(said, 6) {
+		id, _ := strconv.Atoi(hit[1])
+		if id > 0 && !slices.Contains(mentionedIDs, id) {
+			mentionedIDs = append(mentionedIDs, id)
+		}
+	}
+	if len(mentionedIDs) > 1 {
+		return // mentions multiple requests: do not guess
+	}
 	info := s.Info()
 	scope := requestScope(info)
 	var match *TrackedRequest
 	for _, r := range m.TrackedRequests(scope).Items {
+		if len(mentionedIDs) == 1 {
+			if r.ID != mentionedIDs[0] {
+				continue
+			}
+			if r.Status != TrackBlocked {
+				return // the named request was already answered or moved on; never touch another
+			}
+			copyReq := r
+			match = &copyReq
+			break
+		}
 		if r.Status != TrackBlocked || !sameTrackedChat(info, scope, r) {
 			continue
 		}
@@ -642,7 +666,15 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 			r.Detail = clipN(strings.TrimSpace(*c.Detail), trackedTextMax)
 		}
 		if c.Status != nil {
-			r.Status = *c.Status
+			// A late panel/notification answer arriving after the agent already started or
+			// finished the request keeps its newer status instead of regressing to pending.
+			lateAnswer := owner && *c.Status == TrackPending &&
+				c.Note != nil && strings.HasPrefix(strings.TrimSpace(*c.Note), "Answer:")
+			if lateAnswer && (before.Status == TrackInProgress || before.Status == TrackDone || before.Status == TrackDropped) {
+				r.Status = before.Status
+			} else {
+				r.Status = *c.Status
+			}
 		}
 		if c.Note != nil {
 			r.Note = clipN(strings.TrimSpace(*c.Note), trackedTextMax)

@@ -6,6 +6,10 @@ these notes after an update and when a newer release is offered.
 ## Unreleased
 
 - Each chat tile's vertical-dot menu (`⋮`) now includes **Open in terminal** (opens the chat's folder in your default `tmux` terminal on Linux, or in Covey's default Termux terminal on Android) and **Open in Files** (opens the chat's folder directly in Covey Files, including dotted folder names and paired-device folders).
+- Once credentials are unlocked for a chat, they stay open until explicit Lock, chat deletion, or Covey agent restart (surviving stops, idle sleeps, model/sign-in switches, and handoffs).
+- Answering one blocked request in the Requests panel or notification no longer touches other blocked requests, and late answers arriving after an agent already moved a request to `in_progress` keep it `in_progress`.
+- `covey secret get/lease --wait` now prints an immediate stderr status line when waiting for the PIN; `credential_check`, `session_start`, and `session_status` report unlock scope/lifetime (`until_agent_restart` or UTC expiry) and structured wait outcomes; and timed-out PIN prompts stay open in Covey and automatically wake an idle chat once unlocked.
+- `session_start` now recognizes empty project folders (claiming the lock when a task is given or guiding `project_lock action=claim`), and `session_status`/`requests` automatically claim the free lock once a manifest or `.git` appears (without reclaiming after an explicit release).
 
 ## 0.3.23
 

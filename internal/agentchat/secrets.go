@@ -29,6 +29,17 @@ type SecretWait struct {
 	DeviceName string `json:"device_name,omitempty"`
 	Since      int64  `json:"since"`
 	Until      int64  `json:"until"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+}
+
+// SecretWaitResult describes the outcome of waiting for the owner to enter the PIN.
+type SecretWaitResult struct {
+	Status       string `json:"status"` // "unlocked", "timed_out", "cancelled"
+	PromptShown  bool   `json:"prompt_shown"`
+	PromptDevice string `json:"prompt_device,omitempty"`
+	WaitedSec    int    `json:"waited_sec,omitempty"`
+	Pending      bool   `json:"pending,omitempty"`
+	Message      string `json:"message,omitempty"`
 }
 
 type hubState struct {
@@ -230,6 +241,7 @@ func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, acto
 		}
 		m.hub.remoteOK[req.Chat+"\x00"+req.Device] = time.Now()
 		m.hub.mu.Unlock()
+		m.onCredentialsUnlocked(req.Chat, req.Device)
 		m.hubNotify()
 		return out, nil
 	}
@@ -250,11 +262,12 @@ func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, acto
 		}
 		key, until = grantKey("", ticket), time.Now().Add(time.Duration(mins)*time.Minute)
 	case req.Chat != "":
+		// Once unlocked for a chat, keep it open until explicit Lock or Covey agent restart.
 		key = grantKey(grantPeer, req.Chat)
-		if grantPeer != "" {
-			until = time.Now().Add(12 * time.Hour)
-		} else if _, err := m.Get(req.Chat); err != nil {
-			return UnlockReply{}, err
+		if grantPeer == "" {
+			if _, err := m.Get(req.Chat); err != nil {
+				return UnlockReply{}, err
+			}
 		}
 	case req.Minutes > 0:
 		until = time.Now().Add(time.Duration(req.Minutes) * time.Minute)
@@ -292,8 +305,69 @@ func (m *Manager) unlockCredentials(ctx context.Context, req UnlockRequest, acto
 	if grantPeer == "" && req.Chat != "" {
 		m.setChatUnlocked(req.Chat, true)
 	}
+	if grantPeer == "" && !req.Ticket && !req.Terminal {
+		m.onCredentialsUnlocked(req.Chat, "")
+	}
 	m.hubNotify()
 	return UnlockReply{Status: st.Status(), Ticket: ticket}, nil
+}
+
+// onCredentialsUnlocked clears any pending SecretWait card matching this unlock and, if the
+// prompt had timed out and the chat is now idle/sleeping, wakes it with a resume message.
+func (m *Manager) onCredentialsUnlocked(chatID, remoteDevice string) {
+	var sessions []*Session
+	if chatID != "" {
+		if s, err := m.Get(chatID); err == nil {
+			sessions = []*Session{s}
+		}
+	} else {
+		m.mu.Lock()
+		for _, s := range m.sessions {
+			sessions = append(sessions, s)
+		}
+		m.mu.Unlock()
+	}
+	for _, s := range sessions {
+		info := s.Info()
+		w := info.SecretWait
+		if w == nil || w.Device != remoteDevice {
+			continue
+		}
+		wasTimedOut := w.TimedOut
+		needName := w.Name
+		s.update(func(i *Info) {
+			if i.SecretWait == w {
+				i.SecretWait = nil
+			}
+			if remoteDevice == "" {
+				i.HubUnlocked = true
+			}
+		})
+		if i := s.Info(); i.Status == StatusWaiting && i.SecretWait == nil && s.openRequests() == 0 {
+			if i.Live {
+				s.setStatus(StatusWorking, "Working")
+			} else {
+				s.setStatus(StatusIdle, "")
+			}
+		}
+		m.resolved(s)
+		if wasTimedOut && !s.quiet {
+			cur := s.Info()
+			if !cur.busy() && cur.Status != StatusStarting {
+				go m.deliverLateSecretUnlock(s, needName)
+			}
+		}
+	}
+}
+
+func (m *Manager) deliverLateSecretUnlock(s *Session, name string) {
+	msg := "Credentials are now unlocked for this chat. You can continue."
+	if name = strings.TrimSpace(name); name != "" {
+		msg = fmt.Sprintf("Credentials are now unlocked for this chat (requested: %s). You can continue.", name)
+	}
+	if err := m.Prompt(s.Info().ID, msg); err != nil {
+		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Credentials unlocked, but the agent could not resume automatically — send a message to continue."})
+	}
 }
 
 // HubLock locks one chat (or one paired device's chat), or the whole store.
@@ -348,9 +422,17 @@ func (m *Manager) remoteUnlocked(chat, device string, forget bool) bool {
 // AwaitPIN shows the secure PIN prompt in a chat and waits until the owner unlocks the
 // credential for it (here, or on device for a credential kept there).
 func (m *Manager) AwaitPIN(ctx context.Context, chat, name, device string, wait time.Duration) error {
+	_, err := m.AwaitPINResult(ctx, chat, name, device, wait)
+	return err
+}
+
+// AwaitPINResult is AwaitPIN with structured outcome details. If the wait times out without an
+// unlock, the PIN prompt stays open in Covey (TimedOut: true) so the owner can still enter the
+// PIN later and wake the idle chat.
+func (m *Manager) AwaitPINResult(ctx context.Context, chat, name, device string, wait time.Duration) (SecretWaitResult, error) {
 	s, err := m.Get(chat)
 	if err != nil {
-		return err
+		return SecretWaitResult{Status: "error", Message: err.Error()}, err
 	}
 	wait = min(max(wait, time.Second), secretWaitMax)
 	st := m.Secrets()
@@ -363,7 +445,7 @@ func (m *Manager) AwaitPIN(ctx context.Context, chat, name, device string, wait 
 	if device != "" {
 		m.remoteUnlocked(chat, device, true) // the agent was just refused there
 	} else if ready() {
-		return nil
+		return SecretWaitResult{Status: "unlocked"}, nil
 	}
 	now := time.Now()
 	w := &SecretWait{Name: name, Since: now.UnixMilli(), Until: now.Add(wait).UnixMilli()}
@@ -371,41 +453,88 @@ func (m *Manager) AwaitPIN(ctx context.Context, chat, name, device string, wait 
 		w.Device, w.DeviceName = device, m.deviceName(device)
 	}
 	s.update(func(i *Info) { i.SecretWait = w })
-	if i := s.Info(); i.Status == StatusWorking || i.Status == StatusIdle || i.Status == StatusStarting {
+	prevStatus := s.Info().Status
+	if prevStatus == StatusWorking || prevStatus == StatusIdle || prevStatus == StatusStarting {
 		s.setStatus(StatusWaiting, "Needs your PIN")
 	}
+	info := s.Info()
+	promptShown := false
+	promptDevice := ""
 	if m.OnAttention != nil && !s.quiet {
-		info := s.Info()
+		promptShown = true
+		promptDevice = m.deviceName(info.Operator)
 		body := "Enter your PIN so it can read " + name
 		if w.DeviceName != "" {
 			body += " on " + w.DeviceName
 		}
 		m.attention(s, Attention{Info: info, Title: "Needs a credential", Body: body, Waiting: true, Request: "secret"})
 	}
-	defer func() {
+	restoreStatus := func() {
+		if i := s.Info(); i.Status == StatusWaiting && s.openRequests() == 0 {
+			if prevStatus == StatusWorking {
+				s.setStatus(StatusWorking, "Working")
+			} else if i.Live {
+				s.setStatus(StatusIdle, "")
+			} else {
+				s.setStatus(StatusSleeping, "")
+			}
+		}
+	}
+	finishUnlocked := func() SecretWaitResult {
 		s.update(func(i *Info) {
 			if i.SecretWait == w {
 				i.SecretWait = nil
 			}
 		})
-		if i := s.Info(); i.Status == StatusWaiting && i.SecretWait == nil && s.openRequests() == 0 {
-			s.setStatus(StatusWorking, "Working")
-		}
+		restoreStatus()
 		m.resolved(s)
-	}()
+		return SecretWaitResult{
+			Status:       "unlocked",
+			PromptShown:  promptShown,
+			PromptDevice: promptDevice,
+			WaitedSec:    int(time.Since(now).Round(time.Second) / time.Second),
+		}
+	}
+	leavePending := func(status, reason string) SecretWaitResult {
+		s.update(func(i *Info) {
+			if i.SecretWait == w {
+				cp := *w
+				cp.TimedOut = true
+				i.SecretWait = &cp
+			}
+		})
+		restoreStatus()
+		return SecretWaitResult{
+			Status:       status,
+			PromptShown:  promptShown,
+			PromptDevice: promptDevice,
+			WaitedSec:    int(time.Since(now).Round(time.Second) / time.Second),
+			Pending:      true,
+			Message:      reason,
+		}
+	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
 		news := m.hubWatch()
 		if ready() {
-			return nil
+			return finishUnlocked(), nil
 		}
 		select {
 		case <-news:
 		case <-timer.C:
-			return fmt.Errorf("%w: nobody entered the PIN within %s", hubstore.ErrLocked, wait.Round(time.Second))
+			target := "Covey"
+			if promptDevice != "" {
+				target = promptDevice
+			}
+			msg := fmt.Sprintf("PIN prompt was shown on %s and stays open in Covey, but nobody entered the PIN within %s; if the owner unlocks after this turn ends, Covey will message this chat.", target, wait.Round(time.Second))
+			if !promptShown {
+				msg = fmt.Sprintf("nobody entered the PIN within %s; the PIN prompt stays open in Covey and will message this chat if unlocked while idle.", wait.Round(time.Second))
+			}
+			return leavePending("timed_out", msg), fmt.Errorf("%w: %s", hubstore.ErrLocked, msg)
 		case <-ctx.Done():
-			return ctx.Err()
+			msg := "waiting for PIN was cancelled; the PIN prompt stays open in Covey."
+			return leavePending("cancelled", msg), ctx.Err()
 		}
 	}
 }
@@ -649,7 +778,7 @@ func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
 			}
 			if peer != "" && req.Device != "" {
 				wait := s.Info().SecretWait
-				if wait == nil || wait.Device != req.Device || wait.Until <= nowMS() {
+				if wait == nil || wait.Device != req.Device || (wait.Until <= nowMS() && !wait.TimedOut) {
 					fail(w, fmt.Errorf("%w: this chat is no longer waiting for a PIN on that device", ErrBadRequest))
 					return
 				}
@@ -674,7 +803,14 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		out := map[string]any{"status": st.Status(), "inbox": st.InboxDir(), "files": m.secretFiles()}
 		out["can_unlock_chat"] = true
 		if chat != "" {
-			out["chat_unlocked"] = st.Allowed(grantKey(peerOf(r), chat))
+			until, scope, ok := st.GrantInfo(grantKey(peerOf(r), chat))
+			out["chat_unlocked"] = ok
+			if ok {
+				out["unlock_scope"] = scope
+				if !until.IsZero() {
+					out["chat_unlock_until"] = until.UnixMilli()
+				}
+			}
 		}
 		if src := m.hubPlaces().secrets; src != "" {
 			out["import_from"] = src
@@ -844,8 +980,26 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 			fail(w, errLocalOnly)
 			return
 		}
-		err := m.AwaitPIN(r.Context(), r.PathValue("id"), req.Name, req.Device, time.Duration(max(req.Wait, 1))*time.Second)
-		reply(w, map[string]string{"status": "unlocked"}, err)
+		res, err := m.AwaitPINResult(r.Context(), r.PathValue("id"), req.Name, req.Device, time.Duration(max(req.Wait, 1))*time.Second)
+		if err != nil {
+			if code, status, ok := secretError(err); ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"code":          code,
+					"message":       firstNonEmpty(res.Message, err.Error()),
+					"status":        res.Status,
+					"prompt_shown":  res.PromptShown,
+					"prompt_device": res.PromptDevice,
+					"waited_sec":    res.WaitedSec,
+					"pending":       res.Pending,
+				})
+				return
+			}
+			fail(w, err)
+			return
+		}
+		send(w, res)
 	})
 }
 

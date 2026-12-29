@@ -1154,6 +1154,12 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	if err != nil {
 		return Info{}, err
 	}
+	if cur.HubUnlocked || m.Secrets().Granted("chat:"+cur.ID) {
+		if m.Secrets().CopyGrant("chat:"+cur.ID, "chat:"+next.ID) {
+			m.setChatUnlocked(next.ID, true)
+			next.HubUnlocked = true
+		}
+	}
 	s.update(func(i *Info) { i.Group, i.Next, i.Loop = group, next.ID, false })
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: note})
 	return next, nil
