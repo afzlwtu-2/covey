@@ -726,18 +726,23 @@ class TerminalWorkspaceScope extends InheritedWidget {
     super.key,
     required this.openRemote,
     this.openLocalDirectory,
+    this.openLocalPath,
     this.openRemoteDirectory,
+    this.openRemotePath,
     required super.child,
   });
 
   final void Function(Map<String, dynamic> target) openRemote;
   final Future<void> Function(String root, String path)? openLocalDirectory;
+  final Future<void> Function(String path)? openLocalPath;
   final Future<void> Function(
     Map<String, dynamic> peer,
     String root,
     String path,
   )?
   openRemoteDirectory;
+  final Future<void> Function(Map<String, dynamic> peer, String path)?
+  openRemotePath;
 
   static TerminalWorkspaceScope? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<TerminalWorkspaceScope>();
@@ -746,7 +751,9 @@ class TerminalWorkspaceScope extends InheritedWidget {
   bool updateShouldNotify(TerminalWorkspaceScope oldWidget) =>
       openRemote != oldWidget.openRemote ||
       openLocalDirectory != oldWidget.openLocalDirectory ||
-      openRemoteDirectory != oldWidget.openRemoteDirectory;
+      openLocalPath != oldWidget.openLocalPath ||
+      openRemoteDirectory != oldWidget.openRemoteDirectory ||
+      openRemotePath != oldWidget.openRemotePath;
 }
 
 class _TerminalSessionEntry {

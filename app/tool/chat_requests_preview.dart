@@ -1,6 +1,8 @@
 // Shows the question box, the requests panel and the compact size on a device without an agent: flutter run -t tool/chat_requests_preview.dart (each row opens a chat).
+import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/accounts_screen.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/covey_feedback.dart';
 import 'package:material_ui/material_ui.dart';
@@ -165,10 +167,89 @@ class _Scenes extends StatelessWidget {
                   ],
               ),
             ),
+            ListTile(
+              title: const Text('Chat tile menu'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: SafeArea(
+                      child: AgentChatsTab(
+                        core: LocalCore(),
+                        peers: const [],
+                        client: _PreviewListClient(),
+                        onOpenTerminalPath: (_, path) async {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            SnackBar(content: Text('Terminal: $path')),
+                          );
+                        },
+                        onOpenFiles: (_, path) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            SnackBar(content: Text('Files: $path')),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+}
+
+class _PreviewListClient extends ChatClient {
+  _PreviewListClient() : super('/nonexistent/chat.sock');
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    if (method == 'GET' && path == '') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return {
+        'sessions': [
+          {
+            'id': 'c1',
+            'title': 'Add Open in terminal & Files to chat menu',
+            'provider': 'claude',
+            'provider_name': 'Claude Code',
+            'account': 'gymfi',
+            'cwd': '/home/afzl/@Projects/mine/covey',
+            'status': 'idle',
+            'live': true,
+            'updated': now,
+          },
+          {
+            'id': 'c2',
+            'title': 'Check Android Termux workspace',
+            'provider': 'codex',
+            'provider_name': 'Codex',
+            'cwd': '/home/afzl/@Projects/mine/covey',
+            'status': 'working',
+            'live': true,
+            'updated': now - 60000,
+          },
+        ],
+        'providers': const [
+          {'id': 'claude', 'name': 'Claude Code', 'installed': true},
+          {'id': 'codex', 'name': 'Codex', 'installed': true},
+        ],
+      };
+    }
+    if (method == 'GET' && path == '/quota') {
+      return {'quotas': const <Object>[]};
+    }
+    return {'status': 'ok'};
   }
 }
 

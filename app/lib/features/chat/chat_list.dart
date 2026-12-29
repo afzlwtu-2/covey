@@ -14,6 +14,9 @@ import '../../core/formatters.dart' show pathLeaf, workspaceKey, workspaceName;
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
+import '../local_terminal.dart' show TerminalWorkspaceScope;
+import '../phone_files.dart' show FileManager;
+import '../ssh_names.dart' show ExternalTerminal;
 import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
 import 'chat_client.dart';
@@ -54,6 +57,8 @@ class AgentChatsTab extends StatefulWidget {
     required this.peers,
     this.selfId,
     this.onOpenTerminal,
+    this.onOpenTerminalPath,
+    this.onOpenFiles,
     this.client,
     this.pollEvery = const Duration(seconds: 4),
   }) : recent = false,
@@ -69,6 +74,8 @@ class AgentChatsTab extends StatefulWidget {
     required this.peers,
     required this.client,
     this.selfId,
+    this.onOpenTerminalPath,
+    this.onOpenFiles,
     this.initialChat,
     this.initialSnapshot,
     this.initialOverviews = const {},
@@ -81,6 +88,9 @@ class AgentChatsTab extends StatefulWidget {
   final List peers;
   final String? selfId;
   final void Function(Map<String, dynamic> peer)? onOpenTerminal;
+  final Future<void> Function(Map<String, dynamic>? peer, String path)?
+  onOpenTerminalPath;
+  final void Function(Map<String, dynamic>? peer, String path)? onOpenFiles;
 
   /// The Agents tab's existing connection, or a socket client supplied by tests.
   final ChatClient? client;
@@ -1893,64 +1903,90 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _rowMenu(_Chat c) async {
     final info = c.info;
     final alertsOn = _alertsHere(c);
+    final cwd = '${info['cwd'] ?? ''}'.trim();
     final v = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const ValueKey('chat-row-workspace'),
-              leading: const Icon(Icons.workspaces_outlined),
-              title: const Text('Move to workspace…'),
-              subtitle: Text(workspaceName(_chatWorkspace(c))),
-              onTap: () => Navigator.pop(s, 'workspace'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.all_inclusive),
-              title: Text(
-                info['loop'] == true ? 'Stop loop mode' : 'Loop mode',
-              ),
-              onTap: () => Navigator.pop(s, 'loop'),
-            ),
-            ListTile(
-              key: const ValueKey('chat-row-alerts'),
-              leading: Icon(
-                alertsOn
-                    ? Icons.notifications_off_outlined
-                    : Icons.notifications_active_outlined,
-              ),
-              title: Text(
-                alertsOn
-                    ? 'Stop alerts on this device'
-                    : 'Get alerts on this device',
-              ),
-              onTap: () => Navigator.pop(s, 'alerts'),
-            ),
-            if (c.status == 'working')
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (cwd.isNotEmpty) ...[
+                ListTile(
+                  key: const ValueKey('chat-row-terminal'),
+                  leading: const Icon(Icons.terminal),
+                  title: const Text('Open in terminal'),
+                  onTap: () => Navigator.pop(s, 'terminal'),
+                ),
+                ListTile(
+                  key: const ValueKey('chat-row-files'),
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('Open in Files'),
+                  onTap: () => Navigator.pop(s, 'files'),
+                ),
+              ],
               ListTile(
-                leading: const Icon(Icons.stop),
-                title: const Text('Stop this turn'),
-                onTap: () => Navigator.pop(s, 'cancel'),
+                key: const ValueKey('chat-row-workspace'),
+                leading: const Icon(Icons.workspaces_outlined),
+                title: const Text('Move to workspace…'),
+                subtitle: Text(workspaceName(_chatWorkspace(c))),
+                onTap: () => Navigator.pop(s, 'workspace'),
               ),
-            if (info['live'] == true)
               ListTile(
-                leading: const Icon(Icons.power_settings_new),
-                title: const Text('Stop the agent (resume later)'),
-                onTap: () => Navigator.pop(s, 'stop'),
+                leading: const Icon(Icons.all_inclusive),
+                title: Text(
+                  info['loop'] == true ? 'Stop loop mode' : 'Loop mode',
+                ),
+                onTap: () => Navigator.pop(s, 'loop'),
               ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('Remove from Covey…'),
-              onTap: () => Navigator.pop(s, 'delete'),
-            ),
-          ],
+              ListTile(
+                key: const ValueKey('chat-row-alerts'),
+                leading: Icon(
+                  alertsOn
+                      ? Icons.notifications_off_outlined
+                      : Icons.notifications_active_outlined,
+                ),
+                title: Text(
+                  alertsOn
+                      ? 'Stop alerts on this device'
+                      : 'Get alerts on this device',
+                ),
+                onTap: () => Navigator.pop(s, 'alerts'),
+              ),
+              if (c.status == 'working')
+                ListTile(
+                  leading: const Icon(Icons.stop),
+                  title: const Text('Stop this turn'),
+                  onTap: () => Navigator.pop(s, 'cancel'),
+                ),
+              if (info['live'] == true)
+                ListTile(
+                  leading: const Icon(Icons.power_settings_new),
+                  title: const Text('Stop the agent (resume later)'),
+                  onTap: () => Navigator.pop(s, 'stop'),
+                ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Remove from Covey…'),
+                onTap: () => Navigator.pop(s, 'delete'),
+              ),
+            ],
+          ),
         ),
       ),
     );
+    if (v == null || !mounted) return;
+    if (v == 'terminal') {
+      await _openChatInTerminal(c, cwd);
+      return;
+    }
+    if (v == 'files') {
+      _openChatInFiles(c, cwd);
+      return;
+    }
     final client = _client;
-    if (v == null || client == null || !mounted) return;
+    if (client == null) return;
     try {
       switch (v) {
         case 'workspace':
@@ -1977,6 +2013,68 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
     }
     unawaited(_refresh(force: true));
+  }
+
+  Future<void> _openChatInTerminal(_Chat c, String cwd) async {
+    final peer = c.host.id == null
+        ? null
+        : <String, dynamic>{'id': c.host.id, 'name': c.host.name};
+    try {
+      if (widget.onOpenTerminalPath != null) {
+        await widget.onOpenTerminalPath!(peer, cwd);
+        return;
+      }
+      final workspace = TerminalWorkspaceScope.of(context);
+      if (peer == null) {
+        if (workspace?.openLocalPath != null) {
+          await workspace!.openLocalPath!(cwd);
+          return;
+        }
+        if (Platform.isLinux) {
+          final opened = await ExternalTerminal.open(widget.core, dir: cwd);
+          if (opened == null && mounted) {
+            showCoveyNotice(context, 'tmux is not installed on this device.');
+          }
+          return;
+        }
+      } else {
+        if (workspace?.openRemotePath != null) {
+          await workspace!.openRemotePath!(peer, cwd);
+          return;
+        }
+        if (widget.onOpenTerminal != null) {
+          widget.onOpenTerminal!(peer);
+          return;
+        }
+      }
+      if (mounted) {
+        showCoveyNotice(context, 'Terminal is not available from this view.');
+      }
+    } catch (e) {
+      if (mounted) showCoveyNotice(context, agentsErrorText(e));
+    }
+  }
+
+  void _openChatInFiles(_Chat c, String cwd) {
+    final peer = c.host.id == null
+        ? null
+        : <String, dynamic>{'id': c.host.id, 'name': c.host.name};
+    if (widget.onOpenFiles != null) {
+      widget.onOpenFiles!(peer, cwd);
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FileManager(
+            core: widget.core,
+            remotePeer: peer,
+            openPath: cwd,
+            openPathIsDirectory: true,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _moveChatWorkspace(_Chat c) async {

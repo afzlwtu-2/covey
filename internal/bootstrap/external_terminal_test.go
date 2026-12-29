@@ -86,4 +86,24 @@ func TestOpenExternalTerminalUsesTmux(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+
+	// Passing Dir (including '#' in its name) starts the tmux window in that folder.
+	project := filepath.Join(dir, "proj#1")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	third, err := OpenExternalTerminal(ctx, dir, ExternalTerminalRequest{Dir: project, Emulator: fake})
+	if err != nil {
+		t.Fatalf("OpenExternalTerminal with dir: %v", err)
+	}
+	panePath, err := exec.Command(tmuxBin, "display-message", "-p", "-t", third.Window, "#{pane_current_path}").Output()
+	if err != nil {
+		t.Fatalf("display-message: %v", err)
+	}
+	if got := strings.TrimSpace(string(panePath)); got != project {
+		t.Fatalf("pane_current_path = %q, want %q", got, project)
+	}
+	if _, err := OpenExternalTerminal(ctx, dir, ExternalTerminalRequest{Dir: filepath.Join(dir, "missing"), Emulator: fake}); err == nil {
+		t.Fatal("expected error for missing directory")
+	}
 }

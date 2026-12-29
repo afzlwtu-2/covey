@@ -35,6 +35,7 @@ class FileManager extends StatefulWidget {
     this.terminalPeer,
     this.appBarBuilder,
     this.openPath,
+    this.openPathIsDirectory = false,
   });
   final CoreBridge core;
   final Map<String, dynamic>? remotePeer;
@@ -47,6 +48,9 @@ class FileManager extends StatefulWidget {
 
   /// A path on the device (absolute or `~/…`) to show first; a file shows its folder.
   final String? openPath;
+
+  /// True when [openPath] is already known to be a folder (even if its name contains a dot).
+  final bool openPathIsDirectory;
   @override
   State<FileManager> createState() => _FileManagerState();
 }
@@ -975,7 +979,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   .map((e) => Map<String, dynamic>.from(e as Map))
                   .toList();
         if (identical(pane, panes[0]) && _pendingOpen != null) {
-          final place = folderInRoots(_pendingOpen!, pane.roots);
+          final place = folderInRoots(
+            _pendingOpen!,
+            pane.roots,
+            isDirectory: widget.openPathIsDirectory,
+          );
           _pendingOpen = null;
           if (place != null) {
             pane.root = place.root;
@@ -2971,12 +2979,16 @@ class _CompressDialogState extends State<_CompressDialog> {
 /// the home root, and a file opens its folder. Null when no root holds it.
 ({String root, String path})? folderInRoots(
   String path,
-  List<Map<String, dynamic>> roots,
-) {
+  List<Map<String, dynamic>> roots, {
+  bool isDirectory = false,
+}) {
   var target = path.trim().replaceFirst(RegExp(r'/+$'), '');
   final last = target.split('/').last;
   final isFile =
-      last.isNotEmpty && last.lastIndexOf('.') > 0 && !last.endsWith('.');
+      !isDirectory &&
+      last.isNotEmpty &&
+      last.lastIndexOf('.') > 0 &&
+      !last.endsWith('.');
   if (isFile) {
     final cut = target.lastIndexOf('/');
     target = cut <= 0

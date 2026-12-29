@@ -565,9 +565,15 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
             mapOf("path" to folder.path)
         }
         "open-in-termux" -> {
-            val source = ref(args)
-            check(source.kind == "internal" || source.kind == "termux_home") { "Choose a local folder for Termux" }
-            val folder = internal(source)
+            val absolute = (args["absolute_path"] as? String)?.trim().orEmpty()
+            val folder = if (absolute.isNotEmpty()) {
+                check(absolute.startsWith('/')) { "Choose a local folder for Termux" }
+                File(absolute).canonicalFile
+            } else {
+                val source = ref(args)
+                check(source.kind == "internal" || source.kind == "termux_home") { "Choose a local folder for Termux" }
+                internal(source)
+            }
             check(folder.isDirectory && folder.canExecute()) { "Termux cannot enter this folder" }
             TermuxBootstrap.ensureReady(context, {})
             val command = listOf("terminal-workspace", "open", folder.path) + listOfNotNull(args["client"] as? String)

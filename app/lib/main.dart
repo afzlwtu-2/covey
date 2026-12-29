@@ -241,10 +241,19 @@ class _CoveyAppState extends State<CoveyApp> {
                   path,
                 );
               },
+              openLocalPath: (path) async {
+                await _homeKey.currentState?._openLocalTerminalPath(path);
+              },
               openRemoteDirectory: (peer, root, path) async {
                 await _homeKey.currentState?._openRemoteTerminalDirectory(
                   peer,
                   root,
+                  path,
+                );
+              },
+              openRemotePath: (peer, path) async {
+                await _homeKey.currentState?._openRemoteTerminalPath(
+                  peer,
                   path,
                 );
               },
@@ -2120,11 +2129,15 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   /// Linux: opens the terminal in the user's tmux on its default socket. False when the
   /// setting is off, tmux is missing or it failed, so the caller opens it in Covey.
-  Future<bool> _openInTmux(Map<String, dynamic>? target) async {
+  Future<bool> _openInTmux(Map<String, dynamic>? target, {String? dir}) async {
     if (!await ExternalTerminal.enabled(widget.core) || !mounted) return false;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
-      final opened = await ExternalTerminal.open(widget.core, remote: target);
+      final opened = await ExternalTerminal.open(
+        widget.core,
+        remote: target,
+        dir: dir,
+      );
       if (opened == null) {
         messenger?.showSnackBar(
           const SnackBar(
@@ -2213,6 +2226,61 @@ class _BridgeHomeState extends State<BridgeHome> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _terminalKey.currentState?.selectLocalSession();
     });
+  }
+
+  Future<void> _openLocalTerminalPath(String path) async {
+    if (Platform.isLinux) {
+      if (await _openInTmux(null, dir: path)) return;
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        _openLocalTerminalHere();
+      }
+      return;
+    }
+    final workspace = await _terminalKey.currentState?.paneDirectories(
+      localSession: true,
+    );
+    await widget.core.localFiles('open-in-termux', {
+      'absolute_path': path,
+      if (workspace?.client case final String client) 'client': client,
+    });
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _openLocalTerminalHere();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _terminalKey.currentState?.selectLocalSession();
+    });
+  }
+
+  Future<void> _openRemoteTerminalPath(
+    Map<String, dynamic> peer,
+    String path,
+  ) async {
+    final id = '${peer['id'] ?? peer['peer'] ?? ''}';
+    if (id.isEmpty) return;
+    final name = '${peer['name'] ?? id}';
+    final target = {'peer': id, 'name': name, 'terminal_workspace': true};
+    try {
+      final rawRoots = await widget.core.run(['roots', id]);
+      if (rawRoots is List) {
+        final roots = [
+          for (final item in rawRoots)
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        final place = folderInRoots(path, roots, isDirectory: true);
+        if (place != null) {
+          await widget.core.run(
+            terminalPeerCommand('terminal-files', target, [
+              place.root,
+              place.path,
+            ]),
+          );
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    if (await _openInTmux(target)) return;
+    if (mounted) _openRemoteTerminalHere(target, reuseWorkspace: true);
   }
 
   Future<void> _openRemoteTerminalDirectory(

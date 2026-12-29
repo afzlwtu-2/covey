@@ -21,6 +21,8 @@ var ErrTmuxUnavailable = errors.New("tmux is not installed")
 // tmux instead of inside the Covey window.
 type ExternalTerminalRequest struct {
 	Remote *RemoteTerminalTarget `json:"remote,omitempty"`
+	// Dir starts a local shell window in this directory instead of $HOME.
+	Dir string `json:"dir,omitempty"`
 	// Emulator overrides the terminal program used when no tmux client is attached, as a
 	// command prefix such as "alacritty -e" (the tmux attach command follows it).
 	Emulator string `json:"emulator,omitempty"`
@@ -135,6 +137,21 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 		return cmd
 	}
 	home, _ := os.UserHomeDir()
+	startDir := home
+	if request.Remote == nil && strings.TrimSpace(request.Dir) != "" {
+		dir := strings.TrimSpace(request.Dir)
+		if dir == "~" && home != "" {
+			dir = home
+		} else if strings.HasPrefix(dir, "~/") && home != "" {
+			dir = filepath.Join(home, dir[2:])
+		}
+		dir = filepath.Clean(dir)
+		info, statErr := os.Stat(dir)
+		if statErr != nil || !info.IsDir() {
+			return result, fmt.Errorf("folder %s is no longer available", dir)
+		}
+		startDir = dir
+	}
 
 	session, attached := "", false
 	if out, err := tmux("list-clients", "-F", "#{client_activity}\t#{session_name}").Output(); err == nil {
@@ -203,8 +220,9 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 		if name != "" {
 			args = append(args, "-n", name)
 		}
-		if home != "" {
-			args = append(args, "-c", home)
+		if startDir != "" {
+			// tmux expands formats in -c, including # in directory names.
+			args = append(args, "-c", strings.ReplaceAll(startDir, "#", "##"))
 		}
 		if len(command) > 0 {
 			args = append(append(args, "--"), command...)
@@ -241,7 +259,7 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 	}
 	launch := append(append([]string{}, emulator...), tmuxBin, "attach-session", "-t", "="+session)
 	cmd := exec.Command(launch[0], launch[1:]...)
-	cmd.Env, cmd.Dir = env, home
+	cmd.Env, cmd.Dir = env, startDir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err = cmd.Start(); err != nil {
 		return result, fmt.Errorf("start %s: %w (the window waits in tmux session %q)", launch[0], err, session)

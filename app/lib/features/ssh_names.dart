@@ -115,16 +115,19 @@ class ExternalTerminal {
   static Future<Map<String, dynamic>?> open(
     CoreBridge core, {
     Map<String, dynamic>? remote,
+    String? dir,
   }) async {
     var emulator = '';
     try {
       emulator = '${(await core.appSettings())[emulatorKey] ?? ''}'.trim();
     } catch (_) {}
+    final trimmedDir = dir?.trim() ?? '';
     try {
       final result = await core.run(
         ['terminal-open', '-'],
         input: jsonEncode({
           'remote': ?remote,
+          if (trimmedDir.isNotEmpty) 'dir': trimmedDir,
           if (emulator.isNotEmpty) 'emulator': emulator,
         }),
       );

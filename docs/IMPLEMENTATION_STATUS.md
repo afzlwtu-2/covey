@@ -1,5 +1,12 @@
 # Implementation status
 
+**Unreleased · Chat tile "Open in terminal" and "Open in Files" menu actions (2026-12-29).**
+
+- Added **Open in terminal** (`chat-row-terminal`) and **Open in Files** (`chat-row-files`) to every chat tile's overflow (`⋮`) sheet in `app/lib/features/chat/chat_list.dart` (wrapped in `SingleChildScrollView` so even the 8-item working-chat sheet never overflows on portrait screens).
+- `internal/bootstrap/external_terminal.go` (`ExternalTerminalRequest.Dir`) starts local Linux `tmux` windows in the requested directory (escaping `#` for tmux `-c` and validating the folder). `LocalFiles.kt` (`open-in-termux`) accepts `absolute_path` so Android chats (including Termux Home, Internal storage, and Quick Chat temp folders) open a new window in Covey's default Termux terminal. Paired-device chats resolve the folder against peer roots via `terminal-files` before opening the remote terminal.
+- `FileManager` (`openPathIsDirectory`) and `folderInRoots(..., isDirectory: true)` keep dotted folder names (such as `covey.covey`) intact when opening a chat's folder in Covey Files.
+- Verified with `go test -race ./internal/bootstrap` (`TestOpenExternalTerminalUsesTmux` with `#` in folder name and missing-directory error), `dart analyze`, and Flutter tests (`chat_row_actions_test.dart`, `covey_feedback_test.dart`, `chat_paths_test.dart`). Inspected the 8-item chat tile overflow sheet at 360 dp portrait on a disposable Waydroid profile (`720×1280`) via `app/tool/chat_requests_preview.dart` with zero Flutter runtime errors, then released the profile.
+
 **0.3.23 · Covey feedback done/delete/mentions and Brave Origin browser host (2026-12-28).**
 
 - `internal/agentchat/feedback.go` assigns stable ascending IDs (`#1`, `#2`, …) while keeping `feedback.json` as a backward-compatible JSON array, adds `POST /v1/chat/feedback/{id}` (done/reopen/resolution) and `DELETE /v1/chat/feedback/{id}`, and expands `feedback #N` references inside `requestNote` with the full report and a `covey_feedback(action="done", ...)` hint. `cmd/covey-core/mcp_feedback.go` exposes `done`, `reopen`, and `delete` actions on `covey_feedback`.

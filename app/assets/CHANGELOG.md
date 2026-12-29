@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Each chat tile's vertical-dot menu (`⋮`) now includes **Open in terminal** (opens the chat's folder in your default `tmux` terminal on Linux, or in Covey's default Termux terminal on Android) and **Open in Files** (opens the chat's folder directly in Covey Files, including dotted folder names and paired-device folders).
+
 ## 0.3.23
 
 - **Covey feedback** now marks fixed bugs and requests as **Done** directly on each tile (with resolution notes when expanded), lets you toggle done/reopen or delete items (with confirmation), and supports mentioning `feedback #N` from feedback tiles or via `@` in chats so agents in the Covey project automatically receive the full report and mark it done when fixed.
