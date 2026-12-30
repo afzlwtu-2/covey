@@ -371,6 +371,9 @@ func installCommand(state string, s *storage.Store, a []string) error {
 		if err := ensurePackages(context.Background(), state, packages, progress); err != nil {
 			return err
 		}
+		if err := updatePackages(context.Background(), packs, installed, append(neededPackages(modules), packages...), progress); err != nil {
+			return err
+		}
 	}
 	if slices.ContainsFunc(packages, func(p neededPackage) bool { return p.id == addonpack.Local(addonpack.KindGUI) }) {
 		if err := followGUI(state, !remove); err != nil {
@@ -389,6 +392,26 @@ func installCommand(state string, s *storage.Store, a []string) error {
 		touchAgentWake(state, agentWakeModules)
 	}
 	return packagesCommand(state, []string{"list"})
+}
+
+// updatePackages downloads the newer versions the repositories have of what was installed already.
+func updatePackages(ctx context.Context, packs addonpack.Store, installed map[string]addonpack.Entry, list []neededPackage, progress downloadProgress) error {
+	list = slices.DeleteFunc(slices.Clone(list), func(p neededPackage) bool { return installed[p.id].ID == "" })
+	if len(list) == 0 {
+		return nil
+	}
+	offers, err := packs.Offers(ctx)
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(p neededPackage) bool {
+		o, ok := offers.Find(p.id, cmp.Or(p.key, packs.Publisher))
+		return !ok || !addonpack.Older(installed[p.id].Version, o.Version)
+	})
+	if len(list) == 0 {
+		return nil
+	}
+	return downloadOffers(ctx, packs, offers, list, progress)
 }
 
 // installPlugins downloads plugins by NAME or REPOSITORY/NAME; an installed one is updated.

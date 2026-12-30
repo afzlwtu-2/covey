@@ -28,7 +28,11 @@ class ServerAddonRows extends StatefulWidget {
   State<ServerAddonRows> createState() => _ServerAddonRowsState();
 }
 
-class _ServerAddonRowsState extends State<ServerAddonRows> {
+class _ServerAddonRowsState extends State<ServerAddonRows>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true; // scrolling does not ask the servers again
+
   late final _addons = Addons.of(widget.core);
   late int _revision = _addons.revision;
   List<Map> _servers = const [];
@@ -83,29 +87,32 @@ class _ServerAddonRowsState extends State<ServerAddonRows> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final s in _servers)
-        ListTile(
-          key: ValueKey('server-addons-${s['peer']}'),
-          leading: const Icon(serverAgentIcon),
-          title: Text('${s['name']}'),
-          subtitle: Text(switch (s['problem']) {
-            'offline' => 'Offline. It gets your changes when it is back.',
-            'denied' =>
-              'Allow this device Terminal and commands on ${s['name']} so it can follow your add-ons.',
-            _ => 'Server. Follows the add-ons on your devices.',
-          }),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => openServerAddons(
-            context,
-            widget.core,
-            '${s['peer']}',
-            '${s['name']}',
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Column(
+      children: [
+        for (final s in _servers)
+          ListTile(
+            key: ValueKey('server-addons-${s['peer']}'),
+            leading: const Icon(serverAgentIcon),
+            title: Text('${s['name']}'),
+            subtitle: Text(switch (s['problem']) {
+              'offline' => 'Offline. It gets your changes when it is back.',
+              'denied' =>
+                'Allow this device Terminal and commands on ${s['name']} so it can follow your add-ons.',
+              _ => 'Server. Follows the add-ons on your devices.',
+            }),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openServerAddons(
+              context,
+              widget.core,
+              '${s['peer']}',
+              '${s['name']}',
+            ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class ServerAddonsScreen extends StatefulWidget {

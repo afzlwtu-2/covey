@@ -1,12 +1,13 @@
-// The signed packages on this device (add-on programs, helpers, files for setting up computers): what is installed, one from a file or a paired device, and the developer option for another download server.
+// The signed packages on this device (add-on programs, helpers, files for setting up computers): what is installed, and how to get one from a file or a paired device.
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/ui_helpers.dart';
 import 'addons.dart';
 
-/// What a package ID is for, in plain words. [core] knows the names of add-ons.
-String packageLabel(String id, [CoreBridge? core]) {
+/// What a package ID is for, in plain words. [core] knows the names
+/// of add-ons; [name] is what a plugin calls itself.
+String packageLabel(String id, [CoreBridge? core, Object? name]) {
   final parts = id.split('-');
   if (parts.length != 3) return id;
   final kind = parts[2];
@@ -16,11 +17,11 @@ String packageLabel(String id, [CoreBridge? core]) {
   }
   return switch (kind) {
     'syncthing' => 'Sync engine',
-    'tailnet' => 'Built-in Tailscale',
-    'wireguard' => 'Built-in WireGuard',
+    'tsnet' => 'Built-in Tailscale',
+    'wgnet' => 'Built-in WireGuard',
     'gpu' => 'GPU readings',
     'gui' => 'Covey app',
-    _ => _addonName(kind, core) ?? kind,
+    _ => _addonName(kind, core) ?? (name is String && name != '' ? name : kind),
   };
 }
 
@@ -29,9 +30,9 @@ String? _addonName(String kind, CoreBridge? core) => core == null
     : Addons.of(core).catalog.where((d) => d['id'] == kind).firstOrNull?['name']
           as String?;
 
-/// Whether a package is not removed here: it goes with its add-on's switch, or is this app.
-bool _followsSwitch(String id, CoreBridge core) =>
-    id.endsWith('-gui') || _addonName(id.split('-').last, core) != null;
+/// Packages that come with an add-on and may be removed on their own. Everything else is removed
+/// where it was installed: under Add-ons.
+const _helpers = {'core', 'syncthing', 'tsnet', 'wgnet', 'gpu'};
 
 String _mb(Object? bytes) =>
     '${(((bytes as num?) ?? 0) / 1e6).toStringAsFixed(1)} MB';
@@ -54,35 +55,11 @@ class _PackageScreenState extends State<PackageScreen> {
   bool _busy = false;
   bool? _supported;
   String? _error;
-  Map _source = {};
-  final _address = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _run(() => widget.core.run(['packages', 'list']));
-    _setSource(const []);
-  }
-
-  @override
-  void dispose() {
-    _address.dispose();
-    super.dispose();
-  }
-
-  /// Reads or changes where packages come from.
-  Future<void> _setSource(List<String> change) async {
-    try {
-      final reply = await widget.core.run(['packages', 'source', ...change]);
-      if (!mounted || reply is! Map || reply['url'] == null) return;
-      setState(() {
-        _error = null;
-        _source = reply;
-        _address.text = reply['url'] == reply['default'] ? '' : reply['url'];
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = plainError(e));
-    }
   }
 
   Future<void> _run(Future<dynamic> Function() action) async {
@@ -160,7 +137,7 @@ class _PackageScreenState extends State<PackageScreen> {
   Widget build(BuildContext context) {
     final entries = _packages.values.whereType<Map>().toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Packages')),
+      appBar: AppBar(title: const Text('Downloaded packages')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -171,7 +148,7 @@ class _PackageScreenState extends State<PackageScreen> {
                 Text(
                   _supported == false
                       ? 'This development build has everything inside, so there is nothing to install here.'
-                      : 'What Covey downloaded for your add-ons and connections. It accepts only packages signed by its publisher.',
+                      : 'What Covey downloaded for your add-ons. It accepts only packages signed by a repository you have.',
                 ),
                 const SizedBox(height: 12),
                 if (_supported == true) ...[
@@ -202,11 +179,18 @@ class _PackageScreenState extends State<PackageScreen> {
                 for (final entry in entries)
                   Card(
                     child: ListTile(
-                      title: Text(packageLabel('${entry['id']}', widget.core)),
+                      title: Text(
+                        packageLabel(
+                          '${entry['id']}',
+                          widget.core,
+                          entry['name'],
+                        ),
+                      ),
                       subtitle: Text(
                         '${entry['version']} · ${_mb(entry['bytes'])}',
                       ),
-                      trailing: _followsSwitch('${entry['id']}', widget.core)
+                      trailing:
+                          !_helpers.contains('${entry['id']}'.split('-').last)
                           ? null
                           : PopupMenuButton<String>(
                               key: ValueKey('package-menu-${entry['id']}'),
@@ -228,50 +212,12 @@ class _PackageScreenState extends State<PackageScreen> {
                             ),
                     ),
                   ),
-                if (_supported == true && _source.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    key: const ValueKey('any-server'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Any download server'),
-                    subtitle: const Text(
-                      'Developer option: also allows plain HTTP and this device. Packages must still be signed by Covey.',
-                    ),
-                    value: _source['any_server'] == true,
-                    onChanged: (on) =>
-                        _setSource(['any-server', on ? 'on' : 'off']),
-                  ),
-                  if (_source['any_server'] == true) const SizedBox(height: 12),
-                  if (_source['any_server'] == true)
-                    TextField(
-                      key: const ValueKey('server-address'),
-                      controller: _address,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: 'Server address',
-                        hintText: 'http://localhost:8740',
-                        suffixIcon: IconButton(
-                          tooltip: 'Save address',
-                          icon: const Icon(Icons.check),
-                          onPressed: _saveAddress,
-                        ),
-                      ),
-                      onSubmitted: (_) => _saveAddress(),
-                    ),
-                ],
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  Future<void> _saveAddress() async {
-    FocusScope.of(context).unfocus();
-    final address = _address.text.trim();
-    await _setSource(['any-server', 'on', if (address.isNotEmpty) address]);
   }
 }
 
@@ -344,7 +290,9 @@ class _OfferedPackagesState extends State<_OfferedPackages> {
           ),
         for (final (peer, pack) in _found)
           ListTile(
-            title: Text(packageLabel('${pack['id']}', widget.core)),
+            title: Text(
+              packageLabel('${pack['id']}', widget.core, pack['name']),
+            ),
             subtitle: Text(
               '${peer['name']} · ${pack['version']} · ${_mb(pack['bytes'])}',
             ),

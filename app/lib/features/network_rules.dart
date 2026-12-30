@@ -1,8 +1,9 @@
 import 'dart:convert';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
 
-/// Availability is policy; it never means that a service or route is ready.
+/// What the owner allows of what is installed. Availability is policy; it never means that a service or route is ready.
 class NetworkRules {
   const NetworkRules([this.policy = const {}]);
   final Map<String, dynamic> policy;
@@ -42,7 +43,13 @@ class NetworkRules {
   static Future<NetworkRules> load(CoreBridge core) async {
     final raw = await core.run(['network-policy']);
     if (raw is! Map) return const NetworkRules();
-    return NetworkRules(Map<String, dynamic>.from(raw));
+    final links = DeviceLinks.of(core);
+    return NetworkRules({
+      ...raw,
+      // A link that is not installed is as good as turned off.
+      for (final id in addonLinks)
+        if (!links.has(id)) 'network_$id': false,
+    });
   }
 
   static Future<void> save(CoreBridge core, String id, bool value) async {

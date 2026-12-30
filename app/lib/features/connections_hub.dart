@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
+import 'addons.dart';
 import '../core/ui_helpers.dart'
     show EnterSubmitField, plainError, showCoveyPrompt;
 import 'network_card.dart';
@@ -126,6 +128,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   Map<String, dynamic> _runtime = {};
   Map<String, dynamic> _settings = {};
   NetworkRules _rules = const NetworkRules();
+  List<Map> _pluginLinks = const [];
   Map? _tailnet;
   Map? _wireguard;
 
@@ -242,6 +245,25 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     ConnectionsHub.rememberRuntime(widget.core, _runtime);
     _saveSnapshot();
     unawaited(_loadRelay());
+    unawaited(_loadPluginLinks());
+  }
+
+  /// The links that plugins add, with how they are.
+  Future<void> _loadPluginLinks() async {
+    final plugins = DeviceLinks.of(widget.core).plugins;
+    var links = const <Map>[];
+    if (plugins.isNotEmpty) {
+      try {
+        final reply = await widget.core.run(['links']) as Map;
+        links = [
+          for (final l in (reply['links'] as List).cast<Map>())
+            if (plugins.containsKey(l['id'])) l,
+        ];
+      } catch (_) {
+        return; // what is shown stays
+      }
+    }
+    if (mounted) setState(() => _pluginLinks = links);
   }
 
   Future<void> _editFreeWiFi(List<String> args) async {
@@ -333,6 +355,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   }
 
   Future<void> _loadRelay() async {
+    if (!DeviceLinks.of(widget.core).has('relay')) return;
     try {
       final settings = await widget.core.run(['relay', 'settings']);
       if (!mounted || settings is! Map) return;
@@ -1202,6 +1225,29 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ),
           ],
         ),
+      for (final link in _pluginLinks)
+        NetworkCard(
+          key: ValueKey('connections-link-${link['id']}'),
+          icon: Icons.cable_outlined,
+          title: '${link['name']}',
+          status: link['state'] == 'running' ? 'Running' : 'Not running',
+          level: link['state'] == 'running'
+              ? TrafficLightLevel.green
+              : TrafficLightLevel.off,
+          detail: '${link['error'] ?? link['detail'] ?? ''}',
+        ),
+      ListTile(
+        key: const ValueKey('connections-add'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+        leading: const Icon(Icons.add_link),
+        title: const Text('More ways to connect'),
+        subtitle: const Text('Relay, Tailscale, WireGuard and plugins'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          await openAddons(context, widget.core, links: true);
+          if (mounted) unawaited(_load());
+        },
+      ),
     ];
   }
 

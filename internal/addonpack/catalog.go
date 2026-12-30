@@ -102,7 +102,7 @@ const stalled = time.Minute
 // Download installs one offered package and reports progress in bytes. A package already
 // installed in this version stays as it is.
 func (s Store) Download(ctx context.Context, o Offer, progress func(done, total int64)) error {
-	if entries, err := s.List(); err == nil && entries[o.ID].XXH64 == o.XXH64 {
+	if entries, err := s.List(); err == nil && entries[o.ID].XXH64 == o.XXH64 && !Older(entries[o.ID].Version, o.Version) {
 		if _, err = s.Resolve(o.ID); err == nil {
 			return nil
 		}

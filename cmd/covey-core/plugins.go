@@ -83,7 +83,10 @@ func runPluginCommand(state string, a []string) error {
 		if err != nil {
 			return err
 		}
-		return configPlugin(state, a[0], settings)
+		if err = configPlugin(state, a[0], settings); err != nil {
+			return err
+		}
+		return output(map[string]string{"saved": a[0]})
 	}
 	if !e.Command && (len(a) < 2 || a[1] != "config") {
 		return fmt.Errorf("%s has no commands", e.Name)

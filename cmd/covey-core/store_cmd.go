@@ -201,7 +201,7 @@ func pluginItems(installed map[string]addonpack.Entry, offers addonpack.Offers, 
 		if e, ok := installed[o.ID]; ok && pluginKey(e) == o.Key {
 			i.Installed, i.On, i.Update = e.Version, true, addonpack.Older(e.Version, o.Version)
 		} else if ok {
-			i.Refused = "a plugin with this name from another repository is installed"
+			i.Refused = "has the same name as a plugin you installed from another repository"
 		}
 		out = append(out, i)
 	}

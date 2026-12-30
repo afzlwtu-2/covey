@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/links.dart';
 import 'traffic_light.dart';
 
 /// How the card groups Covey's traffic.
@@ -199,7 +200,7 @@ List<TrafficRow> trafficRows(
           if (view == TrafficView.transport)
             TrafficRow(
               id,
-              _transports[id]?.$1 ?? id,
+              _transports[id]?.$1 ?? pluginLinkName(id) ?? id,
               _transports[id]?.$2 ?? Icons.device_hub,
               rx: rx[id]!,
               tx: tx[id]!,

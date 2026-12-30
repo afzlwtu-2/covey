@@ -2,10 +2,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
 import '../core/ui_helpers.dart';
-import 'linux_tray_settings.dart';
-import 'packages.dart';
-import 'server_addons.dart';
+import 'addon_store.dart';
 
 class Addons extends ChangeNotifier {
   Addons._(this.core);
@@ -82,6 +81,14 @@ class Addons extends ChangeNotifier {
       revision = data['revision'] as int;
       theme = data['theme'] as String? ?? theme;
       _enabled = (data['enabled'] as List).cast<String>().toSet();
+      final plugins = {
+        for (final e in (data['plugin_links'] as Map? ?? const {}).entries)
+          '${e.key}': '${e.value}',
+      };
+      DeviceLinks.of(core)
+        ..enabled = _enabled
+        ..plugins = plugins;
+      nameLinks(plugins);
       error = failed = null;
     } catch (e) {
       if (catalog.isEmpty) _enabled = {};
@@ -121,18 +128,25 @@ IconData addonIcon(String id) => switch (id) {
   'setup' => Icons.dns_outlined,
   'backup' => Icons.backup_outlined,
   'voice' => Icons.record_voice_over_outlined,
+  'relay' => Icons.cell_tower,
+  'tailnet' => Icons.hub_outlined,
+  'wireguard' => Icons.vpn_lock_outlined,
   'developer' => Icons.developer_mode_outlined,
   _ => Icons.extension_outlined,
 };
 
+/// Opens the store (only what connects devices with [links]), or the extras of [parent].
 Future<void> openAddons(
   BuildContext context,
   CoreBridge core, {
   String? parent,
+  bool links = false,
 }) => Navigator.push<void>(
   context,
   MaterialPageRoute(
-    builder: (_) => AddonsScreen(core: core, parent: parent),
+    builder: (_) => parent == null
+        ? StoreScreen(core: core, links: links)
+        : AddonsScreen(core: core, parent: parent),
   ),
 );
 
@@ -152,10 +166,11 @@ class ChooseAgentsButton extends StatelessWidget {
   );
 }
 
+/// The extras of [parent], each with its switch.
 class AddonsScreen extends StatelessWidget {
-  const AddonsScreen({super.key, required this.core, this.parent});
+  const AddonsScreen({super.key, required this.core, required this.parent});
   final CoreBridge core;
-  final String? parent;
+  final String parent;
   @override
   Widget build(BuildContext context) {
     final model = Addons.of(core);
@@ -163,21 +178,15 @@ class AddonsScreen extends StatelessWidget {
       listenable: model,
       builder: (context, _) {
         final title = model.catalog
-            .where((e) => e['id'] == parent && parent != null)
+            .where((e) => e['id'] == parent)
             .firstOrNull?['name'];
         return Scaffold(
           appBar: AppBar(
-            title: Text(switch (parent) {
-              'agents.host' => 'Agents on this device',
-              _ => title == null ? 'Add-ons' : '$title add-ons',
-            }),
-            actions: [
-              IconButton(
-                onPressed: model.busy ? null : () => model.load(),
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Refresh services',
-              ),
-            ],
+            title: Text(
+              parent == 'agents.host'
+                  ? 'Agents on this device'
+                  : '${title ?? 'Add-on'} extras',
+            ),
           ),
           body: SafeArea(
             child: Center(
@@ -186,10 +195,7 @@ class AddonsScreen extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
                   children: [
-                    const Text(
-                      'Covey downloads a service when you turn it on and deletes it when you turn it off. Your data and permissions stay.',
-                    ),
-                    if (model.error != null && model.failed == null) ...[
+                    if (model.error != null && model.failed == null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Text(
@@ -199,26 +205,10 @@ class AddonsScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (model.catalog.isEmpty)
-                        OutlinedButton(
-                          onPressed: model.busy ? null : model.recover,
-                          child: const Text('Restore previous choices'),
-                        ),
-                    ],
                     for (final d in model.catalog.where(
                       (e) => e['parent'] == parent,
                     ))
-                      _entry(context, model, d),
-                    if (parent == null && model.catalog.isNotEmpty)
-                      ServerAddonRows(core: core),
-                    if (parent == null)
-                      ListTile(
-                        key: const ValueKey('packages'),
-                        leading: const Icon(Icons.inventory_2_outlined),
-                        title: const Text('Packages'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => openPackages(context, core),
-                      ),
+                      AddonSwitchCard(core: core, addon: d),
                   ],
                 ),
               ),
@@ -228,8 +218,17 @@ class AddonsScreen extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _entry(BuildContext context, Addons model, Map d) {
+/// One extra with its switch, its download and the way to its own extras.
+class AddonSwitchCard extends StatelessWidget {
+  const AddonSwitchCard({super.key, required this.core, required this.addon});
+  final CoreBridge core;
+  final Map addon;
+  @override
+  Widget build(BuildContext context) {
+    final model = Addons.of(core);
+    final d = addon;
     final id = d['id'] as String;
     final children = model.catalog.where((e) => e['parent'] == id).toList();
     final enabled = model.has(id);
@@ -278,7 +277,7 @@ class AddonsScreen extends StatelessWidget {
             trailing: toggle,
           ),
           if (id == model.adding && model.download != null)
-            _DownloadRow(model.download!)
+            DownloadRow(model.download!)
           else if (id == model.failed && model.error != null)
             Padding(
               key: const ValueKey('addon-error'),
@@ -288,7 +287,6 @@ class AddonsScreen extends StatelessWidget {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (id == 'tray' && enabled) LinuxTrayHint(core: core),
           if (children.isNotEmpty && enabled)
             ListTile(
               key: ValueKey('children-$id'),
@@ -310,8 +308,8 @@ class AddonsScreen extends StatelessWidget {
 }
 
 /// How far the download of an add-on is.
-class _DownloadRow extends StatelessWidget {
-  const _DownloadRow(this.download);
+class DownloadRow extends StatelessWidget {
+  const DownloadRow(this.download, {super.key});
   final Map download;
   @override
   Widget build(BuildContext context) {

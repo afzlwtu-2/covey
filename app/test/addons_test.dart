@@ -1,7 +1,9 @@
 // Checks a bare device's shell, service choices with their dependencies, monitoring, offline packages and imported themes against a core that behaves like `covey-core modules`.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:covey/core/bridge.dart';
+import 'package:covey/features/addon_store.dart';
 import 'package:covey/features/addons.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -44,11 +46,20 @@ class ModuleCore extends FakeCore {
   final asked = <List<String>>[];
   Map packages = {};
   bool offers = true;
-  Map source = {
-    'url': 'https://example.org/v1',
-    'any_server': false,
-    'default': 'https://example.org/v1',
-  };
+
+  /// What the repositories offer besides Covey's own add-ons, and what is installed of it.
+  final repos = <Map>[
+    {
+      'url': 'https://covey.example/v1',
+      'name': 'Covey',
+      'key': '',
+      'enabled': true,
+      'builtin': true,
+      'count': 10,
+    },
+  ];
+  final plugins = <Map>[];
+  final pluginSettings = <String, String>{};
 
   /// Holds the download of an add-on open until it completes.
   Completer<void>? downloading;
@@ -160,18 +171,98 @@ class ModuleCore extends FakeCore {
           ],
         };
       case 'packages':
-        if (arguments[1] == 'source') {
-          if (arguments.length > 3) {
-            source = {
-              ...source,
-              'any_server': arguments[3] == 'on',
-              'url': arguments.elementAtOrNull(4) ?? source['default'],
-            };
-          }
-          return source;
-        }
         if (arguments[1] == 'remove') packages = {};
         return {'supported': true, 'packages': packages};
+      case 'store':
+        if (broken) throw StateError('unreadable service inventory');
+        return {
+          'repos': repos,
+          'items': [
+            for (final d in _catalog)
+              if (d.$3 == null)
+                {
+                  'id': d.$1,
+                  'name': d.$2,
+                  'type': 'addon',
+                  'about': 'About ${d.$2}',
+                  'repo': 'https://covey.example/v1',
+                  'repo_name': 'Covey',
+                  'version': '0.4.0',
+                  'size': 6400000,
+                  'on': enabled.contains(d.$1),
+                },
+            for (final p in plugins)
+              if (repos.any(
+                (r) => r['url'] == p['repo'] && r['enabled'] == true,
+              ))
+                p,
+          ],
+        };
+      case 'install' || 'remove':
+        final install = arguments.first == 'install';
+        final id = arguments[1].split('/').last;
+        final plugin = plugins
+            .where(
+              (p) =>
+                  p['id'] == id &&
+                  (install || p['on'] == true) &&
+                  (!arguments[1].contains('/') ||
+                      arguments[1].startsWith('${p['repo_name']}/')),
+            )
+            .firstOrNull;
+        if (plugin != null) {
+          plugin['on'] = install;
+          plugin['installed'] = install ? plugin['version'] : '';
+          plugin.remove('update');
+        } else if (install) {
+          enabled.add(id);
+        } else {
+          enabled.removeWhere((e) => e == id || _parent(e) == id);
+        }
+        return {'supported': true, 'packages': packages};
+      case 'repo':
+        final at = repos.indexWhere((r) => r['url'] == arguments.last);
+        switch (arguments[1]) {
+          case 'look':
+            if (!arguments[2].startsWith('https://')) {
+              throw StateError('no repository at ${arguments[2]}');
+            }
+            return {
+              'url': arguments[2],
+              'name': 'Samples',
+              'about': 'Two examples',
+              'key': 'ab' * 32,
+              'packages': [
+                {'id': 'linux-x86_64-hello', 'name': 'Hello'},
+                {'id': 'android-aarch64-hello', 'name': 'Hello'},
+              ],
+            };
+          case 'add':
+            repos.add({
+              'url': arguments[2],
+              'name': 'Samples',
+              'key': arguments[3],
+              'enabled': true,
+              'builtin': false,
+              'count': 1,
+            });
+          case 'on' || 'off':
+            repos[at]['enabled'] = arguments[1] == 'on';
+          case 'remove':
+            repos.removeAt(at);
+        }
+        return {'repos': repos};
+      case 'run' when arguments[2] == 'config':
+        if (arguments[3] == 'get') {
+          final text = pluginSettings[arguments[1]];
+          if (text == null) throw StateError('no settings');
+          return jsonDecode(text);
+        }
+        jsonDecode(input!);
+        pluginSettings[arguments[1]] = input;
+        return {'saved': arguments[1]};
+      case 'open':
+        return {'name': 'Hello', 'url': 'http://127.0.0.1:4000/.covey/once'};
       case 'packages-offered':
         if (!offers) throw StateError('offline');
         return {
@@ -198,6 +289,22 @@ class ModuleCore extends FakeCore {
     return super.run(arguments, input: input);
   }
 }
+
+Map _plugin(String repo, String name, String key) => {
+  'id': 'hello',
+  'name': 'Hello',
+  'about': 'Greets you',
+  'type': 'plugin',
+  'repo': repo,
+  'repo_name': name,
+  'key': key,
+  'version': '1.0.0',
+  'size': 2100000,
+  'on': false,
+  'command': true,
+  'page': true,
+  'background': true,
+};
 
 /// A chat service on a device where no agent CLI is turned on.
 class _NoAgentsClient extends ChatClient {
@@ -245,11 +352,13 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('home-choose-addons')));
         await tester.pumpAndSettle();
         expect(find.text('About Files'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('addon-files')));
+        await tester.tap(find.byKey(const ValueKey('install-files')));
         await tester.pumpAndSettle();
         expect(core.enabled, {'files'});
-        await tester.tap(find.byKey(const ValueKey('children-files')));
+        expect(find.text('Covey · Installed · choose extras'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('item-files')));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const ValueKey('addon-vaults')));
         await tester.tap(find.byKey(const ValueKey('addon-vaults')));
         await tester.pumpAndSettle();
         await tester.pageBack();
@@ -302,17 +411,22 @@ void main() {
   ) async {
     final core = ModuleCore(['files', 'sync', 'vaults', 'share']);
     await Addons.of(core).load();
-    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.tap(find.byKey(const ValueKey('item-files')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Folder sync, Vaults'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('remove-files')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('also turns off Folder sync, Vaults'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(core.enabled, contains('files'));
-    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.tap(find.byKey(const ValueKey('remove-files')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Turn off'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
     expect(core.enabled, {'share'});
   });
@@ -423,11 +537,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final core = ModuleCore();
     await Addons.of(core).load();
-    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
     await tester.pumpAndSettle();
     // A failure shows where it happened, and goes with the next try.
     final failed = core.downloading = Completer<void>();
-    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.tap(find.byKey(const ValueKey('install-files')));
     await tester.pump();
     failed.completeError(StateError('could not reach the download server'));
     await tester.pumpAndSettle();
@@ -439,7 +553,7 @@ void main() {
       findsOneWidget,
     );
     final wait = core.downloading = Completer<void>();
-    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.tap(find.byKey(const ValueKey('install-files')));
     await tester.pump();
     expect(find.text('Downloading Files · 3.2 of 6.4 MB'), findsOneWidget);
     expect(core.enabled, isEmpty);
@@ -452,14 +566,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Another download server is a developer option', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 740));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets('Only helpers are removed under Downloaded packages', (
+    tester,
+  ) async {
     final core = ModuleCore(['files']);
     core.packages = {
-      for (final kind in ['files', 'tailnet'])
+      for (final kind in ['files', 'tsnet', 'hello'])
         'linux-x86_64-$kind': {
           'id': 'linux-x86_64-$kind',
+          'name': kind == 'hello' ? 'Hello there' : '',
           'version': '0.4.0',
           'bytes': 6000000,
         },
@@ -467,30 +582,178 @@ void main() {
     await Addons.of(core).load();
     await tester.pumpWidget(MaterialApp(home: PackageScreen(core: core)));
     await tester.pumpAndSettle();
-    // An add-on's program goes with its switch; only a helper is removed here.
     expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Hello there'), findsOneWidget);
+    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('package-menu-linux-x86_64-files')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('package-menu-linux-x86_64-tailnet')),
+      find.byKey(const ValueKey('package-menu-linux-x86_64-tsnet')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('server-address')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('any-server')));
+  });
+
+  testWidgets('A repository is looked at, trusted, switched off and removed', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const address = 'https://plugins.example/covey';
+    final core = ModuleCore();
+    core.plugins.add(_plugin(address, 'Samples', 'ab' * 32));
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('server-address')),
-      'http://localhost:8740',
+    expect(find.byKey(ValueKey('repo-$address')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('repositories')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove Covey'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('add-repository')));
+    await tester.pumpAndSettle();
+    Future<void> next(String text) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('repository-address')),
+        text,
+      );
+      await tester.tap(find.byKey(const ValueKey('repository-next')));
+      await tester.pumpAndSettle();
+    }
+
+    await next('nowhere');
+    expect(find.text('no repository at nowhere'), findsOneWidget);
+    await next(address);
+    expect(find.text('Hello'), findsOneWidget);
+    expect(find.textContaining('only if you trust'), findsOneWidget);
+    expect(core.repos, hasLength(1));
+    await tester.tap(find.byKey(const ValueKey('repository-next')));
+    await tester.pumpAndSettle();
+    // It is added with the key that was shown.
+    expect(core.repos.last['key'], 'ab' * 32);
+    expect(find.text('$address\n1 add-on'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Covey, Samples'), findsOneWidget);
+    // Its chip leaves only what it offers.
+    final chip = find.byKey(const ValueKey('repo-$address'));
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('item-files')), findsNothing);
+    expect(find.byKey(const ValueKey('item-hello')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('repositories')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+    expect(find.text('$address\nOff'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove Samples'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(core.repos, hasLength(1));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // The chosen repository is gone, and so is the choice.
+    expect(find.byKey(const ValueKey('item-files')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A plugin is found, installed, opened, set up and removed', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore();
+    // Two repositories have a plugin with the same name.
+    for (final (name, key) in [('One', 'aa'), ('Two', 'bb')]) {
+      final url = 'https://${name.toLowerCase()}.example';
+      core.repos.add({'url': url, 'name': name, 'enabled': true, 'count': 1});
+      core.plugins.add(_plugin(url, name, key));
+    }
+    core.pluginSettings['hello'] = '{"greeting":"Hello"}';
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('store-search')), 'hello');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('item-files')), findsNothing);
+    expect(find.byKey(const ValueKey('item-hello')), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('install-hello')).last);
+    await tester.pumpAndSettle();
+    expect(core.asked, contains(equals(['install', 'Two/hello'])));
+    expect(find.text('Two · Installed'), findsOneWidget);
+    await tester.tap(find.text('Two · Installed'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not made by Covey'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('open-hello')));
+    await tester.pumpAndSettle();
+    expect(core.calls.last.first, 'open-page');
+    final row = find.byKey(const ValueKey('plugin-settings'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final text = find.byKey(const ValueKey('settings-text'));
+    await tester.enterText(text, 'not json');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(text, findsOneWidget);
+    expect(core.pluginSettings['hello'], contains('Hello'));
+    await tester.enterText(text, '{"greeting":"Salam"}');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(text, findsNothing);
+    expect(core.pluginSettings['hello'], contains('Salam'));
+    final remove = find.byKey(const ValueKey('remove-hello'));
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(core.plugins.last['on'], isFalse);
+    expect(find.byKey(const ValueKey('install-hello')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Updates, refusals and unreachable repositories are shown', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore();
+    core.repos.first['error'] = 'could not be reached';
+    core.repos.add({'url': 'https://one', 'name': 'One', 'enabled': true});
+    core.plugins
+      ..add({
+        ..._plugin('https://one', 'One', 'aa'),
+        'on': true,
+        'installed': '0.9.0',
+        'update': true,
+      })
+      ..add({
+        ..._plugin('https://one', 'One', 'aa'),
+        'id': 'later',
+        'name': 'Later',
+        'link': true,
+        'refused': 'needs Covey 9.0 or newer',
+      });
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
+    await tester.pumpAndSettle();
+    expect(find.text('Covey: could not be reached'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('show-installed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(core.plugins.first['installed'], '1.0.0');
+    expect(find.text('Update'), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('show-links')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('show-links')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('item-hello')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('item-later')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Cannot be installed: it needs Covey 9.0 or newer.'),
+      findsOneWidget,
     );
-    await tester.tap(find.byTooltip('Save address'));
-    await tester.pumpAndSettle();
-    expect(core.source['url'], 'http://localhost:8740');
-    expect(core.source['any_server'], isTrue);
-    await tester.tap(find.byKey(const ValueKey('any-server')));
-    await tester.pumpAndSettle();
-    expect(core.source['any_server'], isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -501,10 +764,19 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final core = ModuleCore()..serverProblem = 'offline';
     await Addons.of(core).load();
-    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
     await tester.pumpAndSettle();
     final row = find.byKey(const ValueKey('server-addons-srv'));
-    await tester.scrollUntilVisible(row, 300);
+    await tester.scrollUntilVisible(
+      row,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.textContaining('when it is back'), findsOneWidget);
     // Opening the screen asks the agent to try again, once.
     int retries() => core.asked.where((a) => a.last == 'retry').length;
@@ -617,12 +889,11 @@ void main() {
     addTearDown(tester.view.reset);
     final core = ModuleCore()..trayHint = 'Install the AppIndicator extension.';
     await Addons.of(core).load();
-    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
     await tester.pumpAndSettle();
-    final toggle = find.byKey(const ValueKey('addon-tray'));
-    expect(tester.widget<Switch>(toggle).value, isFalse);
+    final install = find.byKey(const ValueKey('install-tray'));
     expect(find.byKey(const ValueKey('tray-hint')), findsNothing);
-    await tester.tap(toggle);
+    await tester.tap(install);
     await tester.pumpAndSettle();
     expect(core.enabled, contains('tray'));
     expect(find.text('Install the AppIndicator extension.'), findsOneWidget);

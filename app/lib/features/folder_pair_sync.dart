@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
 import 'folder_name_dialog.dart';
 import 'registry.dart';
 import 'remote_files.dart';
@@ -463,7 +464,7 @@ class _FolderPairSyncState extends State<FolderPairSync> {
       'hotspot' => 'Hotspot',
       'adb' => 'ADB over USB',
       'ssh' => 'SSH tunnel',
-      _ => 'Wi-Fi / LAN',
+      _ => pluginLinkName(transport) ?? 'Wi-Fi / LAN',
     };
   }
 

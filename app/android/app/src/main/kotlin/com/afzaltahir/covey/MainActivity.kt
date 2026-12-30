@@ -1,6 +1,7 @@
 package com.afzaltahir.covey
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
@@ -1580,6 +1581,17 @@ class MainActivity : FlutterActivity() {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
                         result.success(null)
                     } else result.error("invalid_login", "Only the official Tailscale login page may be opened", null)
+                }
+                "openPage" -> {
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            result.success(null)
+                        } catch (_: ActivityNotFoundException) {
+                            result.error("no_browser", "This device has no web browser", null)
+                        }
+                    } else result.error("invalid_page", "That is not a web page", null)
                 }
                 "platformCapabilities" -> {
                     worker.execute {

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
 import '../core/debug_trace.dart';
 import 'addons.dart';
 import 'file_browser_widgets.dart';
@@ -356,15 +357,26 @@ class _DeviceDetailState extends State<DeviceDetail>
         : 'lan';
   }
 
+  static const _manualRank = 1000;
+
   int _automaticRank(String kind) {
     // Match the gateway: LAN first and Covey relay after the other transports.
-    final order = const ['lan', 'wireguard', 'tailnet', 'relay'];
+    final order = [
+      'lan',
+      'wireguard',
+      'tailnet',
+      ..._links.plugins.keys,
+      'relay',
+    ];
     final rank = order.indexOf(kind);
-    if (rank < 0) return 4;
+    if (rank < 0) return _manualRank;
     return kind == _preferredTransport ? -1 : rank;
   }
 
-  bool _manualPath(_ReachablePath path) => _automaticRank(_pathKind(path)) == 4;
+  bool _manualPath(_ReachablePath path) =>
+      _automaticRank(_pathKind(path)) == _manualRank;
+
+  DeviceLinks get _links => DeviceLinks.of(widget.core);
 
   bool get _canUseUsbAdb {
     // ADB tunnels run over USB: both must be allowed in Network settings.
@@ -512,6 +524,7 @@ class _DeviceDetailState extends State<DeviceDetail>
             caps['tailnet_endpoint'] != peerCaps?['tailnet_endpoint'] ||
             jsonEncode(caps['wireguard_endpoints']) !=
                 jsonEncode(peerCaps?['wireguard_endpoints']) ||
+            jsonEncode(caps['links']) != jsonEncode(peerCaps?['links']) ||
             caps['usb_adb'] != peerCaps?['usb_adb'];
         setState(
           () => peerCaps = _mergePeerCaps(
@@ -688,6 +701,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   }
 
   Future<void> _readTailnetStatus(int revision) async {
+    if (!_links.has('tailnet')) return;
     try {
       final status = await widget.core.run(['tailnet', 'status']) as Map;
       if (!mounted || revision != _tailnetProbeRevision) return;
@@ -945,6 +959,8 @@ class _DeviceDetailState extends State<DeviceDetail>
                 if (tr == 'tailnet') 'tailnet_endpoint': preferred.endpoint,
                 if (tr == 'adb') 'adb_endpoint': preferred.endpoint,
                 if (tr == 'wireguard') 'wireguard_endpoint': preferred.endpoint,
+                if (_links.plugins.containsKey(tr))
+                  'links': {...?(cur['links'] as Map?), tr: preferred.endpoint},
               }),
             );
       if (!mounted ||
@@ -1038,6 +1054,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       }(),
       _readTailnetStatus(tailnetRevision),
       () async {
+        if (!_links.has('wireguard')) return;
         try {
           final wg = await widget.core.run(['wireguard', 'status']) as Map;
           final st = '${wg['state'] ?? wg['status'] ?? ''}'.toLowerCase();
@@ -1487,6 +1504,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     final lanPaths = <_ReachablePath>[];
     final tailnetPaths = <_ReachablePath>[];
     final wgPaths = <_ReachablePath>[];
+    final pluginPaths = <_ReachablePath>[];
     final relayPaths = <_ReachablePath>[];
     final adbPaths = <_ReachablePath>[];
     final sshPaths = <_ReachablePath>[];
@@ -1684,6 +1702,27 @@ class _DeviceDetailState extends State<DeviceDetail>
       }
     }
 
+    /// The links of plugins, at the addresses the device named for them.
+    Future<void> probePlugin(String link) async {
+      if (_connectedTransport == link) {
+        pluginPaths.add(_pathFromResolve(link, route!));
+        return;
+      }
+      final endpoints = {
+        if ((connectionCfg?['links'] as Map?)?[link] case final String saved)
+          saved,
+        ...((peerCaps?['links'] as Map?)?[link] as List? ?? const [])
+            .whereType<String>(),
+      };
+      if (endpoints.isEmpty) return;
+      final result = await _firstSuccessfulProbe(
+        endpoints.map(
+          (ep) => ['--transport', link, '--endpoint', ep, 'resolve', peerId],
+        ),
+      );
+      if (result != null) pluginPaths.add(_pathFromResolve(link, result));
+    }
+
     Future<void> probeAdb() async {
       if (!_canUseUsbAdb) return;
       final probedAdbEps = <String>{};
@@ -1790,6 +1829,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         ...relayPaths,
         ...tailnetPaths,
         ...wgPaths,
+        ...pluginPaths,
         ...adbPaths,
         ...sshPaths,
       ]) {
@@ -1821,6 +1861,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         }(),
         if (_rules.allows('tailnet')) emitAfter(probeTailnet()),
         if (_rules.allows('wireguard')) emitAfter(probeWireguard()),
+        for (final link in _links.plugins.keys) emitAfter(probePlugin(link)),
         if (_rules.allows('adb') && _rules.allows('usb')) emitAfter(probeAdb()),
         emitAfter(probeSsh()),
       ],
@@ -1917,6 +1958,11 @@ class _DeviceDetailState extends State<DeviceDetail>
           if (transport == 'ssh') 'ssh_endpoint': activePath.endpoint,
           if (transport == 'wireguard')
             'wireguard_endpoint': activePath.endpoint,
+          if (_links.plugins.containsKey(transport))
+            'links': {
+              ...?(current['links'] as Map?),
+              transport: activePath.endpoint,
+            },
         }),
       );
       connectionCfg = Map<String, dynamic>.from(saved as Map);
@@ -2154,7 +2200,14 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
 
     add(_activeReachablePath());
-    for (final tr in ['lan', 'adb', 'relay', 'tailnet', 'wireguard']) {
+    for (final tr in [
+      'lan',
+      'adb',
+      'relay',
+      'tailnet',
+      'wireguard',
+      ..._links.plugins.keys,
+    ]) {
       for (final p in reachablePaths) {
         final norm = p.transport == 'direct-lan-v1' ? 'lan' : p.transport;
         if (norm == tr) add(p);
@@ -3897,7 +3950,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     'adb' => _activeReachablePath()?.label ?? _methodLabel('adb'),
     'ssh' => _methodLabel('ssh'),
     'relay' => 'Connected via Covey relay',
-    _ => 'Connected via Tailscale',
+    _ => 'Connected via ${pluginLinkName(transport) ?? 'Tailscale'}',
   };
 
   String _methodLabel(String transport) => switch (transport) {
@@ -3907,7 +3960,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     'relay' => 'Covey relay',
     'adb' => 'ADB over USB',
     'ssh' => 'SSH tunnel',
-    _ => transport,
+    _ => pluginLinkName(transport) ?? transport,
   };
 
   String _selectedMethodLabel(String transport) =>
@@ -5727,7 +5780,9 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
         }
         return 'Wi-Fi LAN';
       default:
-        return transport.isEmpty ? 'Wi-Fi LAN' : transport;
+        return transport.isEmpty
+            ? 'Wi-Fi LAN'
+            : pluginLinkName(transport) ?? transport;
     }
   }
 

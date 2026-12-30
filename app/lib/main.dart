@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'core/app_cache.dart';
 import 'core/bridge.dart';
+import 'core/links.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
@@ -1171,6 +1172,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     // Only a device that owns a relay setup can hand out a relay pass.
     var ownsRelay = false;
     try {
+      if (!DeviceLinks.of(widget.core).has('relay')) throw 'no relay here';
       final status = await widget.core.run(['relay', 'status']) as Map;
       final settings = status['settings'];
       ownsRelay =
@@ -1362,7 +1364,9 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Future<void> _finishInvitation(String id) async {
     final connection = await widget.core.run(['connection', id]) as Map;
-    final endpoint = connection['tailnet_endpoint'] as String? ?? '';
+    final endpoint = DeviceLinks.of(widget.core).has('tailnet')
+        ? connection['tailnet_endpoint'] as String? ?? ''
+        : '';
     await widget.core.run([
       if (endpoint.isNotEmpty) ...[
         '--transport',
@@ -2801,7 +2805,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       'relay' => 'Covey relay',
       'adb' => 'ADB over USB',
       'ssh' => 'SSH tunnel',
-      _ => 'Route unverified',
+      _ => pluginLinkName(transport) ?? 'Route unverified',
     };
   }
 

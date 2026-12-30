@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"covey/internal/addonpack"
 	"covey/internal/auth"
@@ -236,6 +237,20 @@ func recordPeerLinks(s *storage.Store, state, peer string, caps *protocol.Device
 	}
 }
 
+// pluginLinkNames is what the installed plugins that are links call themselves.
+func pluginLinkNames(state string) map[string]string {
+	ids := pluginLinks(state)
+	if len(ids) == 0 {
+		return nil
+	}
+	entries, _ := packageStore(state).List()
+	out := map[string]string{}
+	for _, id := range ids {
+		out[id] = cmp.Or(entries[addonpack.Local(id)].Name, id)
+	}
+	return out
+}
+
 // linksCommand: links — every link that is on and how it is.
 func linksCommand(state string, s *storage.Store) error {
 	type item struct {
@@ -246,12 +261,9 @@ func linksCommand(state string, s *storage.Store) error {
 	out := []item{}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	entries, _ := packageStore(state).List()
+	names := pluginLinkNames(state)
 	for _, id := range linksOn(state, s) {
-		i := item{ID: id, Name: addonName(id)}
-		if e, ok := entries[addonpack.Local(id)]; ok && e.Name != "" {
-			i.Name = e.Name
-		}
+		i := item{ID: id, Name: cmp.Or(names[id], addonName(id))}
 		r, err := linkStatus(ctx, state, s, id)
 		if err != nil {
 			r = links.Reply{State: "stopped", Error: err.Error()}

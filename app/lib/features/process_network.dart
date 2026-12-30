@@ -137,7 +137,7 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
   Future<bool> _setAndroid(String backend, bool enabled) async {
     // The VPN runs in the WireGuard helper, which is a package of its own.
     if (enabled && backend == 'vpn') {
-      await widget.core.run(['packages', 'ensure', 'wireguard']);
+      await widget.core.run(['packages', 'ensure', 'wgnet']);
     }
     return await LocalCore.channel.invokeMethod<bool>(
           backend == 'vpn' ? 'processGatewayVpn' : 'processGatewayRoot',

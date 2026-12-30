@@ -118,23 +118,34 @@ func TestDownload(t *testing.T) {
 		t.Fatal("temporary files stay", left)
 	}
 
+	// The same program under a newer version is an update too, once.
+	if err := store.Download(ctx, s.offer(t, id, "1.2.4", raw, key), nil); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := store.List(); entries[id].Version != "1.2.4" {
+		t.Fatal(entries[id].Version)
+	}
+	if _, err := store.Resolve(id); err != nil {
+		t.Fatal(err)
+	}
+
 	// An older correctly signed package never replaces a newer one.
 	old := s.offer(t, id, "1.2.2", append(raw, 'x'), key)
 	if err := store.Download(ctx, old, nil); err == nil {
 		t.Fatal("went back a version")
 	}
 	// The server sends something else than it lists.
-	newer := s.offer(t, id, "1.2.4", append(raw, 'y'), key)
-	s.offer(t, id, "1.2.4", append(raw, 'z', 'z'), key)
+	newer := s.offer(t, id, "1.2.5", append(raw, 'y'), key)
+	s.offer(t, id, "1.2.5", append(raw, 'z', 'z'), key)
 	if err := store.Download(ctx, newer, nil); err == nil {
 		t.Fatal("accepted another package")
 	}
-	newer = s.offer(t, id, "1.2.4", append(raw, 'y'), key)
+	newer = s.offer(t, id, "1.2.5", append(raw, 'y'), key)
 	s.files[id+Extension] = s.files[id+Extension][:newer.Packed-20]
 	if err := store.Download(ctx, newer, nil); err == nil {
 		t.Fatal("accepted a part")
 	}
-	if entries, _ := store.List(); entries[id].Version != "1.2.3" {
+	if entries, _ := store.List(); entries[id].Version != "1.2.4" {
 		t.Fatal(entries[id])
 	}
 }

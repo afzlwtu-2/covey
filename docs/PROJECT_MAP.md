@@ -239,6 +239,7 @@ first comment does not describe it yet; adding one improves this map.
 - `debug_trace.dart` — (no header) · DebugTraceEntry, DebugTrace, DebugNavigatorObserver
 - `dev_server.dart` — Developer Mode's in-app server: on a private Unix socket in Covey's state folder it reports errors and console output and inspects and drives the screens through the sem… · DevServer
 - `formatters.dart` — Shared byte-size, transfer-rate, path-shortening and relative-time formatters used across Covey's Flutter screens.
+- `links.dart` — Which links (ways to reach other devices besides the local network) a device has: Covey's own three when their add-ons are on, and those of plugins with their names. · DeviceLinks
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
 - `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, auto-dismissing notice and plain error text helpers enforcing Covey's UI/UX rules in one place. · LateProgress, EnterSubmitField
@@ -248,7 +249,8 @@ first comment does not describe it yet; adding one improves this map.
 
 - `access_screen.dart` — One place for what paired devices may do here: groups (where a device is placed when it pairs) and tags with ACL rules (for many devices at once). · AccessScreen
 - `acl_screen.dart` — (no header) · AclScreen
-- `addons.dart` — Per-device service choices shared by the shell, settings, nested extensions and deep links. · Addons, ChooseAgentsButton, AddonsScreen
+- `addon_store.dart` — The Add-ons store: everything the repositories offer with Install, Update and Remove, what is installed, and one page for each add-on or plugin with its extras and setti… · AddonStore, StoreScreen, StoreItemScreen
+- `addons.dart` — Per-device service choices shared by the shell, settings, nested extensions and deep links. · Addons, ChooseAgentsButton, AddonsScreen, AddonSwitchCard, DownloadRow
 - `agent_actions.dart` — (no header) · AgentActionsScreen
 - `amoled_editor.dart` — (no header) · AmoledThemeEditor
 - `app_backup.dart` — Backs up Covey's own data (identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync and private network state) to one encrypt… · _BackupDialog, _BackupDialogState, _RestoreDialog, _RestoreDialogState
@@ -290,9 +292,9 @@ first comment does not describe it yet; adding one improves this map.
 - `modules.dart` — Defines primary workspace destinations and the local navigation preference shared by both shells. · WorkspaceModule, ModuleAction
 - `monitor.dart` — CPU, memory and GPU use of this device or a paired one that allows it, read only while the screen is in view. · MonitorScreen
 - `network_card.dart` — (no header) · NetworkLayer, NetworkCard
-- `network_rules.dart` — Availability is policy; it never means that a service or route is ready. · NetworkRules
+- `network_rules.dart` — What the owner allows of what is installed. · NetworkRules
 - `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
-- `packages.dart` — The signed packages on this device (add-on programs, helpers, files for setting up computers): what is installed, one from a file or a paired device, and the developer o… · PackageScreen
+- `packages.dart` — The signed packages on this device (add-on programs, helpers, files for setting up computers): what is installed, and how to get one from a file or a paired device. · PackageScreen
 - `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
 - `path_text.dart` — PathText: a folder path on one line that drops leading folders ("…/mine/covey") rather than its end, so the folder you are in always shows. · PathText
 - `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
@@ -307,6 +309,7 @@ first comment does not describe it yet; adding one improves this map.
 - `remote_desktop.dart` — Feature advertised by hosts that can share their screen. · DesktopViewSettings, RemoteDesktopScreen, DesktopHostSettings
 - `remote_files.dart` — The client transport (`--transport`) for a route a `resolve` reading reports. · DeviceDetail, FileBrowser
 - `remote_stream.dart` — Streams paired-device files to players through `covey-core stream-serve` (Range requests, a small read-ahead buffer) and saves a whole file on request. · StreamStatus, StreamControl, RemoteStreamServer, RemoteFile, StreamPlayerScreen
+- `repositories.dart` — The repositories add-ons and plugins come from: Covey's own and any number the owner adds, each shown with its name, address and number of packages before it is trusted. · RepositoriesScreen
 - `restart_countdown.dart` — Pausable countdown dialog and watcher shown before Covey restarts so the user can save work, adjust the timeout slider, pause, defer, or restart immediately. · RestartCountdownDialog, RestartCountdownWatcher
 - `server_addons.dart` — The services a paired Server Agent runs: they follow this and other devices' add-ons, and the owner can change them here. · ServerAddonRows, ServerAddonsScreen
 - `server_sync_screen.dart` — Global Settings → Sync screen: chooses which items (Agent Hub docs, MCP servers, zero-knowledge encrypted secrets and unmetered Wi-Fi) auto-sync to the configured Covey… · ServerSyncScreen
@@ -461,7 +464,7 @@ Command of the Remote desktop add-on.
 - `lan_rediscover.go` — Right after the agent starts or moves to another LAN, looks for every paired device on the new network at once and tells each one this agent's endpoint, so neither side… · rediscoverPeers
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
 - `link_overlay.go` — Listens on this computer's addresses in a tunnel the system runs (Tailscale's daemon, WireGuard in the kernel) and hands the connections to Covey. · overlay, privateOverlayAddress, helperStatus
-- `links.go` — Links other than direct LAN and TCP: each is an add-on's program or a plugin that Covey dials and hears from through one contract (internal/links). · linkCall, linkPart, linkSocket, linkIncomingPath, ownLink, linkOn, pluginLinks, linksOn, linkOptions, openLink +14
+- `links.go` — Links other than direct LAN and TCP: each is an add-on's program or a plugin that Covey dials and hears from through one contract (internal/links). · linkCall, linkPart, linkSocket, linkIncomingPath, ownLink, linkOn, pluginLinks, linksOn, linkOptions, openLink +15
 - `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and, with the Tray icon add-on, its login entry. · linuxIntegrateCommand, dataHome, removeLauncher, writeLauncher, writeCLIWrapper
 - `live_lan.go` — Live LAN: the agent publishes its current interface and address so commands started earlier (terminal reconnects, transfers) follow a network change. · liveLAN, onLANChange, writeLiveLAN, lanChanged, readLiveLAN, addressHere, currentLAN
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
@@ -510,7 +513,7 @@ Command of the Remote desktop add-on.
 - `program_developer.go` — (no header)
 - `program_files.go` — Commands of the Files add-on: this device's files, received files, and browsing and sending on a paired device.
 - `program_host.go` — The background agent's side of separately installed add-on programs: starts each one on demand or while its add-on is on, passes it Covey's network and key messages, and… · programMessage, programHost, programFeatures, newProgramHost, missingProgram, programProc, programConn, programCommand, runInProgram, stopSyncJobs
-- `program_install.go` — Downloads the packages an add-on needs when it is turned on and deletes its program when it is turned off (`modules enable\|disable`, `covey install\|remove`), and keeps t… · neededPackage, neededPackages, neededPackagesOn, downloadProgress, packageName, ensurePackages, downloadPackages, downloadOffers, dropPackages, stderrProgress +7
+- `program_install.go` — Downloads the packages an add-on needs when it is turned on and deletes its program when it is turned off (`modules enable\|disable`, `covey install\|remove`), and keeps t… · neededPackage, neededPackages, neededPackagesOn, downloadProgress, packageName, ensurePackages, downloadPackages, downloadOffers, dropPackages, stderrProgress +8
 - `program_media.go` — (no header)
 - `program_monitor.go` — Commands of the Monitoring add-on.
 - `program_public.go` — (no header)
@@ -1449,4 +1452,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1222 files indexed, 104 without a descriptive header._
+_1225 files indexed, 104 without a descriptive header._

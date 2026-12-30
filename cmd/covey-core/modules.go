@@ -83,8 +83,10 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	return output(struct {
 		features.Inventory
 		Catalog []features.Descriptor `json:"catalog"`
-		Theme   string                `json:"theme,omitempty"`
-	}{inv, features.CatalogFor(runtime.GOOS), theme})
+		// Links names the links that plugins add.
+		Links map[string]string `json:"plugin_links,omitempty"`
+		Theme string            `json:"theme,omitempty"`
+	}{inv, features.CatalogFor(runtime.GOOS), pluginLinkNames(state), theme})
 }
 func localFeatures(s *storage.Store) []string {
 	v, _ := s.Modules()

@@ -692,7 +692,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         key: const ValueKey('settings-addons'),
                         leading: const Icon(Icons.extension_outlined),
                         title: const Text('Add-ons'),
-                        subtitle: const Text('Services on this device'),
+                        subtitle: const Text('Services, connections and plugins'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () async {
                           await openAddons(context, widget.core);

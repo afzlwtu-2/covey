@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'debug_trace.dart';
 import 'dev_server.dart';
+import 'links.dart';
 
 typedef TerminalDirectories = ({
   String? current,
@@ -75,6 +76,9 @@ abstract interface class CoreBridge {
   Future<String?> readSshKey(Map<String, String> keyRef);
   Future<String?> pickSshKeyText();
   Future<void> openLogin(String url);
+
+  /// Opens a web page (an add-on's own page, on this device) in the browser.
+  Future<void> openPage(String url);
   Future<void> openConnectionSetup(String kind);
   Future<Map<String, dynamic>> permissionsStatus({
     bool autoGrant = true,
@@ -626,7 +630,7 @@ class LocalCore implements CoreBridge {
   @override
   Future<void> enableTailnet(bool enabled) async {
     if (Platform.isAndroid) {
-      if (enabled) await _helper('tailnet');
+      if (enabled) await _helper('tsnet');
       await channel.invokeMethod('tailnetEnable', {'enabled': enabled});
       return;
     }
@@ -646,7 +650,7 @@ class LocalCore implements CoreBridge {
     if (_tailnetProcess != null) {
       return;
     }
-    final binary = await _helper('tailnet');
+    final binary = await _helper('tsnet');
     _tailnetProcess = await Process.start(binary, [
       '--state',
       '$_state/tailnet',
@@ -660,7 +664,7 @@ class LocalCore implements CoreBridge {
   @override
   Future<void> enableWireguard(bool enabled) async {
     if (Platform.isAndroid) {
-      if (enabled) await _helper('wireguard');
+      if (enabled) await _helper('wgnet');
       await channel.invokeMethod('wireguardEnable', {'enabled': enabled});
       return;
     }
@@ -672,7 +676,7 @@ class LocalCore implements CoreBridge {
     if (_wgProcess != null) {
       return;
     }
-    final binary = await _helper('wireguard');
+    final binary = await _helper('wgnet');
     _wgProcess = await Process.start(binary, [
       '--state',
       _state,
@@ -765,6 +769,19 @@ class LocalCore implements CoreBridge {
     }
     if (Platform.isAndroid) {
       await channel.invokeMethod('openLogin', {'url': url});
+    } else {
+      await Process.start('xdg-open', [url], runInShell: false);
+    }
+  }
+
+  @override
+  Future<void> openPage(String url) async {
+    final uri = Uri.parse(url);
+    if (uri.scheme != 'https' && uri.scheme != 'http') {
+      throw StateError('That is not a web page');
+    }
+    if (Platform.isAndroid) {
+      await channel.invokeMethod('openPage', {'url': url});
     } else {
       await Process.start('xdg-open', [url], runInShell: false);
     }
@@ -1482,6 +1499,14 @@ class LocalCore implements CoreBridge {
         if (ep.isNotEmpty) {
           args.addAll(['--endpoint', ep]);
         }
+      } else if (DeviceLinks.of(this).plugins.containsKey(transport)) {
+        final endpoint =
+            '${(connection['links'] as Map?)?[transport] ?? connection['endpoint'] ?? ''}';
+        args.addAll([
+          '--transport',
+          transport,
+          if (endpoint.isNotEmpty) ...['--endpoint', endpoint],
+        ]);
       } else if (transport == 'adb' || transport == 'ssh') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
             ? connection['endpoint'] as String
@@ -1540,6 +1565,14 @@ class LocalCore implements CoreBridge {
           // Turning on an add-on may download its program, which must not hold anything up.
           'modules',
           'packages',
+          'store',
+          'repo',
+          'install',
+          'remove',
+          'run',
+          'open',
+          'preset',
+          'links',
           // The Agents tab polls; it must never queue behind a transfer.
           'agents',
           // The app's remembered screens must show before anything else finishes.
@@ -1913,7 +1946,9 @@ class LocalCore implements CoreBridge {
     Map<String, dynamic>? wg;
     // Android reports whether each transport is on; skip spawning the CLI for
     // ones that are off, since dashboards poll this every few seconds.
+    final links = DeviceLinks.of(this);
     bool active(String key) {
+      if (!links.has(key)) return false;
       final section = base[key];
       if (!Platform.isAndroid || section is! Map) return true;
       return section['enabled'] == true || section['process_running'] == true;

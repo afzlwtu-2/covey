@@ -437,8 +437,17 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 		old = entries[m.ID]
 		target := s.path(m.ID, m.XXH64)
 		if old.Path == target {
-			if _, err = s.Resolve(m.ID); err == nil {
+			_, err = s.Resolve(m.ID)
+			if err == nil && old.Manifest == m {
 				return entries, nil
+			}
+			if err == nil { // the same program under a newer version: only its description changes
+				if err = fileutil.WriteAtomicSyncDir(target+".pack", packed, 0600); err != nil {
+					return nil, err
+				}
+				old.Manifest = m
+				entries[m.ID] = old
+				return entries, s.save(entries)
 			}
 			old.XXH64 = old.Previous // repairing: keep the earlier version for rollback
 		}
@@ -473,12 +482,7 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 			obsolete = append(obsolete, s.path(m.ID, old.Previous))
 		}
 	}
-	dir := s.dir()
-	content, err := json.Marshal(entries)
-	if err != nil {
-		return nil, err
-	}
-	if err = fileutil.WriteAtomicSyncDir(filepath.Join(dir, "active.json"), content, 0600); err != nil {
+	if err = s.save(entries); err != nil {
 		return nil, err
 	}
 	for _, path := range obsolete {
@@ -489,6 +493,14 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 		}
 	}
 	return entries, nil
+}
+
+func (s Store) save(entries map[string]Entry) error {
+	content, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return fileutil.WriteAtomicSyncDir(filepath.Join(s.dir(), "active.json"), content, 0600)
 }
 
 // probe runs a package made for this device once, so an unusable one never becomes active.

@@ -77,6 +77,8 @@ class FakeCore implements CoreBridge {
   @override
   Future<void> openLogin(String url) async {}
   @override
+  Future<void> openPage(String url) async => calls.add(['open-page', url]);
+  @override
   Future<void> openConnectionSetup(String kind) async {}
   @override
   Future<Map<String, dynamic>> permissionsStatus({

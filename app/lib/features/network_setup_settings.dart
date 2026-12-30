@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/links.dart';
 import '../core/screen_cache.dart';
 import 'settings_screen.dart';
 import 'settings_section.dart';
@@ -58,6 +59,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
     with WidgetsBindingObserver {
   Map<String, dynamic> _settings = {};
   NetworkRules _rules = const NetworkRules();
+  bool _has(String link) => DeviceLinks.of(widget.core).has(link);
   Map<String, dynamic> _caps = {};
   bool _activeLink = false;
   bool _busy = false;
@@ -270,9 +272,9 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                 children: [
                   for (final (index, item) in [
                     ('direct', 'Direct TCP'),
-                    ('tailnet', 'Tailscale'),
-                    ('wireguard', 'WireGuard'),
-                    ('relay', 'Covey relay'),
+                    if (_has('tailnet')) ('tailnet', 'Tailscale'),
+                    if (_has('wireguard')) ('wireguard', 'WireGuard'),
+                    if (_has('relay')) ('relay', 'Covey relay'),
                     ('adb', 'ADB tunnels'),
                     if (_caps['wifi'] == true || _caps['hotspot_sta'] == true)
                       ('wifi', 'Wi-Fi'),
