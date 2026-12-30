@@ -10,6 +10,7 @@ these notes after an update and when a newer release is offered.
 - The guard against dangerous deletes follows variables that the same command sets, so a clean-up like `J=/path/to/job; rm -f $J/*.test` is no longer refused. When it cannot tell what a variable is, it says so, and a refusal by Covey no longer reads as if you had declined.
 - Connecting to a phone over ADB now waits while the phone asks **Allow debugging**, sends a notification to that phone, and tells the agent it is waiting instead of reporting a failure.
 - In a narrow list, a folder with working chats no longer pushes its buttons out of the tile or hides the folder's name: the count shows as a number and **Secrets & env files** is in the `⋮` menu.
+- When choosing a folder for a new chat, **Enter** and **Use** wait for the folder you typed or tapped last. A fast Enter could pick the result of an earlier search, so the chat started in another project.
 
 ## 0.3.24
 

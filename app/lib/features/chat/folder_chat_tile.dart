@@ -427,7 +427,7 @@ class FolderChatTile extends StatelessWidget {
         onReturnProject != null ||
         (!isQuickChat && !isLent && onNewChat != null);
 
-    final stats = <Widget>[
+    List<Widget> statsFor(bool narrow) => <Widget>[
       if (summary.lastRunMs > 0)
         _StatItem(
           icon: summary.lastChatWorking
@@ -454,7 +454,10 @@ class FolderChatTile extends StatelessWidget {
       if (hasWorking)
         _StatItem(
           icon: Icons.bolt,
-          label: 'Working now',
+          // Beside a bare count, this line says what kind of work it is.
+          label: narrow && summary.workingCount == 0
+              ? 'Background'
+              : 'Working now',
           tooltip: 'Last worked time',
           color: p.working,
         )
@@ -529,10 +532,11 @@ class FolderChatTile extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
               // In a narrow list the folder's name needs the room: the count stands alone (the
-              // line below says "Working now") and the secrets are in the menu.
+              // line below says what kind of work it is) and the secrets are in the menu.
               child: LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < 300;
+                  final stats = statsFor(narrow);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,

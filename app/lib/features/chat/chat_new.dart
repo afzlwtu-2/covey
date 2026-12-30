@@ -1212,6 +1212,15 @@ class _FolderPickerState extends State<FolderPicker> {
   Timer? _wait;
   int _gen = 0;
 
+  /// The words [hits] answer. Until they are the typed ones, nothing can be picked: it would be
+  /// the folder of an earlier search, or the one browsed before.
+  String _hitsFor = '';
+  bool _useFirst = false; // Enter came before the results
+  int _opens = 0;
+  bool _opening = false;
+
+  bool get _settled => !_opening && _find.text.trim() == _hitsFor;
+
   @override
   void initState() {
     super.initState();
@@ -1226,20 +1235,31 @@ class _FolderPickerState extends State<FolderPicker> {
     super.dispose();
   }
 
-  /// Finds folders as the owner types, like zoxide's `z words`.
-  void _search(String q) {
+  /// Finds folders as the owner types, like zoxide's `z words`; [now] skips the typing pause.
+  void _search(String q, {bool now = false}) {
     _wait?.cancel();
     final gen = ++_gen;
-    if (q.trim().isEmpty) {
-      setState(() => hits = null);
+    final words = q.trim();
+    _useFirst = now;
+    if (words.isEmpty) {
+      setState(() {
+        hits = null;
+        _hitsFor = '';
+      });
       return;
     }
-    _wait = Timer(const Duration(milliseconds: 200), () async {
+    setState(() {}); // the button waits for these results
+    _wait = Timer(Duration(milliseconds: now ? 0 : 200), () async {
       try {
-        final found = await widget.client.findDirs(widget.host, q.trim());
+        final found = await widget.client.findDirs(widget.host, words);
         if (!mounted || gen != _gen) return;
+        if (_useFirst && found.isNotEmpty) {
+          Navigator.pop(context, '${found.first['path']}');
+          return;
+        }
         setState(() {
           hits = found;
+          _hitsFor = words;
           error = null;
         });
       } catch (e) {
@@ -1247,6 +1267,17 @@ class _FolderPickerState extends State<FolderPicker> {
         setState(() => error = agentsErrorText(e));
       }
     });
+  }
+
+  /// Enter picks the best match of what is typed now, also when it is still being looked up.
+  void _submit(String q) {
+    if (q.trim().isEmpty) return;
+    if (!_settled) {
+      _search(q, now: true);
+      return;
+    }
+    final first = hits?.firstOrNull;
+    if (first != null) Navigator.pop(context, '${first['path']}');
   }
 
   /// Creates [name] in the folder being browsed and opens it.
@@ -1258,9 +1289,12 @@ class _FolderPickerState extends State<FolderPicker> {
       if (!mounted) return;
       _find.clear();
       _gen++;
+      _opens++;
       setState(() {
         dir = d;
         hits = null;
+        _hitsFor = '';
+        _opening = false;
         moved = true;
         error = null;
       });
@@ -1368,18 +1402,25 @@ class _FolderPickerState extends State<FolderPicker> {
     );
   }
 
+  /// Browses [path]; only the last folder tapped counts, and "Use" waits for it.
   Future<void> _open(String? path) async {
+    final open = ++_opens;
+    setState(() => _opening = true);
     try {
       final d = await widget.client.dirs(widget.host, path);
-      if (!mounted) return;
+      if (!mounted || open != _opens) return;
       setState(() {
         dir = d;
+        _opening = false;
         error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || open != _opens) return;
       if (path != null && dir == null) return _open(null);
-      setState(() => error = agentsErrorText(e));
+      setState(() {
+        _opening = false;
+        error = agentsErrorText(e);
+      });
     }
   }
 
@@ -1401,10 +1442,7 @@ class _FolderPickerState extends State<FolderPicker> {
                 key: const ValueKey('folder-find'),
                 controller: _find,
                 onChanged: _search,
-                onSubmitted: (_) {
-                  final first = hits?.firstOrNull;
-                  if (first != null) Navigator.pop(context, '${first['path']}');
-                },
+                onSubmitted: _submit,
                 decoration: InputDecoration(
                   isDense: true,
                   prefixIcon: const Icon(Icons.search, size: 20),
@@ -1538,7 +1576,9 @@ class _FolderPickerState extends State<FolderPicker> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FilledButton(
                 key: const ValueKey('folder-use'),
-                onPressed: hits != null
+                onPressed: !_settled
+                    ? null
+                    : hits != null
                     ? (hits!.isEmpty
                           ? null
                           : () => Navigator.pop(
