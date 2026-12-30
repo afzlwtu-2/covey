@@ -181,6 +181,12 @@ func (ui *aiUI) chatScreen(sio screenIO, open chatOpen, cli func(agentchat.Info)
 			} else {
 				v.msg = "Opened link."
 			}
+		case "open-chat": // a background chat, or the chat that started it
+			delete(ui.chats, device+"|"+v.info.ID)
+			v.switchTo(agentchat.Info{ID: cmd.item, Cwd: v.info.Cwd})
+			if s.interrupt != nil {
+				s.interrupt()
+			}
 		case "refresh":
 			v.seq = 0
 			if s.interrupt != nil {
@@ -273,7 +279,7 @@ func (ui *aiUI) followChat(ctx context.Context, s *chatSession, open chatOpen, g
 			return
 		}
 		switch {
-		case interrupted:
+		case interrupted, v.info.ID != id: // polls again, for the chat now on screen
 		case err != nil && isCode(err, "chat_gone"):
 			v.gone, v.loaded = true, true
 			s.draw()
@@ -298,16 +304,7 @@ func (ui *aiUI) followChat(ctx context.Context, s *chatSession, open chatOpen, g
 			v.apply(ev)
 			if nextID := v.info.Next; !first && nextID != "" && nextID != previousNext && nextID != v.info.ID {
 				// Follow a sign-in or failover handoff to the replacement chat in place.
-				v.info = agentchat.Info{ID: nextID, Cwd: v.info.Cwd}
-				v.seq = 0
-				v.items = nil
-				v.ver = map[string]int{}
-				v.cache = map[string]cachedItem{}
-				v.expanded = map[string]bool{}
-				v.loaded, v.gone, v.more, v.loadingOlder, v.slowOlder = false, false, false, false, false
-				v.follow, v.anchor, v.anchorOff, v.top, v.sel = true, "", 0, 0, ""
-				v.dockReq, v.dockQ = "", 0
-				v.resetDock(nil)
+				v.switchTo(agentchat.Info{ID: nextID, Cwd: v.info.Cwd})
 				s.draw()
 				s.mu.Unlock()
 				continue
@@ -386,6 +383,26 @@ func (ui *aiUI) chatAct(s *chatSession, device, id string, cmd chatCmd) {
 	case "cancel":
 		what = "Could not stop the turn: "
 		err = ui.c.call(device, http.MethodPost, path+"/cancel", struct{}{}, nil)
+	case "retry-now", "stop-all", "keep":
+		what = map[string]string{"retry-now": "Could not send it again: ", "stop-all": "Could not stop everything: ", "keep": "Could not keep it: "}[cmd.op]
+		err = ui.c.call(device, http.MethodPost, path+"/"+cmd.op, struct{}{}, nil)
+	case "fetch-children":
+		what = "Could not load the background chats: "
+		var list []agentchat.Info
+		if err = ui.c.call(device, http.MethodGet, path+"/children", nil, &list); err == nil {
+			s.mu.Lock()
+			m := &listMenu{title: "Background chats"}
+			for _, i := range list {
+				state := map[string]string{"working": "working", "waiting_for_owner": "waiting for you", "failed": "failed"}[agentchat.ChildState(i)]
+				m.items = append(m.items, menuItem{label: i.Title, right: strings.Trim(agentShort(i.Provider)+" · "+state, " ·"), op: "open-chat", value: i.ID})
+			}
+			if len(m.items) == 0 {
+				m.items = append(m.items, menuItem{label: "None left", disabled: true})
+			}
+			s.v.openMenu(m)
+			s.draw()
+			s.mu.Unlock()
+		}
 	case "answer":
 		what = "Could not answer: "
 		err = ui.c.call(device, http.MethodPost, path+"/answer", cmd.answer, nil)

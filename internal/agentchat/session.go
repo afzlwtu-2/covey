@@ -90,9 +90,16 @@ type Session struct {
 	// askMu serializes answers to Covey questions across the request list and timeline.
 	askMu sync.Mutex
 
+	// A background chat's turn for its parent (background_chats.go): a message sent but not
+	// started on, a finished turn the parent has not read, and one it stopped itself.
+	childPending time.Time
+	childNews    bool
+	childHush    bool
+
 	// Automation (automation.go).
 	queue        []queuedMsg // messages for the end of the running turn
 	cancelled    bool        // the owner stopped the running turn
+	resend       bool        // the running turn was stopped only to send its request again (stop_helpers.go)
 	loopQuiet    int         // loop turns in a row without a tool call
 	loopTimes    []time.Time
 	loopPending  bool
@@ -182,7 +189,12 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 	s.mu.Lock()
 	at, started := s.info.Updated, s.info.TurnStarted
 	cmds := s.info.Commands
+	before := ChildState(s.info)
 	fn(&s.info)
+	if s.info.Status == StatusWorking || s.info.Status == StatusError {
+		s.childPending = time.Time{}
+	}
+	after, parent := ChildState(s.info), s.info.Parent
 	// Every way a turn ends clears TurnStarted: its time adds to the chat's running time.
 	if started > 0 && s.info.TurnStarted != started {
 		now := nowMS()
@@ -208,6 +220,9 @@ func (s *Session) updateAt(fn func(*Info), touch bool) {
 	}
 	s.mu.Unlock()
 	s.m.saveSoon(s)
+	if parent != "" && before != after {
+		go s.m.childChanged(s, before, after)
+	}
 }
 
 func (s *Session) setStatus(status, activity string) {

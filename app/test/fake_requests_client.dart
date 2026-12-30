@@ -18,6 +18,7 @@ class FakeRequestsClient extends ChatClient {
   int profileTokens = 0;
   bool offline = false;
   List<Map<String, dynamic>> feedbackReports = [];
+  List<Map<String, dynamic>> background = [];
   List<Map<String, dynamic>> list = [
     {
       'id': 1,
@@ -134,7 +135,18 @@ class FakeRequestsClient extends ChatClient {
       case 'POST /sessions/c1/config':
         extra = {...extra, ...Map<String, dynamic>.from(body as Map)};
         return info;
+      case 'GET /sessions/c1/children':
+        return background;
       default:
+        final child = path.split('/').elementAtOrNull(2);
+        if (method == 'DELETE' && path.startsWith('/sessions/') ||
+            method == 'POST' && path.endsWith('/keep')) {
+          background = [
+            for (final c in background)
+              if (c['id'] != child) c,
+          ];
+          return {'status': 'ok'};
+        }
         if (method == 'POST' && path.startsWith('/feedback/')) {
           final id = int.tryParse(path.substring('/feedback/'.length));
           final upd = body is Map ? body : const {};
@@ -198,6 +210,49 @@ Map<String, dynamic> fakeAsk({
     ],
   },
 };
+
+/// A chat whose request is stuck while helpers and background chats work.
+Map<String, dynamic> fakeStuckRequest() => {
+  'status': 'working',
+  'agent_retry': 2,
+  'agent_retry_max': 10,
+  'agent_retry_why': 'no answer from the service',
+  'background': 5,
+  'background_tasks': [
+    for (final n in ['Review the map', 'Check the sound', 'Read docs', 'Test'])
+      {'id': n, 'name': n, 'kind': 'helper'},
+    {'id': 'b1', 'name': 'build', 'kind': 'shell'},
+  ],
+  'children': {'total': 3, 'working': 1, 'waiting': 1},
+};
+
+List<Map<String, dynamic>> fakeBackgroundChats() => [
+  {
+    'id': 'b-1',
+    'provider': 'codex',
+    'provider_name': 'Codex',
+    'account_label': 'work',
+    'title': 'Second opinion on the portfolio’s first page and its colours',
+    'status': 'working',
+    'quick': true,
+  },
+  {
+    'id': 'b-2',
+    'provider': 'agy',
+    'provider_name': 'Antigravity',
+    'title': 'Review the texts',
+    'status': 'waiting',
+    'quick': true,
+  },
+  {
+    'id': 'b-3',
+    'provider': 'claude',
+    'provider_name': 'Claude Code',
+    'account_label': 'gymfi',
+    'title': 'Speed check',
+    'status': 'idle',
+  },
+];
 
 const fakeRequestCounts = {
   'rev': 1,

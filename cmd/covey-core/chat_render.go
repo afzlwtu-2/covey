@@ -244,6 +244,9 @@ func (v *chatView) statusLines(w int) []statusLine {
 		if left := time.UnixMilli(v.info.AgentRetryAt).Sub(now); left > time.Second {
 			text += " in " + elapsed(left)
 		}
+		if v.info.Background > 0 {
+			text += " · " + helpersText(v.info) + " still running"
+		}
 		wrap(text, "33", "↻ ", "", 2)
 	}
 	if v.info.Retrying > 0 {
@@ -260,18 +263,48 @@ func (v *chatView) statusLines(w int) []statusLine {
 		}
 		wrap(text, "33", "⏳ ", "", 2)
 	}
-	if v.info.Background > 0 {
-		n := v.info.Background
-		text := strconv.Itoa(n) + " background task"
-		if n != 1 {
-			text += "s"
+	if v.info.Background > 0 && v.info.AgentRetry == 0 {
+		wrap(helpersText(v.info)+" running", "2", "⏳ ", "", 1)
+	}
+	if c := v.info.Children; c != nil && c.Working+c.Waiting > 0 {
+		text := countOf(c.Total, "background chat")
+		if c.Working > 0 {
+			text += " · " + strconv.Itoa(c.Working) + " working"
 		}
-		wrap(text+" running", "2", "⏳ ", "", 1)
+		if c.Waiting > 0 {
+			text += " · " + strconv.Itoa(c.Waiting) + " waiting for you"
+		}
+		wrap(text, "2", "⏳ ", "", 1)
 	}
 	if v.info.Status == agentchat.StatusError && v.info.Error != "" && !v.shownError(v.info.Error) {
 		wrap(v.info.Error, "31", "✗ ", "", 2)
 	}
 	return out
+}
+
+func countOf(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return strconv.Itoa(n) + " " + what
+}
+
+// helpersText counts the agent's helpers (subagents) and its other background tasks.
+func helpersText(i agentchat.Info) string {
+	helpers := 0
+	for _, t := range i.BackgroundTasks {
+		if t.Kind == agentchat.TaskHelper {
+			helpers++
+		}
+	}
+	var parts []string
+	if helpers > 0 {
+		parts = append(parts, countOf(helpers, "helper"))
+	}
+	if n := i.Background - helpers; n > 0 {
+		parts = append(parts, countOf(n, "background task"))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // shownError: the timeline already says it.

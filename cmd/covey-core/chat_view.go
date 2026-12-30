@@ -370,6 +370,8 @@ func (v *chatView) itemLines(it agentchat.Item, w int) [][]seg {
 			return wrapStyled(styled(text, "33"), w, []seg{{what, "1;33"}}, []seg{{"  ", ""}})
 		case "cancelled":
 			text += " · cancelled"
+		case "dismissed":
+			text += " · closed without an answer"
 		default:
 			if r.Answer != "" {
 				text += " → " + oneLine(r.Answer)
@@ -1280,6 +1282,19 @@ func (v *chatView) rootMenu() {
 	if v.working() {
 		m.items = append(m.items, menuItem{label: "Stop the turn", op: "cancel"})
 	}
+	if v.info.AgentRetry > 0 || v.info.Retrying > 0 {
+		m.items = append(m.items, menuItem{label: "Retry now", op: "retry-now"})
+	}
+	if what := v.alsoStops(); what != "" {
+		m.items = append(m.items, menuItem{label: "Stop everything", right: what, op: "ask-stop-all"})
+	}
+	if c := v.info.Children; c != nil {
+		m.items = append(m.items, menuItem{label: "Background chats", right: strconv.Itoa(c.Total), op: "fetch-children"})
+	}
+	if v.info.Parent != "" {
+		m.items = append(m.items, menuItem{label: "Back to the chat that started it", op: "open-chat", value: v.info.Parent},
+			menuItem{label: "Keep as a normal chat", op: "keep"})
+	}
 	m.items = append(m.items,
 		menuItem{label: "Loop", right: onOff(v.info.Loop), op: "loop"},
 		menuItem{label: "Failover", right: onOff(v.info.Failover), op: "failover"})
@@ -1318,6 +1333,28 @@ func (v *chatView) rootMenu() {
 	}
 	m.items = append(m.items, menuItem{label: "Back to the list", op: "back"})
 	v.openMenu(m)
+}
+
+// alsoStops names what Stop everything ends besides the turn ("" when there is nothing more).
+func (v *chatView) alsoStops() string {
+	var parts []string
+	if v.info.Background > 0 {
+		parts = append(parts, helpersText(v.info))
+	}
+	if c := v.info.Children; c != nil && c.Working+c.Waiting > 0 {
+		parts = append(parts, countOf(c.Working+c.Waiting, "background chat"))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// switchTo shows another chat in place; the caller asks for its events again.
+func (v *chatView) switchTo(info agentchat.Info) {
+	v.info, v.seq, v.items = info, 0, nil
+	v.ver, v.cache, v.expanded = map[string]int{}, map[string]cachedItem{}, map[string]bool{}
+	v.loaded, v.gone, v.more, v.loadingOlder, v.slowOlder = false, false, false, false, false
+	v.follow, v.anchor, v.anchorOff, v.top, v.sel = true, "", 0, 0, ""
+	v.dockReq, v.dockQ = "", 0
+	v.resetDock(nil)
 }
 
 func (v *chatView) linksMenu() {
@@ -1470,7 +1507,7 @@ func (v *chatView) choose(it menuItem) chatCmd {
 	case "open-url":
 		closeAll()
 		return chatCmd{op: "open-url", text: it.url}
-	case "fetch-mcp", "fetch-instructions", "fetch-processes", "fetch-limits":
+	case "fetch-mcp", "fetch-instructions", "fetch-processes", "fetch-limits", "fetch-children":
 		return chatCmd{op: it.op}
 	case "toggle-mcp":
 		return chatCmd{op: "toggle-mcp", item: it.value, enabled: it.enabled}
@@ -1525,9 +1562,18 @@ func (v *chatView) choose(it menuItem) chatCmd {
 		closeAll()
 		v.rename, v.draft = true, v.comp.text()
 		v.comp.set(v.info.Title)
-	case "cancel":
+	case "cancel", "retry-now", "stop-all", "keep":
 		closeAll()
-		return chatCmd{op: "cancel"}
+		return chatCmd{op: it.op}
+	case "open-chat":
+		closeAll()
+		return chatCmd{op: it.op, item: it.value}
+	case "ask-stop-all":
+		v.openMenu(&listMenu{title: "Stop everything?", items: []menuItem{
+			{label: "Keep them running", op: "close-menu"},
+			{label: "Stop the turn and " + v.alsoStops(), op: "stop-all"}}})
+	case "close-menu":
+		closeAll()
 	case "cli", "back":
 		closeAll()
 		return chatCmd{op: it.op}

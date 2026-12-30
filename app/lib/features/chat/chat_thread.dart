@@ -27,11 +27,13 @@ import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
-import '../media_viewer.dart' show MediaItem, MediaKind, MediaUrls, mediaKindOf, openMedia;
+import '../media_viewer.dart'
+    show MediaItem, MediaKind, MediaUrls, mediaKindOf, openMedia;
 import '../path_text.dart';
 import '../peer_link_badge.dart';
 import '../read_aloud.dart';
-import '../remote_stream.dart' show RemoteFile, RemoteStreamServer, streamKeepDir;
+import '../remote_stream.dart'
+    show RemoteFile, RemoteStreamServer, streamKeepDir;
 import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
@@ -41,6 +43,7 @@ import 'agent_tiles.dart'
     show explicitModeLabel, knownModelsForTarget, mergeKnownModels;
 import 'agents_style.dart';
 import 'answer_timer.dart';
+import 'background_chats.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_link_target.dart';
@@ -731,7 +734,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               : resolvedPath.substring(dir.length + 1);
           return (
             isCredential: true,
-            name: rel == null ? null : matchHubCredentialName(rel, names) ?? rel,
+            name: rel == null
+                ? null
+                : matchHubCredentialName(rel, names) ?? rel,
           );
         }
       }
@@ -769,10 +774,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           .toList();
       final place = fileInRoots(path, roots);
       if (place != null) {
-        await core.localFiles('open', {
-          'kind': place.root,
-          'path': place.path,
-        });
+        await core.localFiles('open', {'kind': place.root, 'path': place.path});
         return true;
       }
     } catch (_) {}
@@ -1578,8 +1580,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     for (final f in all) {
       final id = (f['id'] as num?)?.toInt() ?? 0;
       if (id <= 0) continue;
-      final hay = 'feedback #$id ${f['kind'] ?? ''} ${f['project'] ?? ''} ${f['title'] ?? ''}'
-          .toLowerCase();
+      final hay =
+          'feedback #$id ${f['kind'] ?? ''} ${f['project'] ?? ''} ${f['title'] ?? ''}'
+              .toLowerCase();
       if (q.isEmpty) {
         if (f['done'] != true) hits.add({'feedback': f});
       } else if (hay.contains(q)) {
@@ -1691,7 +1694,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final queued = queuedItems(t.items);
     return [
       if (running.isNotEmpty)
-        RunningWork(items: running, icon: _toolIcon, onOpen: _openStep),
+        RunningWork(
+          items: running,
+          icon: _toolIcon,
+          onOpen: _openStep,
+          onStop: (task) => unawaited(
+            _run(() => client.action(t.host, t.id, 'tasks/$task/stop')),
+          ),
+        ),
       if (queued.isNotEmpty)
         QueuedMessages(
           items: queued,
@@ -2039,6 +2049,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           : Duration.zero;
       final of = (info['agent_retry_max'] as num?)?.toInt() ?? 0;
       final why = '${info['agent_retry_why'] ?? ''}';
+      final stops = alsoStops(info);
+      final retryNow = TextButton(
+        key: const ValueKey('chat-agent-retry-now'),
+        onPressed: () =>
+            unawaited(_run(() => client.action(t.host, t.id, 'retry-now'))),
+        child: const Text('Retry now'),
+      );
       out.add(
         Container(
           key: const ValueKey('chat-agent-retry'),
@@ -2048,27 +2065,57 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             color: p.warningBg,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.wifi_off, size: 16, color: p.warning),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${why.isEmpty ? 'Request failed' : why[0].toUpperCase() + why.substring(1)}'
-                  ' · retry $agentRetry${of > 0 ? ' of $of' : ''}'
-                  '${left.inSeconds > 0 ? ' in ${agentsElapsed(left)}' : ''}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: p.warning),
-                ),
+              Row(
+                children: [
+                  Icon(
+                    why == 'no connection' ? Icons.wifi_off : Icons.autorenew,
+                    size: 16,
+                    color: p.warning,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${why.isEmpty ? 'Request failed' : why[0].toUpperCase() + why.substring(1)}'
+                          ' · retry $agentRetry${of > 0 ? ' of $of' : ''}'
+                          '${left.inSeconds > 0 ? ' in ${agentsElapsed(left)}' : ''}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: p.warning),
+                        ),
+                        if (background > 0)
+                          Text(
+                            '${helpersText(info)} still working',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (stops.isEmpty) retryNow,
+                ],
               ),
-              TextButton(
-                key: const ValueKey('chat-agent-retry-stop'),
-                onPressed: () => unawaited(
-                  _run(() => client.action(t.host, t.id, 'cancel')),
+              if (stops.isNotEmpty)
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  children: [
+                    TextButton(
+                      key: const ValueKey('chat-agent-retry-stop-all'),
+                      onPressed: () => unawaited(_stopEverything()),
+                      child: const Text('Stop everything…'),
+                    ),
+                    retryNow,
+                  ],
                 ),
-                child: const Text('Stop'),
-              ),
             ],
           ),
         ),
@@ -2206,6 +2253,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     };
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final title = '${info['title'] ?? 'Chat'}';
+    final isBackground = '${info['parent'] ?? ''}'.isNotEmpty;
+    final contextInMenu =
+        narrow && (isBackground || backgroundChatCounts(info) != null);
+    final stops = alsoStops(info);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
       child: Row(
@@ -2297,6 +2348,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: chip,
               ),
+          if (backgroundChatCounts(info) case final counts?)
+            BackgroundChatsButton(
+              key: const ValueKey('chat-background-chats'),
+              counts: counts,
+              onTap: () => unawaited(_openBackgroundChats()),
+            ),
+          if (isBackground)
+            IconButton(
+              key: const ValueKey('chat-parent'),
+              tooltip: 'Back to the chat that started this one',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.subdirectory_arrow_left, size: 20),
+              onPressed: () => widget.onOpenChat?.call({'id': info['parent']}),
+            ),
           IconButton(
             key: const ValueKey('chat-alerts-btn'),
             tooltip: _projectSettings
@@ -2312,13 +2377,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ),
             onPressed: () => unawaited(_openAlerts()),
           ),
-          IconButton(
-            key: const ValueKey('chat-context'),
-            tooltip: 'Instruction files, MCP servers and tools',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.menu_book_outlined, size: 20),
-            onPressed: () => unawaited(_openContext(0)),
-          ),
+          // At most three buttons on a phone: this one makes room in the menu.
+          if (!contextInMenu)
+            IconButton(
+              key: const ValueKey('chat-context'),
+              tooltip: 'Instruction files, MCP servers and tools',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.menu_book_outlined, size: 20),
+              onPressed: () => unawaited(_openContext(0)),
+            ),
           IconButton(
             key: const ValueKey('chat-focus'),
             tooltip: chatFocusMode.value
@@ -2347,6 +2414,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
                 const PopupMenuDivider(),
               ],
+              if (contextInMenu)
+                _menuItem(
+                  p,
+                  'instructions',
+                  Icons.menu_book_outlined,
+                  'Instruction files, MCP servers and tools',
+                ),
+              // The retry banner offers it too while it shows.
+              if (stops.isNotEmpty &&
+                  !(t.working && info['agent_retry'] != null))
+                _menuItem(
+                  p,
+                  'stop-all',
+                  Icons.stop_circle_outlined,
+                  'Stop everything…',
+                ),
+              if (isBackground)
+                _menuItem(p, 'keep', Icons.playlist_add, 'Keep as normal chat'),
               _menuItem(
                 p,
                 'hub',
@@ -3184,6 +3269,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
   }
 
+  Future<void> _openBackgroundChats() => showBackgroundChats(
+    context,
+    client: client,
+    host: t.host,
+    id: t.id,
+    onOpen: (info) => widget.onOpenChat?.call(info),
+  );
+
+  /// Stops the turn, the agent's helpers and its background chats, once confirmed.
+  Future<void> _stopEverything() async {
+    if (await confirmStopEverything(context, t.info) && mounted) {
+      await _run(() => client.action(t.host, t.id, 'stop-all'));
+    }
+  }
+
   Future<void> _menu(String v) async {
     switch (v) {
       case 'browser':
@@ -3249,6 +3349,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':
         await _run(() => client.action(t.host, t.id, 'stop'));
+      case 'stop-all':
+        await _stopEverything();
+      case 'keep':
+        await _run(() => client.action(t.host, t.id, 'keep'));
       case 'refresh':
         t.resync();
       case 'terminal':
@@ -3880,7 +3984,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Widget _answeredRequest(AgentsPalette p, Map<String, dynamic> it) {
     final r = Map<String, dynamic>.from(it['request'] as Map? ?? const {});
-    final answered = r['state'] == 'answered';
+    final answer = '${r['answer'] ?? ''}'.trim();
+    // Closed without an answer; older chats saved that as an empty answer.
+    final dismissed =
+        r['state'] == 'dismissed' ||
+        r['state'] == 'answered' && r['kind'] == 'question' && answer.isEmpty;
+    final answered = r['state'] == 'answered' && !dismissed;
     // What was asked, not only its short label.
     final asked = [
       for (final q in (r['questions'] as List?) ?? const [])
@@ -3900,7 +4009,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         Expanded(
           child: Text(
             answered
-                ? '$title → ${r['answer'] ?? 'answered'}'
+                ? '$title → ${answer.isEmpty ? 'answered' : answer}'
+                : dismissed
+                ? '$title (closed without an answer)'
                 : '$title (no longer needed)',
             maxLines: asked.isEmpty ? 2 : 12,
             overflow: TextOverflow.ellipsis,

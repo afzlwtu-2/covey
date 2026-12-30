@@ -45,7 +45,7 @@ func mcpTools() []mcpTool {
 			"three times), the latest cases, and this chat's own if it is stuck now. Covey records these by itself; session_status also shows " +
 			"`stuck` when this chat repeats a failure. When you are stuck, stop retrying the same way: find the root cause, change the approach, or tell the owner what blocks you.",
 			Schema: schema(nil), run: toolStuckReport},
-		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). If this is a blocked Requests panel item, set tracked_request_id so the owner's chat answer clears its Needs you status. In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id.",
+		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). If this is a blocked Requests panel item, set tracked_request_id so the owner's chat answer clears its Needs you status. In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id. State answered always carries the answer; dismissed means the owner closed the question without one, which is not consent (message holds what they wrote instead, if anything).",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
 				"question": map[string]any{"type": "string", "description": "The question, standing on its own."},
 				"header":   map[string]any{"type": "string", "description": "A short label (max 12 chars)."},
@@ -55,9 +55,10 @@ func mcpTools() []mcpTool {
 				"wait":               map[string]any{"type": "integer", "description": "Seconds to wait for the answer (0–55)."},
 				"tracked_request_id": map[string]any{"type": "integer", "description": "Number of the already blocked Requests panel item that this question answers. Use only for that same decision."},
 			}}, run: toolAsk},
-		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45).",
+		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45). Same states as ask_user: dismissed is no answer and no consent.",
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
 		requestsTool(),
+		backgroundChatTool(),
 		feedbackTool(),
 		{Name: "notify_user", Description: "Alert the owner with a notification (or make the device ring or vibrate) on the operating device or another paired device. Use it for finished work, a blocker, or something they must look at; use ask_user for questions.",
 			Schema: schema(map[string]string{"message": "What to tell the owner (one or two sentences).", "device": "string: " + deviceArg, "mode": "notify (default), ring, vibrate, speak or stop."}, "message"), run: toolNotify},

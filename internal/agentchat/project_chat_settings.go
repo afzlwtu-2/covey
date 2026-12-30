@@ -25,7 +25,8 @@ type projectChatPolicies struct {
 }
 
 func projectChatDir(i Info) string {
-	if i.Quick || i.Cwd == "" {
+	// A background chat keeps what its parent chat gave it, not the folder's settings.
+	if i.Quick || i.Cwd == "" || i.Parent != "" {
 		return ""
 	}
 	dir := filepath.Clean(i.Cwd)

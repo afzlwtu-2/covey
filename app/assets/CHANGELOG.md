@@ -5,6 +5,11 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- Agents can work with another agent in a **background chat** (for example Claude asking Codex for a review). Such chats stay out of your chat list: a button in the chat's top bar shows how many there are and whether one works or waits for you, and lists them to open, **Keep as normal chat** or **Delete**. They never get wider permissions than the chat that started them, their questions come to you with that chat's name, and unused ones go after 7 days.
+- **Stop** now ends only the agent's reply. Its helpers and background shells keep working; each has its own stop button, and **Stop everything…** (in the chat's `⋮` menu and on the retry banner) names what it ends before you confirm.
+- When a request to the AI service is stuck, the banner says so in plain words ("No answer from the service" instead of "No connection" when your connection is fine), shows how many helpers still work, and **Retry now** sends the request again without stopping them.
+- After **Stop everything**, sending `continue` tells the agent which helpers were stopped, so it can start them again.
+- Closing an agent's question with **Dismiss** no longer counts as an answer: the agent is told that you did not decide, together with what you wrote instead, and the chat shows "closed without an answer".
 - Each chat tile's vertical-dot menu (`⋮`) now includes **Open in terminal** (opens the chat's folder in your default `tmux` terminal on Linux, or in Covey's default Termux terminal on Android) and **Open in Files** (opens the chat's folder directly in Covey Files, including dotted folder names and paired-device folders).
 - Once credentials are unlocked for a chat, they stay open until explicit Lock, chat deletion, or Covey agent restart (surviving stops, idle sleeps, model/sign-in switches, and handoffs).
 - Answering one blocked request in the Requests panel or notification no longer touches other blocked requests, and late answers arriving after an agent already moved a request to `in_progress` keep it `in_progress`.

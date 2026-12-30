@@ -58,6 +58,39 @@ func TestAskAttendedWaitsForOwner(t *testing.T) {
 	}
 }
 
+// Dismiss closes a question without an answer. The agent must not read that as consent, and the
+// tracked request keeps waiting for the owner.
+func TestDismissedQuestionIsNotAnAnswer(t *testing.T) {
+	m, s, _, in := queueTestChat(t)
+	m.State = t.TempDir()
+	s.update(func(i *Info) { i.Quick, i.Interaction = true, ModeAttended })
+	code, _, body := requestsCall(t, m, "POST", "/sessions/q/requests",
+		`{"agent":true,"items":[{"title":"Key","status":"blocked","note":"May I use the key?"}]}`, "")
+	if code != http.StatusOK {
+		t.Fatalf("save blocked: %d %s", code, body)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ask, err := m.AskOwner(ctx, "q", AskRequest{Question: "May I use the key?", Options: []QOption{{Label: "Yes"}, {Label: "No"}}, TrackedRequestID: 1})
+	if err != nil || ask.State != "pending" {
+		t.Fatalf("ask: %+v %v", ask, err)
+	}
+	s.upsert(Item{ID: "u-side", Kind: KindUser, Text: "can you launch an agent?"})
+	if err := m.Answer("q", Answer{Request: ask.Request}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.AskResult(context.Background(), "q", ask.Request, 1)
+	if err != nil || got.State != "dismissed" || got.Answer != "" || got.Message != "can you launch an agent?" || !strings.Contains(got.Hint, "not consent") {
+		t.Fatalf("dismissed question: %+v %v", got, err)
+	}
+	if list := m.TrackedRequests(requestScope(s.Info())); list.Items[0].Status != TrackBlocked {
+		t.Fatalf("the tracked request changed: %+v", list.Items[0])
+	}
+	if strings.Contains(in.String(), "Answer") {
+		t.Fatalf("a dismissal was sent as an answer: %q", in.String())
+	}
+}
+
 func TestChatAnswerUpdatesLinkedQuickChatRequest(t *testing.T) {
 	for _, test := range []struct {
 		name, question, beforeAnswer, answer string

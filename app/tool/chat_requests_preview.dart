@@ -49,6 +49,49 @@ class _Scenes extends StatelessWidget {
                   ..items = [fakeAsk()],
               ),
             ),
+            ListTile(
+              title: const Text('Background chats'),
+              onTap: () => open(
+                FakeRequestsClient()
+                  ..extra = {
+                    ...fakeStuckRequest(),
+                    'requests': fakeRequestCounts,
+                    'title': 'Portfolio with several agents and a long title',
+                  }
+                  ..background = fakeBackgroundChats()
+                  ..items = [
+                    {'id': 'u1', 'kind': 'user', 'text': 'Build it.'},
+                    {
+                      'id': 'q0',
+                      'kind': 'request',
+                      'request': {
+                        'kind': 'question',
+                        'state': 'dismissed',
+                        'title': 'Key',
+                        'questions': [
+                          {'id': 'q', 'question': 'May I use the key?'},
+                        ],
+                      },
+                    },
+                    for (final n in ['Review the map', 'Check the sound'])
+                      {
+                        'id': 't-$n',
+                        'kind': 'tool',
+                        'tool': {
+                          'name': 'Task',
+                          'title': 'Agent: $n',
+                          'kind': 'agent',
+                          'status': 'done',
+                        },
+                        'agent': {
+                          'status': 'running',
+                          'background': true,
+                          'task': n,
+                        },
+                      },
+                  ],
+              ),
+            ),
             for (final waiting in [false, true])
               ListTile(
                 title: Text(waiting ? 'Waiting for the limit' : 'Limit hit'),
@@ -258,8 +301,7 @@ List<Map<String, dynamic>> _previewFeedback() => [
     'id': 2,
     'kind': 'workflow',
     'title': 'Composer focus drops when status updates',
-    'detail':
-        'Typing in the composer lost cursor focus whenever the live status strip rebuilt.',
+    'detail': 'Typing in the composer lost cursor focus whenever the live status strip rebuilt.',
     'project': 'covey',
     'created': 1700000010000,
   },
@@ -267,8 +309,7 @@ List<Map<String, dynamic>> _previewFeedback() => [
     'id': 3,
     'kind': 'improvement',
     'title': 'Show Done state and delete option on Covey feedback tiles',
-    'detail':
-        'Mark fixed bugs done on each tile, allow deleting items, and mention them in Covey chats.',
+    'detail': 'Mark fixed bugs done on each tile, allow deleting items, and mention them in Covey chats.',
     'project': 'covey',
     'created': 1700000020000,
   },
@@ -276,12 +317,10 @@ List<Map<String, dynamic>> _previewFeedback() => [
     'id': 1,
     'kind': 'bug',
     'title': "Owner's late answer to ask_user does not wake an idle chat",
-    'detail':
-        'Answering ask_user after the turn ended left the chat idle until another message was sent.',
+    'detail': 'Answering ask_user after the turn ended left the chat idle until another message was sent.',
     'project': 'gymfi',
     'created': 1700000000000,
     'done': true,
-    'resolution':
-        'Late ask_user answers now survive clean turn ends and auto-resume idle chats in 0.3.22.',
+    'resolution': 'Late ask_user answers now survive clean turn ends and auto-resume idle chats in 0.3.22.',
   },
 ];

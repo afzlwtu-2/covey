@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -186,6 +187,9 @@ type Manager struct {
 	stuckClock      func() int64 // tests: when a failure came in (nil: now)
 	cliFails        cliTracks    // agent CLIs' failures in terminals (stuck_cli.go)
 
+	childStart sync.Mutex // starting background chats, so the limit holds (background_chats.go)
+	childCount sync.Mutex // their counts on the parent chat
+
 	hub hubState // the encrypted credential store (secrets.go)
 
 	reqMu    sync.Mutex // the owner's tracked requests by scope (requests.go)
@@ -225,6 +229,7 @@ func NewManager(state string, l *Launcher) *Manager {
 			m.registerChat(s)
 		}
 	}
+	m.settleChildren()
 	return m
 }
 
@@ -299,6 +304,7 @@ func (m *Manager) Run(ctx context.Context) {
 			m.flush()
 		case <-tick.C:
 			m.stopIdle()
+			m.dropOldChildren(time.Now())
 		}
 	}
 }
@@ -520,8 +526,21 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, WaitQuota: req.WaitQuota, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
+	if req.parent != "" {
+		info.Parent = req.parent
+		info.RequestScope = "chat:" + id // its own list, not the owner's requests in the project
+		if err := copyChildFiles(req.files, cwd); err != nil {
+			_ = os.RemoveAll(cwd) // the private folder made above
+			return Info{}, err
+		}
+	}
 	if !req.quiet {
-		if req.from == "" {
+		if parent, err := m.Get(req.parent); req.parent != "" && err == nil {
+			// Its questions go to whoever operates the chat that started it.
+			pi := parent.Info()
+			info.Origin, info.Operator, info.OperatorAt = pi.Origin, pi.Operator, pi.OperatorAt
+			info.AlertsTo, info.AlertsSet = slices.Clone(pi.AlertsTo), pi.AlertsSet
+		} else if req.from == "" {
 			// Whoever starts the chat operates it until someone else sends a message.
 			info.Operator, info.OperatorAt = req.origin, now
 		} else if old, err := m.Get(req.from); err == nil {
@@ -560,6 +579,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		// The chat exists for the owner even when the sign-in or the agent cannot start.
 		s.upsert(Item{ID: openingPromptID(info.ID), Kind: KindUser, Text: text})
 		s.promptGen = 1
+		s.childPending = time.Now()
 		if err := s.save(); err != nil {
 			return Info{}, fmt.Errorf("could not save the first message: %w", err)
 		}
@@ -579,7 +599,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 			s.fail(err)
 			return
 		}
-		m.deliver(s, text+m.operatorNote(s, text)+m.requestNote(s, text))
+		m.deliver(s, m.childIntro(s.Info())+text+m.operatorNote(s, text)+m.requestNote(s, text))
 	}()
 	return s.Info(), nil
 }
@@ -932,7 +952,8 @@ func (m *Manager) noteCodexNextTurn(s *Session, before Info) {
 		" from Codex's next turn; this turn finishes with the permissions it started with."})
 }
 
-// Cancel stops the running turn.
+// Cancel stops the running turn. The agent's helpers and background shells go on (StopAll ends
+// them too).
 func (m *Manager) Cancel(id string) error {
 	s, err := m.Get(id)
 	if err != nil {
@@ -943,7 +964,7 @@ func (m *Manager) Cancel(id string) error {
 		return nil
 	}
 	s.mu.Lock()
-	s.cancelled = true
+	s.cancelled = s.info.busy() // with no turn to end, the mark would stay for the next one
 	s.mu.Unlock()
 	m.resolved(s)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -978,7 +999,7 @@ func (m *Manager) Answer(id string, a Answer) error {
 	}
 	answer := answerSummary(*it.Request, a)
 	s.modify(a.Request, func(it *Item) {
-		it.Request.State = "answered"
+		it.Request.State = answeredState(*it.Request, answer)
 		it.Request.Answer = answer
 	})
 	if !a.automatic {
@@ -1075,6 +1096,11 @@ func (m *Manager) here() bool {
 // attention tells the owner about a chat: nowhere while a client in front shows it, on this
 // device only while the owner uses Covey here, and otherwise also on the owner's other devices.
 func (m *Manager) attention(s *Session, a Attention) {
+	if a.Info.Parent != "" {
+		if p, err := m.Get(a.Info.Parent); err == nil {
+			a.Info.ProviderName += " for “" + clipN(p.Info().Title, 40) + "”"
+		}
+	}
 	a.Watched = s.watched()
 	a.Here = m.here()
 	operator := a.OperatorTarget()
@@ -1130,6 +1156,10 @@ var gatherWait = 20 * time.Second
 // (Claude Code answers them in its next turn on its own), so the chat stays working.
 func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.finishStreaming()
+	resend := s.takeResend()
+	if resend {
+		errText = "" // the owner asked for the request again, so its failure is not news
+	}
 	s.mu.Lock()
 	wasCancelled := s.cancelled
 	s.mu.Unlock()
@@ -1154,6 +1184,10 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 		return
 	}
 	s.setStatus(StatusIdle, "")
+	if resend && !wasCancelled {
+		m.goOn(s)
+		return
+	}
 	info := s.Info()
 	s.mu.Lock()
 	queued := len(s.queue) > 0
@@ -1162,7 +1196,8 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	// turn that ends while the agent's background tasks run (Claude Code goes on when they
 	// finish; setBackground alerts if it does not). A service error that Covey retries alerts
 	// only once the retries run out.
-	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
+	// A background chat's result is for the agent that started it (childChanged).
+	quiet := s.quiet || info.Parent != "" || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
 		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText) ||
 		(errText == "" && (m.hasActiveBlockedAlert(s) || openAsk))
 	if m.OnAttention != nil && !quiet {
@@ -1442,6 +1477,9 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
+	for _, c := range m.children(id) {
+		_ = m.Delete(c.Info().ID) // background chats go with the chat that started them
+	}
 	info := s.Info()
 	s.stopDriver()
 	m.resolved(s)
@@ -1469,6 +1507,9 @@ func (m *Manager) Delete(id string) error {
 	m.saveMu.Unlock()
 	if isQuickDir && !inUse {
 		_ = os.RemoveAll(cleanCwd)
+	}
+	if info.Parent != "" {
+		m.countChildren(info.Parent)
 	}
 	return nil
 }

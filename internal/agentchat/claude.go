@@ -44,6 +44,7 @@ type claudeDriver struct {
 	// included). The result's own usage misses most cache reads of multi-request turns.
 	turnUse    map[string]claudeUsage
 	turnEst    map[string]int // characters streamed per message, until its usage arrives
+	heard      time.Time      // when the running request started or its answer last streamed
 	netFail    string         // why Covey ended the turn: Claude's API could not be reached
 	shownOut   int64          // the turn's tokens last shown
 	costBase   float64        // the chat's cost before this process (Claude's total starts at 0)
@@ -153,7 +154,10 @@ func (d *claudeDriver) start(ctx context.Context) error {
 			Hint        string `json:"argumentHint"`
 		} `json:"commands"`
 	}
-	if err := d.control(ctx, map[string]any{"subtype": "initialize"}, &init); err != nil {
+	if err := d.control(ctx, map[string]any{"subtype": "initialize",
+		// Covey can stop one background task (stopTask), so an interrupt ends only the turn.
+		// Without this Claude Code also kills every helper that still works.
+		"perTaskStopAffordance": true}, &init); err != nil {
 		return d.exitError(err)
 	}
 	models := make([]Option, 0, len(init.Models))
@@ -257,6 +261,9 @@ func (d *claudeDriver) prompt(ctx context.Context, text string) error {
 				"source": map[string]any{"type": "base64", "media_type": a.Mime, "data": data}})
 		}
 	}
+	d.mu.Lock()
+	d.heard = time.Now()
+	d.mu.Unlock()
 	return d.write(map[string]any{"type": "user", "session_id": "", "parent_tool_use_id": nil,
 		"message": map[string]any{"role": "user", "content": content}})
 }
@@ -348,6 +355,10 @@ func (d *claudeDriver) replayed(l claudeLine) {
 
 func (d *claudeDriver) interrupt(ctx context.Context) error {
 	return d.control(ctx, map[string]any{"subtype": "interrupt"}, nil)
+}
+
+func (d *claudeDriver) stopTask(ctx context.Context, id string) error {
+	return d.control(ctx, map[string]any{"subtype": "stop_task", "task_id": id}, nil)
 }
 
 func (d *claudeDriver) configure(ctx context.Context, key, value string) error {
@@ -483,9 +494,12 @@ type claudeLine struct {
 	RetryDelay  float64         `json:"retry_delay_ms"`
 	ErrorStatus *int            `json:"error_status"`
 	ErrorKind   json.RawMessage `json:"error"`
+	NoResponse  json.RawMessage `json:"no_response"` // the API sent nothing within the first-byte window
 	// Background tasks and subagents (system task_* and background_tasks_changed).
 	Tasks []struct {
-		ID string `json:"task_id"`
+		ID   string `json:"task_id"`
+		Desc string `json:"description"`
+		Type string `json:"task_type"`
 	} `json:"tasks"`
 	TaskID     string `json:"task_id"`
 	ToolUseID  string `json:"tool_use_id"`
@@ -889,14 +903,19 @@ const agentRetryOffline = 3
 // apiRetry shows Claude's retry of a failed API request, and ends the turn when the API cannot
 // be reached at all.
 func (d *claudeDriver) apiRetry(l claudeLine) {
-	why := claudeRetryWhy(l)
+	offline := l.ErrorStatus == nil || *l.ErrorStatus == 0
+	d.mu.Lock()
+	waited := time.Since(d.heard)
+	silent := offline && (len(l.NoResponse) > 0 && string(l.NoResponse) != "null" || !d.heard.IsZero() && waited >= silentRequest)
+	d.heard = time.Now()
+	d.mu.Unlock()
+	why := claudeRetryWhy(l, silent)
 	at := time.Now().Add(time.Duration(l.RetryDelay) * time.Millisecond).UnixMilli()
 	d.s.update(func(i *Info) {
 		i.AgentRetry, i.AgentRetryMax, i.AgentRetryAt, i.AgentRetryWhy = l.Attempt, l.MaxRetries, at, why
 		i.TurnRetries++
 		i.RetryNote = fmt.Sprintf("%s at %s (try %d of %d)", why, time.Now().UTC().Format("15:04:05Z"), l.Attempt, l.MaxRetries)
 	})
-	offline := l.ErrorStatus == nil || *l.ErrorStatus == 0
 	if !offline || l.Attempt < agentRetryOffline {
 		return
 	}
@@ -904,6 +923,9 @@ func (d *claudeDriver) apiRetry(l claudeLine) {
 	first := d.netFail == ""
 	if first {
 		d.netFail = fmt.Sprintf("Connection lost: Claude's API could not be reached (%d tries)", l.Attempt)
+		if silent {
+			d.netFail = fmt.Sprintf("Request timed out: Claude's API did not answer (%d tries)", l.Attempt)
+		}
 	}
 	d.mu.Unlock()
 	if first {
@@ -915,12 +937,19 @@ func (d *claudeDriver) apiRetry(l claudeLine) {
 	}
 }
 
-// claudeRetryWhy says in a few words why a request failed: the HTTP status, or no connection.
-func claudeRetryWhy(l claudeLine) string {
+// silentRequest is how long a request ran without an answer before its failure counts as the
+// API staying silent. A lost connection fails sooner; both arrive without an HTTP status.
+const silentRequest = 45 * time.Second
+
+// claudeRetryWhy says in a few words why a request failed: the HTTP status, no connection, or
+// (silent) no answer over a connection that may be fine.
+func claudeRetryWhy(l claudeLine, silent bool) string {
 	var kind string
 	_ = json.Unmarshal(l.ErrorKind, &kind)
 	kind = strings.ReplaceAll(kind, "_", " ")
 	switch {
+	case silent:
+		return "no answer from the service"
 	case l.ErrorStatus == nil || *l.ErrorStatus == 0:
 		return "no connection"
 	case *l.ErrorStatus == 529:
@@ -1139,6 +1168,7 @@ func (d *claudeDriver) replying() {
 	d.mu.Lock()
 	d.lateAcks = 0
 	d.progress++
+	d.heard = time.Now()
 	d.mu.Unlock()
 }
 
@@ -1152,7 +1182,7 @@ func (d *claudeDriver) task(l claudeLine) {
 		for _, t := range l.Tasks {
 			bt, ok := d.bgTasks[t.ID]
 			if !ok {
-				bt = BackgroundTask{ID: t.ID, Name: "background task", Since: time.Now().UnixMilli()}
+				bt = BackgroundTask{ID: t.ID, Name: clipN(firstNonEmpty(t.Desc, "background task"), 80), Since: time.Now().UnixMilli(), Kind: helperKind(t.Type)}
 				d.bgTasks[t.ID] = bt
 			}
 			tasks = append(tasks, bt)
@@ -1171,7 +1201,7 @@ func (d *claudeDriver) task(l claudeLine) {
 		if old, ok := d.bgTasks[l.TaskID]; ok {
 			since = old.Since
 		}
-		d.bgTasks[l.TaskID] = BackgroundTask{ID: l.TaskID, Name: clipN(name, 80), Since: since}
+		d.bgTasks[l.TaskID] = BackgroundTask{ID: l.TaskID, Name: clipN(name, 80), Since: since, Kind: helperKind(l.TaskType)}
 	}
 	id := d.tools["task:"+l.TaskID]
 	d.mu.Unlock()
@@ -1196,7 +1226,7 @@ func (d *claudeDriver) task(l claudeLine) {
 			it.Agent.Type = l.AgentType
 		}
 		if l.Subtype == "task_started" {
-			it.Agent.Background = l.Background
+			it.Agent.Background, it.Agent.Task = l.Background, l.TaskID
 		}
 		if status != "" {
 			it.Agent.Status = status
@@ -1218,6 +1248,11 @@ func (d *claudeDriver) userMessage(l claudeLine) {
 	var blocks []claudeContent
 	if json.Unmarshal(msg.Content, &blocks) != nil {
 		return
+	}
+	if l.Parent == nil || *l.Parent == "" {
+		d.mu.Lock()
+		d.heard = time.Now() // the next request starts with these results
+		d.mu.Unlock()
 	}
 	for _, b := range blocks {
 		if b.Type != "tool_result" {

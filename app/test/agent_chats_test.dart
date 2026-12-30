@@ -2553,7 +2553,7 @@ void main() {
     expect(find.textContaining('Explore · background'), findsOneWidget);
     // The running helper shows above the composer (not as a count).
     expect(find.text('Running · 1 other step'), findsOneWidget);
-    expect(find.textContaining('background task'), findsNothing);
+    expect(find.text('1 background task still working'), findsOneWidget);
     expect(find.text('Loop on'), findsOneWidget);
     // The header says Working; what and how long is the working line's, and no bar runs under it.
     expect(find.text('Working'), findsWidgets);
@@ -2564,12 +2564,12 @@ void main() {
       ),
       findsNothing,
     );
-    // The agent's own retries show, with Stop.
+    // The agent's own retries show, and say what goes on meanwhile.
     expect(
       find.textContaining('No connection · retry 2 of 10'),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('chat-agent-retry-stop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-agent-retry-now')), findsOneWidget);
     await tester.tap(find.text('Agent: dig').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('sub says hi'), findsOneWidget);

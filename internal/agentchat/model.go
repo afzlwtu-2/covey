@@ -65,6 +65,7 @@ type SubAgent struct {
 	Status     string `json:"status,omitempty"` // running, done, failed
 	Background bool   `json:"background,omitempty"`
 	Summary    string `json:"summary,omitempty"`
+	Task       string `json:"task,omitempty"` // its background task, which stops on its own (StopTask)
 }
 
 // Tool is a tool call the agent made.
@@ -99,7 +100,7 @@ type Request struct {
 	Detail    string     `json:"detail,omitempty"`
 	Choices   []Choice   `json:"choices,omitempty"`
 	Questions []Question `json:"questions,omitempty"`
-	State     string     `json:"state"` // open, answered, cancelled
+	State     string     `json:"state"` // open, answered, dismissed (closed without an answer), cancelled
 	Answer    string     `json:"answer,omitempty"`
 	Diffs     []Diff     `json:"diffs,omitempty"`
 	// AnswerAt is when Covey answers an attended question for the owner (Unix ms). It goes to 0
@@ -319,6 +320,10 @@ type Info struct {
 	// From and Next link chats a failover moved work between.
 	From string `json:"from,omitempty"`
 	Next string `json:"next,omitempty"`
+	// Parent is the chat whose agent started this one in the background: it is not in the chat
+	// list, and Children counts such chats on the parent (background_chats.go).
+	Parent   string       `json:"parent,omitempty"`
+	Children *ChildCounts `json:"children,omitempty"`
 	// Origin is the paired device that started the chat (empty: this device), which gets its
 	// alerts even without subscribing here.
 	Origin string `json:"origin,omitempty"`
@@ -393,10 +398,12 @@ type CreateRequest struct {
 	WaitQuota   bool   `json:"wait_quota,omitempty"`
 	Plan        *Plan  `json:"plan,omitempty"`
 	// Loop settings; empty ones come from the device's defaults (Settings.Loop).
-	LoopPrompt string `json:"loop_prompt,omitempty"`
-	LoopAlert  string `json:"loop_alert,omitempty"`
-	RetryLimit *int   `json:"retry_limit,omitempty"`
-	RetryAlert string `json:"retry_alert,omitempty"`
+	LoopPrompt string   `json:"loop_prompt,omitempty"`
+	LoopAlert  string   `json:"loop_alert,omitempty"`
+	RetryLimit *int     `json:"retry_limit,omitempty"`
+	RetryAlert string   `json:"retry_alert,omitempty"`
+	parent     string   // the chat whose agent starts this one in the background
+	files      []string // copied into its private folder first
 	from       string
 	origin     string // the paired device asking (PeerHeader)
 	alertsTo   []string

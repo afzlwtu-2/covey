@@ -362,6 +362,11 @@ func (m *Manager) markChatAttention(chats []Info) {
 			firstInScope[scope] = index
 		}
 	}
+	for _, info := range chats {
+		if at, ok := byID[info.Parent]; ok && info.NeedsAttention {
+			chats[at].NeedsAttention = true // the list shows only the parent
+		}
+	}
 	m.reqMu.Lock()
 	defer m.reqMu.Unlock()
 	for scope, fallback := range firstInScope {
@@ -748,7 +753,7 @@ var mentionedRequest = regexp.MustCompile(`(?i)\brequest\s+#(\d{1,6})\b`)
 // requestNote is what the agent's copy of an owner's message says about their requests: how to
 // record new ones, the open ones when it may not know them, and those the message mentions.
 func (m *Manager) requestNote(s *Session, text string) string {
-	if _, _, slash := slashCommand(text); slash || s.quiet || m.State == "" || !m.operatorNotesOn() {
+	if _, _, slash := slashCommand(text); slash || s.quiet || s.Info().Parent != "" || m.State == "" || !m.operatorNotesOn() {
 		return ""
 	}
 	list := m.TrackedRequests(requestScope(s.Info()))

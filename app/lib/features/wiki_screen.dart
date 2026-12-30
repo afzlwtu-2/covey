@@ -1547,7 +1547,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'window: model and effort, permissions, questions, loop, errors) change the model and '
                             'effort and the permission mode, up to YOLO (the agent\'s own '
                             'bypass mode, or Covey approving everything for agents without one). Stop interrupts the '
-                            'turn.',
+                            'reply; the agent\'s helpers and background shells go on. Stop everything in the menu ends them too, '
+                            'after naming them.',
+                      ),
+                      (
+                        'Background chats',
+                        'An agent can ask another agent for a review or a part of the work in a chat of its own (the '
+                            'background_chat tool of the Covey MCP). Such a chat is not in your chat list: the button '
+                            'in the top bar of the chat that started it shows their number, coloured when one works or '
+                            'waits for you, and lists them. Open one to read or write in it, keep it as a normal chat, '
+                            'or delete it. It never gets wider permissions than the chat that started it. Unused ones '
+                            'go after 7 days. Same on Standard, Shizuku and Root.',
                       ),
                       (
                         'Requests',

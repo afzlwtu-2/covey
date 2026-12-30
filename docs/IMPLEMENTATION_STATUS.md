@@ -1,5 +1,11 @@
 # Implementation status
 
+**Unreleased · Background chats, Stop that spares helpers, and dismissed questions (2026-12-30).**
+
+- **Feedback #5 (`background_chats.go`, `mcp_background_chat.go`, `background_chats.dart`)**: an agent starts, reads, continues, stops and deletes hidden chats with other agents through the `background_chat` MCP tool. Verified with fake agents (`TestBackgroundChat*`, `TestBackgroundChatTool`) and widget tests at 360 dp; not yet used between two real agent CLIs.
+- **Feedback #6 (`ask.go`)**: the question card's Dismiss was stored as `answered` with an empty answer. It is now `dismissed` with the owner's message and a "not consent" hint, and the linked request stays blocked. Verified with `TestDismissedQuestionIsNotAnAnswer`.
+- **Feedback #7 (`stop_helpers.go`, `claude.go`, `retry.go`)**: Covey declares Claude Code's `perTaskStopAffordance`, so an interrupt spares background agents (confirmed against CLI 2.1.358 with and without it). Retry now interrupts and resends a request Claude keeps retrying; a request that waited 45 s or more is called "no answer from the service". Claude's own 5-minute idle limit is unchanged. Verified with `stop_helpers_test.go` (recorded protocol lines), not against a real service outage.
+
 **Unreleased · Persistent chat credential unlock, blocked-request targeting, PIN wait visibility, and empty-project auto-locking (2026-12-29).**
 
 - **Feedback #2 (`requests.go`)**: `answerBlockedFromPrompt` now checks `request #N` mentions first so panel/notification answers naming one request never clear a different blocked request, and `RequestList.apply` keeps `in_progress`/`done`/`dropped` items from regressing to `pending` on a late panel answer. Verified with `TestPanelAnswerDoesNotClearOtherBlockedRequest`.

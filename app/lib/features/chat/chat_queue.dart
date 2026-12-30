@@ -1,7 +1,6 @@
 /// Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running.
 library;
 
-
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
@@ -143,11 +142,15 @@ class RunningWork extends StatefulWidget {
     required this.items,
     required this.icon,
     required this.onOpen,
+    this.onStop,
   });
 
   final List<Map<String, dynamic>> items;
   final IconData Function(Map tool) icon;
   final void Function(String id) onOpen;
+
+  /// Stops one background helper or shell; the turn and the others go on.
+  final void Function(String task)? onStop;
 
   @override
   State<RunningWork> createState() => _RunningWorkState();
@@ -225,6 +228,7 @@ class _RunningWorkState extends State<RunningWork> {
     final tool = (it['tool'] as Map?) ?? const {};
     final agent = it['agent'] as Map?;
     final background = agent?['background'] == true;
+    final task = '${agent?['task'] ?? ''}';
     final since = (it['time'] as num?)?.toInt() ?? 0;
     return InkWell(
       key: ValueKey('running-$id'),
@@ -270,6 +274,22 @@ class _RunningWorkState extends State<RunningWork> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+            if (background && task.isNotEmpty && widget.onStop != null)
+              IconButton(
+                key: ValueKey('running-stop-$task'),
+                tooltip: 'Stop only this',
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 32,
+                ),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                style: const ButtonStyle(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => widget.onStop!(task),
+                icon: Icon(Icons.stop_circle_outlined, color: p.muted),
+              ),
           ],
         ),
       ),

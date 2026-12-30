@@ -744,6 +744,17 @@ class ChatClient {
   Future<void> action(String? host, String id, String name) =>
       request('POST', host, '/sessions/$id/$name', body: const {});
 
+  /// The chats the agent of chat [id] started in the background, oldest first.
+  Future<List<Map<String, dynamic>>> backgroundChats(
+    String? host,
+    String id,
+  ) async => [
+    for (final c
+        in (await request('GET', host, '/sessions/$id/children') as List?) ??
+            const [])
+      if (c is Map) Map<String, dynamic>.from(c),
+  ];
+
   Future<void> delete(String? host, String id) async {
     try {
       await request('DELETE', host, '/sessions/$id');
@@ -926,14 +937,12 @@ class ChatClient {
     bool? done,
     String? resolution,
   }) async {
-    final response =
-        await request(
-              'POST',
-              host,
-              '/feedback/$id',
-              body: {'done': ?done, 'resolution': ?resolution},
-            )
-            as Map;
+    final response = await request(
+      'POST',
+      host,
+      '/feedback/$id',
+      body: {'done': ?done, 'resolution': ?resolution},
+    ) as Map;
     return [
       for (final report in response['reports'] as List)
         Map<String, dynamic>.from(report as Map),

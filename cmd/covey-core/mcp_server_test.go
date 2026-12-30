@@ -71,7 +71,7 @@ func TestMCPProtocol(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	for _, want := range []string{"session_start", "session_status", "ask_user", "notify_user", "browser", "port_expose", "hub_write", "memory_add", "chat_summary", "requests"} {
+	for _, want := range []string{"session_start", "session_status", "ask_user", "notify_user", "browser", "port_expose", "hub_write", "memory_add", "chat_summary", "requests", "background_chat"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %s", want)
 		}

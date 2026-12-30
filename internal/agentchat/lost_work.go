@@ -11,8 +11,15 @@ import (
 type BackgroundTask struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
-	Since int64  `json:"since"` // Unix ms
+	Since int64  `json:"since"`          // Unix ms
+	Kind  string `json:"kind,omitempty"` // TaskHelper or TaskShell (empty: not known)
 }
+
+// Kinds of background tasks.
+const (
+	TaskHelper = "helper" // a subagent or workflow
+	TaskShell  = "shell"
+)
 
 // LostWork records background tasks that stopped because the agent's process ended.
 type LostWork struct {
@@ -22,6 +29,8 @@ type LostWork struct {
 	Tasks  []string `json:"tasks,omitempty"`
 	// Alerted: the owner was told (an agent restart records it and alerts after starting).
 	Alerted bool `json:"alerted,omitempty"`
+	// ByOwner: the owner chose Stop everything, so asking to go on is what brings the work back.
+	ByOwner bool `json:"by_owner,omitempty"`
 }
 
 // exitReasoner is a driver that can say how its process ended.
@@ -96,12 +105,21 @@ func (lw *LostWork) notice() string {
 	if lw.Count != 1 {
 		what, it = lw.what(), "them"
 	}
+	if lw.ByOwner {
+		return fmt.Sprintf("You stopped the reply and %s. Send \"continue\" to go on with %s too.", lw.what(), it)
+	}
 	return fmt.Sprintf("%s stopped at %s: %s. Your next message asks the agent to resume %s.",
 		what, time.UnixMilli(lw.At).UTC().Format("15:04Z"), lw.Reason, it)
 }
 
 // prompt is the note Covey puts before the owner's next message, so the agent resumes the work.
 func (lw *LostWork) prompt() string {
+	if lw.ByOwner {
+		return fmt.Sprintf("[Covey: at %s the owner stopped your turn and %s. Leave that work stopped unless the message below "+
+			"asks to continue or resume; Covey told the owner that this also means these helpers, so it is then their explicit "+
+			"request to resume them from their saved transcripts or start them again.]",
+			time.UnixMilli(lw.At).UTC().Format(time.RFC3339), lw.what())
+	}
 	return fmt.Sprintf("[Covey: your previous process ended at %s (%s) while %s still ran; that work stopped "+
 		"and its results never arrived. Check what it left behind and resume it if it is still needed.]",
 		time.UnixMilli(lw.At).UTC().Format(time.RFC3339), lw.Reason, lw.what())

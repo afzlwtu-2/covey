@@ -200,7 +200,8 @@ func (m *Manager) DeleteFolderChats(cwd string, quickOnly bool) (int, error) {
 	for id, s := range m.sessions {
 		info := s.Info()
 		if quickOnly {
-			if info.Quick || isQuickChatDir(info.Cwd, env) {
+			// A background chat goes with the chat that started it, not with the Quick Chats.
+			if info.Parent == "" && (info.Quick || isQuickChatDir(info.Cwd, env)) {
 				ids = append(ids, id)
 			}
 		} else if filepath.Clean(strings.TrimSpace(info.Cwd)) == target {

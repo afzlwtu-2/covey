@@ -134,11 +134,15 @@ func (m *Manager) StopRetry(id string) (Info, error) {
 	return s.Info(), nil
 }
 
-// RetryNow sends the pending automatic retry ("continue") at once.
+// RetryNow sends the pending automatic retry ("continue") at once, or ends the request the
+// agent itself keeps retrying within the turn and sends it again.
 func (m *Manager) RetryNow(id string) (Info, error) {
 	s, err := m.Get(id)
 	if err != nil {
 		return Info{}, err
+	}
+	if i := s.Info(); i.Retrying == 0 && i.AgentRetry > 0 && i.busy() {
+		return i, m.resendRequest(s)
 	}
 	if s.Info().Retrying == 0 {
 		return s.Info(), fmt.Errorf("%w: no retry is waiting", ErrBadRequest)

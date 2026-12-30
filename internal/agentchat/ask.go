@@ -29,8 +29,11 @@ type AskRequest struct {
 // AskResult is where a question stands.
 type AskResult struct {
 	Request string `json:"request"`
-	State   string `json:"state"` // pending, answered, cancelled
+	State   string `json:"state"` // pending, answered, dismissed, cancelled
 	Answer  string `json:"answer,omitempty"`
+	// Message is what the owner wrote in the chat around a question they closed without an
+	// answer; the agent also gets it as a normal message.
+	Message string `json:"message,omitempty"`
 	// By is who answered: the owner, or Covey for an unattended or timed-out owner.
 	By   string `json:"by,omitempty"`
 	Mode string `json:"mode"` // the chat's interaction mode when asked
@@ -38,6 +41,31 @@ type AskResult struct {
 }
 
 const askMaxWait = 55 * time.Second
+
+// stateDismissed is a question the owner closed without an answer (the card's Dismiss). It is
+// kept apart from "answered", which an agent could take as consent.
+const stateDismissed = "dismissed"
+
+// answeredState is the state a request gets from the owner's reply.
+func answeredState(r Request, answer string) string {
+	if r.Kind == RequestQuestion && strings.TrimSpace(answer) == "" {
+		return stateDismissed
+	}
+	return "answered"
+}
+
+// messageSince returns the owner's newest message sent at or after at (Unix ms), or one the
+// agent has not read yet.
+func (s *Session) messageSince(at int64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.items) - 1; i >= 0; i-- {
+		if it := s.items[i]; it.Kind == KindUser && (it.Queued || it.Time >= at) {
+			return clipN(it.Text, 2000)
+		}
+	}
+	return ""
+}
 
 func askWait(sec int) time.Duration {
 	if sec <= 0 {
@@ -90,8 +118,16 @@ func (m *Manager) AskResult(ctx context.Context, id, req string, wait int) (AskR
 		}
 		res := AskResult{Request: req, State: it.Request.State, Mode: m.interaction(s.Info())}
 		switch it.Request.State {
-		case "answered":
+		case stateDismissed, "answered":
 			res.Answer, res.By = it.Request.Answer, "owner"
+			if strings.TrimSpace(res.Answer) == "" { // older journals saved a dismissal as answered
+				res.State, res.Message = stateDismissed, s.messageSince(it.Time)
+				res.Hint = "The owner closed the question without choosing or typing an answer. This is not consent and not a decision: do not do what needed their answer."
+				if res.Message != "" {
+					res.Hint += " They wrote `message` in the chat instead; follow that."
+				}
+				return res, nil
+			}
 			if strings.Contains(res.Answer, "(chosen by Covey") {
 				res.By = "covey"
 				res.Hint = "Covey chose for the owner; record this decision (DECISSIONS.md in a project)."
@@ -125,6 +161,7 @@ func (m *Manager) answerAsk(s *Session, a Answer) error {
 		return fmt.Errorf("%w: already answered", ErrBadRequest)
 	}
 	answer := answerSummary(*current.Request, a)
+	state := answeredState(*current.Request, answer)
 	if !a.automatic {
 		if err := m.clearTrackedQuestion(s, current.Request, answer); err != nil {
 			s.askMu.Unlock()
@@ -137,7 +174,7 @@ func (m *Manager) answerAsk(s *Session, a Answer) error {
 		question = strings.TrimSpace(current.Request.Questions[0].Question)
 	}
 	s.modify(a.Request, func(it *Item) {
-		it.Request.State = "answered"
+		it.Request.State = state
 		it.Request.Answer = answer
 	})
 	m.resolved(s)
