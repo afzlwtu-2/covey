@@ -467,7 +467,7 @@ func (e *mcpEnv) lockOwnerActive(ctx context.Context, claim *projectLockClaim) (
 	var ov struct {
 		Sessions []agentchat.Info `json:"sessions"`
 	}
-	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
+	if err := e.chatAPI(ctx, http.MethodGet, allChats, nil, &ov); err != nil {
 		return false, "unknown"
 	}
 	// An agent CLI in a terminal holds its lock while its process runs.

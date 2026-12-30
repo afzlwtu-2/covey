@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -65,5 +67,50 @@ func TestBackgroundChatTool(t *testing.T) {
 	}
 	if _, err := toolBackgroundChat(context.Background(), &mcpEnv{state: state}, map[string]any{"action": "list"}); err == nil || len(calls) != n {
 		t.Errorf("a terminal agent has no chat to start one from: %v", err)
+	}
+}
+
+// A background chat finds itself although the owner's list leaves it out, and leaves the
+// project lock to the chat that started it.
+func TestSessionStartInABackgroundChat(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	proj := filepath.Join(home, "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := shortState(t)
+	ln, err := net.Listen("unix", chatSocket(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != agentchat.Prefix {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		list := []agentchat.Info{{ID: "p1", Cwd: proj, Status: agentchat.StatusWorking, Live: true}}
+		if r.URL.Query().Get("background") == "1" {
+			list = append(list, agentchat.Info{ID: "c1", Parent: "p1", Cwd: proj, Status: agentchat.StatusWorking, Live: true})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": list})
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	start := func(chat string) map[string]any {
+		res, err := toolSessionStart(context.Background(), &mcpEnv{state: state, chat: chat}, map[string]any{"folder": proj, "task": "work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.(map[string]any)["lock"].(map[string]any)
+	}
+	if l := start("c1"); l["state"] != "parent" || l["locked"] == true {
+		t.Fatalf("a background chat must not claim a free lock: %+v", l)
+	}
+	if l := start("p1"); l["state"] != "claimed" {
+		t.Fatalf("the parent claims it: %+v", l)
+	}
+	if l := start("c1"); l["state"] != "parent" {
+		t.Fatalf("the parent's lock is not another session's: %+v", l)
 	}
 }

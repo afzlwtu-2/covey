@@ -373,7 +373,7 @@ func (e *mcpEnv) chatTranscript(ctx context.Context, id string) (string, error) 
 	var ov struct {
 		Sessions []agentchat.Info `json:"sessions"`
 	}
-	if e.chatAPI(ctx, http.MethodGet, agentchat.Prefix, nil, &ov) == nil {
+	if e.chatAPI(ctx, http.MethodGet, allChats, nil, &ov) == nil {
 		for _, s := range ov.Sessions {
 			if s.ID == id || s.NativeID == id {
 				if p := firstNonEmptyString(journal(s.ID), nativeTranscriptPath(s.Provider, s.NativeID)); p != "" {

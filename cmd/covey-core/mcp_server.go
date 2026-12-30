@@ -364,6 +364,16 @@ func (e *mcpEnv) cli(ctx context.Context, stdin []byte, env []string, args ...st
 	return stdout.Bytes(), nil
 }
 
+// allChats is the chat API's overview with the background chats, which the owner's list leaves out.
+const allChats = agentchat.Prefix + "?background=1"
+
+// background says whether this agent works in a background chat, which leaves the project lock
+// to the chat that started it, and returns that chat's ID.
+func (e *mcpEnv) background(ctx context.Context) string {
+	info, _ := e.chatInfo(ctx)
+	return info.Parent
+}
+
 // chatInfo is this agent's chat as the chat API lists it.
 func (e *mcpEnv) chatInfo(ctx context.Context) (agentchat.Info, error) {
 	if e.chat == "" {
@@ -372,7 +382,7 @@ func (e *mcpEnv) chatInfo(ctx context.Context) (agentchat.Info, error) {
 	var ov struct {
 		Sessions []agentchat.Info `json:"sessions"`
 	}
-	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
+	if err := e.chatAPI(ctx, http.MethodGet, allChats, nil, &ov); err != nil {
 		return agentchat.Info{}, err
 	}
 	for _, s := range ov.Sessions {

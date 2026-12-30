@@ -173,7 +173,7 @@ func (e *mcpEnv) ensureNewProjectLock(ctx context.Context, folder string) map[st
 		return nil
 	}
 	root, isProj := projectRoot(folder)
-	if !isProj || e.wasLockReleased(root) {
+	if !isProj || e.wasLockReleased(root) || e.background(ctx) != "" {
 		return nil
 	}
 	res, err := toolProjectLock(ctx, e, map[string]any{"action": "status", "folder": root})
@@ -222,7 +222,8 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	home, _ := os.UserHomeDir()
 	root, isProject := projectRoot(folder)
 	emptyDir := !isProject && agentchat.IsEmptyProjectDir(folder, home)
-	claim := a["claim"] == nil || argBool(a, "claim")
+	parent := e.background(ctx)
+	claim := (a["claim"] == nil || argBool(a, "claim")) && parent == ""
 	newProjectRequested := emptyDir && strings.TrimSpace(argString(a, "task")) != "" && claim
 	if newProjectRequested {
 		isProject = true
@@ -254,6 +255,10 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 			mine, _ := st["owned_by_me"].(bool)
 			active, _ := st["owner_active"].(bool)
 			switch {
+			case parent != "" && (!locked || lock != nil && lock.CoveyChatID == parent):
+				st["state"] = "parent"
+				st["message"] = "This is a background chat: the lock belongs to the chat that started it. Do not claim it; do what that chat's message asks."
+				out["lock"] = st
 			case (!locked || mine) && claim:
 				args["action"] = "claim"
 				if res, err := toolProjectLock(ctx, e, args); err != nil {

@@ -94,15 +94,15 @@ laptop() {
   cat > "$restart" <<EOF
 #!/usr/bin/env bash
 # Restarts the agent and tray (and reopens an old open window) for Covey $version once no chat is starting, working or waiting
-# and no agent runs background shells or subagents: a restart ends them, so it waits for as
+# and no agent runs background shells, subagents or background chats (counted on their parent): a restart ends them, so it waits for as
 # long as they run (never a time limit; a looping chat resumes by itself after the restart).
 # While it waits it logs the chats that hold it every 30 minutes; "now" as the argument restarts at once.
 set -euo pipefail
 state="$state"; cli="\$state/bin/covey-core"; log="\$state/.restart-after-idle.log"
 chats() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null; }
 # A stopped agent answers nothing and runs nothing: it starts at once instead of never.
-idle() { systemctl --user is-active --quiet covey-agent.service || return 0; chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)))' >/dev/null; }
-busy() { chats | jq -r '[.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting" or (.live==true and (.background//0)>0))|"\((.title//"untitled")|.[0:40]) (\(.status), \(.background//0) background)"]|join("; ")' 2>/dev/null; }
+idle() { systemctl --user is-active --quiet covey-agent.service || return 0; chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)) and ((.children.working//0)+(.children.waiting//0)==0))' >/dev/null; }
+busy() { chats | jq -r '[.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting" or (.live==true and (.background//0)>0) or ((.children.working//0)+(.children.waiting//0)>0))|"\((.title//"untitled")|.[0:40]) (\(.status), \(.background//0) background)"]|join("; ")' 2>/dev/null; }
 wait_idle() {
   local next=0
   until idle; do
@@ -212,7 +212,7 @@ phones() {
 
 chats_idle() {
   "$state/bin/covey-core" --state "$state" chat get /v1/chat 2>/dev/null |
-    jq -e '(.sessions | type == "array") and all(.sessions[]; .status != "starting" and .status != "working" and .status != "waiting" and ((.live != true) or ((.background // 0) == 0)))' >/dev/null
+    jq -e '(.sessions | type == "array") and all(.sessions[]; .status != "starting" and .status != "working" and .status != "waiting" and ((.live != true) or ((.background // 0) == 0)) and ((.children.working // 0) + (.children.waiting // 0) == 0))' >/dev/null
 }
 
 phones_idle() {

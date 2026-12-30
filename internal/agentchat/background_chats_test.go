@@ -83,6 +83,12 @@ func TestBackgroundChatReportsToItsParentAndStaysHidden(t *testing.T) {
 		t.Fatalf("the chat list must hold the parent only: %d %.600s", rec.Code, body)
 	}
 
+	rec = httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, Prefix+"?background=1", nil))
+	if !strings.Contains(rec.Body.String(), st.ID) {
+		t.Fatal("its own Covey tools cannot find the background chat")
+	}
+
 	child, err := m.Get(st.ID)
 	if err != nil {
 		t.Fatal(err)
