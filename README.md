@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.24
+
+- Agents can work with another agent in a **background chat** that stays out of your chat list. A button in the chat's top bar lists them, to open, keep as normal chats or delete.
+- **Stop** ends only the agent's reply; its helpers keep working. **Stop everything…** names what it ends first, and **Retry now** sends a stuck request again without losing helpers.
+- Dismissing an agent's question no longer looks like an answer to the agent.
+- Chat tiles can open their folder in a terminal or in Files, and unlocked credentials stay open for a chat until you lock them.
+
 ## What's new in 0.3.23
 
 - **Covey feedback** now marks fixed bugs and requests as **Done** directly on each tile (with resolution notes when expanded), lets you toggle done/reopen or delete items (with confirmation), and supports mentioning `feedback #N` from feedback tiles or via `@` in chats so agents automatically receive the full report and mark it done when fixed.

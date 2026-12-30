@@ -1,19 +1,19 @@
 # Implementation status
 
-**Unreleased · Background chats, Stop that spares helpers, and dismissed questions (2026-12-30).**
+**0.3.24 · Background chats, Stop that spares helpers, and dismissed questions (2026-12-30).**
 
 - **Feedback #5 (`background_chats.go`, `mcp_background_chat.go`, `background_chats.dart`)**: an agent starts, reads, continues, stops and deletes hidden chats with other agents through the `background_chat` MCP tool. Verified with fake agents (`TestBackgroundChat*`, `TestBackgroundChatTool`) and widget tests at 360 dp; not yet used between two real agent CLIs.
 - **Feedback #6 (`ask.go`)**: the question card's Dismiss was stored as `answered` with an empty answer. It is now `dismissed` with the owner's message and a "not consent" hint, and the linked request stays blocked. Verified with `TestDismissedQuestionIsNotAnAnswer`.
 - **Feedback #7 (`stop_helpers.go`, `claude.go`, `retry.go`)**: Covey declares Claude Code's `perTaskStopAffordance`, so an interrupt spares background agents (confirmed against CLI 2.1.358 with and without it). Retry now interrupts and resends a request Claude keeps retrying; a request that waited 45 s or more is called "no answer from the service". Claude's own 5-minute idle limit is unchanged. Verified with `stop_helpers_test.go` (recorded protocol lines), not against a real service outage.
 
-**Unreleased · Persistent chat credential unlock, blocked-request targeting, PIN wait visibility, and empty-project auto-locking (2026-12-29).**
+**0.3.24 · Persistent chat credential unlock, blocked-request targeting, PIN wait visibility, and empty-project auto-locking (2026-12-29).**
 
 - **Feedback #2 (`requests.go`)**: `answerBlockedFromPrompt` now checks `request #N` mentions first so panel/notification answers naming one request never clear a different blocked request, and `RequestList.apply` keeps `in_progress`/`done`/`dropped` items from regressing to `pending` on a late panel answer. Verified with `TestPanelAnswerDoesNotClearOtherBlockedRequest`.
 - **Per-chat credential unlock until restart (`hubstore/store.go`, `agentchat/secrets.go`, `manager.go`, `switch.go`, `automation.go`)**: chat unlocks (`grantKey`) use zero-expiry grants (until explicit Lock, chat deletion, or Covey agent restart), survive `Stop`/sleep and same-chat switches, and copy to replacement chats across `moveTo` handoffs.
 - **Feedback #3 (`secrets.go`, `secret.go`, `mcp_credentials.go`, `mcp_session_start.go`, `mcp_tools.go`)**: `covey secret get/lease --wait` prints an immediate stderr status line when locked; `AwaitPINResult` returns structured wait outcomes (`status`, `prompt_shown`, `prompt_device`, `waited_sec`, `pending`, `message`) surfaced by `credential_check`; timed-out PIN prompts stay open on the session (`TimedOut: true`) and wake idle/sleeping chats on late unlock; `session_start`, `session_status`, and `credential_check` report `unlock_scope` and `unlock_until` (`until_agent_restart` or UTC timestamp). Verified with `TestSecretStoreThroughChats`, `TestSecretPromptTimesOut`, and `TestSecretWaitPrintsStderrAndCredentialCheckReportsOutcome`.
 - **Feedback #4 (`detached_jobs.go`, `mcp_session_start.go`, `mcp_project_session.go`, `mcp_tools.go`, `mcp_requests.go`)**: `IsEmptyProjectDir` identifies empty project folders (excluding `$HOME`, temp/Quick Chat, and standard non-project dirs) so `session_start` claims the lock when a task is given or returns `state: "empty"` guidance, and `ensureNewProjectLock` auto-claims the free lock in `session_status`/`requests` once a manifest or `.git` appears (respecting explicit `release`). Verified with `TestSessionStartEmptyProjectDirAndAutoLock`.
 
-**Unreleased · Chat tile "Open in terminal" and "Open in Files" menu actions (2026-12-29).**
+**0.3.24 · Chat tile "Open in terminal" and "Open in Files" menu actions (2026-12-29).**
 
 - Added **Open in terminal** (`chat-row-terminal`) and **Open in Files** (`chat-row-files`) to every chat tile's overflow (`⋮`) sheet in `app/lib/features/chat/chat_list.dart` (wrapped in `SingleChildScrollView` so even the 8-item working-chat sheet never overflows on portrait screens).
 - `internal/bootstrap/external_terminal.go` (`ExternalTerminalRequest.Dir`) starts local Linux `tmux` windows in the requested directory (escaping `#` for tmux `-c` and validating the folder). `LocalFiles.kt` (`open-in-termux`) accepts `absolute_path` so Android chats (including Termux Home, Internal storage, and Quick Chat temp folders) open a new window in Covey's default Termux terminal. Paired-device chats resolve the folder against peer roots via `terminal-files` before opening the remote terminal.
@@ -36,12 +36,12 @@
 - Verified with `dart analyze` and Flutter widget tests (`chat_paths_test.dart`, `agent_hub_test.dart`, `chat_requests_test.dart`, `restart_countdown_test.dart`, and composer focus/cursor-blink tests in `agent_chats_test.dart`).
 - Late answers to `ask_user` questions now survive clean turn ends and idle agent sleep (`closeOpenDriverRequests`), keep `NeedsAttention` active, and automatically deliver the owner's reply as a resume message (with a plain-language notice if auto-delivery fails); `ask_result`'s pending hint documents late-answer delivery. Verified with `TestLateAskUserAnswerResumesIdleChat`.
 
-**Unreleased · Main chat answers clear linked Requests rows (2026-12-28).**
+**0.3.24 · Main chat answers clear linked Requests rows (2026-12-28).**
 
 - Covey chat questions (`ask_user`) and native agent question cards (`AskUserQuestion`, `requestUserInput`) link to a blocked request by request number or unique matching wording (including across Quick Chat handoffs and parallel tool calls). Replying directly in an idle main chat also clears a single waiting blocked request. An owner answer records the reply and advances the shared list revision so Requests refreshes immediately; unrelated questions, ambiguous multiple blockers, newer blockers, slash commands, busy steering messages, and automatic answers leave blockers intact.
 - Regression tests cover Covey `ask_user`, native agent questions, Quick Chat handoff and parallel-call ordering, idle main-chat replies vs busy/multiple/automated prompts, and a desktop Quick Chat receiving the updated sidebar list while open.
 
-**Unreleased · One fixed Needs you action (2026-12-28).**
+**0.3.24 · One fixed Needs you action (2026-12-28).**
 
 - Projects and the desktop chat sidebar show one fixed button for questions and blocked requests. The button opens the relevant chats from the current workspace, even while scrolling in a folder. Affected tiles keep their alert outline.
 - Widget checks at 360 and 1400 dp cover scrolling, opening a waiting chat, and clearing the last alert. On portrait Waydroid, the button stayed in place at the bottom of the Projects list, opened the blocked chat, and disappeared after the request was cleared. Inspected the list and picker screenshots and found zero Flutter runtime errors. The broader chat suite reproduced its three baseline failures.
@@ -65,7 +65,7 @@
 - A blocked request marks its chat and collapsed project folder while an answer is due. Go tests cover the marker across restarts and after clearing the request. The portrait app showed the marked chat next to an ordinary chat, then cleared the mark when the request went back to pending.
 - Flutter analysis and the focused regressions passed. The broader chat widget run has the same 14 failures as pre-change commit `51e64d5`. The Go race suites passed for `internal/agentchat`, `cmd/covey-core`, and `internal/server`.
 
-**Unreleased · Delete one seat; cheaper limit reads (2026-12-27).**
+**0.3.24 · Delete one seat; cheaper limit reads (2026-12-27).**
 
 - Cause (live): a signed-out `codex/hrm` seat held from the `dubai` Hub had no delete or sign-in action, because the seat menu offered Sign out and Sign in again only for sign-ins stored on the device, and `RemoveSignin` refuses the rest. Delete profile everywhere would also have removed the working `hrm-2` seat.
 - Code: `internal/agentchat/seat_delete.go` (`POST /v1/chat/seats/delete`, `POST /seat-hub/seat-delete`, seat-ID tombstones shared with profile delete). A delete the Hub has not heard waits as `pending_seat`, a field of its own, so no version sends it as a profile delete. The Hub refuses a seat in a chat on another device. App: Delete seat replaces Sign out in the seat menu, a ⋮ on free Hub seats, signed-out Hub seats listed; Sign in again on a signed-out Hub seat adds a new seat and deletes the old one.

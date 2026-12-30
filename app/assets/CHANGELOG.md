@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.24
 
 - Agents can work with another agent in a **background chat** (for example Claude asking Codex for a review). Such chats stay out of your chat list: a button in the chat's top bar shows how many there are and whether one works or waits for you, and lists them to open, **Keep as normal chat** or **Delete**. They never get wider permissions than the chat that started them, their questions come to you with that chat's name, and unused ones go after 7 days.
 - **Stop** now ends only the agent's reply. Its helpers and background shells keep working; each has its own stop button, and **Stop everything…** (in the chat's `⋮` menu and on the retry banner) names what it ends before you confirm.
