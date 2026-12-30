@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/ui_helpers.dart';
 import 'addon_store.dart';
+import 'packages.dart';
 
 Future<void> openRepositories(BuildContext context, CoreBridge core) =>
     Navigator.push<void>(
@@ -120,10 +121,16 @@ class _RepositoriesScreenState extends State<RepositoriesScreen> {
                     child: ListTile(
                       key: ValueKey('repository-${r['url']}'),
                       title: Text('${r['name']}'),
-                      subtitle: Text(
-                        '${r['url']}\n${_state(r)}',
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${r['url']}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(_state(r)),
+                        ],
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -212,11 +219,15 @@ class _AddRepositoryState extends State<_AddRepository> {
   @override
   Widget build(BuildContext context) {
     final found = _found;
+    // One name for each thing it offers, whatever kinds of devices it has it for.
     final names = {
-      for (final p in (found?['packages'] as List? ?? const []))
-        if ('${(p as Map)['name'] ?? ''}' case final name when name.isNotEmpty)
-          name,
-    };
+      for (final p
+          in (found?['packages'] as List? ?? const []).whereType<Map>())
+        if (!packageHelpers.contains('${p['id']}'.split('-').last))
+          packageLabel('${p['id']}', widget.core, p['name']),
+    }.toList();
+    final own = AddonStore.of(widget.core).repos
+        .any((r) => r['builtin'] == true && r['key'] == found?['key']);
     final theme = Theme.of(context);
     return AlertDialog(
       title: Text(found == null ? 'Add repository' : '${found['name']}'),
@@ -245,10 +256,14 @@ class _AddRepositoryState extends State<_AddRepository> {
                 if ('${found['about'] ?? ''}'.isNotEmpty)
                   Text('${found['about']}'),
                 Text(
-                  names.isEmpty ? 'It offers nothing yet.' : names.join(', '),
+                  names.isEmpty
+                      ? 'It offers nothing yet.'
+                      : names.length > 12
+                      ? '${names.take(10).join(', ')} and ${names.length - 10} more'
+                      : names.join(', '),
                 ),
-                const Text(
-                  'Its plugins run with Covey’s own rights and can read your files. Add it only if you trust who runs it.',
+                Text(
+                  own ? 'Everything in it is signed by Covey.' : 'Its plugins run with Covey’s own rights and can read your files. Add it only if you trust who runs it.',
                 ),
                 SelectableText(
                   'Key ${found['key']}',

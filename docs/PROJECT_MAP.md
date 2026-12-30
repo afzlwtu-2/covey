@@ -300,6 +300,7 @@ first comment does not describe it yet; adding one improves this map.
 - `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
 - `permission_wizard.dart` — [status] without the phone storage and microphone rows while no add-on that uses them is on. · PermissionWizardDialog
 - `phone_files.dart` — (no header) · FileManager
+- `preset_editor.dart` — What a computer gets when Covey is installed on it from here: the choice in the setup form, and the editor for its add-ons, plugins and their settings, which can be save… · PresetChoice, PresetField, PresetEditor
 - `process_network.dart` — Configures Covey's managed shell and agent traffic and shows the active platform backend. · ProcessNetworkScreen
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
 - `quick_share.dart` — (no header) · QuickShare
@@ -1452,4 +1453,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1225 files indexed, 104 without a descriptive header._
+_1226 files indexed, 104 without a descriptive header._

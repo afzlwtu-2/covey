@@ -153,12 +153,14 @@ const _transports = <String, (String, IconData)>{
 /// Tailscale node carried, including the SSH, files and terminal bytes that went through it.
 /// SSH is counted in the Terminal row: shells, commands and tunnels to and from paired devices.
 /// Transports and links count only bytes on the wire. [terminalMeasured] is false where the
-/// platform cannot tell the terminal's bytes apart (Linux without root).
+/// platform cannot tell the terminal's bytes apart (Linux without root). [absent] are services
+/// this device does not have now; they show only what they carried before.
 List<TrafficRow> trafficRows(
   Map snapshot,
   TrafficView view, {
   required bool terminalMeasured,
   Iterable<TrafficActivity> active = const [],
+  Set<String> absent = const {},
 }) {
   final records = _records(snapshot);
   final activeServices = {for (final a in active) serviceRow(a.service)};
@@ -172,7 +174,7 @@ List<TrafficRow> trafficRows(
       }
       return [
         for (final (id, label, icon) in _services)
-          if (id != 'desktop' ||
+          if (id != 'desktop' && !absent.contains(id) ||
               (rx[id] ?? 0) + (tx[id] ?? 0) > 0 ||
               activeServices.contains(id))
             TrafficRow(
@@ -246,6 +248,7 @@ class CoveyTrafficCard extends StatefulWidget {
     this.onReset,
     this.extraActive = const [],
     this.peerNames = const {},
+    this.absent = const {},
     @visibleForTesting this.clock = DateTime.now,
   });
 
@@ -270,6 +273,7 @@ class CoveyTrafficCard extends StatefulWidget {
   final List<TrafficActivity> extraActive;
 
   /// Device ID → name, for the dots' tooltips.
+  final Set<String> absent;
   final Map<String, String> peerNames;
 
   @override
@@ -429,6 +433,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
       _view,
       terminalMeasured: widget.terminalMeasured,
       active: active,
+      absent: widget.absent,
     );
     final (allRx, allTx) = _rate('all');
     final partial = _partialSince(totals);

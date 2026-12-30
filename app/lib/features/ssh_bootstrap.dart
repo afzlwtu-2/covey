@@ -10,6 +10,7 @@ import 'network_rules.dart';
 import 'ssh_key_picker.dart';
 import 'ssh_credentials_fields.dart';
 import 'ssh_transport_picker.dart';
+import 'preset_editor.dart';
 import 'tailnet_device_picker.dart';
 
 enum SshAgentMaintenance { reinstall, uninstall }
@@ -96,6 +97,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   bool _serverRelay = false;
   final relayNameCtrl = TextEditingController();
   bool _installTray = false;
+  PresetChoice _preset = const PresetChoice(presetNeeded);
   String _group = 'owner';
   DeviceGroups? _groups;
   NetworkRules _rules = const NetworkRules();
@@ -119,6 +121,29 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
       !reinstall &&
       !widget.termuxCompanion;
   bool get tailnet => _transport == 'tailnet';
+
+  /// Only a new installation gets a preset; an existing one keeps its own choices.
+  bool get _freshInstall =>
+      !uninstall && !reinstall && !upgrade && !widget.termuxCompanion;
+
+  /// What of the preset did not work on the new device.
+  String? _presetProblem(Map result) {
+    final problems = [
+      ?result['preset_error'],
+      ...?((result['preset'] as Map?)?['errors'] as List?),
+    ];
+    return problems.isEmpty ? null : problems.join('\n');
+  }
+
+  Widget _presetField() => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: PresetField(
+      core: widget.core,
+      value: _preset,
+      enabled: !busy,
+      onChanged: (v) => setState(() => _preset = v),
+    ),
+  );
 
   String _friendlyError(Object e) {
     final s = e.toString();
@@ -501,6 +526,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         'auto_pair': autoPair,
         if (autoPair && _deviceTag.isNotEmpty) 'tags': [_deviceTag],
         if (autoPair && !uninstall && !reinstall && !upgrade) 'group': _group,
+        if (_freshInstall) 'preset': ?_preset.json,
         if (_ghost && !widget.termuxCompanion && !uninstall) 'ghost': true,
         if (_ghost && _server && !widget.termuxCompanion && !uninstall) ...{
           'server': true,
@@ -535,6 +561,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           parsed['server_error'] == null &&
           parsed['relay_error'] == null &&
           parsed['association_error'] == null &&
+          _presetProblem(parsed) == null &&
           parsed['paired_peer_id'] is String) {
         Navigator.pop(context, true);
         return;
@@ -548,6 +575,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           } else if (parsed['server_error'] case final String message) {
             error =
                 'Agent installed. Could not make it a Server Agent. $message';
+          } else if (_presetProblem(parsed) case final String message) {
+            error = 'Agent paired. Not everything was set up there. $message';
           } else if (parsed['association_error'] case final String message) {
             error = 'Agent paired. Could not link the SSH account. $message';
           } else if (parsed['relay_error'] case final String message) {
@@ -761,6 +790,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 ),
               ],
               if (!uninstall && !upgrade) ...[
+                if (_freshInstall) _presetField(),
                 CheckboxListTile(
                   key: const ValueKey('ssh-ghost-mode'),
                   contentPadding: EdgeInsets.zero,
@@ -1025,6 +1055,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                         : 'Auto-pair with full storage access',
                   ),
                 ),
+              if (_freshInstall) _presetField(),
               if (!uninstall && !reinstall && autoPair) ...[
                 const SizedBox(height: 4),
                 DropdownButtonFormField<String>(

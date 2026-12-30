@@ -58,7 +58,15 @@ class AddonStore extends ChangeNotifier {
       final reply = await core.run(command);
       if (reply is! Map || reply['items'] is! List) return;
       items = (reply['items'] as List).cast<Map>();
-      repos = (reply['repos'] as List? ?? const []).cast<Map>();
+      // Only a refresh asks the repositories; until the next one their last problem stays shown.
+      final problems = {
+        if (!command.contains('--refresh'))
+          for (final r in repos) r['url']: r['error'],
+      };
+      repos = [
+        for (final r in (reply['repos'] as List? ?? const []).cast<Map>())
+          {'error': ?problems[r['url']], ...r},
+      ];
       error = null;
     } catch (e) {
       error = plainError(e);
@@ -246,10 +254,10 @@ class _StoreScreenState extends State<StoreScreen> {
                         leading: const Icon(Icons.source_outlined),
                         title: const Text('Repositories'),
                         subtitle: Text(
-                          [
+                          {
                             for (final r in _store.repos)
                               if (r['enabled'] == true) '${r['name']}',
-                          ].join(', '),
+                          }.join(', '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -353,7 +361,10 @@ class _Problem extends StatelessWidget {
 
 /// "Covey · 6.2 MB", or that it is installed and which of its extras are on.
 String _origin(Map item, Addons addons) => [
-  if ('${item['repo_name'] ?? ''}'.isNotEmpty) '${item['repo_name']}',
+  if ('${item['repo_name'] ?? ''}'.isNotEmpty)
+    '${item['repo_name']}'
+  else if (item['type'] == 'addon' && !isInstalled(item))
+    'Included, nothing to download',
   if (isInstalled(item)) ...[
     'Installed',
     if (item['type'] == 'addon') ?_extrasOn('${item['id']}', addons),
@@ -391,7 +402,7 @@ class _ItemCard extends StatelessWidget {
               children: [
                 Text(
                   '${item['about'] ?? ''}',
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),

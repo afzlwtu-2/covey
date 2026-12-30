@@ -32,7 +32,7 @@ String? _addonName(String kind, CoreBridge? core) => core == null
 
 /// Packages that come with an add-on and may be removed on their own. Everything else is removed
 /// where it was installed: under Add-ons.
-const _helpers = {'core', 'syncthing', 'tsnet', 'wgnet', 'gpu'};
+const packageHelpers = {'core', 'syncthing', 'tsnet', 'wgnet', 'gpu'};
 
 String _mb(Object? bytes) =>
     '${(((bytes as num?) ?? 0) / 1e6).toStringAsFixed(1)} MB';
@@ -190,7 +190,9 @@ class _PackageScreenState extends State<PackageScreen> {
                         '${entry['version']} · ${_mb(entry['bytes'])}',
                       ),
                       trailing:
-                          !_helpers.contains('${entry['id']}'.split('-').last)
+                          !packageHelpers.contains(
+                            '${entry['id']}'.split('-').last,
+                          )
                           ? null
                           : PopupMenuButton<String>(
                               key: ValueKey('package-menu-${entry['id']}'),

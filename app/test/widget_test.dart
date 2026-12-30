@@ -7444,6 +7444,14 @@ class _RelayOwnerCore extends FakeCore {
     if (arguments.isNotEmpty && arguments[0] == 'ssh-bootstrap') {
       bootstrapRequest = Map<String, dynamic>.from(jsonDecode(input!) as Map);
     }
+    if (arguments.first == 'preset') {
+      return arguments[1] == 'make'
+          ? {
+              'covey_preset': 1,
+              'addons': ['terminal'],
+            }
+          : {'presets': <String>[]};
+    }
     return super.run(arguments, input: input);
   }
 }
@@ -7511,10 +7519,15 @@ void registerRelayOptionTests() {
     await tester.tap(ghost);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ssh-install-app')), findsNothing);
+    await tester.tap(find.text('Automatic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Same as here').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Run Setup'));
     await tester.pumpAndSettle();
     final req = core.bootstrapRequest!;
     expect(req['ghost'], true);
+    expect((req['preset'] as Map)['addons'], ['terminal']);
     expect(req.containsKey('install_app'), isFalse);
     expect(req['relays'], ['dxb', 'sin']);
     expect(req['relay_class'], 'limited');

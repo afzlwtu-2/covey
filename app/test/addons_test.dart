@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:covey/core/bridge.dart';
+import 'package:covey/core/links.dart';
 import 'package:covey/features/addon_store.dart';
 import 'package:covey/features/addons.dart';
 import 'package:covey/features/chat/chat_client.dart';
@@ -10,7 +11,9 @@ import 'package:covey/features/chat/chat_new.dart';
 import 'package:covey/features/permission_wizard.dart';
 import 'package:covey/features/modules.dart';
 import 'package:covey/features/monitor.dart';
+import 'package:covey/features/network_rules.dart';
 import 'package:covey/features/packages.dart';
+import 'package:covey/features/preset_editor.dart';
 import 'package:covey/features/server_addons.dart';
 import 'package:covey/features/theme_plugins.dart';
 import 'package:covey/main.dart';
@@ -60,6 +63,8 @@ class ModuleCore extends FakeCore {
   ];
   final plugins = <Map>[];
   final pluginSettings = <String, String>{};
+  final presets = <String, Map>{};
+  final pluginLinks = <String, String>{};
 
   /// Holds the download of an add-on open until it completes.
   Completer<void>? downloading;
@@ -115,6 +120,7 @@ class ModuleCore extends FakeCore {
           'version': 1,
           'revision': revision,
           'enabled': enabled.toList(),
+          'plugin_links': pluginLinks,
           'catalog': [
             for (final d in _catalog)
               {
@@ -235,6 +241,8 @@ class ModuleCore extends FakeCore {
               'packages': [
                 {'id': 'linux-x86_64-hello', 'name': 'Hello'},
                 {'id': 'android-aarch64-hello', 'name': 'Hello'},
+                {'id': 'linux-x86_64-files'},
+                {'id': 'linux-x86_64-tsnet'},
               ],
             };
           case 'add':
@@ -261,6 +269,35 @@ class ModuleCore extends FakeCore {
         jsonDecode(input!);
         pluginSettings[arguments[1]] = input;
         return {'saved': arguments[1]};
+      case 'preset':
+        switch (arguments[1]) {
+          case 'make':
+            return {
+              'covey_preset': 1,
+              'addons': enabled.toList(),
+              'plugins': [
+                for (final p in plugins)
+                  if (p['on'] == true)
+                    {
+                      'id': p['id'],
+                      'key': p['key'],
+                      'settings': {'greeting': 'Hello'},
+                    },
+              ],
+              'run': [
+                {
+                  'args': ['theme', 'dark'],
+                },
+              ],
+            };
+          case 'save':
+            presets[arguments[2]] = jsonDecode(input!) as Map;
+          case 'show':
+            return presets[arguments[2]];
+          case 'remove':
+            presets.remove(arguments[2]);
+        }
+        return {'presets': presets.keys.toList()};
       case 'open':
         return {'name': 'Hello', 'url': 'http://127.0.0.1:4000/.covey/once'};
       case 'packages-offered':
@@ -620,14 +657,14 @@ void main() {
     await next('nowhere');
     expect(find.text('no repository at nowhere'), findsOneWidget);
     await next(address);
-    expect(find.text('Hello'), findsOneWidget);
+    expect(find.text('Hello, Files'), findsOneWidget);
     expect(find.textContaining('only if you trust'), findsOneWidget);
     expect(core.repos, hasLength(1));
     await tester.tap(find.byKey(const ValueKey('repository-next')));
     await tester.pumpAndSettle();
     // It is added with the key that was shown.
     expect(core.repos.last['key'], 'ab' * 32);
-    expect(find.text('$address\n1 add-on'), findsOneWidget);
+    expect(find.text('1 add-on'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Covey, Samples'), findsOneWidget);
@@ -642,7 +679,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
-    expect(find.text('$address\nOff'), findsOneWidget);
+    expect(find.text('Off'), findsOneWidget);
     await tester.tap(find.byTooltip('Remove Samples'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
@@ -755,6 +792,122 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A preset is chosen, changed, saved and deleted', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore(['files', 'sync', 'share']);
+    core.repos.add({
+      'url': 'https://one',
+      'name': 'One',
+      'key': 'aa',
+      'enabled': true,
+    });
+    core.plugins.add(_plugin('https://one', 'One', 'aa'));
+    await Addons.of(core).load();
+    var choice = const PresetChoice(presetNeeded);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => PresetField(
+              core: core,
+              value: choice,
+              onChanged: (v) => setState(() => choice = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Automatic'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ssh-preset-edit')));
+    await tester.pumpAndSettle();
+    Future<void> tap(String key) async {
+      final at = find.byKey(ValueKey(key));
+      await tester.scrollUntilVisible(at, 200);
+      await tester.pumpAndSettle();
+      await tester.tap(at);
+      await tester.pumpAndSettle();
+    }
+
+    // Extras follow what they belong to, both ways.
+    expect(find.byKey(const ValueKey('preset-sync')), findsOneWidget);
+    await tap('preset-files');
+    expect(find.byKey(const ValueKey('preset-sync')), findsNothing);
+    await tap('preset-agents');
+    await tap('preset-agents.host');
+    await tap('preset-codex');
+    await tap('preset-plugin-hello');
+    await tap('preset-settings-hello');
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-text')),
+      '{"greeting":"Salam"}',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Also runs 1 Covey command there.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('preset-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save as preset'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Office');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('preset-use')));
+    await tester.pumpAndSettle();
+    expect(choice.id, '=Office');
+    expect(choice.json, core.presets['Office']);
+    expect((choice.json!['addons'] as List).toSet(), {
+      'share',
+      'agents',
+      'agents.host',
+      'codex',
+    });
+    expect(choice.json!['plugins'], [
+      {
+        'id': 'hello',
+        'key': 'aa',
+        'settings': {'greeting': 'Salam'},
+      },
+    ]);
+    // The new device learns where the plugin's updates come from.
+    expect(choice.json!['repos'], [
+      {'url': 'https://one', 'key': 'aa', 'name': 'One'},
+    ]);
+    expect(choice.json!['run'], hasLength(1));
+    expect(find.text('Office'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ssh-preset-edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('preset-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete preset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(core.presets, isEmpty);
+    expect(choice.id, presetNeeded);
+    expect(choice.json, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A link that is not installed counts as turned off', (
+    tester,
+  ) async {
+    final core = ModuleCore();
+    expect((await NetworkRules.load(core)).allows('relay'), isTrue);
+    await Addons.of(core).load();
+    final rules = await NetworkRules.load(core);
+    expect(rules.allows('relay'), isFalse);
+    expect(rules.allows('tailnet'), isFalse);
+    expect(rules.allows('direct'), isTrue);
+    core.pluginLinks['tcplink'] = 'TCP link';
+    core.enabled.add('relay');
+    await Addons.of(core).load();
+    expect((await NetworkRules.load(core)).allows('relay'), isTrue);
+    expect(DeviceLinks.of(core).has('tcplink'), isTrue);
+    expect(pluginLinkName('tcplink'), 'TCP link');
   });
 
   testWidgets('A server shows what it runs, who uses it and what is waiting', (

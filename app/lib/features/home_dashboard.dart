@@ -678,6 +678,12 @@ class _HomeDashboardState extends State<HomeDashboard>
           ],
           if (_netstats case final traffic?) ...[
             CoveyTrafficCard(
+              absent: {
+                if (!hasAddon(widget.core, 'tailnet')) 'tsnet',
+                if (!hasAddon(widget.core, 'files') &&
+                    !hasAddon(widget.core, 'share'))
+                  'files',
+              },
               snapshot: traffic,
               terminalMeasured: _terminalMeasured,
               onReset: _resetCoveyTraffic,
