@@ -66,7 +66,7 @@ jobs:
       skip_android_native: true
 
   build-linux:
-    needs: [version, build-android-native]
+    needs: version
     name: Linux (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -122,21 +122,13 @@ jobs:
           echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
           "$HOME/flutter/bin/flutter" precache --linux
 
-      - name: Build Go binaries and Syncthing engine
+      - name: Build the slim Covey, the add-on programs and the helpers
         run: |
-          mkdir -p artifacts/linux
-          release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-          go build -trimpath -ldflags="-s -w -X covey/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
+          bash scripts/build_core.sh ${{ matrix.arch == 'amd64' && 'linux-x86_64' || 'linux-aarch64' }} all
+          [[ -d artifacts/linux ]] || ln -s linux-arm64 artifacts/linux
           bash scripts/build_syncthing.sh
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh
-          bash scripts/prepare_bundled_bins.sh
-
-      - name: Download Termux SSH bootstrap assets for Linux
-        uses: actions/download-artifact@v8
-        with:
-          name: bootstrap-android-arm64
-          path: app/assets/bin
 
       - name: Compile Flutter Linux release bundle
         working-directory: app
@@ -162,6 +154,7 @@ jobs:
           from go_notices import collect
           bins = [
               Path("artifacts/linux/covey-core"),
+              *sorted(Path("artifacts/linux/programs").iterdir()),
               Path("artifacts/linux/covey-sync"),
               Path("artifacts/linux/covey-tailnet"),
               Path("artifacts/linux/covey-wg"),
@@ -169,6 +162,12 @@ jobs:
           print(collect(bins), end="")
           PY
           tar -C "$stage_dir" -czf "dist/${{ matrix.bundle_name }}.tar.gz" covey
+          # The slim Covey alone: covey-core self-install, then covey install gui adds the app.
+          slim="$stage_dir/slim/covey"
+          mkdir -p "$slim"
+          cp artifacts/linux/covey-core "$slim/"
+          cp -a "$stage_dir/covey"/{THIRD_PARTY_NOTICES.md,THIRD_PARTY_NOTICES-GO.txt,licenses} "$slim/"
+          tar -C "$stage_dir/slim" -czf "dist/${{ matrix.bundle_name }}-slim.tar.gz" covey
 
 
       - name: Upload Linux release artifacts
@@ -179,51 +178,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-
-  # Only the Linux binaries the APKs embed for SSH setup. Runs beside the
-  # Android cores so the APK builds need not wait for the Linux desktop app.
-  linux-ssh-assets:
-    needs: version
-    name: Linux SSH assets (x86_64)
-    runs-on: ubuntu-latest
-    env:
-      COVEY_BUILD_TARGET: linux
-      COVEY_SKIP_ANDROID_ASSETS: '1'
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: spikes/tsnet/go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            spikes/tsnet/go.sum
-            spikes/wireguard/go.sum
-
-      - name: Install xxhash
-        run: sudo apt-get update && sudo apt-get install -y xxhash
-
-      - name: Build Linux agent, CLI and Syncthing engine
-        run: |
-          mkdir -p artifacts/linux
-          bash scripts/build_syncthing.sh
-          bash scripts/prepare_bundled_bins.sh
-
-      - name: Stage Linux x86_64 SSH bootstrap assets
-        run: |
-          mkdir -p overlay-linux/app/assets/bin
-          cp app/assets/bin/linux-x86_64-*.gzbin overlay-linux/app/assets/bin/
-          ls -l overlay-linux/app/assets/bin
-          test -s overlay-linux/app/assets/bin/linux-x86_64-covey-sync.gzbin
-
-      - name: Upload Linux x86_64 SSH bootstrap assets
+      # The signing key stays with the owner: scripts/build_addons.sh signs these as packages.
+      - name: Upload unsigned add-on programs
         uses: actions/upload-artifact@v7
         with:
-          name: overlay-linux-x86_64
-          path: overlay-linux
+          name: unsigned-linux-${{ matrix.arch }}
+          path: |
+            artifacts/linux/programs
+            artifacts/linux/covey-*
           if-no-files-found: error
-          compression-level: 0
 
   build-android-native:
     needs: version
@@ -264,6 +227,10 @@ jobs:
       - name: Build Android core, Syncthing, Tailnet, and WireGuard
         run: |
           bash scripts/build_android_core.sh
+          case "$COVEY_ANDROID_ARCH" in
+            arm64) bash scripts/build_core.sh android-aarch64 programs ;;
+            amd64) bash scripts/build_core.sh android-x86_64 programs ;;
+          esac
           bash scripts/build_syncthing.sh
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh
@@ -283,16 +250,14 @@ jobs:
           print(collect([Path(sys.argv[1]) / f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")]), end="")
           PY
 
-      - name: Upload ARM64 Termux SSH bootstrap assets
-        if: matrix.arch == 'arm64'
+      # The signing key stays with the owner: scripts/build_addons.sh signs these as packages.
+      - name: Upload unsigned add-on programs
+        if: matrix.arch != 'arm'
         uses: actions/upload-artifact@v7
         with:
-          name: bootstrap-android-arm64
-          path: |
-            app/assets/bin/android-arm64-libcovey_core.gzbin
-            app/assets/bin/android-arm64-libcovey_sync.gzbin
+          name: unsigned-android-${{ matrix.arch }}
+          path: artifacts/android-${{ matrix.arch }}
           if-no-files-found: error
-          compression-level: 0
 
       - name: Upload APK native overlay
         uses: actions/upload-artifact@v7
@@ -303,13 +268,11 @@ jobs:
 
   build-android-apk:
     name: Android APK (${{ matrix.variant }})
-    needs: [version, build-android-native, linux-ssh-assets]
+    needs: [version, build-android-native]
     strategy:
       fail-fast: true
       matrix:
         include:
-          # The arm64 split carries no second copy of the arm64 SSH binaries;
-          # the other APKs bundle them for setting up arm64 phones.
           - variant: arm64
             targets: android-arm64
             split: true
@@ -365,13 +328,6 @@ jobs:
           pattern: overlay-*
           merge-multiple: true
           path: .
-
-      - name: Download ARM64 SSH assets for other Android devices
-        if: matrix.variant != 'arm64'
-        uses: actions/download-artifact@v8
-        with:
-          name: bootstrap-android-arm64
-          path: app/assets/bin
 
       - name: Include native dependency notices
         run: |
@@ -435,7 +391,7 @@ jobs:
 
   release:
     name: Publish Release & Checksums
-    needs: [version, checks, build-linux, build-android-native, linux-ssh-assets, build-android-apk]
+    needs: [version, checks, build-linux, build-android-native, build-android-apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -462,7 +418,7 @@ jobs:
           from pathlib import Path
           import subprocess
 
-          expected = {"covey-linux-x86_64.tar.gz", "covey-linux-arm64.tar.gz"}
+          expected = {f"covey-linux-{arch}{kind}.tar.gz" for arch in ("x86_64", "arm64") for kind in ("", "-slim")}
           expected.update(f"covey-android-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "universal"))
           actual = {path.name for path in Path(".").iterdir() if path.is_file()}
           if actual != expected:
@@ -500,7 +456,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Upload assets to a draft and publish the complete release
+      - name: Upload assets to a draft release
         if: needs.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -526,4 +482,5 @@ jobs:
           if local != remote or len(assets) != len(local):
               raise SystemExit(f"Draft release assets did not match staged files: {remote}")
           PY
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          # The draft waits for the signed packages: without them no add-on can be installed.
+          echo "Sign the packages with scripts/build_addons.sh, upload artifacts/addons/* and publish $RELEASE_TAG." >> "$GITHUB_STEP_SUMMARY"

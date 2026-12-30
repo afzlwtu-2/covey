@@ -17,18 +17,29 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 | 6. Agents and providers | Done | `Manager.ProviderEnabled`, `agentchat.go`, `chat_list.dart`, `chat_new.dart` | agentchat suite, `addons_test.dart` |
 | 7. Remaining services and themes | Done | `moduleCommands`, `ThemePack` | `TestEveryGatedCommand…`, `theme_switch_test.dart`, Waydroid import |
 | 7b. Tray icon (Linux) | Done | `followTray`, `trayAllowed`, `CatalogFor`, `LinuxTrayHint` | `TestTrayFollowsItsAddOn`, `addons_test.dart` |
+| 9. Add-ons as separate programs | Done, unreleased | `programs.go`, `program_*.go`, `internal/server/programs.go`, `internal/addonpack/catalog.go`, `packages.dart` | `program_host_test.go`, `programs_test.go`, `catalog_test.go`, `addons_e2e.py --slim` |
 | 8. Default minimal install | Done for fresh installs | `BootstrapModules` | `addons_e2e.py` (`upgrade`, `idle`) |
 
 **Still open**
-- The slim build (`COVEY_SLIM=1`) is opt-in. It needs the publisher key once (`scripts/addon_key.sh create`), and existing phones lose their built-in sync engine until they install the package, so a slim update must offer it first.
-- Not exercised: a slim **release** APK, an ARM device, real hardware, provider CLI version ranges (step 6.2), Shizuku and Root on Waydroid for these screens, sync between two devices with the packaged engine.
-- Heavy transport engines (tsnet, WireGuard) stay in the app.
+- No package is published. The default source is this version's GitHub release; `scripts/build_addons.sh` makes and signs the files that must be uploaded there (the release workflow leaves a draft for that).
+- Linux on ARM: its programs need an ARM C compiler (or the ARM runner), so the laptop builds none.
+- 32-bit ARM phones have no packages: their APK keeps everything inside.
+- Not exercised: a real phone, a signed release APK, sync between two devices with the packaged engine.
+
+### Variants and programs (2026-12-30)
+
+- **slim** is `covey-core` built with `-tags slim`: identity, pairing, links, relay hosting, access, packages. `covey-core self-install` puts it on a computer. **slim+gui** is the same with the Flutter app beside it; on a slim one `covey install gui` adds the app. Android always has the app, because Flutter cannot load screens later in a release build, and its base also keeps the local terminal (`-tags slim,terminal`).
+- Every main add-on is one program from the same sources (`-tags slim,ID`), packed, signed and downloaded on its own. Extras such as `files.host` belong to their parent's program. No tags builds everything into one binary for tests and development.
+- A command of an add-on replaces Covey's process with the program (`runProgram`). Peer requests go from the agent to the program over a private socket (`internal/server/program_proxy.go`); the program checks identity, module and grants again. The agent starts a program for a request and stops it after 5 idle minutes; Agents and public sharing run while they are on (`program_host.go`).
+- `modules enable` downloads first and then turns the add-on on; `modules disable` deletes the program and keeps the data. `followPackages` renews packages after an update, on unmetered data only.
+- Developer option: `covey packages source any-server on http://localhost:8740` with `scripts/serve_addons.py`; `… any-server off` goes back. Signatures are always checked.
+- Cost: each program has its own copy of the base (15 to 24 MB on disk, 6 to 10 MB to download). Everything on takes about 230 MB on Linux, where one binary took 26 MB.
 
 ### How a service is added or changed
 
 1. Add a `Descriptor` to `Catalog` (parents first; never rename an ID). If older installations should not get it by themselves, add it to `optIn`.
 2. Map its peer routes in `routeModule` and its advertised features in `featureModule`. `TestEveryRouteHasAnOwner` fails for a route without an owner.
-3. List its CLI commands in `moduleCommands`. Leave permission and stop commands out: they must work while it is off.
+3. Put its code in files with the build tag `!slim || ID` and register its commands in `program_ID.go` (`addLocal`, `addPeer`, …) and its agent part in `agentServices`. List the commands in `moduleCommands`; permission and stop commands go only into `programCommands`: they must work while it is off. New programs also need an entry in `addonpack.Programs` and `scripts/build_core.sh`.
 4. Run background work under `superviseModule`, so it starts and ends with the choice.
 5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do.
 6. If a server must do something for it, add its part to `ServerParts` (`internal/features/server_parts.go`).

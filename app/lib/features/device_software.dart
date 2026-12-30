@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'public_shares.dart' show appPackage;
-import 'ssh_bootstrap.dart' show prepareBundledArtifacts;
 import 'ssh_hosts.dart';
 import '../core/ui_helpers.dart';
 
@@ -176,12 +175,10 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
   Future<String?> maintain(Map<String, dynamic> request) async {
     final args = widget.routeArgs();
     if (args == null) return 'Connect to $peerName first.';
-    final artifacts = await prepareBundledArtifacts(widget.core);
     final raw = await widget.core.run(
       [...args, 'peer-maintain', peerId, '-'],
       input: jsonEncode({
         ...request,
-        'local_artifacts': artifacts,
         if (Platform.isLinux)
           'app_bundle_dir': File(Platform.resolvedExecutable).parent.path,
       }),

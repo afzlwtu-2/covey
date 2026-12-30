@@ -21,7 +21,6 @@ internal class AndroidAgent private constructor(context: Context) {
         context,
         {
             documents.environment() + directEnvironment?.invoke().orEmpty() + mapOf(
-                "COVEY_SYNCTHING_BINARY" to GoBinaryManager.resolve(context, "sync").absolutePath,
                 "TMPDIR" to context.cacheDir.absolutePath,
             ) + softwareEnvironment(context)
         },

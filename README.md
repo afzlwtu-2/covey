@@ -944,7 +944,8 @@ keeps it above the earlier 1.0.x builds so they update in place.
 Use the APK for your device's ABI to reduce the download. The universal APK
 includes all three ABIs. The release workflow verifies the expected files,
 APK version and signing certificate before uploading assets to a draft.
-It publishes the draft after GitHub reports the complete upload.
+The draft waits for the signed add-on packages, which only the owner's key can
+make (`scripts/build_addons.sh`, then upload `artifacts/addons/*`).
 
 ### Build from Source
 
@@ -959,7 +960,13 @@ bash scripts/build_android_core.sh
 bash scripts/build_syncthing.sh
 bash scripts/build_tsnet.sh
 bash scripts/build_wg.sh
-bash scripts/prepare_bundled_bins.sh
+
+# 2b. Build the add-on programs and sign everything Covey downloads
+#     (COVEY_ADDON_SEED and COVEY_ADDON_PUBLIC_KEY: a test key of your own)
+bash scripts/build_core.sh linux-x86_64 all
+bash scripts/build_core.sh android-aarch64 programs
+bash scripts/build_addons.sh
+python3 scripts/serve_addons.py   # and: covey packages source any-server on http://localhost:8740
 
 # 3. Analyze, test, and build the Flutter app
 cd app

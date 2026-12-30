@@ -13,3 +13,5 @@ func removeLauncher(string) error { return nil }
 func linuxIntegrateCommand(string, []string) error {
 	return errors.New("desktop integration is available on Linux desktops")
 }
+
+func writeCLIWrapper(string) (bool, error) { return false, nil }

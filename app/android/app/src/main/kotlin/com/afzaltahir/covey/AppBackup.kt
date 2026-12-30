@@ -284,7 +284,7 @@ internal class AppBackup(
     private fun restartSoon() {
         activity.runOnUiThread {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                activity.stopService(Intent(activity, BackgroundService::class.java))
+                BackgroundService.end()
                 val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName)
                     ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 if (launch != null) activity.startActivity(launch)

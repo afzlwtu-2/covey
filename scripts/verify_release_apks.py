@@ -12,12 +12,13 @@ PACKAGE_ID = "com.termux"  # see docs/WHY_COM_TERMUX.md
 # accept in-place upgrades. Artifact content hashes use XXH64 separately.
 RELEASE_SIGNER = "43d1ccff372887ac36d354827666feffcb0c1a459bd2e7064571ed1fe50051f6"
 ABIS = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "x86_64": "amd64"}
-NATIVE = {f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")}
-NATIVE.update(("libflutter.so", "libapp.so"))
+NATIVE = {"libcovey_core.so", "libflutter.so", "libapp.so"}
+# Packages Covey downloads; 32-bit ARM has none and carries them inside.
+PACKAGED = {f"libcovey_{role}.so" for role in ("sync", "tailnet", "wg")}
 ASSETS = "assets/flutter_assets/assets/bin/"
 
 
-def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path, slim: bool = False):
+def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
     badging = subprocess.check_output([tools / "aapt", "dump", "badging", apk], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
     if package is None or package.groups() != (PACKAGE_ID, code, version):
@@ -37,27 +38,17 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path, 
     actual_abis = {name.split("/")[1] for name in sizes if name.startswith("lib/") and name.endswith(".so")}
     if actual_abis != abis:
         raise ValueError(f"{apk.name} supports {sorted(actual_abis)}, expected {sorted(abis)}.")
-    required = {f"lib/{abi}/{name}" for abi in abis for name in NATIVE}
-    # Every APK also carries Linux amd64 SSH binaries and either native or bundled Android arm64 binaries.
-    notice_arches = {ABIS[abi] for abi in abis} | {"amd64", "arm64"}
-    required.update(f"assets/covey-notices/GO-{arch}.txt" for arch in notice_arches)
+    required = {f"lib/{abi}/{name}" for abi in abis for name in NATIVE | (PACKAGED if abi == "armeabi-v7a" else set())}
+    required.update(f"assets/covey-notices/GO-{ABIS[abi]}.txt" for abi in abis)
     required.update(
         f"assets/covey-notices/{name}.txt"
         for name in ("syncthing-v2.1.7", "shizuku-api-v13.1.5")
     )
-    required.update(f"{ASSETS}linux-x86_64-covey-{role}.gzbin" for role in ("core", "sync"))
-    fallback = {f"{ASSETS}android-arm64-libcovey_{role}.gzbin" for role in ("core", "sync")}
-    if abis != {"arm64-v8a"}:
-        required.update(fallback)
-    elif fallback.intersection(sizes):
-        raise ValueError(f"{apk.name} contains a second copy of its native Termux SSH binaries.")
-    if slim:
-        # These ship as signed packages instead (scripts/build_addons.sh), so none may remain here.
-        packaged = {name for name in sizes if name.startswith(ASSETS) and name.endswith(".gzbin")}
-        packaged.update(name for name in sizes if name.endswith("/libcovey_sync.so"))
-        if packaged:
-            raise ValueError(f"{apk.name} is not slim: {sorted(packaged)}")
-        required = {name for name in required if not name.endswith((".gzbin", "/libcovey_sync.so"))}
+    # Add-ons and helpers are signed packages (scripts/build_addons.sh), so none may be inside.
+    inside = {name for name in sizes if name.startswith(ASSETS) and name.endswith(".gzbin")}
+    inside.update(f"lib/{abi}/{name}" for abi in abis - {"armeabi-v7a"} for name in PACKAGED if f"lib/{abi}/{name}" in sizes)
+    if inside:
+        raise ValueError(f"{apk.name} carries packages inside: {sorted(inside)}")
     missing = sorted(name for name in required if not sizes.get(name))
     if missing:
         raise ValueError(f"{apk.name} lacks required contents: {missing}")
@@ -74,8 +65,6 @@ def main():
     parser.add_argument("build_tools", type=Path)
     parser.add_argument("--only", nargs="+", metavar="VARIANT",
                         help="verify only these APK variants (for parallel builds)")
-    parser.add_argument("--slim", action="store_true",
-                        help="require the packaged payloads to be absent from the app")
     args = parser.parse_args()
     variants = {name: {name} for name in ABIS}
     variants["universal"] = set(ABIS)
@@ -86,7 +75,7 @@ def main():
         variants = {name: variants[name] for name in args.only}
     for name, abis in variants.items():
         apk = args.directory / f"covey-android-{name}.apk"
-        verify_apk(apk, abis, args.version, args.version_code, args.build_tools, args.slim)
+        verify_apk(apk, abis, args.version, args.version_code, args.build_tools)
 
 
 if __name__ == "__main__":

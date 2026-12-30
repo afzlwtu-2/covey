@@ -22,7 +22,7 @@ type agentStreamDial func(ctx context.Context, peerID string) (net.Conn, string,
 
 // peerMaintainCommand reads a bootstrap.MaintainRequest (JSON) from stdin. "access": ["all"]
 // grants every access resource. After a core upgrade it waits until the agent runs the new build.
-func peerMaintainCommand(s *storage.Store, id *auth.Identity, peerArg string, stdin io.Reader, dial agentStreamDial) error {
+func peerMaintainCommand(state string, s *storage.Store, id *auth.Identity, peerArg string, stdin io.Reader, dial agentStreamDial) error {
 	peer, err := s.Peer(peerArg)
 	if err != nil || peer.Status != "paired" {
 		return errors.New("paired device not found")
@@ -39,6 +39,9 @@ func peerMaintainCommand(s *storage.Store, id *auth.Identity, peerArg string, st
 		req.Access = append([]string(nil), storage.AccessResources...)
 	}
 	req.Me = id.ID
+	if req.Packages, err = setupPackages(state); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	conn, route, err := dial(ctx, peer.ID)

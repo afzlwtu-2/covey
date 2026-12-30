@@ -11,6 +11,6 @@ source ../../scripts/android_target.sh
 mkdir -p "../../$android_output" "../../$android_jni"
 
 GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "../../$android_output/libcovey_wg.so" .
-cp "../../$android_output/libcovey_wg.so" "../../$android_jni/libcovey_wg.so"
-gzip -1 -n -c "../../$android_output/libcovey_wg.so" > "../../app/assets/bin/android-$android_arch-libcovey_wg.gzbin"
+# The APK carries it only for 32-bit ARM, which has no packages.
+[[ "$android_arch" != arm ]] || cp "../../$android_output/libcovey_wg.so" "../../$android_jni/libcovey_wg.so"
 xxhsum -H1 "../../$android_output/libcovey_wg.so"

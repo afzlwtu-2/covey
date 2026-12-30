@@ -4,14 +4,15 @@
 # rediscovery: `scripts/release_local.sh all` after the release commit.
 #
 # Usage: scripts/release_local.sh [build|laptop|phones|phones-idle|all]   (default: all)
-#   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
+#   build   Go cores, notices, signed arm64 APK + Linux bundle (the slim Covey with the app), and
+#           every add-on as a signed package in artifacts/addons; package/version/signer check.
+#           Devices download the packages from the release or from scripts/serve_addons.py
 #   laptop  install the built bundle in ~/.local/share/covey (rollback kept); when chats are idle restart the agent and tray and reopen
 #           an open Covey window on the new build
 #   phones  adb install -r on every ADB device that has Covey (root not needed), then check the version
 #   phones-idle  wait until active Covey chats are idle, then run phones
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
-#      COVEY_SLIM=1 leaves the Linux setup files and folder sync engines out of the app and puts
-#        them in artifacts/addons as signed packages (needs scripts/addon_key.sh create once).
+#      COVEY_ADDON_SEED signs the packages without asking for the Agent Hub's PIN.
 #      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,22 +35,14 @@ build() {
     exit 1
   }
   [[ "${SKIP_CHECK:-0}" == 1 ]] || bash scripts/check.sh
-  # Linux binaries the bundle embeds (CMake installs them from artifacts/linux).
-  mkdir -p artifacts/linux
-  local slim=() publisher
-  publisher=$(bash scripts/addon_key.sh public)
-  if [[ "${COVEY_SLIM:-0}" == 1 ]]; then
-    slim=(--slim)
-    [[ -n "$publisher" ]] || { echo "run scripts/addon_key.sh create first: a slim app needs its packages" >&2; exit 1; }
-  fi
-  go build -trimpath -ldflags="-X covey/protocol.AppVersion=$version -X covey/internal/addonpack.Publisher=$publisher" -o artifacts/linux/covey-core ./cmd/covey-core
+  [[ -n "$(bash scripts/addon_key.sh public)" ]] || { echo "run scripts/addon_key.sh create first: add-ons are signed packages" >&2; exit 1; }
+  bash scripts/build_core.sh linux-x86_64 all
+  bash scripts/build_core.sh android-aarch64 programs
   bash scripts/build_android_core.sh
   bash scripts/build_tsnet.sh
   bash scripts/build_wg.sh
-  [[ -f app/android/app/src/main/jniLibs/arm64-v8a/libcovey_sync.so ]] ||
-    cp artifacts/android-arm64/libcovey_sync.so app/android/app/src/main/jniLibs/arm64-v8a/ # an earlier slim build removed it
-  bash scripts/prepare_bundled_bins.sh
-  [[ -z "$publisher" ]] || bash scripts/build_addons.sh
+  # Pinned engine: built once and kept.
+  [[ -x artifacts/linux/covey-sync && -f artifacts/android-arm64/libcovey_sync.so ]] || bash scripts/build_syncthing.sh
   # License notices the verifier requires (as .github/workflows/release.yml writes them).
   local notices=app/android/app/src/main/assets/covey-notices
   mkdir -p "$notices"
@@ -63,16 +56,17 @@ n = Path(sys.argv[1])
 (n / "GO-amd64.txt").write_text(collect([Path("artifacts/linux") / f"covey-{r}" for r in ("core", "sync", "tailnet", "wg")]))
 PY
   cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt "$notices/"
-  # Release APKs bundle fresh jniLibs; the android-*.gzbin duplicates must not ship.
-  rm -f app/assets/bin/android-*.gzbin
+  # The debug hot-swap copy of the core must not ship.
+  rm -f app/assets/bin/*.gzbin
   # Flutter prepares a release plugin registry without the debug integration-test plugin.
   (cd app && flutter build apk --release --target-platform android-arm64 && flutter build linux --release)
+  bash scripts/build_addons.sh linux-x86_64 android-aarch64
   rm -rf app/android/app/src/main/assets/covey-notices
   rmdir app/android/app/src/main/assets 2>/dev/null || true
   cp app/build/app/outputs/flutter-apk/app-release.apk "$apk"
   local tmp; tmp=$(mktemp -d)
   cp "$apk" "$tmp/covey-android-arm64-v8a.apk"
-  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$build_tools" --only arm64-v8a "${slim[@]}"
+  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$build_tools" --only arm64-v8a
   rm -rf "$tmp"
   local stamped; stamped=$("$bundle/covey-core" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["software"]["core"])')
   [[ "$stamped" == "$version" ]] || { echo "bundle covey-core is $stamped, not $version" >&2; exit 1; }
@@ -83,11 +77,14 @@ laptop() {
   [[ -x "$bundle/covey" && -x "$bundle/covey-core" ]] || { echo "build first" >&2; exit 1; }
   local rb; rb=$(mktemp -d "$state/.release-$version.rollback.XXXXXX")
   # Swap whole directories by rename so the running GUI keeps its open files.
-  cp -a "$bundle" "$state/app.new"
-  mv "$state/app" "$rb/app"
-  mv "$state/app.new" "$state/app"
+  # A slim Covey has no app folder; with `covey install gui` the app is a package it renews itself.
+  if [[ -d "$state/app" ]]; then
+    cp -a "$bundle" "$state/app.new"
+    mv "$state/app" "$rb/app"
+    mv "$state/app.new" "$state/app"
+  fi
   cp -a "$state/bin/covey-core" "$rb/covey-core"
-  cp "$state/app/covey-core" "$state/bin/covey-core.new"
+  cp "$bundle/covey-core" "$state/bin/covey-core.new"
   mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
   if [[ -f "$apk" ]]; then
     mkdir -p "$state/releases"

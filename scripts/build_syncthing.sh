@@ -7,7 +7,7 @@ version=2.1.7
 archive_xxh64=51e3f5a20c6ed3d3
 cache="$project_root/.work/syncthing-native"
 target=${COVEY_BUILD_TARGET:-both}
-mkdir -p "$cache" app/assets/bin
+mkdir -p "$cache"
 if [[ "$target" != linux ]]; then
   source scripts/android_target.sh
   mkdir -p "$android_output" "$android_jni"
@@ -32,7 +32,7 @@ fi
 if [[ "$target" == linux ]]; then exit 0; fi
 GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -tags noupgrade -ldflags="$engine_flags -extldflags=-Wl,-z,max-page-size=16384" -o "$project_root/$android_output/libcovey_sync.so" ./cmd/syncthing
 cd "$project_root"
-cp "$android_output/libcovey_sync.so" "$android_jni/libcovey_sync.so"
-gzip -9 -n -c "$android_output/libcovey_sync.so" > "app/assets/bin/android-$android_arch-libcovey_sync.gzbin"
+# The APK carries it only for 32-bit ARM, which has no packages.
+[[ "$android_arch" != arm ]] || cp "$android_output/libcovey_sync.so" "$android_jni/libcovey_sync.so"
 cp "$cache/syncthing-$version/LICENSE" docs/licenses/syncthing-v2.1.7.txt
 xxhsum -H1 "$android_output/libcovey_sync.so"

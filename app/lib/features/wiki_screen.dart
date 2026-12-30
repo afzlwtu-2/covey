@@ -318,15 +318,23 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'What off means',
-                        'The other device is refused at once, also in the middle of a transfer or chat, and also when it runs an earlier Covey. Files, vaults, chats, sign-ins, sync pairs and permissions stay on this device for when you turn the add-on on again. An off add-on runs nothing in the background.',
+                        'The other device is refused at once, also in the middle of a transfer or chat, and also when it runs an earlier Covey. Files, vaults, chats, sign-ins, sync pairs and permissions stay on this device for when you turn the add-on on again. An off add-on runs nothing in the background, and its program is deleted.',
                       ),
                       (
                         'After an update',
-                        'A device that had Covey before add-ons keeps everything it had. Only Monitoring is new and starts off. Going back to an earlier Covey works too: it ignores the choices. If they cannot be read, services stay off while connections keep working, and Add-ons offers Restore previous choices.',
+                        'A device that had Covey before add-ons keeps everything it had and downloads the programs for it. Only Monitoring is new and starts off. Going back to an earlier Covey works too: it ignores the choices. If they cannot be read, services stay off while connections keep working, and Add-ons offers Restore previous choices.',
                       ),
                       (
-                        'Offline packages',
-                        'The files that set up a Linux computer over SSH and the folder sync engine can be left out of the app to make it smaller. Settings → Add-ons → Offline packages installs them from a file or from a paired device that has them, without internet. Covey accepts only packages signed by its publisher, keeps the version before as a way back, and tells you when a feature needs one.',
+                        'What is downloaded',
+                        'Each add-on is a program of its own that Covey downloads when you turn it on (about 6 to 10 MB), starts when it is needed and deletes when you turn it off. The sync engine, the built-in Tailscale and WireGuard, GPU readings and the files for setting up other computers are separate downloads too. Every program brings its own copy of Covey’s connection code, so many add-ons take more space than one program would. Updates come with a new Covey and wait for unmetered data. This works the same on Android and needs no install questions; the screens themselves stay in the app there.',
+                      ),
+                      (
+                        'Packages',
+                        'Settings → Add-ons → Packages lists the downloads. Install from a file or Get from a paired device work without internet. Covey accepts only packages signed by its publisher. Any download server is a developer option: it also allows a plain web server, even one on this device, for testing. The signature is still checked.',
+                      ),
+                      (
+                        'Linux with and without the app',
+                        'Covey for Linux comes with the app or as the slim program alone. On a slim one, covey install gui adds the app and covey remove gui takes it away again. covey install NAME and covey remove NAME do the same for an add-on.',
                       ),
                       (
                         'Themes',

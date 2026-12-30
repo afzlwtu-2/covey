@@ -100,8 +100,8 @@ class MainActivity : FlutterActivity() {
         val tailnetWas = ::tailnet.isInitialized && tailnet.enabled()
         val wireguardWas = wgPrefs.getBoolean("enabled", false)
         onMain {
-            stopService(Intent(this, BackgroundService::class.java))
             settings.edit().putBoolean("agent_enabled", false).commit()
+            BackgroundService.end()
             if (::lan.isInitialized) lan.forceRestart()
             if (::tailnet.isInitialized) tailnet.enable(false)
             if (::wireguard.isInitialized) wireguard.enable(false)
@@ -1845,7 +1845,7 @@ class MainActivity : FlutterActivity() {
                         if (transfer) {
                             if (pendingTransfers == 0) {
                                 try {
-                                    startForegroundService(Intent(this, TransferService::class.java))
+                                    TransferService.begin(this)
                                 } catch (e: Exception) {
                                     result.error("transfer_service_failed", e.message, null)
                                     return@setMethodCallHandler
@@ -1873,7 +1873,7 @@ class MainActivity : FlutterActivity() {
                                     pendingTransfers--
                                     if (pendingTransfers == 0) {
                                         transferSink?.success(mapOf("transfer_state" to "finished"))
-                                        stopService(Intent(this, TransferService::class.java))
+                                        TransferService.end()
                                         tailnet.transferring(false)
                                         wireguard.transferring(false)
                                     }

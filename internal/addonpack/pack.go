@@ -63,7 +63,7 @@ const ProgramAPI = 1
 
 // Payload kinds besides the add-ons' own programs.
 const (
-	KindCore      = "core"      // the bare Covey that SSH setup puts on a Linux computer
+	KindCore      = "core"      // the bare Covey that SSH setup puts on a Linux computer or in Termux
 	KindSyncthing = "syncthing" // the folder sync engine
 	KindTailnet   = "tailnet"   // built-in Tailscale
 	KindWireGuard = "wireguard" // built-in WireGuard
@@ -90,7 +90,8 @@ func Split(id string) (target, kind string, ok bool) {
 		ok = kind == KindCore || kind == KindSyncthing || kind == KindTailnet || kind == KindWireGuard ||
 			kind == KindGUI || kind == KindGPU && parts[1] == "x86_64" || IsProgram(kind)
 	case "android":
-		ok = kind == KindSyncthing || kind == KindTailnet || kind == KindWireGuard || IsProgram(kind) && kind != "tray"
+		ok = kind == KindCore && parts[1] == "aarch64" || kind == KindSyncthing || kind == KindTailnet || kind == KindWireGuard ||
+			IsProgram(kind) && kind != "tray"
 	}
 	return target, kind, ok
 }
@@ -243,9 +244,13 @@ func (s Store) load() (map[string]Entry, error) {
 		return nil, errors.New("could not read installed packages")
 	}
 	for id, e := range entries {
-		if _, _, ok := Split(id); !ok || id != e.ID || e.Path != s.path(id, e.XXH64) || !validSum(e.XXH64) || e.Previous != "" && !validSum(e.Previous) {
+		if _, _, ok := Split(id); !ok || id != e.ID || !validSum(e.XXH64) || e.Previous != "" && !validSum(e.Previous) {
 			return nil, errors.New("invalid package record")
 		}
+		// Never read from the record: Android reaches the same folder by two names, and a state
+		// folder may have moved.
+		e.Path = s.path(id, e.XXH64)
+		entries[id] = e
 	}
 	return entries, nil
 }

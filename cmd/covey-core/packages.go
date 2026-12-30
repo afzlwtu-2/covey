@@ -5,6 +5,7 @@ import (
 	"context"
 	"covey/internal/addonpack"
 	"covey/internal/client"
+	"covey/internal/selfexe"
 	"covey/protocol"
 	"errors"
 	"io"
@@ -81,21 +82,30 @@ func packageReply(entries map[string]addonpack.Entry) map[string]any {
 	return map[string]any{"packages": entries, "supported": addonpack.Publisher != "", "local_sync": addonpack.Local(addonpack.KindSyncthing)}
 }
 
-// setupPackages lists installed packages for SSH setup by "target/binary".
+// setupTargets are the kinds of computers SSH setup can put Covey on.
+var setupTargets = []string{"linux-x86_64", "linux-aarch64", "android-aarch64"}
+
+// setupPackages lists the bare Covey for each kind of computer by "target/binary": this device's
+// own program for its own kind, else an installed package. The computer downloads its add-ons'
+// programs itself.
 func setupPackages(state string) (map[string]string, error) {
 	out := map[string]string{}
-	if addonpack.Publisher == "" {
-		return out, nil
-	}
 	packs := packageStore(state)
 	installed, err := packs.List()
 	if err != nil {
 		return nil, err
 	}
-	for _, target := range []string{"linux-x86_64", "linux-aarch64"} {
-		// Only the bare Covey: the computer downloads its add-ons' programs itself.
+	for _, target := range setupTargets {
 		id := target + "-" + addonpack.KindCore
-		if addonpack.Older(installed[id].Version, protocol.AppVersion) {
+		if id == addonpack.Local(addonpack.KindCore) {
+			self, err := selfexe.Path()
+			if err != nil {
+				return nil, err
+			}
+			out[target+"/covey-core"] = self
+			continue
+		}
+		if addonpack.Publisher == "" || addonpack.Older(installed[id].Version, protocol.AppVersion) {
 			continue // would put an earlier Covey on the computer than this app
 		}
 		path, err := packs.Resolve(id)

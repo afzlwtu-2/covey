@@ -179,3 +179,31 @@ func TestExportInstallsElsewhereWithTheSameSignature(t *testing.T) {
 		t.Fatal("accepted another publisher's package")
 	}
 }
+
+func TestPackagesWorkUnderAnotherNameOfTheStateFolder(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux x64 executable fixture")
+	}
+	store, priv := testKeys(t)
+	raw, err := os.ReadFile("/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := Local(KindWireGuard)
+	data, err := Sign(id, "1", "", raw, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Change("install", packFile(t, data)); err != nil {
+		t.Fatal(err)
+	}
+	// Android reaches the app's folder as /data/data/… and /data/user/0/….
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err = os.Symlink(store.State, alias); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Store{alias, store.Publisher}.Resolve(id)
+	if err != nil || filepath.Dir(filepath.Dir(path)) != alias {
+		t.Fatalf("%q, %v", path, err)
+	}
+}

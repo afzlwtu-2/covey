@@ -44,6 +44,13 @@ abstract interface class CoreBridge {
   Future<dynamic> localFiles(String operation, Map<String, dynamic> arguments);
   Future<Map<String, dynamic>> appSettings({Map<String, dynamic>? update});
   Future<dynamic> run(List<String> arguments, {String? input});
+
+  /// Like [run], for commands that download packages: [onProgress] gets
+  /// `{download: {name, done, total}}` in bytes.
+  Future<dynamic> runDownload(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) => run(arguments);
   Future<List<Map<String, dynamic>>> networks();
 
   /// Makes the agent listen on [network] (a direct link, or a pick in Links).
@@ -612,9 +619,14 @@ class LocalCore implements CoreBridge {
     return values;
   }
 
+  /// A separately installed helper program, downloaded first when it is missing.
+  Future<String> _helper(String kind) async =>
+      (await run(['packages', 'ensure', kind]) as Map)['path'] as String;
+
   @override
   Future<void> enableTailnet(bool enabled) async {
     if (Platform.isAndroid) {
+      if (enabled) await _helper('tailnet');
       await channel.invokeMethod('tailnetEnable', {'enabled': enabled});
       return;
     }
@@ -634,8 +646,7 @@ class LocalCore implements CoreBridge {
     if (_tailnetProcess != null) {
       return;
     }
-    final binary =
-        '${File(Platform.resolvedExecutable).parent.path}/covey-tailnet';
+    final binary = await _helper('tailnet');
     _tailnetProcess = await Process.start(binary, [
       '--state',
       '$_state/tailnet',
@@ -649,6 +660,7 @@ class LocalCore implements CoreBridge {
   @override
   Future<void> enableWireguard(bool enabled) async {
     if (Platform.isAndroid) {
+      if (enabled) await _helper('wireguard');
       await channel.invokeMethod('wireguardEnable', {'enabled': enabled});
       return;
     }
@@ -660,10 +672,7 @@ class LocalCore implements CoreBridge {
     if (_wgProcess != null) {
       return;
     }
-    final binary = '${File(Platform.resolvedExecutable).parent.path}/covey-wg';
-    if (!File(binary).existsSync()) {
-      return;
-    }
+    final binary = await _helper('wireguard');
     _wgProcess = await Process.start(binary, [
       '--state',
       _state,
@@ -1201,11 +1210,15 @@ class LocalCore implements CoreBridge {
       _binary = config['binary'] as String;
       _androidDeviceName = config['device_name'] as String?;
     } else {
-      final parent = File(Platform.resolvedExecutable).parent.path;
-      _binary = Platform.environment['COVEY_CORE'] ?? '$parent/covey-core';
       _state =
           Platform.environment['COVEY_STATE'] ??
           '${Platform.environment['HOME']}/.local/share/covey';
+      // The slim+GUI folder has Covey beside the app; an app added to a slim Covey uses that one.
+      final beside =
+          '${File(Platform.resolvedExecutable).parent.path}/covey-core';
+      _binary =
+          Platform.environment['COVEY_CORE'] ??
+          (File(beside).existsSync() ? beside : '$_state/bin/covey-core');
     }
   }
 
@@ -1496,6 +1509,12 @@ class LocalCore implements CoreBridge {
   Future<dynamic> run(List<String> arguments, {String? input}) =>
       _run(arguments, input: input);
 
+  @override
+  Future<dynamic> runDownload(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) => _run(arguments, onProgress: onProgress);
+
   Future<dynamic> _run(
     List<String> arguments, {
     String? input,
@@ -1518,6 +1537,9 @@ class LocalCore implements CoreBridge {
           // Updates and the tray indicator never touch the peer database.
           'app-update',
           'tray',
+          // Turning on an add-on may download its program, which must not hold anything up.
+          'modules',
+          'packages',
           // The Agents tab polls; it must never queue behind a transfer.
           'agents',
           // The app's remembered screens must show before anything else finishes.
@@ -1663,19 +1685,7 @@ class LocalCore implements CoreBridge {
     bool transfer,
     TransferProgressCallback? onProgress,
   ) async {
-    final syncEngine = File(
-      '${File(Platform.resolvedExecutable).parent.path}/covey-sync',
-    );
-    final process = await Process.start(
-      _binary,
-      args,
-      runInShell: false,
-      environment:
-          syncEngine.existsSync() &&
-              !Platform.environment.containsKey('COVEY_SYNCTHING_BINARY')
-          ? {'COVEY_SYNCTHING_BINARY': syncEngine.path}
-          : null,
-    );
+    final process = await Process.start(_binary, args, runInShell: false);
     if (!parallelProbe) _active = process;
     try {
       if (input != null) {
@@ -1695,6 +1705,7 @@ class LocalCore implements CoreBridge {
                     obj.containsKey('sent_bytes') ||
                     obj['route_switched'] == true ||
                     obj.containsKey('transfer_state') ||
+                    obj.containsKey('download') ||
                     obj['ssh_output'] == true) {
                   if (onProgress != null) {
                     onProgress(obj);
@@ -1801,9 +1812,6 @@ class LocalCore implements CoreBridge {
     }
     const mapping = <String, String>{
       'core': 'assets/bin/android-arm64-libcovey_core.gzbin',
-      'tailnet': 'assets/bin/android-arm64-libcovey_tailnet.gzbin',
-      'wg': 'assets/bin/android-arm64-libcovey_wg.gzbin',
-      'sync': 'assets/bin/android-arm64-libcovey_sync.gzbin',
     };
     List<String> pending;
     try {

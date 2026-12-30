@@ -51,9 +51,12 @@ func neededPackages(ids []string) []neededPackage {
 					add(neededPackage{addonpack.Local(addonpack.KindGPU), true})
 				}
 			case "setup":
-				// The bare Covey for each kind of computer it can set up.
-				add(neededPackage{"linux-x86_64-" + addonpack.KindCore, true})
-				add(neededPackage{"linux-aarch64-" + addonpack.KindCore, true})
+				// The bare Covey for each other kind of computer it can set up.
+				for _, target := range setupTargets {
+					if core := target + "-" + addonpack.KindCore; core != addonpack.Local(addonpack.KindCore) {
+						add(neededPackage{core, true})
+					}
+				}
 			}
 		}
 	}

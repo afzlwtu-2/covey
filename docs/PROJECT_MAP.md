@@ -92,7 +92,7 @@ and connection-strategy changes also go in the built-in wiki (`wiki_screen.dart`
 
 - Go checks: `bash scripts/check.sh` (gofmt, vet, race tests, build, this map's sync check).
 - Flutter: `cd app && flutter analyze && flutter test`; widget tests in `app/test`.
-- Android native core: `scripts/build_android_core.sh`, then `scripts/prepare_bundled_bins.sh`.
+- Android native core: `scripts/build_android_core.sh`; add-on programs: `scripts/build_core.sh`, packages: `scripts/build_addons.sh`.
   Release verification: `scripts/verify_release_apks.py`. CI: `.github/workflows/`.
 - Device and network end-to-end scripts: `scripts/*_e2e.py`, `test/integration`.
 
@@ -292,7 +292,7 @@ first comment does not describe it yet; adding one improves this map.
 - `network_card.dart` — (no header) · NetworkLayer, NetworkCard
 - `network_rules.dart` — Availability is policy; it never means that a service or route is ready. · NetworkRules
 - `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
-- `packages.dart` — Signed offline packages (Linux setup files and sync engines): install one from a file or a paired device, save it to a file, go back a version or remove it. · PackageScreen
+- `packages.dart` — The signed packages on this device (add-on programs, helpers, files for setting up computers): what is installed, one from a file or a paired device, and the developer o… · PackageScreen
 - `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
 - `path_text.dart` — PathText: a folder path on one line that drops leading folders ("…/mine/covey") rather than its end, so the folder you are in always shows. · PathText
 - `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
@@ -555,7 +555,7 @@ Command of the Remote desktop add-on.
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta… · tmuxSessions
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, applyLANCoveyArtifact, copyFileAtomic, lanPeers
 - `tray_autostart_linux.go` — The tray icon's login entry and switch, which Covey itself manages: turning the add-on off must leave neither a process nor a login entry, also when its program is gone. · trayEnabled, removeTrayAutostart, followTray, trayArguments, trayExec, trayAutostartPath, desktopQuote, writeTrayAutostart
-- `tray_autostart_other.go` — The Linux desktop integration that other systems do not have. · followTray, removeLauncher, linuxIntegrateCommand
+- `tray_autostart_other.go` — The Linux desktop integration that other systems do not have. · followTray, removeLauncher, linuxIntegrateCommand, writeCLIWrapper
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, trayAllowed, quitTray, trayStatus, trayAutostartEnabled, trayControl +10
 - `tray_other.go` — (no header) · trayCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, readVaults, findVault, registerVault, editVaults, within +1
@@ -1360,7 +1360,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `android_target.sh` — Shared ABI mapping for Android package and executable builds.
 - `android_ui_e2e.py` — Explicitly authorized physical Covey UI test; no ADB/system changes.
 - `build_addons.sh` — Signs everything a slim Covey downloads on demand as packages in artifacts/addons, with the signed list a download server needs: each add-on's program, the sync, Tailsca…
-- `build_android_core.sh` — NDK-built app-private executable.
+- `build_android_core.sh` — NDK-built app-private Covey for the APK: the bare core with the built-in terminal.
 - `build_apps.sh` — (no header)
 - `build_core.sh` — Builds the bare Covey and the separate program of every add-on for one target.
 - `build_syncthing.sh` — Build a pinned external engine for Covey's app UID, never Termux/root.
@@ -1380,7 +1380,6 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `lan_e2e.py` — Actual laptop <-> physical Termux test, using only disposable owned fixtures.
 - `package_artifacts.py` — Package validated build outputs without building or installing an APK.
 - `phone_build_test.sh` — Laptop-authoritative source -> unique disposable native Termux snapshot.
-- `prepare_bundled_bins.sh` — (no header)
 - `process_gateway_e2e.py` — Exercise Linux systemd session accounting and nftables filtering against a local server.
 - `release_local.sh` — Builds, verifies and installs a signed local Covey release: laptop (with rollback and an agent restart that waits until no chat is working) and every phone on ADB.
 - `serve_addons.py` — Serves the signed packages in artifacts/addons on this computer, for Covey's developer option.
@@ -1414,4 +1413,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1198 files indexed, 107 without a descriptive header._
+_1197 files indexed, 106 without a descriptive header._

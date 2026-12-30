@@ -38,6 +38,8 @@ type MaintainRequest struct {
 	// AppBundleDir is this computer's installed Linux app, packed for App when no release
 	// tarball is among LocalArtifacts.
 	AppBundleDir string `json:"app_bundle_dir,omitempty"`
+	// Packages maps "PLATFORM/BINARY" to a build on this device, like Request.Packages.
+	Packages map[string]string `json:"-"`
 	// Me is this device's ID, for Access.
 	Me string `json:"-"`
 }
@@ -154,7 +156,12 @@ func Maintain(ctx context.Context, conn net.Conn, req MaintainRequest) (Maintain
 	if !hasCLI {
 		return res, errors.New("this device has no Covey agent in ~/.local/share/covey; install it over SSH first")
 	}
-	artifact := func(name string) string { return localArtifact(req.LocalArtifacts, platKey, name) }
+	artifact := func(name string) string {
+		if path := req.Packages[platKey+"/"+name]; path != "" {
+			return path
+		}
+		return localArtifact(req.LocalArtifacts, platKey, name)
+	}
 
 	if len(req.Access) > 0 {
 		script := fmt.Sprintf("%s --state %s access %s set %s\n", shellQuote(cli), shellQuote(state), shellQuote(req.Me), shellQuote(strings.Join(req.Access, ",")))

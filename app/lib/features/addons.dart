@@ -20,6 +20,13 @@ class Addons extends ChangeNotifier {
   String? theme;
   String? error;
   bool busy = false;
+
+  /// The add-on that is being turned on, and what is downloaded for it: name, done and total bytes.
+  String? adding;
+
+  /// The add-on [error] is about; null when it is about the whole list.
+  String? failed;
+  Map? download;
   bool has(String id) =>
       _enabled?.contains(id) ?? (id != 'monitor' && id != 'monitor.host');
 
@@ -36,8 +43,15 @@ class Addons extends ChangeNotifier {
   bool get supported => catalog.isNotEmpty || error != null;
   Future<void> load({bool bootstrap = false}) =>
       _request([bootstrap ? 'bootstrap' : 'list']);
-  Future<void> change(String id, bool enable) =>
-      _request([enable ? 'enable' : 'disable', '--revision=$revision', id]);
+  Future<void> change(String id, bool enable) {
+    if (!busy && enable) adding = id;
+    return _request([
+      enable ? 'enable' : 'disable',
+      '--revision=$revision',
+      id,
+    ]);
+  }
+
   Future<void> disableTree(String id) {
     final ids = {id};
     for (final d in catalog) {
@@ -50,9 +64,15 @@ class Addons extends ChangeNotifier {
   Future<void> _request(List<String> args) async {
     if (busy) return;
     busy = true;
+    if (adding != null) error = failed = null;
     notifyListeners();
     try {
-      final data = await core.run(['modules', ...args]) as Map;
+      final data = await core.runDownload(['modules', ...args], (event) {
+        if (event['download'] case final Map progress when busy) {
+          download = progress;
+          notifyListeners();
+        }
+      }) as Map;
       if (data['version'] != 1) {
         throw StateError(
           'This service inventory needs a newer version of Covey.',
@@ -62,12 +82,14 @@ class Addons extends ChangeNotifier {
       revision = data['revision'] as int;
       theme = data['theme'] as String? ?? theme;
       _enabled = (data['enabled'] as List).cast<String>().toSet();
-      error = null;
+      error = failed = null;
     } catch (e) {
       if (catalog.isEmpty) _enabled = {};
       error = plainError(e);
+      failed = catalog.isEmpty ? null : adding;
     } finally {
       busy = false;
+      adding = download = null;
       notifyListeners();
     }
   }
@@ -165,9 +187,9 @@ class AddonsScreen extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
                   children: [
                     const Text(
-                      'Choose services for this device. Turning one off keeps its data and permissions.',
+                      'Covey downloads a service when you turn it on and deletes it when you turn it off. Your data and permissions stay.',
                     ),
-                    if (model.error != null) ...[
+                    if (model.error != null && model.failed == null) ...[
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Text(
@@ -191,9 +213,9 @@ class AddonsScreen extends StatelessWidget {
                       ServerAddonRows(core: core),
                     if (parent == null)
                       ListTile(
-                        key: const ValueKey('offline-packages'),
+                        key: const ValueKey('packages'),
                         leading: const Icon(Icons.inventory_2_outlined),
-                        title: const Text('Offline packages'),
+                        title: const Text('Packages'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => openPackages(context, core),
                       ),
@@ -255,6 +277,17 @@ class AddonsScreen extends StatelessWidget {
             subtitle: Text('${d['about'] ?? ''}'),
             trailing: toggle,
           ),
+          if (id == model.adding && model.download != null)
+            _DownloadRow(model.download!)
+          else if (id == model.failed && model.error != null)
+            Padding(
+              key: const ValueKey('addon-error'),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Text(
+                model.error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           if (id == 'tray' && enabled) LinuxTrayHint(core: core),
           if (children.isNotEmpty && enabled)
             ListTile(
@@ -270,6 +303,34 @@ class AddonsScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openAddons(context, core, parent: id),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How far the download of an add-on is.
+class _DownloadRow extends StatelessWidget {
+  const _DownloadRow(this.download);
+  final Map download;
+  @override
+  Widget build(BuildContext context) {
+    final done = (download['done'] as num? ?? 0) / 1e6;
+    final total = (download['total'] as num? ?? 0) / 1e6;
+    return Padding(
+      key: const ValueKey('addon-download'),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          LinearProgressIndicator(
+            value: total > 0 ? (done / total).clamp(0, 1).toDouble() : null,
+          ),
+          Text(
+            'Downloading ${download['name']} · ${done.toStringAsFixed(1)} of ${total.toStringAsFixed(1)} MB',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       ),
     );

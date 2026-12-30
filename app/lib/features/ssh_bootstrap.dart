@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
@@ -394,9 +393,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     }
   }
 
-  Future<String> _prepareBundledArtifacts() =>
-      prepareBundledArtifacts(widget.core, termuxOnly: widget.termuxCompanion);
-
   Future<void> removeLocallyOnly() async {
     final peerId = widget.uninstallPeerId;
     if (peerId == null) return;
@@ -483,7 +479,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         if (mounted) Navigator.pop(context, true);
         return;
       }
-      final localArtifacts = await _prepareBundledArtifacts();
       final payload = {
         'host': host,
         'port': port,
@@ -528,7 +523,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         'update_binaries': updateBinaries,
         'allow_sync_control': autoPair && allowSyncControl,
         'bridge_port': 8731,
-        if (localArtifacts.isNotEmpty) 'local_artifacts': localArtifacts,
       };
       final res = await widget.core.run([
         'ssh-bootstrap',
@@ -1272,90 +1266,4 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     );
     return PopScope(canPop: !busy, child: dialog);
   }
-}
-
-/// Writes the Covey binaries this app carries for each target platform to a
-/// folder and returns it ("" when there are none), for installs and upgrades.
-Future<String> prepareBundledArtifacts(
-  CoreBridge core, {
-  bool termuxOnly = false,
-}) async {
-  final baseDir = Directory('${File(core.downloads).parent.path}/bundled-bin');
-  const targets = ['linux-x86_64', 'linux-aarch64', 'android-aarch64'];
-  const binaries = ['covey-core', 'covey-sync'];
-  final nativeArm64Paths = <String, String>{};
-  if (Platform.isAndroid) {
-    try {
-      final status = await core.goBinariesStatus();
-      final topArch = '${status['arch'] ?? ''}';
-      final libs = status['libraries'];
-      if (libs is List) {
-        for (final raw in libs) {
-          if (raw is! Map) continue;
-          final role = '${raw['role'] ?? ''}';
-          final path = '${raw['path'] ?? ''}';
-          final arch = '${raw['arch'] ?? topArch}';
-          if (raw['available'] == true &&
-              arch == 'android/arm64' &&
-              path.isNotEmpty) {
-            final bin = switch (role) {
-              'core' => 'covey-core',
-              'sync' => 'covey-sync',
-              _ => null,
-            };
-            if (bin != null) nativeArm64Paths[bin] = path;
-          }
-        }
-      }
-    } catch (_) {}
-  }
-  var anyReady = false;
-  for (final plat in targets) {
-    if (termuxOnly && plat != 'android-aarch64') continue;
-    for (final bin in binaries) {
-      final outFile = File('${baseDir.path}/$plat/$bin');
-      try {
-        outFile.parent.createSync(recursive: true);
-        final nativePath = plat == 'android-aarch64'
-            ? nativeArm64Paths[bin]
-            : null;
-        if (nativePath != null && File(nativePath).existsSync()) {
-          final tmp = File('${outFile.path}.tmp');
-          await File(nativePath).copy(tmp.path);
-          await tmp.rename(outFile.path);
-          anyReady = true;
-          continue;
-        }
-        // Fall back to compressed assets if native libraries do not match target ABI.
-        final asset = switch (plat) {
-          'android-aarch64' =>
-            'android-arm64-lib${bin.replaceAll('-', '_')}.gzbin',
-          'linux-aarch64' => 'linux-arm64-$bin.gzbin',
-          _ => '$plat-$bin.gzbin',
-        };
-        final data = await rootBundle.load('assets/bin/$asset');
-        final gzBytes = data.buffer.asUint8List(
-          data.offsetInBytes,
-          data.lengthInBytes,
-        );
-        final decoded = gzip.decode(gzBytes);
-        final tmp = File('${outFile.path}.tmp');
-        await tmp.writeAsBytes(decoded, flush: true);
-        await tmp.rename(outFile.path);
-        anyReady = true;
-      } catch (_) {
-        if (outFile.existsSync() && outFile.lengthSync() > 0) anyReady = true;
-      }
-    }
-  }
-  if (anyReady) {
-    return baseDir.path;
-  }
-  if (!Platform.isAndroid) {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    if (File('$exeDir/covey-core').existsSync()) {
-      return exeDir;
-    }
-  }
-  return '';
 }

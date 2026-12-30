@@ -71,7 +71,7 @@ def main():
     if os.environ.get("COVEY_BUILD_RELEASE") == "1":
         apks[android / "covey.apk"] = root / "app/build/app/outputs/flutter-apk/app-release.apk"
     for source in apks.values():
-        verify_android_core(source, android_core)
+        verify_android_core(source, android_core[:1])
 
     notices = collect(go_binaries)
     filenames = [linux_bundle, go_notices, *go_binaries, *apks]

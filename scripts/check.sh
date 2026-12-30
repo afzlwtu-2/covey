@@ -6,6 +6,4 @@ python3 scripts/check_network_gateway.py
 test -z "$(gofmt -l cmd internal protocol test)"
 go vet ./...
 go test -race ./...
-mkdir -p artifacts/linux
-release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-go build -trimpath -ldflags="-X covey/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
+bash scripts/build_core.sh linux-x86_64 core

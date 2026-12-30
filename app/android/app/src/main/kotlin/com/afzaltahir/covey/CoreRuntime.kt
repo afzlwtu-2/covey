@@ -106,7 +106,7 @@ object CoreRuntime {
         pullTailnet: (() -> Map<String, Any?>)? = null,
         onProgress: ((Map<String, Any?>) -> Unit)? = null
     ): String = if (parallelProbe) {
-        run(context, arguments, input, false)
+        run(context, arguments, input, false, onProgress = onProgress)
     } else synchronized(operationLock) {
         run(context, arguments, input, true, pullLan, pullTailnet, onProgress)
     }
@@ -208,7 +208,6 @@ object CoreRuntime {
             val execFile = if (binary.exists()) binary else GoBinaryManager.resolve(context, "core")
             val builder = ProcessBuilder(listOf(execFile.path) + policyArgs + arguments).redirectErrorStream(false)
             // Runs as this app's UID; no Termux, root or shared admin state.
-            builder.environment()["COVEY_SYNCTHING_BINARY"] = GoBinaryManager.resolve(context, "sync").absolutePath
             builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
             val interfaceIndex = arguments.lastIndexOf("--interface")
             if (cidr != null && interfaceIndex >= 0 && interfaceIndex + 1 < arguments.size) {
@@ -260,6 +259,14 @@ object CoreRuntime {
                                             "transport" to obj.optString("transport"),
                                             "endpoint" to obj.optString("endpoint"),
                                         ))
+                                        return@forEachLine
+                                    }
+                                    obj.optJSONObject("download")?.let {
+                                        onProgress(mapOf("download" to mapOf(
+                                            "name" to it.optString("name"),
+                                            "done" to it.optLong("done"),
+                                            "total" to it.optLong("total"),
+                                        )))
                                         return@forEachLine
                                     }
                                     if (obj.has("sent_bytes")) {

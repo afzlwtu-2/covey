@@ -447,6 +447,12 @@ class FakeCore implements CoreBridge {
       },
   ];
   @override
+  Future<dynamic> runDownload(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) => run(arguments);
+
+  @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
     calls.add(arguments);
     final cmd = _cliCmd(arguments);

@@ -43,7 +43,7 @@ class Device:
         if source:
             self.run("packages", "source", "any-server", "on", source)
             if not bare:  # what an update to the bare Covey downloads in the background
-                for kind in {i.split(".")[0] for i in self.enabled()} & PROGRAMS | {"syncthing"}:
+                for kind in {i.split(".")[0] for i in self.enabled()} & PROGRAMS | {"syncthing", "tailnet", "wireguard"}:
                     self.run("packages", "ensure", kind)
         self.id = self.run("init", name)["id"]
         self.folder = self.dir / "home" / "shared"

@@ -275,7 +275,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
             val startedAt = SystemClock.elapsedRealtime()
             try {
                 if (owner != generation) return@execute
-                val binary = GoBinaryManager.resolve(context, "tailnet")
+                val binary = GoBinaryManager.obtain(context, "tailnet")
                 check(binary.canExecute()) { "App-only Tailscale module is not installed" }
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Tailnet", "start ${binary.path} cidr=${selected["cidr"]} iface=${selected["interface"]}")

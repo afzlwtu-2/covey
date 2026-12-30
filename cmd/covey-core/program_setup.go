@@ -37,7 +37,7 @@ func init() {
 				*g.iface, *g.cidr = savedIface, savedCIDR
 			}
 		}
-		return peerMaintainCommand(s, id, a[1], os.Stdin, func(ctx context.Context, peerID string) (net.Conn, string, error) {
+		return peerMaintainCommand(*g.state, s, id, a[1], os.Stdin, func(ctx context.Context, peerID string) (net.Conn, string, error) {
 			return dialAgentSSHStream(ctx, s, id, peerID, *g.state, *g.iface, *g.cidr, *g.controlSocket, *g.tailnetMode, *g.wgBackend, *g.wgTunnelOnly, *g.transportID, *g.endpoint)
 		})
 	}, "peer-maintain")

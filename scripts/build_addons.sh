@@ -33,7 +33,10 @@ for target in "${targets[@]}"; do
   add "$target-syncthing" "$dir/${prefix}sync$suffix"
   add "$target-tailnet" "$dir/${prefix}tailnet$suffix"
   add "$target-wireguard" "$dir/${prefix}wg$suffix"
-  [[ "$target" != linux-* ]] || add "$target-core" "$dir/covey-core"
+  case "$target" in # what SSH setup puts on a computer or in Termux
+    linux-*) add "$target-core" "$dir/covey-core" ;;
+    android-aarch64) add "$target-core" "$dir/libcovey_core.so" ;;
+  esac
   [[ "$target" != linux-x86_64 ]] || add "$target-gpu" "$dir/covey-gpu-pmu"
 done
 bundle=app/build/linux/x64/release/bundle

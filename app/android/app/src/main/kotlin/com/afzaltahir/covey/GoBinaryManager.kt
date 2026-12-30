@@ -44,6 +44,45 @@ object GoBinaryManager {
         DeviceSettings.prefs(context)
             .getBoolean("verbose_logging", verboseDefault(context))
 
+    /** Helpers that are packages of their own, by role: Covey downloads them when they are needed. */
+    private val packageKinds = mapOf("tailnet" to "tailnet", "wg" to "wireguard", "sync" to "syncthing")
+
+    /** The installed package's program, as `covey-core packages` recorded it. */
+    private fun packaged(context: Context, role: String): File? = runCatching {
+        val arch = if (deviceAbiTag(context) == "arm64") "aarch64" else deviceAbiTag(context)
+        val active = File(CoreRuntime.stateDir(context), "addons-v1/active.json")
+        packagedPath(active, "android-$arch-${packageKinds.getValue(role)}")
+    }.getOrNull()
+
+    internal fun packagedPath(active: File, id: String): File? {
+        if (!active.isFile) return null
+        val entry = JSONObject(active.readText()).optJSONObject(id) ?: return null
+        val sum = entry.optString("xxh64")
+        if (!xxh64Pattern.matches(sum)) return null
+        return File(active.parentFile, "$id-$sum").takeIf { it.isFile && it.canExecute() }
+    }
+
+    /**
+     * The program of [role], downloaded first when it is missing (after an update of an app that
+     * still carried it, for example). Blocks: call it on a worker thread.
+     */
+    fun obtain(context: Context, role: String): File {
+        val found = resolve(context, role)
+        val kind = packageKinds[role]
+        if (found.canExecute() || kind == null) return found
+        try {
+            CoreRuntime.execute(
+                context,
+                listOf("--state", CoreRuntime.stateDir(context).path, "packages", "ensure", kind),
+                "",
+                parallelProbe = true,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not download $kind: ${e.message}")
+        }
+        return resolve(context, role)
+    }
+
     fun bundled(context: Context, role: String): File =
         File(context.applicationInfo.nativeLibraryDir, specFor(role).bundledSoName)
 
@@ -125,7 +164,8 @@ object GoBinaryManager {
                 .remove("updated_at_$role")
                 .apply()
         }
-        return bundled(context, role)
+        val inside = bundled(context, role)
+        return if (role in packageKinds && !inside.exists()) packaged(context, role) ?: inside else inside
     }
 
     @Synchronized
@@ -253,7 +293,7 @@ object GoBinaryManager {
     fun statusSummary(context: Context): Map<String, Any?> {
         val list = allStatuses(context)
         val cli = list.firstOrNull { it["role"] == "core" } ?: emptyMap()
-        val hotCount = list.count { it["available"] == true && it["source"] != "bundled" }
+        val hotCount = list.count { it["available"] == true && it["source"] !in setOf("bundled", "package") }
         return mapOf(
             "version" to (cli["version"] ?: "unknown"),
             "go" to (cli["go"] ?: ""),
@@ -268,7 +308,7 @@ object GoBinaryManager {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val active = resolve(context, role)
         val bundledFile = bundled(context, role)
-        val isHot = active.absolutePath != bundledFile.absolutePath
+        val isHot = !prefs.getString("active_path_$role", null).isNullOrBlank()
         val exists = active.exists() && active.isFile
         val executable = exists && active.canExecute()
         var version = if (isHot) prefs.getString("version_$role", "").orEmpty() else ""
@@ -288,7 +328,7 @@ object GoBinaryManager {
             "bundled_name" to spec.bundledSoName,
             "asset_name" to spec.assetName,
             "path" to active.absolutePath,
-            "source" to if (isHot) (prefs.getString("source_$role", "hot-swap") ?: "hot-swap") else "bundled",
+            "source" to if (isHot) (prefs.getString("source_$role", "hot-swap") ?: "hot-swap") else if (active == bundledFile) "bundled" else "package",
             "available" to executable,
             "size_bytes" to if (exists) active.length() else 0L,
             "version" to version.ifBlank { if (executable) "loaded" else "missing" },

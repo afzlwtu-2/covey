@@ -1,4 +1,7 @@
 // Checks a bare device's shell, service choices with their dependencies, monitoring, offline packages and imported themes against a core that behaves like `covey-core modules`.
+import 'dart:async';
+
+import 'package:covey/core/bridge.dart';
 import 'package:covey/features/addons.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -41,6 +44,29 @@ class ModuleCore extends FakeCore {
   final asked = <List<String>>[];
   Map packages = {};
   bool offers = true;
+  Map source = {
+    'url': 'https://example.org/v1',
+    'any_server': false,
+    'default': 'https://example.org/v1',
+  };
+
+  /// Holds the download of an add-on open until it completes.
+  Completer<void>? downloading;
+
+  @override
+  Future<dynamic> runDownload(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) async {
+    if (downloading case final wait?) {
+      onProgress({
+        'download': {'name': 'Files', 'done': 3200000, 'total': 6400000},
+      });
+      await wait.future;
+    }
+    return run(arguments);
+  }
+
   String? serverProblem;
   String? trayHint;
   final serverOn = <String>{'files.host'};
@@ -134,6 +160,16 @@ class ModuleCore extends FakeCore {
           ],
         };
       case 'packages':
+        if (arguments[1] == 'source') {
+          if (arguments.length > 3) {
+            source = {
+              ...source,
+              'any_server': arguments[3] == 'on',
+              'url': arguments.elementAtOrNull(4) ?? source['default'],
+            };
+          }
+          return source;
+        }
         if (arguments[1] == 'remove') packages = {};
         return {'supported': true, 'packages': packages};
       case 'packages-offered':
@@ -355,14 +391,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('package-device')));
     await tester.pumpAndSettle();
-    expect(find.text('Laptop · 0.4.0 · 10.0 MiB'), findsOneWidget);
-    await tester.tap(find.text('Linux setup (PC)'));
+    expect(find.text('Laptop · 0.4.0 · 10.5 MB'), findsOneWidget);
+    await tester.tap(find.text('Setup for Linux (PC)'));
     await tester.pumpAndSettle();
     expect(
       core.asked,
       contains(equals(['packages-pull', 'peer1', 'linux-x86_64-core'])),
     );
-    expect(find.text('0.4.0 · 10.0 MiB'), findsOneWidget);
+    expect(find.text('0.4.0 · 10.5 MB'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('package-menu-linux-x86_64-core')),
     );
@@ -371,7 +407,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
-    expect(find.text('0.4.0 · 10.0 MiB'), findsNothing);
+    expect(find.text('0.4.0 · 10.5 MB'), findsNothing);
     core.offers = false;
     await tester.tap(find.byKey(const ValueKey('package-device')));
     await tester.pumpAndSettle();
@@ -379,6 +415,82 @@ void main() {
       find.text('No connected device has a package to give.'),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Turning on an add-on shows its download', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore();
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpAndSettle();
+    // A failure shows where it happened, and goes with the next try.
+    final failed = core.downloading = Completer<void>();
+    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.pump();
+    failed.completeError(StateError('could not reach the download server'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('addon-error')),
+        matching: find.textContaining('could not reach'),
+      ),
+      findsOneWidget,
+    );
+    final wait = core.downloading = Completer<void>();
+    await tester.tap(find.byKey(const ValueKey('addon-files')));
+    await tester.pump();
+    expect(find.text('Downloading Files · 3.2 of 6.4 MB'), findsOneWidget);
+    expect(core.enabled, isEmpty);
+    core.downloading = null;
+    wait.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('addon-download')), findsNothing);
+    expect(find.byKey(const ValueKey('addon-error')), findsNothing);
+    expect(core.enabled, {'files'});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Another download server is a developer option', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore(['files']);
+    core.packages = {
+      for (final kind in ['files', 'tailnet'])
+        'linux-x86_64-$kind': {
+          'id': 'linux-x86_64-$kind',
+          'version': '0.4.0',
+          'bytes': 6000000,
+        },
+    };
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: PackageScreen(core: core)));
+    await tester.pumpAndSettle();
+    // An add-on's program goes with its switch; only a helper is removed here.
+    expect(find.text('Files'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('package-menu-linux-x86_64-files')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('package-menu-linux-x86_64-tailnet')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('server-address')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('any-server')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('server-address')),
+      'http://localhost:8740',
+    );
+    await tester.tap(find.byTooltip('Save address'));
+    await tester.pumpAndSettle();
+    expect(core.source['url'], 'http://localhost:8740');
+    expect(core.source['any_server'], isTrue);
+    await tester.tap(find.byKey(const ValueKey('any-server')));
+    await tester.pumpAndSettle();
+    expect(core.source['any_server'], isFalse);
     expect(tester.takeException(), isNull);
   });
 

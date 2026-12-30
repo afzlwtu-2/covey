@@ -337,6 +337,10 @@ func run() error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" { // Covey runs this once before it uses a downloaded package
+		fmt.Println("covey-wg")
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "gateway-vpn" {
 		if err := androidGatewayVPN(os.Args[2], os.Args[3]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

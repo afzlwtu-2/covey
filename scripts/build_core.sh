@@ -19,7 +19,8 @@ case "$target" in
   linux-x86_64) out=artifacts/linux core=covey-core; export GOOS=linux GOARCH=amd64 ;;
   linux-aarch64)
     out=artifacts/linux-arm64 core=covey-core
-    export GOOS=linux GOARCH=arm64 CC=${CC:-aarch64-linux-gnu-gcc}
+    [[ "$(uname -m)" == aarch64 ]] || CC=${CC:-aarch64-linux-gnu-gcc}
+    export GOOS=linux GOARCH=arm64 CC=${CC:-cc}
     command -v "$CC" >/dev/null || { echo "no C compiler for $target ($CC)" >&2; exit 1; }
     ;;
   android-*)

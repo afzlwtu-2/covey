@@ -128,7 +128,7 @@ class WireguardCoordinator(private val context: Context) {
         worker.execute {
             try {
                 if (owner != generation) return@execute
-                val binary = GoBinaryManager.resolve(context, "wg")
+                val binary = GoBinaryManager.obtain(context, "wg")
                 check(binary.canExecute()) { "WireGuard module is not installed" }
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Wg", "start ${binary.path} cidr=${selected["cidr"]} iface=${selected["interface"]}")

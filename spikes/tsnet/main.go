@@ -633,6 +633,10 @@ func run() error {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" { // Covey runs this once before it uses a downloaded package
+		fmt.Println("covey-tailnet")
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

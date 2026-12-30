@@ -37,7 +37,6 @@ with open(os.path.join(tmp_mod, "go.mod"), "w", encoding="utf-8") as f:
 shutil.copy2(os.path.join(pwd, "go.sum"), os.path.join(tmp_mod, "go.sum"))
 PY
 GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -modfile="$tmp_mod/go.mod" -trimpath -buildmode=pie -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "../../$android_output/libcovey_tailnet.so" .
-cp "../../$android_output/libcovey_tailnet.so" "../../$android_jni/libcovey_tailnet.so"
-mkdir -p ../../app/assets/bin
-gzip -1 -n -c "../../$android_output/libcovey_tailnet.so" > "../../app/assets/bin/android-$android_arch-libcovey_tailnet.gzbin"
+# The APK carries it only for 32-bit ARM, which has no packages.
+[[ "$android_arch" != arm ]] || cp "../../$android_output/libcovey_tailnet.so" "../../$android_jni/libcovey_tailnet.so"
 xxhsum -H1 "../../$android_output/libcovey_tailnet.so"

@@ -35,32 +35,37 @@ class ProcessGatewayVpn : VpnService() {
         @Volatile var error: String? = null
             private set
 
+        @Volatile private var wanted = false
+        @Volatile private var instance: ProcessGatewayVpn? = null
+
         fun start(context: Context) {
             error = null
+            wanted = true
             ContextCompat.startForegroundService(context, Intent(context, ProcessGatewayVpn::class.java).setAction(START))
         }
 
         fun stop(context: Context) {
-            if (active) {
-                context.startService(Intent(context, ProcessGatewayVpn::class.java).setAction(STOP))
-            } else {
-                context.stopService(Intent(context, ProcessGatewayVpn::class.java))
-            }
+            // One still on its way ends itself (see BackgroundService.end).
+            wanted = false
+            if (instance != null) context.startService(Intent(context, ProcessGatewayVpn::class.java).setAction(STOP))
         }
     }
 
-    private val worker = Executors.newSingleThreadExecutor()
+    private var worker = Executors.newSingleThreadExecutor()
+    @Volatile private var lastStart = 0
     @Volatile private var closed = false
     private var accepting: LocalServerSocket? = null
     @Volatile private var lifetime: LocalSocket? = null
     private var tun: ParcelFileDescriptor? = null
-    private var forwarder: Process? = null
+    @Volatile private var forwarder: Process? = null
     private var underlying: Network? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        instance = this
+        lastStart = startId
         if (intent?.action != START) {
             closeGateway()
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -75,6 +80,11 @@ class ProcessGatewayVpn : VpnService() {
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build())
+        if (!wanted) {
+            closeGateway()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (accepting == null && !active) {
             try {
                 setup()
@@ -84,7 +94,7 @@ class ProcessGatewayVpn : VpnService() {
                 } else {
                     e.message ?: "Could not start the Covey VPN."
                 }
-                stopSelf()
+                stopSelf(startId)
             }
         }
         return START_NOT_STICKY
@@ -97,6 +107,9 @@ class ProcessGatewayVpn : VpnService() {
             "Disconnect the current VPN before starting Covey VPN."
         }
         underlying = network
+        // A start right after a stop reuses this service, whose earlier gateway was closed.
+        closed = false
+        if (worker.isShutdown) worker = Executors.newSingleThreadExecutor()
         val state = CoreRuntime.stateDir(this)
         val binary = GoBinaryManager.resolve(this, "wg")
         check(binary.canExecute()) { "The Covey VPN binary is unavailable." }
@@ -130,15 +143,15 @@ class ProcessGatewayVpn : VpnService() {
             } catch (_: Exception) {
                 // Closing either endpoint wakes accept on shutdown.
             } finally {
-                if (!closed) stopSelf()
+                if (!closed && forwarder === child) stopSelf(lastStart)
             }
         }
         Thread({
             val exit = child.waitFor()
-            if (!closed) {
+            if (!closed && forwarder === child) {
                 if (exit != 0) error = "The Covey VPN stopped. Open Process network to retry."
                 runCatching { server.close() }
-                stopSelf()
+                stopSelf(lastStart)
             }
         }, "covey-vpn-exit").start()
     }
@@ -219,10 +232,15 @@ class ProcessGatewayVpn : VpnService() {
         runCatching { lifetime?.close() }
         runCatching { forwarder?.destroy() }
         runCatching { tun?.close() }
+        accepting = null
+        lifetime = null
+        forwarder = null
+        tun = null
         worker.shutdownNow()
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         closeGateway()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

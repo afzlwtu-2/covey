@@ -68,6 +68,15 @@ class BackgroundService : Service() {
         @Volatile private var agentBusy = false
         @Volatile private var pushWakeUntil = 0L
         @Volatile private var instance: BackgroundService? = null
+
+        /**
+         * Ends the running service. Never use Context.stopService for it: Android closes the whole
+         * app when a service it was asked to start in the foreground is stopped before it exists.
+         * A start that is still on its way checks shouldRunNow itself and ends on its own.
+         */
+        fun end() {
+            instance?.let { it.stopSelf(it.lastStart) }
+        }
         private var pendingIdleCheck: Runnable? = null
 
         fun enabled(context: Context): Boolean {
@@ -184,12 +193,12 @@ class BackgroundService : Service() {
         }
 
         private fun evaluateIdleYield(context: Context) {
-            val svc = instance ?: return
+            if (instance == null) return
             val now = SystemClock.elapsedRealtime()
             val graceActive = now < pushWakeUntil
             if (!shouldRunNow(context)) {
                 android.util.Log.i("Covey.Online", "idle with FCM push wake ready: yielding foreground service for Android deep Doze")
-                svc.stopSelf()
+                end()
             } else if (!uiVisible && graceActive) {
                 scheduleIdleCheck(context, (pushWakeUntil - now) + 500L)
             }
@@ -205,7 +214,7 @@ class BackgroundService : Service() {
                     android.util.Log.w("Covey.Online", "Android deferred the background service", error)
                 }
             } else {
-                context.stopService(intent)
+                end()
             }
         }
 
@@ -230,6 +239,7 @@ class BackgroundService : Service() {
     }
 
     private var holding = false
+    private var lastStart = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -246,10 +256,11 @@ class BackgroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
+        lastStart = startId
         if (intent?.action == ACTION_OFFLINE) {
             DeviceSettings.prefs(this).edit().putBoolean(PREF, false).apply()
             runCatching { CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) }
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_PUSH_WAKE) {
@@ -261,7 +272,7 @@ class BackgroundService : Service() {
             // If Android started us via startForegroundService just as state flipped idle,
             // satisfy the foreground contract briefly before stopping so Android 12+ never throws.
             runCatching { CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) }
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         CoreRuntime.stateDir(this)
@@ -276,7 +287,7 @@ class BackgroundService : Service() {
             // A background restart can be refused unless the app is exempt
             // from battery optimization; the next app launch starts it again.
             android.util.Log.w("Covey.Online", "Android refused the background service", error)
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!holding) {

@@ -32,14 +32,24 @@ internal object AndroidTailnet {
                 android.util.Log.w("Covey.Proxy", "Android deferred background proxy start", e)
             }
         } else {
-            context.stopService(intent)
+            ProxyService.end()
         }
     }
 }
 
 /** Preserves the user-enabled localhost proxy while other apps are visible. */
 class ProxyService : Service() {
+    companion object {
+        @Volatile private var instance: ProxyService? = null
+
+        /** A start still on its way checks the setting and ends itself (see BackgroundService.end). */
+        fun end() {
+            instance?.let { it.stopSelf(it.lastStart) }
+        }
+    }
+
     private lateinit var node: TailnetCoordinator
+    private var lastStart = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +60,8 @@ class ProxyService : Service() {
         CoveyStatus.enter(this, CoveyStatus.PROXY, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        instance = this
+        lastStart = startId
         if (intent?.action != "stop") showForegroundNotification()
         val prefs = DeviceSettings.prefs(this)
         if (intent?.action == "stop") {
@@ -57,7 +69,7 @@ class ProxyService : Service() {
             node.disableProxy()
         }
         if (!node.enabled() || !prefs.getBoolean("tsnet_socks5_enabled", false)) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         node.proxyServiceActive(true)
@@ -65,6 +77,7 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         node.proxyServiceActive(false)
         CoveyStatus.leave(this, CoveyStatus.PROXY)
         BackgroundService.scheduleIdleCheck(applicationContext, 2_000L)
