@@ -1,3 +1,5 @@
+//go:build !slim || tailnet
+
 package main
 
 import (
@@ -14,6 +16,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"sync"
 	"time"
 )
@@ -39,7 +42,7 @@ func tailnetPairCommand(s *storage.Store, id *auth.Identity, state, socket, mode
 	if err != nil || !policy["network_tailnet"] {
 		return errors.New("Tailscale is disabled in Networks")
 	}
-	p, err := openOverlay(ctx, state, socket, mode)
+	p, err := openOverlay(ctx, state, socket, mode, os.Getenv("COVEY_SYSTEM_TAILNET_HANDLE"), os.Getenv("COVEY_SYSTEM_TAILNET_IP"))
 	if err != nil {
 		return err
 	}

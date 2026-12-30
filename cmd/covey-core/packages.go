@@ -23,28 +23,6 @@ func packagesCommand(state string, a []string) error {
 	var entries map[string]addonpack.Entry
 	var err error
 	switch {
-	case len(a) >= 1 && a[0] == "source":
-		// source [any-server on [ADDRESS]|off]: a developer option, see addonpack.Source.
-		src := packs.Source()
-		switch {
-		case len(a) == 1:
-		case len(a) >= 3 && len(a) <= 4 && a[1] == "any-server" && a[2] == "on":
-			src, err = packs.SetSource(true, strings.Join(a[3:], ""))
-		case len(a) == 3 && a[1] == "any-server" && a[2] == "off":
-			src, err = packs.SetSource(false, "")
-		default:
-			err = errors.New("packages source [any-server on [ADDRESS]|off]")
-		}
-		if err != nil {
-			return err
-		}
-		return output(src)
-	case len(a) == 1 && a[0] == "available":
-		catalog, err := packs.Offers(context.Background())
-		if err != nil {
-			return err
-		}
-		return output(catalog)
 	case len(a) == 2 && a[0] == "ensure":
 		// Installs a helper such as tailnet when it is missing and prints where it is.
 		if _, _, ok := addonpack.Split(addonpack.Local(a[1])); !ok {
@@ -70,7 +48,7 @@ func packagesCommand(state string, a []string) error {
 	case len(a) == 2 && a[0] != "list":
 		entries, err = packs.Change(a[0], a[1])
 	default:
-		return errors.New("packages list|install PATH|export ID ABSOLUTE_DIR|rollback ID|remove ID|available|ensure KIND|source [any-server on [ADDRESS]|off]")
+		return errors.New("packages list|install PATH|export ID ABSOLUTE_DIR|rollback ID|remove ID|ensure KIND")
 	}
 	if err != nil {
 		return err

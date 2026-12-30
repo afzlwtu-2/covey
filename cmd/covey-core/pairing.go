@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"covey/internal/client"
-	"covey/internal/tailnetipc"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -52,23 +50,6 @@ func invitationLANEndpoint(state, iface, cidr string) string {
 		}
 		if err := syscall.Kill(status.PID, 0); err == nil || errors.Is(err, syscall.EPERM) {
 			return status.Endpoint
-		}
-	}
-	return ""
-}
-
-func invitationTailnetEndpoint(state string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	control := tailnetipc.Client{Socket: filepath.Join(state, "tailnet", "control.sock")}
-	status, _, err := control.Exchange(ctx, tailnetipc.Request{Operation: "status"})
-	if err != nil || !strings.HasPrefix(status.State, "Running") {
-		return ""
-	}
-	for _, address := range status.IPs {
-		ip, err := netip.ParseAddr(address)
-		if err == nil && netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
-			return net.JoinHostPort(ip.String(), "8731")
 		}
 	}
 	return ""

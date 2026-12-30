@@ -5,13 +5,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"time"
 
 	"covey/internal/transfer"
-	"covey/internal/transport"
-	"covey/internal/transport/tailnet"
 )
 
 type pullPolicy struct{ snapshot string }
@@ -25,18 +22,6 @@ func (p pullPolicy) allowTailnet() (string, error) {
 		return "", transfer.ErrRouteChanged
 	}
 	return policy.Handle, nil
-}
-
-func (p pullPolicy) bind(provider transport.Provider) error {
-	if p.snapshot == "" {
-		return nil
-	}
-	appNode, ok := provider.(*tailnet.Provider)
-	if !ok {
-		return errors.New("download requires the app-private Tailscale network")
-	}
-	appNode.PullNetwork = p.allowTailnet
-	return nil
 }
 
 // guard checks policy while an overlay stream is active so network changes

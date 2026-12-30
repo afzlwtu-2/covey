@@ -6,6 +6,7 @@ import (
 	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/linkctl"
+	"covey/internal/links"
 	"covey/internal/migrate"
 	netprocess "covey/internal/netgw/process"
 	"covey/internal/netstats"
@@ -83,7 +84,7 @@ func runAgent() error {
 	}
 	f := parseAgentFlags()
 	state, name, iface, cidr, port, loopbackPort := f.state, f.name, f.iface, f.cidr, f.port, f.loopbackPort
-	noDiscovery, systemTailnet := f.noDiscovery, f.systemTailnet
+	noDiscovery := f.noDiscovery
 	if *f.showVersion {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"name":    "covey-core",
@@ -162,10 +163,6 @@ func runAgent() error {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	if *f.relayName != "" {
-		go runEmbeddedRelay(ctx, embeddedRelay{name: *f.relayName, fleets: f.relayFleets, listen: *f.relayListen,
-			state: *f.relayState, pushGateway: *f.relayPushGateway, pushClient: *f.relayPushClient})
-	}
 	defer cancel()
 	go watchModuleChanges(ctx, *state, s)
 	defer linkctl.CloseWifiDirect()
@@ -193,21 +190,7 @@ func runAgent() error {
 		dynMu.Unlock()
 	}
 	defer stopDynamic()
-	var overlays *overlayListeners
-	if runtime.GOOS == "linux" && *port > 0 {
-		overlays = newOverlayListeners(*port, *systemTailnet)
-		defer overlays.close()
-	}
-	tailnetHint := func() string {
-		if overlays != nil {
-			endpoint, _ := overlays.endpoints()
-			return endpoint
-		}
-		if runtime.GOOS == "android" {
-			return sidecarRoute(ctx, *state, "tailnet")
-		}
-		return ""
-	}
+	tailnetHint := func() string { return linkEndpoint(ctx, *state, s, "tailnet") }
 
 	startPrimaryDiscoveryFor := func(pctx context.Context, dp *direct.Provider, portNum int) (bool, string) {
 		if *noDiscovery || dp.Address.IsLoopback() {
@@ -375,17 +358,6 @@ func runAgent() error {
 		}()
 	}
 
-	refreshRoutes := func() {
-		if overlays == nil {
-			return
-		}
-		primaryMu.Lock()
-		primaryAddress := primaryLn.Addr().String()
-		primaryMu.Unlock()
-		overlays.refresh(ctx, primaryAddress, func(ln net.Listener, source server.TailnetTagSource) {
-			go func() { _ = newSrv().ServeWithTailnetTags(ctx, netstats.Listen(agentActivity.track(ln), ""), source) }()
-		})
-	}
 	sharedStats := &server.AgentStats{}
 	statusName := "agent-status.json"
 	if runtime.GOOS == "android" && os.Getenv("COVEY_DIRECT_AGENT") == "1" {
@@ -470,11 +442,6 @@ func runAgent() error {
 	env := newAgentEnv(ctx, f, s, id, agentRoute)
 	defer env.close()
 	programs := newProgramHost(ctx, env, os.Args[1:])
-	stopServices := env.startServices(programs)
-	defer func() {
-		cancel()
-		stopServices()
-	}()
 	server.SetOnSessionEnded(func() { agentActivity.extendHold(terminalWakeHold) })
 	defer server.SetOnSessionEnded(nil)
 	newSrv = func() *server.Server {
@@ -501,9 +468,19 @@ func runAgent() error {
 			if srv.ServerAgent() {
 				caps.Kind = protocol.DeviceKindServer
 			}
-			if overlays != nil {
-				refreshRoutes()
-				caps.TailnetEndpoint, caps.WireGuardEndpoints = overlays.endpoints()
+			for link, eps := range linkEndpoints(ctx, *state, s) {
+				switch link {
+				case "tailnet":
+					caps.TailnetEndpoint = eps[0]
+				case "wireguard":
+					caps.WireGuardEndpoints = eps
+				case relayLink:
+				default:
+					if caps.Links == nil {
+						caps.Links = map[string][]string{}
+					}
+					caps.Links[link] = eps
+				}
 			}
 			primaryMu.Lock()
 			if primaryLn != nil {
@@ -512,12 +489,6 @@ func runAgent() error {
 				}
 			}
 			primaryMu.Unlock()
-			if runtime.GOOS == "android" {
-				caps.TailnetEndpoint = sidecarRoute(ctx, *state, "tailnet")
-				if ep := sidecarRoute(ctx, *state, "wireguard"); ep != "" {
-					caps.WireGuardEndpoints = []string{ep}
-				}
-			}
 			return caps
 		}
 		srv.LinkActive = func(ctx context.Context) bool { return linkctl.ActiveDirectLink(ctx, *state)["active"] == true }
@@ -541,10 +512,18 @@ func runAgent() error {
 		return srv
 	}
 
-	if runtime.GOOS == "linux" || (runtime.GOOS == "android" && (p.Address.IsLoopback() || *loopbackPort > 0)) {
-		go listenSidecarIngress(ctx, *state, newSrv())
+	incoming := linkQueue{links.NewQueue(&net.UnixAddr{Name: "links", Net: "unix"})}
+	env.deliver = incoming.deliver
+	if directAgent() {
+		go func() { _ = newSrv().ServeWithTailnetTags(ctx, incoming, incoming.tags) }()
+	} else {
+		go incoming.serve(ctx, *state, s, newSrv())
 	}
-	go runRelayListener(ctx, *state, s, id, newSrv)
+	stopServices := env.startServices(programs)
+	defer func() {
+		cancel()
+		stopServices()
+	}()
 	if !directAgent() {
 		go followPackages(ctx, *state, s)
 		if runtime.GOOS == "linux" {
@@ -563,7 +542,6 @@ func runAgent() error {
 			rediscoverPeers(ctx, s, id, *state, iface, cidr)
 		}
 	}()
-	refreshRoutes()
 	lbPort := *loopbackPort
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {
 		lbPort = *port
@@ -620,7 +598,6 @@ func runAgent() error {
 			case <-ctx.Done():
 				return nil
 			case <-ticker.C:
-				refreshRoutes()
 				dynMu.Lock()
 				hasDyn := len(dynCancels) > 0
 				dynMu.Unlock()

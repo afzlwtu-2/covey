@@ -31,8 +31,8 @@ for target in "${targets[@]}"; do
     [[ ! -f "$program" ]] || add "$target-$(basename "$program")" "$program"
   done
   add "$target-syncthing" "$dir/${prefix}sync$suffix"
-  add "$target-tailnet" "$dir/${prefix}tailnet$suffix"
-  add "$target-wireguard" "$dir/${prefix}wg$suffix"
+  add "$target-tsnet" "$dir/${prefix}tailnet$suffix"
+  add "$target-wgnet" "$dir/${prefix}wg$suffix"
   case "$target" in # what SSH setup puts on a computer or in Termux
     linux-*) add "$target-core" "$dir/covey-core" ;;
     android-aarch64) add "$target-core" "$dir/libcovey_core.so" ;;

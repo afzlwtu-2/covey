@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"covey/internal/agentunit"
-	"covey/internal/relayserver"
 	"covey/internal/selfexe"
 	"covey/internal/storage"
 )
@@ -103,7 +103,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 	// Check the relay's owner before changing anything.
 	if *relayName != "" {
 		if len(fleets) == 0 && s != nil {
-			if cfg, err := s.RelaySettings(context.Background()); err == nil && relayserver.IsDeviceID(cfg.Fleet) {
+			if cfg, err := s.RelaySettings(context.Background()); err == nil && isDeviceID(cfg.Fleet) {
 				fleets = append(fleets, cfg.Fleet)
 			}
 		}
@@ -111,7 +111,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 			return errors.New("name the relay's owner with --fleet OWNER_DEVICE_ID (the device ID of the owner's laptop)")
 		}
 		for _, f := range fleets {
-			if !relayserver.IsDeviceID(f) {
+			if !isDeviceID(f) {
 				return fmt.Errorf("--fleet %q is not a device ID", f)
 			}
 		}
@@ -151,14 +151,22 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 	var relay *embeddedRelay
 	push := false
 	if *relayName != "" {
+		if !builtIn[relayLink] {
+			if err := ensurePackages(context.Background(), state, neededPackages([]string{relayLink}), stderrProgress(os.Stderr, stderrIsTerminal())); err != nil {
+				return err
+			}
+		}
+		if s != nil && !s.ModuleEnabled(relayLink) {
+			if _, err := s.ChangeModules([]string{relayLink}, true, false, 0); err != nil {
+				return err
+			}
+			touchAgentWake(state, agentWakeModules)
+		}
 		push = fileExists(*pushKey) && fileExists(*pushClient)
 		relay = &embeddedRelay{name: *relayName, fleets: fleets, listen: *listen, state: *relayState}
 		if push {
-			if _, err := relayserver.LoadPushClient(*pushClient); err != nil {
-				return fmt.Errorf("--push-client %s: %w", *pushClient, err)
-			}
 			relay.pushGateway, relay.pushClient = pushGatewayListen, *pushClient
-			if err := writeUserUnit(pushGatewayUnitName, pushGatewayUnit(bin, *pushKey)); err != nil {
+			if err := writeUserUnit(pushGatewayUnitName, pushGatewayUnit(bin, state, *pushKey)); err != nil {
 				return err
 			}
 			steps = append(steps, "Push gateway for waking dozing phones ("+pushGatewayUnitName+")")
@@ -224,36 +232,6 @@ func systemdQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`).Replace(s) + `"`
 }
 
-func relayUnit(bin, name string, fleets []string, listen, state string, push bool, pushClient string) string {
-	args := []string{systemdQuote(bin), "relay-serve", "--name", systemdQuote(name)}
-	for _, f := range fleets {
-		args = append(args, "--fleet", f)
-	}
-	args = append(args, "--listen", systemdQuote(listen), "--state", systemdQuote(state))
-	after := "network-online.target"
-	wants := "network-online.target"
-	if push {
-		args = append(args, "--push-gateway", pushGatewayListen, "--push-client", systemdQuote(pushClient))
-		after += " " + pushGatewayUnitName
-		wants += " " + pushGatewayUnitName
-	}
-	return fmt.Sprintf(`[Unit]
-Description=Covey relay (%s) in covey-core
-After=%s
-Wants=%s
-
-[Service]
-ExecStart=%s
-Restart=always
-RestartSec=2
-NoNewPrivileges=yes
-LimitNOFILE=65536
-
-[Install]
-WantedBy=default.target
-`, name, after, wants, strings.Join(args, " "))
-}
-
 // serverAgentUnit is covey-agent.service for a Server Agent: the unit an install over SSH
 // writes, on every interface and the system Tailscale address when there is one. With a relay
 // the same process also serves it (relay_embed.go), so one service is the whole server.
@@ -277,19 +255,19 @@ func serverAgentUnit(bin, state string, relay *embeddedRelay) string {
 	return strings.Replace(unit, "\nRestart=always", " "+strings.Join(args, " ")+"\nRestart=always", 1)
 }
 
-func pushGatewayUnit(bin, key string) string {
+func pushGatewayUnit(bin, state, key string) string {
 	return fmt.Sprintf(`[Unit]
 Description=Covey push gateway (FCM wakes for the relay, loopback only)
 After=network-online.target
 
 [Service]
-ExecStart=%s push-gateway --listen %s --key %s
+ExecStart=%s --state %s push-gateway --listen %s --key %s
 Restart=always
 RestartSec=3
 
 [Install]
 WantedBy=default.target
-`, systemdQuote(bin), pushGatewayListen, systemdQuote(key))
+`, systemdQuote(bin), systemdQuote(state), pushGatewayListen, systemdQuote(key))
 }
 
 func userUnitPath(name string) string {
@@ -386,4 +364,20 @@ func setAgentRole(state, role string) error {
 		return err
 	}
 	return os.Rename(tmp, settingsPath(state))
+}
+
+// embeddedRelay is a relay that runs with the agent (the Relay add-on, relay_embed.go).
+type embeddedRelay struct {
+	name        string
+	fleets      []string
+	listen      string
+	state       string
+	pushGateway string
+	pushClient  string
+}
+
+// isDeviceID reports whether v is a full Covey device ID.
+func isDeviceID(v string) bool {
+	raw, err := hex.DecodeString(v)
+	return err == nil && len(raw) == 32 && v == strings.ToLower(v)
 }

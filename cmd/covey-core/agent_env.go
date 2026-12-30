@@ -5,12 +5,14 @@ import (
 	"context"
 	"covey/internal/auth"
 	"covey/internal/filesproviders"
+	"covey/internal/links"
 	"covey/internal/opgrant"
 	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/internal/transfer"
 	"flag"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -71,6 +73,9 @@ type agentEnv struct {
 	id    *auth.Identity
 	// route is the network interface and address the agent is on now.
 	route func() (string, string)
+
+	// deliver hands Covey a connection another device made over a link.
+	deliver func(c net.Conn, in links.Incoming)
 
 	// Opened by the first service that needs them.
 	providers   func() *filesproviders.Registry
@@ -143,7 +148,7 @@ type agentService struct {
 var agentServices = map[string]agentService{}
 
 // backgroundPrograms keep running while their add-on is on, also when built separately.
-var backgroundPrograms = []string{"agents", "public"}
+var backgroundPrograms = []string{"relay", "tailnet", "wireguard", "agents", "public"}
 
 // server is a peer server with every built-in add-on connected.
 func (e *agentEnv) server() *server.Server {

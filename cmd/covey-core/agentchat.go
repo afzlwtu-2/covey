@@ -34,7 +34,6 @@ import (
 	"covey/internal/peerlink"
 	"covey/internal/storage"
 	"covey/internal/toolupdate"
-	"covey/internal/transport/relay"
 )
 
 const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
@@ -558,7 +557,7 @@ func (p *peerProxies) dialTracked(ctx context.Context, id string) (net.Conn, err
 	if err != nil {
 		return nil, err
 	}
-	c := &proxyConn{Conn: conn, p: p, peer: id, relay: ep == relay.EndpointHost}
+	c := &proxyConn{Conn: conn, p: p, peer: id, relay: ep == relayEndpoint}
 	p.mu.Lock()
 	if epoch != p.lanEpoch {
 		p.mu.Unlock()

@@ -78,7 +78,10 @@ var (
 var programCommands = func() map[string]string {
 	out := map[string]string{}
 	for program, ops := range map[string]string{
-		"files": "share-files",
+		"relay":     "relay relay-invitation relay-pair push-gateway relay-serve",
+		"tailnet":   "tailnet tsnet-proxy tsnet-match tailnet-pair tailnet-pair-match",
+		"wireguard": "wireguard",
+		"files":     "share-files",
 		"agents": "chat operator stuck statusline ai hub browser-endpoint browser-stop browser-profiles browser-sync " +
 			"mcp mode secret notify",
 		"vaults": "media-serve",
@@ -162,4 +165,10 @@ func (g *cliFlags) peerDialer(s *storage.Store, id *auth.Identity) alertPeerDial
 		transport = *g.transportID
 	}
 	return newPeerDialer(s, id, *g.state, func() (string, string) { return *g.iface, *g.cidr }, transport, *g.endpoint)
+}
+
+// linkCall is how a command reaches a device over link id, by the global flags.
+func (g *cliFlags) linkCall(id string, s *storage.Store, self *auth.Identity) linkCall {
+	return linkCall{state: *g.state, store: s, id: self,
+		options: linkOptions(id, *g.controlSocket, *g.tailnetMode, *g.wgBackend, *g.wgTunnelOnly)}
 }

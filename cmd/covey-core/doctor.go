@@ -31,7 +31,6 @@ import (
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
-	"covey/internal/transport/relay"
 	"covey/protocol"
 )
 
@@ -331,21 +330,21 @@ func doctorPeerCheck(ctx context.Context, s *storage.Store, id *auth.Identity, s
 		}
 	}
 	if viaRelay {
-		d.Relay = doctorRelayDevice(ctx, s, id, p.ID)
+		d.Relay = doctorRelayDevice(ctx, state, s, id, p.ID)
 	}
 	return d
 }
 
 // doctorRelayDevice checks the device through covey-relay with one authenticated request.
-func doctorRelayDevice(ctx context.Context, s *storage.Store, id *auth.Identity, peer string) string {
-	rp, ok := relayProvider(s, id)
+func doctorRelayDevice(ctx context.Context, state string, s *storage.Store, id *auth.Identity, peer string) string {
+	rp, ok := openRelay(ctx, state, s, id)
 	if !ok {
 		return "relay not set up"
 	}
 	rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	start := time.Now()
-	cl := client.New(id, s, rp, transport.Candidate{DeviceID: peer, Endpoint: relay.EndpointHost, Transport: relay.ID})
+	cl := client.New(id, s, rp, relayCandidate(peer, rp))
 	defer cl.Close()
 	var dev protocol.Device
 	if err := cl.JSON(rctx, "/v1/device", nil, &dev); err != nil {

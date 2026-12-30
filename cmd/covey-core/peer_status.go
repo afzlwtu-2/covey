@@ -165,6 +165,7 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	s.RecordPeerContact(peer, normTransport, os, handshake)
 	_ = s.RecordPeerSSHName(peer, device.SSHName)
 	recordPeerSSHHostKey(s, state, peer, device.SSHHostKey)
+	recordPeerLinks(s, state, peer, device.Capabilities)
 	if connection.LastMiBPerSecond > 0 {
 		use.cand.MiBPerSecond = connection.LastMiBPerSecond
 		use.cand.BytesPerSecond = connection.LastMiBPerSecond * 1024 * 1024

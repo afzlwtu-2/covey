@@ -32,7 +32,7 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 - Every main add-on is one program from the same sources (`-tags slim,ID`), packed, signed and downloaded on its own. Extras such as `files.host` belong to their parent's program. No tags builds everything into one binary for tests and development.
 - A command of an add-on replaces Covey's process with the program (`runProgram`). Peer requests go from the agent to the program over a private socket (`internal/server/program_proxy.go`); the program checks identity, module and grants again. The agent starts a program for a request and stops it after 5 idle minutes; Agents and public sharing run while they are on (`program_host.go`).
 - `modules enable` downloads first and then turns the add-on on; `modules disable` deletes the program and keeps the data. `followPackages` renews packages after an update, on unmetered data only.
-- Developer option: `covey packages source any-server on http://localhost:8740` with `scripts/serve_addons.py`; `… any-server off` goes back. Signatures are always checked.
+- Packages come from repositories (`covey repo`, `internal/addonpack/repos.go`). Any number can be added; each is pinned to the key that signed its list when it was added. Covey's own can be turned off but not removed. For development: `scripts/serve_addons.py`, then `covey repo add http://localhost:8740`. Signatures are always checked, and only Covey's key can provide Covey's own parts.
 - Cost: each program has its own copy of the base (15 to 24 MB on disk, 6 to 10 MB to download). Everything on takes about 230 MB on Linux, where one binary took 26 MB.
 
 ### How a service is added or changed

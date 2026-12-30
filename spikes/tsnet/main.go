@@ -6,7 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
-	gwsocket "covey/internal/netgw/socket"
+	"covey/internal/links"
 	"covey/internal/platform"
 	"covey/internal/tailnetipc"
 	"encoding/json"
@@ -583,39 +583,23 @@ func run() error {
 				if addr == "" {
 					return
 				}
-				socket := filepath.Join(filepath.Dir(*state), "tailnet-agent.sock")
-				c, e := gwsocket.DialTimeout("unix", socket, time.Second)
-				if e == nil {
-					tags := []string{}
-					query, cancel := context.WithTimeout(ctx, 2*time.Second)
-					who, err := lc.WhoIsProto(query, "tcp", incoming.RemoteAddr().String())
-					cancel()
-					if err == nil && who != nil && who.Node != nil {
-						if source, err := netip.ParseAddrPort(incoming.RemoteAddr().String()); err == nil {
-							for _, assigned := range who.Node.Addresses {
-								if assigned.IsSingleIP() && assigned.Addr() == source.Addr().Unmap() {
-									tags = who.Node.Tags
-									break
-								}
+				from := incoming.RemoteAddr().String()
+				var tags []string
+				query, cancel := context.WithTimeout(ctx, 2*time.Second)
+				who, err := lc.WhoIsProto(query, "tcp", from)
+				cancel()
+				if err == nil && who != nil && who.Node != nil {
+					if source, err := netip.ParseAddrPort(from); err == nil {
+						for _, assigned := range who.Node.Addresses {
+							if assigned.IsSingleIP() && assigned.Addr() == source.Addr().Unmap() {
+								tags = who.Node.Tags
+								break
 							}
 						}
 					}
-					_ = c.SetWriteDeadline(time.Now().Add(time.Second))
-					err = json.NewEncoder(c).Encode(tags)
-					_ = c.SetWriteDeadline(time.Time{})
-					if err != nil {
-						c.Close()
-						return
-					}
-				} else {
-					c, e = gwsocket.DialTimeout("tcp", addr, 3*time.Second)
 				}
-				if e != nil {
-					return
-				}
-				defer c.Close()
-				go io.Copy(c, incoming)
-				io.Copy(incoming, c)
+				_ = links.Deliver(filepath.Join(filepath.Dir(*state), "programs", "incoming.sock"),
+					links.Incoming{Link: "tailnet", From: from, Tags: tags, Counted: true}, incoming)
 			}()
 		}
 	}()

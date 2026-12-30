@@ -45,7 +45,7 @@ object GoBinaryManager {
             .getBoolean("verbose_logging", verboseDefault(context))
 
     /** Helpers that are packages of their own, by role: Covey downloads them when they are needed. */
-    private val packageKinds = mapOf("tailnet" to "tailnet", "wg" to "wireguard", "sync" to "syncthing")
+    private val packageKinds = mapOf("tailnet" to "tsnet", "wg" to "wgnet", "sync" to "syncthing")
 
     /** The installed package's program, as `covey-core packages` recorded it. */
     private fun packaged(context: Context, role: String): File? = runCatching {

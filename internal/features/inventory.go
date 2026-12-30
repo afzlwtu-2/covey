@@ -16,39 +16,48 @@ type Descriptor struct {
 	Parent string `json:"parent,omitempty"`
 	Role   string `json:"role"`
 	About  string `json:"about"`
+	// Link: it carries connections between devices. Direct LAN is part of Covey.
+	Link bool `json:"link,omitempty"`
 }
 
 // Catalog lists every add-on. Parents precede children. IDs are persisted and independent of
 // UI labels: never rename one.
 var Catalog = []Descriptor{
-	{"files", "Files", "", "client", "Browse, copy and send files here and on your other devices"},
-	{"files.host", "Browse this device", "files", "host", "Devices you allow can open this device's folders"},
-	{"files.receive", "Receive files", "files", "host", "Devices you allow can send files here"},
-	{"sync", "Folder sync", "files", "both", "Keep folders the same on two devices"},
-	{"vaults", "Vaults", "files", "local", "Encrypted folders that open with a password"},
-	{"media", "Media streaming", "files", "client", "Play another device's music and videos without copying"},
-	{"public", "Public shares", "files", "host", "Share a folder over HTTP or FTP with any device"},
-	{"share", "Text Share", "", "client", "Send copied text to your other devices"},
-	{"share.receive", "Receive text", "share", "host", "Devices you allow can send text here"},
-	{"agents", "Agents", "", "client", "Projects and chats with coding agents on any of your devices"},
-	{"agents.host", "Run agents here", "agents", "host", "Chats run on this device with the CLIs installed on it"},
-	{"codex", "Codex", "agents.host", "provider", "OpenAI's Codex CLI"},
-	{"claude", "Claude Code", "agents.host", "provider", "Anthropic's Claude Code CLI"},
-	{"agy", "Antigravity", "agents.host", "provider", "Google's Antigravity CLI"},
-	{"qwen", "Qwen Code", "agents.host", "provider", "Qwen Code CLI"},
-	{"gemini", "Gemini CLI", "agents.host", "provider", "Google's Gemini CLI"},
-	{"opencode", "OpenCode", "agents.host", "provider", "OpenCode CLI"},
-	{"acp", "Custom agents", "agents.host", "provider", "Any other CLI that speaks the Agent Client Protocol"},
-	{"monitor", "Monitoring", "", "client", "CPU, memory and GPU use of your devices"},
-	{"monitor.host", "Share readings", "monitor", "host", "Devices you allow can see this device's readings"},
-	{"terminal", "Remote terminal", "", "both", "Open a shell on your other devices, and let allowed ones open one here"},
-	{"desktop", "Remote desktop", "", "both", "See and control another device's screen"},
-	{"actions", "Device actions", "", "both", "Ring a device to find it, and approve checks an agent asks for"},
-	{"tray", "Tray icon", "", "local", "Covey in the desktop's panel, with quick actions for your devices"},
-	{"setup", "Set up over SSH", "", "client", "Install Covey on a Linux computer or server from here"},
-	{"backup", "Backup and restore", "", "local", "Save Covey's data to a file and bring it back"},
-	{"voice", "Voice", "", "local", "Read answers aloud and type by speaking"},
-	{"developer", "Developer tools", "", "both", "Inspect the running app from this or a paired device"},
+	link("relay", "Relay", "Reach your devices from anywhere through your own relay server, and wake sleeping phones"),
+	link("tailnet", "Tailscale", "Reach your devices through your Tailscale network"),
+	link("wireguard", "WireGuard", "Reach your devices through a WireGuard tunnel"),
+	{ID: "files", Name: "Files", Role: "client", About: "Browse, copy and send files here and on your other devices"},
+	{ID: "files.host", Name: "Browse this device", Parent: "files", Role: "host", About: "Devices you allow can open this device's folders"},
+	{ID: "files.receive", Name: "Receive files", Parent: "files", Role: "host", About: "Devices you allow can send files here"},
+	{ID: "sync", Name: "Folder sync", Parent: "files", Role: "both", About: "Keep folders the same on two devices"},
+	{ID: "vaults", Name: "Vaults", Parent: "files", Role: "local", About: "Encrypted folders that open with a password"},
+	{ID: "media", Name: "Media streaming", Parent: "files", Role: "client", About: "Play another device's music and videos without copying"},
+	{ID: "public", Name: "Public shares", Parent: "files", Role: "host", About: "Share a folder over HTTP or FTP with any device"},
+	{ID: "share", Name: "Text Share", Role: "client", About: "Send copied text to your other devices"},
+	{ID: "share.receive", Name: "Receive text", Parent: "share", Role: "host", About: "Devices you allow can send text here"},
+	{ID: "agents", Name: "Agents", Role: "client", About: "Projects and chats with coding agents on any of your devices"},
+	{ID: "agents.host", Name: "Run agents here", Parent: "agents", Role: "host", About: "Chats run on this device with the CLIs installed on it"},
+	{ID: "codex", Name: "Codex", Parent: "agents.host", Role: "provider", About: "OpenAI's Codex CLI"},
+	{ID: "claude", Name: "Claude Code", Parent: "agents.host", Role: "provider", About: "Anthropic's Claude Code CLI"},
+	{ID: "agy", Name: "Antigravity", Parent: "agents.host", Role: "provider", About: "Google's Antigravity CLI"},
+	{ID: "qwen", Name: "Qwen Code", Parent: "agents.host", Role: "provider", About: "Qwen Code CLI"},
+	{ID: "gemini", Name: "Gemini CLI", Parent: "agents.host", Role: "provider", About: "Google's Gemini CLI"},
+	{ID: "opencode", Name: "OpenCode", Parent: "agents.host", Role: "provider", About: "OpenCode CLI"},
+	{ID: "acp", Name: "Custom agents", Parent: "agents.host", Role: "provider", About: "Any other CLI that speaks the Agent Client Protocol"},
+	{ID: "monitor", Name: "Monitoring", Role: "client", About: "CPU, memory and GPU use of your devices"},
+	{ID: "monitor.host", Name: "Share readings", Parent: "monitor", Role: "host", About: "Devices you allow can see this device's readings"},
+	{ID: "terminal", Name: "Remote terminal", Role: "both", About: "Open a shell on your other devices, and let allowed ones open one here"},
+	{ID: "desktop", Name: "Remote desktop", Role: "both", About: "See and control another device's screen"},
+	{ID: "actions", Name: "Device actions", Role: "both", About: "Ring a device to find it, and approve checks an agent asks for"},
+	{ID: "tray", Name: "Tray icon", Role: "local", About: "Covey in the desktop's panel, with quick actions for your devices"},
+	{ID: "setup", Name: "Set up over SSH", Role: "client", About: "Install Covey on a Linux computer or server from here"},
+	{ID: "backup", Name: "Backup and restore", Role: "local", About: "Save Covey's data to a file and bring it back"},
+	{ID: "voice", Name: "Voice", Role: "local", About: "Read answers aloud and type by speaking"},
+	{ID: "developer", Name: "Developer tools", Role: "both", About: "Inspect the running app from this or a paired device"},
+}
+
+func link(id, name, about string) Descriptor {
+	return Descriptor{ID: id, Name: name, Role: "both", About: about, Link: true}
 }
 
 // CatalogFor lists the add-ons that exist on this operating system.

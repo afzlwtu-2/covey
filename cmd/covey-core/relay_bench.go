@@ -1,3 +1,5 @@
+//go:build !slim || relay
+
 package main
 
 import (

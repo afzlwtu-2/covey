@@ -6,11 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,14 +19,12 @@ import (
 	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/files"
+	"covey/internal/links"
 	"covey/internal/platform"
 	"covey/internal/storage"
-	"covey/internal/tailnetipc"
 	"covey/internal/transfer"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
-	"covey/internal/transport/relay"
-	"covey/internal/transport/wireguard"
 	"covey/protocol"
 )
 
@@ -49,7 +47,7 @@ func (c *command) runPull(args []string, peer string, options pullRoutes) error 
 	initial := *c
 	release := func() {}
 	if c.selectedTransport == "tailnet" && options.policy.snapshot != "" {
-		if err := options.policy.bind(initial.overlay); err != nil {
+		if initial.overlay, err = c.openPullLink(options, "tailnet", options.wgTunnelOnly); err != nil {
 			return err
 		}
 		if err := options.policy.wait(c.ctx, report); err != nil {
@@ -111,7 +109,7 @@ func (c *command) pull(initial context.Context, release func(), cl *client.Clien
 	if (errors.Is(err, context.Canceled) || transfer.Interrupted(err)) && transfer.Interrupted(context.Cause(initial)) {
 		err = context.Cause(initial)
 	}
-	if errors.Is(err, tailnetipc.ErrNetworkBinding) {
+	if errors.Is(err, links.ErrNetworkChanged) {
 		err = transfer.ErrRouteChanged
 	}
 	release()
@@ -133,7 +131,7 @@ func (c *command) pull(initial context.Context, release func(), cl *client.Clien
 
 func (c *command) pullRecoveryRoutes(options pullRoutes, peer, originalEndpoint string) []transfer.Route {
 	order := []string{c.selectedTransport}
-	for _, name := range []string{"lan", "relay", "tailnet", "wireguard"} {
+	for _, name := range append([]string{"lan"}, linksOn(options.stateDir, c.state)...) {
 		if name != c.selectedTransport && (name != "lan" || !options.manualLAN) {
 			order = append(order, name)
 		}
@@ -210,49 +208,43 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		}
 		next.endpoint, next.ctx = "", ctx
 	case "relay":
-		rp, ok := relayProvider(c.state, c.identity)
+		rp, ok := openRelay(ctx, options.stateDir, c.state, c.identity)
 		if !ok {
 			return nil, "", errors.New("covey-relay is not set up on this device")
 		}
-		next.overlay, next.endpoint = rp, relay.EndpointHost
-	case "tailnet":
-		next.endpoint = saved.TailnetEndpoint
+		next.overlay, next.endpoint = rp, relayEndpoint
+	case "adb", "ssh":
+		next.provider, next.endpoint = c.provider, originalEndpoint
+	default:
+		next.endpoint = saved.LinkEndpoint(route)
 		if same && next.endpoint == "" {
 			next.endpoint = originalEndpoint
 		}
 		if next.endpoint == "" {
-			return nil, "", errors.New("no Tailscale address saved for this device")
+			return nil, "", fmt.Errorf("no %s address saved for this device", addonName(route))
 		}
-		if options.policy.snapshot != "" {
+		if route == "tailnet" && options.policy.snapshot != "" {
 			if _, err := options.policy.allowTailnet(); err != nil {
 				return nil, "", err
 			}
 		}
-		next.overlay, err = openOverlay(ctx, options.stateDir, options.controlSocket, options.tailnetMode)
-		if err != nil {
+		if next.overlay, err = next.openPullLink(options, route, !same || options.wgTunnelOnly); err != nil {
 			return nil, "", err
 		}
-		if err = options.policy.bind(next.overlay); err != nil {
-			return nil, "", err
-		}
-	case "wireguard":
-		next.endpoint = saved.WireGuardEndpoint
-		if same && next.endpoint == "" {
-			next.endpoint = originalEndpoint
-		}
-		if next.endpoint == "" {
-			return nil, "", errors.New("no WireGuard address saved for this device")
-		}
-		next.overlay = &wireguard.Provider{
-			StateDir: options.stateDir, Control: tailnetipc.Client{Socket: filepath.Join(options.stateDir, "wireguard", "control.sock")},
-			BackendMode: options.wgBackend, TunnelOnly: !same || options.wgTunnelOnly,
-		}
-	case "adb", "ssh":
-		next.provider, next.endpoint = c.provider, originalEndpoint
 	}
 
 	cl, candidate, err := next.connect(peer, true)
 	return cl, candidate.Endpoint, err
+}
+
+// openPullLink is the link for a download, limited to the network the download may use.
+func (c *command) openPullLink(options pullRoutes, link string, tunnelOnly bool) (transport.Provider, error) {
+	call := linkCall{state: options.stateDir, store: c.state, id: c.identity,
+		options: linkOptions(link, options.controlSocket, options.tailnetMode, options.wgBackend, tunnelOnly)}
+	if link == "tailnet" && options.policy.snapshot != "" {
+		call.network = options.policy.allowTailnet
+	}
+	return openLink(c.ctx, link, call)
 }
 
 func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {

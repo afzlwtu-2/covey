@@ -1,4 +1,4 @@
-// The signed list of downloadable packages, where to get it, and bounded downloads from there.
+// A repository's signed package list and bounded downloads of the packages in it.
 package addonpack
 
 import (
@@ -7,22 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
-
-	"covey/internal/fileutil"
-	"covey/internal/netgw/socket"
-	"covey/protocol"
+	"unicode"
 )
 
-// CatalogName is the signed package list beside the packages on a download server.
+// CatalogName is the signed package list beside the packages in a repository.
 const CatalogName = "covey-packages.list"
 
 const (
@@ -34,27 +26,27 @@ const (
 type Offer struct {
 	Manifest
 	Packed int64 `json:"packed"` // download size
+	// Repo and Key say which repository it came from. They are filled in here, never read from a list.
+	Repo string `json:"repo,omitempty"`
+	Key  string `json:"key,omitempty"`
 }
 
-// Catalog lists what a download server holds.
+// Catalog lists what a repository holds and says who signed it.
 type Catalog struct {
 	Version  int     `json:"version"`
+	Name     string  `json:"name"`
+	About    string  `json:"about,omitempty"`
+	Key      string  `json:"key"`
 	Packages []Offer `json:"packages"`
 }
 
-// Find returns the offer for a package ID.
-func (c Catalog) Find(id string) (Offer, bool) {
-	for _, o := range c.Packages {
-		if o.ID == id {
-			return o, true
-		}
+// SignCatalog lists signed packages for a repository.
+func SignCatalog(name, about string, offers []Offer, key ed25519.PrivateKey) ([]byte, error) {
+	c := Catalog{Version: 1, Name: name, About: about, Packages: offers, Key: hex.EncodeToString(key.Public().(ed25519.PublicKey))}
+	if !c.valid() {
+		return nil, errors.New("a repository needs a name of up to 60 characters and plain text")
 	}
-	return Offer{}, false
-}
-
-// SignCatalog lists signed packages for a download server.
-func SignCatalog(offers []Offer, key ed25519.PrivateKey) ([]byte, error) {
-	body, err := json.Marshal(Catalog{Version: 1, Packages: offers})
+	body, err := json.Marshal(c)
 	if err != nil {
 		return nil, err
 	}
@@ -62,145 +54,47 @@ func SignCatalog(offers []Offer, key ed25519.PrivateKey) ([]byte, error) {
 	return append(data, ed25519.Sign(key, data)...), nil
 }
 
-// ReadCatalog authenticates a package list.
-func ReadCatalog(data []byte, publisher string) (Catalog, error) {
+func (c Catalog) valid() bool {
+	return c.Version == 1 && c.Name != "" && plainText(c.Name, 60) && plainText(c.About, 300)
+}
+
+// plainText refuses text that could change what a terminal or screen shows around it.
+func plainText(s string, limit int) bool {
+	return len([]rune(s)) <= limit && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, func(r rune) bool {
+		return !unicode.IsPrint(r)
+	})
+}
+
+// ReadCatalog authenticates a repository's list. Without a pinned key it accepts the key the list
+// names, which only says that the list was not changed since that key's owner signed it.
+func ReadCatalog(data []byte, pinned string) (Catalog, error) {
 	var c Catalog
-	key, err := hex.DecodeString(publisher)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return c, errNoPublisher
-	}
 	n := len(data) - ed25519.SignatureSize
-	if n < len(catalogMagic) || !strings.HasPrefix(string(data[:n]), catalogMagic) || !ed25519.Verify(key, data[:n], data[n:]) {
-		return c, errors.New("the server's package list is not signed by Covey's publisher")
+	if n < len(catalogMagic) || !strings.HasPrefix(string(data[:n]), catalogMagic) {
+		return c, errors.New("there is no Covey package list at this address")
 	}
-	if json.Unmarshal(data[len(catalogMagic):n], &c) != nil || c.Version != 1 {
-		return Catalog{}, errors.New("the server's package list needs a newer Covey")
+	parsed := json.Unmarshal(data[len(catalogMagic):n], &c) == nil && c.valid()
+	trusted := pinned
+	if trusted == "" {
+		trusted = c.Key
+	}
+	key, err := hex.DecodeString(trusted)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return Catalog{}, errNoPublisher
+	}
+	if !ed25519.Verify(key, data[:n], data[n:]) {
+		if pinned != "" && parsed && c.Key != pinned {
+			return Catalog{}, errors.New("this repository is signed with another key than the one you trusted")
+		}
+		return Catalog{}, errors.New("the repository's package list was changed or is damaged")
+	}
+	if !parsed || c.Key != trusted {
+		return Catalog{}, errors.New("the repository's package list needs a newer Covey")
 	}
 	return c, nil
 }
 
 var errNoPublisher = errors.New("this build has no package signing key")
-
-// Source is where packages come from. AnyServer is a developer option: it allows another web
-// server, also over plain HTTP and on this computer. Packages must be signed either way.
-type Source struct {
-	URL       string `json:"url"`
-	AnyServer bool   `json:"any_server"`
-	Default   string `json:"default"`
-}
-
-// DefaultURL is the folder of this version's published packages.
-func DefaultURL() string {
-	return "https://github.com/afzlwtu-2/covey/releases/download/v" + protocol.AppVersion
-}
-
-func (s Store) sourcePath() string { return filepath.Join(s.State, "package-source.json") }
-
-// Source reads the download server; anything unreadable means the default.
-func (s Store) Source() Source {
-	src := Source{Default: DefaultURL()}
-	if data, err := os.ReadFile(s.sourcePath()); err == nil && json.Unmarshal(data, &src) != nil {
-		src = Source{}
-	}
-	src.Default = DefaultURL()
-	if !src.AnyServer || src.URL == "" {
-		src.URL = src.Default
-	}
-	return src
-}
-
-// SetSource saves the developer option and its server ("" for the default one).
-func (s Store) SetSource(anyServer bool, address string) (Source, error) {
-	if !anyServer {
-		if address != "" {
-			return Source{}, errors.New("another server needs the developer option")
-		}
-		if err := os.Remove(s.sourcePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return Source{}, err
-		}
-		return s.Source(), nil
-	}
-	if address != "" {
-		u, err := url.Parse(address)
-		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return Source{}, errors.New("enter a web address such as http://localhost:8080")
-		}
-		address = strings.TrimRight(address, "/")
-	}
-	data, err := json.Marshal(Source{URL: address, AnyServer: true})
-	if err != nil {
-		return Source{}, err
-	}
-	if err = fileutil.WriteAtomicSyncDir(s.sourcePath(), data, 0600); err != nil {
-		return Source{}, err
-	}
-	return s.Source(), nil
-}
-
-// OnThisDevice reports whether the server is this computer, so a download uses no data.
-func (src Source) OnThisDevice() bool {
-	u, err := url.Parse(src.URL)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(u.Hostname())
-	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
-}
-
-// client follows redirects only to HTTPS, or anywhere on the web with the developer option.
-func (src Source) client() *http.Client {
-	c := socket.HTTPClient(0)
-	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || r.URL.Scheme != "https" && !(src.AnyServer && r.URL.Scheme == "http") {
-			return errors.New("the download server sent an unsafe redirect")
-		}
-		return nil
-	}
-	return c
-}
-
-func (src Source) open(ctx context.Context, name string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.URL+"/"+name, nil)
-	if err != nil {
-		return nil, err
-	}
-	res, err := src.client().Do(req)
-	if err != nil {
-		var dns *net.DNSError
-		var op *net.OpError
-		if errors.As(err, &dns) || errors.As(err, &op) {
-			return nil, fmt.Errorf("could not reach the download server %s", req.URL.Host)
-		}
-		return nil, err
-	}
-	if res.StatusCode != http.StatusOK {
-		res.Body.Close()
-		if res.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("%s has no Covey packages for this version", req.URL.Host)
-		}
-		return nil, fmt.Errorf("the download server %s answered %s", req.URL.Host, res.Status)
-	}
-	return res, nil
-}
-
-// Offers downloads and authenticates the package list.
-func (s Store) Offers(ctx context.Context) (Catalog, error) {
-	if s.Publisher == "" {
-		return Catalog{}, errNoPublisher
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	res, err := s.Source().open(ctx, CatalogName)
-	if err != nil {
-		return Catalog{}, err
-	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxCatalog))
-	if err != nil {
-		return Catalog{}, err
-	}
-	return ReadCatalog(data, s.Publisher)
-}
 
 // stalled ends a download that has sent nothing for a minute.
 const stalled = time.Minute
@@ -213,23 +107,43 @@ func (s Store) Download(ctx context.Context, o Offer, progress func(done, total 
 			return nil
 		}
 	} else if err == nil && Older(o.Version, entries[o.ID].Version) {
-		return errors.New("the download server has an older version than the installed one")
+		return errors.New("the repository has an older version than the installed one")
+	}
+	path, err := s.Fetch(ctx, o, s.State, progress)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	_, err = s.Change("install", path)
+	return err
+}
+
+// Fetch downloads one offered package, also of another kind of device, checks that it is the
+// signed one the repository listed and leaves the file in dir.
+func (s Store) Fetch(ctx context.Context, o Offer, dir string, progress func(done, total int64)) (path string, err error) {
+	repo, err := s.repo(o.Repo)
+	if err != nil {
+		return "", err
 	}
 	if o.Packed <= 0 || o.Packed > MaxPacked {
-		return errors.New("invalid package size")
+		return "", errors.New("invalid package size")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	res, err := s.Source().open(ctx, o.ID+Extension)
+	res, err := repo.open(ctx, o.ID+Extension)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer res.Body.Close()
-	out, err := os.CreateTemp(s.State, ".package-*"+Extension)
+	out, err := os.CreateTemp(dir, ".package-*"+Extension)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.Remove(out.Name())
+	defer func() {
+		if err != nil {
+			os.Remove(out.Name())
+		}
+	}()
 	idle := time.AfterFunc(stalled, cancel)
 	defer idle.Stop()
 	done := int64(0)
@@ -244,29 +158,25 @@ func (s Store) Download(ctx context.Context, o Offer, progress func(done, total 
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return errors.New("the download stopped before it was complete")
+			return "", errors.New("the download stopped before it was complete")
 		}
-		return err
+		return "", err
 	}
 	if n != o.Packed {
-		return errors.New("the download was incomplete")
+		return "", errors.New("the download was incomplete")
 	}
-	if err = s.expect(out.Name(), o); err != nil {
-		return err
-	}
-	_, err = s.Change("install", out.Name())
-	return err
+	return out.Name(), expect(out.Name(), o)
 }
 
 // expect refuses a correctly signed package that is not the listed one, such as an earlier version.
-func (s Store) expect(path string, o Offer) error {
+func expect(path string, o Offer) error {
 	data, err := readPack(path)
 	if err != nil {
 		return err
 	}
-	m, err := ReadManifest(data, s.Publisher)
+	m, err := ReadManifest(data, o.Key)
 	if err == nil && m != o.Manifest {
-		err = errors.New("the download server sent another package than it lists")
+		err = errors.New("the repository sent another package than it lists")
 	}
 	return err
 }

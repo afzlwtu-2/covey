@@ -3,6 +3,7 @@ package addonpack
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -55,24 +57,41 @@ type Manifest struct {
 	API int `json:"api,omitempty"`
 	// Entry is the executable inside a folder package ("" for a single program).
 	Entry string `json:"entry,omitempty"`
+	Plugin
+}
+
+// Plugin describes a package Covey does not know by itself: what to call it and what it can do.
+type Plugin struct {
+	Name    string `json:"name,omitempty"`
+	About   string `json:"about,omitempty"`
+	Website string `json:"website,omitempty"`
+	// Command: covey ID … runs it. Page: it serves a page. Background: it runs while installed.
+	Command    bool `json:"command,omitempty"`
+	Page       bool `json:"page,omitempty"`
+	Background bool `json:"background,omitempty"`
+	// Link: it carries connections between devices, so it also runs in the background.
+	Link bool `json:"link,omitempty"`
 }
 
 // ProgramAPI is the protocol version between Covey and the programs of its add-ons. Raise it when
 // either side would misunderstand the other; a program of another version must be updated first.
 const ProgramAPI = 1
 
+// PluginAPI is the version of the contract with plugins (docs/PLUGINS.md).
+const PluginAPI = 1
+
 // Payload kinds besides the add-ons' own programs.
 const (
 	KindCore      = "core"      // the bare Covey that SSH setup puts on a Linux computer or in Termux
 	KindSyncthing = "syncthing" // the folder sync engine
-	KindTailnet   = "tailnet"   // built-in Tailscale
-	KindWireGuard = "wireguard" // built-in WireGuard
+	KindTailnet   = "tsnet"     // the Tailscale node Covey runs itself
+	KindWireGuard = "wgnet"     // the WireGuard tunnel Covey runs itself
 	KindGPU       = "gpu"       // the Intel GPU reading helper
 	KindGUI       = "gui"       // the desktop app, a folder
 )
 
 // Programs are the add-ons that have their own program, by add-on ID.
-var Programs = []string{"agents", "files", "sync", "vaults", "media", "public", "share", "monitor", "terminal",
+var Programs = []string{"relay", "tailnet", "wireguard", "agents", "files", "sync", "vaults", "media", "public", "share", "monitor", "terminal",
 	"desktop", "actions", "tray", "setup", "backup", "developer"}
 
 var arches = map[string]elf.Machine{"x86_64": elf.EM_X86_64, "aarch64": elf.EM_AARCH64}
@@ -92,8 +111,27 @@ func Split(id string) (target, kind string, ok bool) {
 	case "android":
 		ok = kind == KindCore && parts[1] == "aarch64" || kind == KindSyncthing || kind == KindTailnet || kind == KindWireGuard ||
 			IsProgram(kind) && kind != "tray"
+	default:
+		return target, kind, false
 	}
-	return target, kind, ok
+	return target, kind, ok || IsPlugin(kind)
+}
+
+// Reserved names cannot be used by plugins: Covey's own parts, commands and add-ons. The program
+// that uses this package adds what it knows.
+var Reserved = map[string]bool{KindCore: true, KindSyncthing: true, KindTailnet: true, KindWireGuard: true, KindGPU: true, KindGUI: true}
+
+var pluginName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
+
+// IsPlugin reports whether kind can be the name of a plugin, which is any plain name that Covey
+// does not use itself.
+func IsPlugin(kind string) bool {
+	return pluginName.MatchString(kind) && !Reserved[kind] && !IsProgram(kind)
+}
+
+func validPlugin(m Manifest) bool {
+	return m.API > 0 && m.Name != "" && plainText(m.Name, 40) && plainText(m.About, 200) && plainText(m.Website, 200) &&
+		(m.Website == "" || strings.HasPrefix(m.Website, "https://")) && (m.Command || m.Page || m.Background || m.Link)
 }
 
 // IsProgram reports whether an add-on has its own program.
@@ -101,6 +139,9 @@ func IsProgram(kind string) bool { return slices.Contains(Programs, kind) }
 
 // Local is the package ID of kind for the device this runs on.
 func Local(kind string) string { return target() + "-" + kind }
+
+// Target is the kind of device this runs on, such as linux-x86_64.
+func Target() string { return target() }
 
 func target() string {
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
@@ -132,7 +173,8 @@ func valid(m Manifest, raw []byte) error {
 	if !known || len(m.Version) == 0 || len(m.Version) > 80 || strings.ContainsAny(m.Version, "/\\\x00\r\n") || len(raw) == 0 || len(raw) > limit || m.Bytes != len(raw) || fmt.Sprintf("%016x", xxhash.Sum64(raw)) != m.XXH64 {
 		return errors.New("invalid package metadata or content")
 	}
-	if (m.Entry != "") != (kind == KindGUI) || (m.API != 0) != IsProgram(kind) {
+	plugin := IsPlugin(kind)
+	if (m.Entry != "") != (kind == KindGUI) || (m.API != 0) != (IsProgram(kind) || plugin) || plugin != (m.Plugin != Plugin{}) || plugin && !validPlugin(m) {
 		return errors.New("invalid package metadata or content")
 	}
 	program := raw
@@ -152,11 +194,18 @@ func valid(m Manifest, raw []byte) error {
 
 // Sign builds a package: magic, header length, JSON header, gzip payload and an Ed25519 signature over all of it.
 func Sign(id, version, minCore string, raw []byte, key ed25519.PrivateKey) ([]byte, error) {
-	m := Manifest{ID: id, Version: version, Bytes: len(raw), XXH64: fmt.Sprintf("%016x", xxhash.Sum64(raw)), MinCore: minCore}
+	return SignPlugin(id, version, minCore, Plugin{}, raw, key)
+}
+
+// SignPlugin is Sign for a package that describes itself.
+func SignPlugin(id, version, minCore string, p Plugin, raw []byte, key ed25519.PrivateKey) ([]byte, error) {
+	m := Manifest{Plugin: p, ID: id, Version: version, Bytes: len(raw), XXH64: fmt.Sprintf("%016x", xxhash.Sum64(raw)), MinCore: minCore}
 	if _, kind, _ := Split(id); kind == KindGUI {
 		m.Entry = "covey"
 	} else if IsProgram(kind) {
 		m.API = ProgramAPI
+	} else if IsPlugin(kind) {
+		m.API = PluginAPI
 	}
 	if err := valid(m, raw); err != nil {
 		return nil, err
@@ -185,6 +234,8 @@ func ReadManifest(data []byte, publisher string) (Manifest, error) {
 	return m, err
 }
 
+var errSignature = errors.New("this package is not signed by Covey or by a repository you added")
+
 func authenticate(data []byte, publisher string) (Manifest, []byte, error) {
 	var m Manifest
 	key, err := hex.DecodeString(publisher)
@@ -193,7 +244,7 @@ func authenticate(data []byte, publisher string) (Manifest, []byte, error) {
 	}
 	n := len(data) - ed25519.SignatureSize
 	if n < len(magic)+4 || len(data) > MaxPacked || !bytes.HasPrefix(data, []byte(magic)) || !ed25519.Verify(key, data[:n], data[n:]) {
-		return m, nil, errors.New("package signature is invalid for this build")
+		return m, nil, errSignature
 	}
 	offset := len(magic) + 4
 	size := int(binary.BigEndian.Uint32(data[len(magic):offset]))
@@ -230,6 +281,8 @@ type Entry struct {
 	Previous string `json:"previous,omitempty"`
 	// Files is the total size of a folder package's files.
 	Files int64 `json:"files,omitempty"`
+	// Key signed it ("" is Covey's publisher).
+	Key string `json:"key,omitempty"`
 }
 type Store struct{ State, Publisher string }
 
@@ -269,7 +322,9 @@ func readPack(path string) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, MaxPacked+1))
 }
-func (s Store) Change(action, arg string) (map[string]Entry, error) {
+
+// lock makes the store's private folder and keeps other processes from changing it until unlock.
+func (s Store) lock() (unlock func(), err error) {
 	dir := s.dir()
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
@@ -281,10 +336,46 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer lock.Close()
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
 		return nil, err
 	}
+	return func() { lock.Close() }, nil
+}
+
+// signer finds the trusted key that signed a package: Covey's publisher, a repository on the
+// list, or for an installed package the key it came with.
+func (s Store) signer(data []byte, also string) (Manifest, string, error) {
+	keys := []string{s.Publisher, also}
+	repos, err := s.Repos()
+	if err != nil {
+		return Manifest{}, "", err
+	}
+	for _, r := range repos {
+		keys = append(keys, r.Key)
+	}
+	none := true
+	for i, key := range keys {
+		if key == "" || slices.Contains(keys[:i], key) {
+			continue
+		}
+		none = false
+		if m, err := ReadManifest(data, key); !errors.Is(err, errSignature) {
+			return m, key, err
+		}
+	}
+	if none {
+		return Manifest{}, "", errNoPublisher
+	}
+	return Manifest{}, "", errSignature
+}
+
+func (s Store) Change(action, arg string) (map[string]Entry, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	entries, err := s.load()
 	if err != nil {
 		return nil, err
@@ -316,7 +407,24 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		m, raw, err := Verify(packed, s.Publisher)
+		m, key, err := s.signer(packed, old.Key)
+		if err != nil {
+			return nil, err
+		}
+		_, kind, _ := Split(m.ID)
+		if key != s.Publisher && !IsPlugin(kind) {
+			return nil, errors.New("only Covey's publisher can provide this part of Covey")
+		}
+		if key == s.Publisher {
+			key = ""
+		}
+		if e, ok := entries[m.ID]; ok && IsPlugin(kind) && e.Key != key {
+			return nil, fmt.Errorf("%s is already installed from another repository, remove it first", kind)
+		}
+		if IsPlugin(kind) && m.API > PluginAPI {
+			return nil, errors.New("this plugin needs a newer Covey")
+		}
+		m, raw, err := Verify(packed, cmp.Or(key, s.Publisher))
 		if err != nil {
 			return nil, err
 		}
@@ -356,7 +464,7 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 		if err = probe(m.ID, target); err != nil {
 			return discard(err)
 		}
-		entry := Entry{Manifest: m, Path: target, Previous: old.XXH64}
+		entry := Entry{Manifest: m, Path: target, Previous: old.XXH64, Key: key}
 		if m.Entry != "" {
 			entry.Files = treeSize(raw)
 		}
@@ -365,6 +473,7 @@ func (s Store) Change(action, arg string) (map[string]Entry, error) {
 			obsolete = append(obsolete, s.path(m.ID, old.Previous))
 		}
 	}
+	dir := s.dir()
 	content, err := json.Marshal(entries)
 	if err != nil {
 		return nil, err

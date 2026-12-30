@@ -47,12 +47,12 @@ func (s *shop) offer(t *testing.T, id, version string, raw []byte, key ed25519.P
 		t.Fatal(err)
 	}
 	s.files[id+Extension] = data
-	return Offer{Manifest: m, Packed: int64(len(data))}
+	return Offer{Manifest: m, Packed: int64(len(data)), Repo: s.URL, Key: hex.EncodeToString(key.Public().(ed25519.PublicKey))}
 }
 
 func (s *shop) list(t *testing.T, key ed25519.PrivateKey, offers ...Offer) {
 	t.Helper()
-	data, err := SignCatalog(offers, key)
+	data, err := SignCatalog("Shop", "", offers, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,32 +71,16 @@ func linuxOnly(t *testing.T) []byte {
 	return raw
 }
 
-func TestSourceNeedsTheDeveloperOption(t *testing.T) {
-	store, _ := testKeys(t)
-	if src := store.Source(); src.AnyServer || src.URL != DefaultURL() || !strings.HasPrefix(src.URL, "https://") {
-		t.Fatal(src)
-	}
-	if _, err := store.SetSource(false, "http://localhost:1"); err == nil {
-		t.Fatal("another server without the option")
-	}
-	for _, bad := range []string{"localhost:8080", "ftp://x/y", "file:///etc", "http://user:pass@x", "http://x?a=b", "http://"} {
-		if _, err := store.SetSource(true, bad); err == nil {
-			t.Fatal("accepted", bad)
-		}
-	}
-	src, err := store.SetSource(true, "http://localhost:8740/")
-	if err != nil || src.URL != "http://localhost:8740" || !src.OnThisDevice() {
-		t.Fatal(src, err)
-	}
-	if src, err = store.SetSource(false, ""); err != nil || src.URL != DefaultURL() || src.OnThisDevice() {
-		t.Fatal(src, err)
-	}
-	// Whatever else is in the file, only the option allows another address.
-	if err := os.WriteFile(store.sourcePath(), []byte(`{"url":"http://evil","any_server":false}`), 0600); err != nil {
+// use turns the shop into Covey's own repository on another address, so its lists can also fail.
+func (s *shop) use(t *testing.T, store Store, key ed25519.PrivateKey) {
+	t.Helper()
+	err := store.changeRepos(func(f *repoFile) error {
+		f.BuiltinOff = true
+		f.Repos = append(f.Repos, Repo{URL: s.URL, Name: "Shop", Enabled: true, Key: hex.EncodeToString(key.Public().(ed25519.PublicKey))})
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
-	}
-	if src := store.Source(); src.URL != DefaultURL() {
-		t.Fatal(src)
 	}
 }
 
@@ -104,9 +88,7 @@ func TestDownload(t *testing.T) {
 	raw := linuxOnly(t)
 	store, key := testKeys(t)
 	s := newShop(t)
-	if _, err := store.SetSource(true, s.URL); err != nil {
-		t.Fatal(err)
-	}
+	s.use(t, store, key)
 	ctx := context.Background()
 	if _, err := store.Offers(ctx); err == nil || !strings.Contains(err.Error(), "no Covey packages") {
 		t.Fatal(err)
@@ -118,7 +100,7 @@ func TestDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := catalog.Find(id)
+	got, ok := catalog.Find(id, store.Publisher)
 	if !ok || got != offer || got.API != ProgramAPI {
 		t.Fatal(got, offer)
 	}
@@ -162,9 +144,7 @@ func TestListMustBeSigned(t *testing.T) {
 	store, key := testKeys(t)
 	_, other := testKeys(t)
 	s := newShop(t)
-	if _, err := store.SetSource(true, s.URL); err != nil {
-		t.Fatal(err)
-	}
+	s.use(t, store, key)
 	offer := s.offer(t, Local("files"), "1", raw, key)
 	s.list(t, other, offer)
 	if _, err := store.Offers(context.Background()); err == nil {

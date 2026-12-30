@@ -966,7 +966,7 @@ bash scripts/build_wg.sh
 bash scripts/build_core.sh linux-x86_64 all
 bash scripts/build_core.sh android-aarch64 programs
 bash scripts/build_addons.sh
-python3 scripts/serve_addons.py   # and: covey packages source any-server on http://localhost:8740
+python3 scripts/serve_addons.py   # and: covey repo add http://localhost:8740
 
 # 3. Analyze, test, and build the Flutter app
 cd app

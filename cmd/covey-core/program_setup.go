@@ -83,7 +83,7 @@ func init() {
 		if len(a) != 2 || a[1] != "-" {
 			return errors.New("ssh-bootstrap - (reads JSON request from stdin)")
 		}
-		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
+		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 64<<10+maxPreset))
 		if re != nil {
 			return re
 		}
@@ -166,7 +166,10 @@ func init() {
 			}
 			req.Tags[i] = norm
 		}
-		setupCtx, cancelSetup := context.WithTimeout(context.Background(), 5*time.Minute)
+		if re = presetForInstall(*g.state, s, &req); re != nil {
+			return re
+		}
+		setupCtx, cancelSetup := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancelSetup()
 		res, be := bootstrap.Bootstrap(setupCtx, s, id, req)
 		if be != nil {
@@ -199,7 +202,7 @@ func init() {
 						cfg.Peers[res.PairedPeerID] = req.RelayClass
 						if _, err = s.SaveRelaySettings(context.Background(), cfg); err == nil {
 							pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
-							if _, perr := pushRelayPolicy(pctx, s, id); perr != nil {
+							if perr := programJSON(pctx, *g.state, relayLink, nil, &json.RawMessage{}, "relay", "push"); perr != nil {
 								res.RelayError = "policy push: " + perr.Error()
 							}
 							pcancel()
@@ -214,7 +217,7 @@ func init() {
 			var addErr error
 			for i := 0; i < 10; i++ {
 				actx, acancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_, _, addErr = addRelayHost(actx, s, id, res.RelayHost, id.ID)
+				addErr = programJSON(actx, *g.state, relayLink, nil, &json.RawMessage{}, "relay", "add", res.RelayHost, "--fleet", id.ID)
 				acancel()
 				if addErr == nil {
 					res.Steps = append(res.Steps, "Added relay "+req.RelayName+" to this device's relays")

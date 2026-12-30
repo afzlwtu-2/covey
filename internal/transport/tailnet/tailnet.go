@@ -2,6 +2,7 @@ package tailnet
 
 import (
 	"context"
+	"covey/internal/links"
 	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -56,7 +57,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	}
 	if p.SystemVPN.canReach(c.Endpoint) {
 		if req.NetworkHandle != "" && req.NetworkHandle != p.SystemVPN.handle {
-			return nil, &net.OpError{Op: "dial", Net: "tailscale", Err: tailnetipc.ErrNetworkBinding}
+			return nil, &net.OpError{Op: "dial", Net: "tailscale", Err: links.ErrNetworkChanged}
 		}
 		conn, err := p.SystemVPN.dial(ctx, c.Endpoint)
 		if err != nil {
@@ -66,7 +67,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	}
 	_, conn, err := p.Control.Exchange(ctx, req)
 	if errors.Is(err, tailnetipc.ErrNetworkBinding) {
-		err = &net.OpError{Op: "dial", Net: "tailscale", Err: err}
+		err = &net.OpError{Op: "dial", Net: "tailscale", Err: links.ErrNetworkChanged}
 	}
 	if err != nil {
 		return nil, err

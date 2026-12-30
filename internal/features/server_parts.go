@@ -14,6 +14,9 @@ type ServerPart struct {
 
 // ServerParts lists them. Add-ons without one (vaults, voice, a screen to view) need nothing on a server.
 var ServerParts = []ServerPart{
+	{"relay", "relay", "Relay", "This server is reached through your relay"},
+	{"tailnet", "tailnet", "Tailscale", "This server is reached through Tailscale"},
+	{"wireguard", "wireguard", "WireGuard", "This server is reached through WireGuard"},
 	{"files.host", "files", "Browse files", "Devices you allow can open this server's folders"},
 	{"files.receive", "files", "Receive files", "Devices you allow can send files to this server"},
 	{"sync", "sync", "Folder sync", "Keep a folder the same here and on a device"},

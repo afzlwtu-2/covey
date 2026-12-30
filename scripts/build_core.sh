@@ -11,7 +11,7 @@ target=${1:-linux-x86_64}
 what=${2:-all}
 version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
 flags="-s -w -X covey/protocol.AppVersion=$version -X covey/internal/addonpack.Publisher=$(bash scripts/addon_key.sh public)"
-programs=(agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer)
+programs=(relay tailnet wireguard agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer)
 base=slim
 args=(-trimpath)
 export CGO_ENABLED=1

@@ -70,6 +70,7 @@ func (a Attention) OperatorTarget() string {
 
 // Manager runs chats on this device.
 type Manager struct {
+	readers sync.WaitGroup // background readers of limits, which tests wait for
 	// ProviderEnabled is supplied by the host and is checked again before launch.
 	ProviderEnabled func(string) bool
 	State           string
@@ -248,8 +249,8 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runBorrows(ctx)
 	go m.runHub(ctx)
 	go m.runKeeper(ctx)
-	go m.runQuotas(ctx)
-	go m.runQuotaWatch(ctx)
+	m.readers.Go(func() { m.runQuotas(ctx) })
+	m.readers.Go(func() { m.runQuotaWatch(ctx) })
 	go m.runSecrets(ctx)
 	go m.runProcessCounts(ctx)
 	m.alertLostAll()

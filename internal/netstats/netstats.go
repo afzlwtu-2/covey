@@ -161,6 +161,9 @@ func (m *Meter) Service() string {
 	return m.e.Load().key.Service
 }
 
+// Inner reports whether the bytes are also counted by the tunnel around the connection.
+func (m *Meter) Inner() bool { return m != nil && m.e.Load().key.Inner }
+
 // Transport is the link transport recorded on this meter (lan, relay, tailnet, wireguard).
 func (m *Meter) Transport() string {
 	if m == nil {

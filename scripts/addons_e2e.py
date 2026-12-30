@@ -9,6 +9,8 @@ could change this computer are replaced by commands that fail.
 """
 import argparse
 import concurrent.futures
+import getpass
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -20,11 +22,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 import uuid
 
 BLOCKED = "sudo pkexec doas systemctl loginctl ufw nft iptables firewall-cmd adb ssh tailscale notify-send".split()
 ACCESS = "files:read,share:text"
-PROGRAMS = set("agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer".split())
+PROGRAMS = set("relay tailnet wireguard agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer".split())
 
 
 class Device:
@@ -41,9 +45,9 @@ class Device:
         if bare:
             self.run("modules", "bootstrap")
         if source:
-            self.run("packages", "source", "any-server", "on", source)
+            self.run("repo", "add", source)
             if not bare:  # what an update to the bare Covey downloads in the background
-                for kind in {i.split(".")[0] for i in self.enabled()} & PROGRAMS | {"syncthing", "tailnet", "wireguard"}:
+                for kind in {i.split(".")[0] for i in self.enabled()} & PROGRAMS | {"syncthing", "tsnet", "wgnet"}:
                     self.run("packages", "ensure", kind)
         self.id = self.run("init", name)["id"]
         self.folder = self.dir / "home" / "shared"
@@ -71,6 +75,7 @@ class Device:
         return p.stderr.strip()
 
     def start(self):
+        self.stop()  # a case may start it again
         self.err = (self.dir / "agent.err").open("a")
         self.agent = subprocess.Popen([str(self.core), "agent", "--state", str(self.state), "--interface", "lo",
                                        "--lan-cidr", "127.0.0.1/8", "--port", str(self.port)],
@@ -215,7 +220,7 @@ def upgrade(make, args):
     a.core = args.new
     a.run("modules", "bootstrap")
     if args.source:
-        a.run("packages", "source", "any-server", "on", args.source)
+        a.run("repo", "add", args.source)
     assert a.run("identity")["id"] == a.id
     assert [(p["id"], p["status"]) for p in a.run("peers")] == [(p["id"], p["status"]) for p in before]
     on = a.enabled()
@@ -394,10 +399,10 @@ def programs(make, args):
         return "skipped (no --slim)"
     a, b = make("client", bare=True), make("host", bare=True)
     assert "not installed" in a.refused("vault", "list")
-    a.run("packages", "source", "any-server", "off")
+    a.run("repo", "remove", args.source)
     a.refused("install", "vaults")
     assert a.enabled() == set(), "an add-on that could not be downloaded is off"
-    a.run("packages", "source", "any-server", "on", args.source)
+    a.run("repo", "add", args.source)
     a.run("install", "vaults", "terminal", "agents")
     a.run("vault", "list")
     b.run("install", "files.host", "terminal", "sync", "Device actions", "desktop", "agents.host")
@@ -431,6 +436,240 @@ def programs(make, args):
     time.sleep(.5)
     assert not [p for p in kids.values() if Path(f"/proc/{p}").exists()], "programs end with the agent"
     return "download, on-demand start, restart after a crash, removal and return"
+
+
+def plugins(make, args):
+    """Repositories like apt: add one, see everything in it, install, use, configure, remove."""
+    if not args.samples:
+        return "skipped (no --samples)"
+    a = make("owner", bare=True)
+    seen = a.run("repo", "look", args.samples)
+    assert seen["name"] == "Covey samples" and len(seen["packages"]) >= 2 and len(a.run("repo")["repos"]) == (2 if args.source else 1)
+    assert not [i for i in a.run("store")["items"] if i["type"] == "plugin"], "looking adds nothing"
+    a.refused("repo", "add", args.samples, "0" * 64)
+    a.run("repo", "add", args.samples)
+    items = {i["id"]: i for i in a.run("store")["items"]}
+    assert items["hello"]["repo_name"] == "Covey samples" and not items["hello"].get("installed"), items["hello"]
+    a.refused("run", "hello")
+    a.run("install", "hello")
+    assert {i["id"]: i for i in a.run("store")["items"]}["hello"]["installed"] == "1.0.0"
+    hi = lambda: a.raw("run", "hello", "world").stdout.strip()
+    assert hi() == "Hello, world!", hi()
+    assert "not running" in a.refused("open", "hello")
+    a.start()
+
+    def page():
+        web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        return web.open(a.run("open", "hello")["url"], timeout=10).read().decode()
+    assert "Hello from a plugin" in page()
+    address = a.run("open", "hello")["url"].split("/.covey")[0]
+    try:
+        urllib.request.urlopen(address, timeout=10)
+        raise AssertionError("the page opened without coming from Covey")
+    except urllib.error.HTTPError as e:
+        assert e.code in (401, 403), e.code
+    a.run("run", "hello", "config", "set", data='{"greeting":"Salam"}')
+    assert json.loads(a.raw("run", "hello", "config", "get").stdout) == {"greeting": "Salam"}
+    eventually(lambda: "Salam from a plugin" in page(), "a running plugin starts again with new settings")
+    assert "refused its settings" in a.refused("run", "hello", "config", "set", data="{}")
+    a.run("repo", "off", args.samples)
+    assert hi() == "Salam, world!", "a repository that is off removes nothing"
+    a.run("repo", "on", args.samples)
+    a.run("remove", "hello")
+    a.refused("run", "hello")
+    a.run("repo", "remove", args.samples)
+    assert not [i for i in a.run("store")["items"] if i["type"] == "plugin"]
+    a.run("repo", "add", args.samples)
+    a.run("install", "hello")
+    assert hi() == "Salam, world!", "its settings stayed"
+    return "looked at, added, installed, used in a terminal and a browser, configured, removed and back"
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def third_party_link(make, args):
+    """A link nobody at Covey wrote carries everything between two devices."""
+    if not args.samples:
+        return "skipped (no --samples)"
+    a, b = make("near", bare=True), make("far", bare=True)
+    b.run("modules", "enable", "files.host")
+    a.run("modules", "enable", "files")
+    connect(a, b)
+    for d in (a, b):
+        d.run("repo", "add", args.samples)
+        d.run("install", "tcplink")
+    where = f"127.0.0.1:{free_port()}"
+    b.run("run", "tcplink", "config", "set", data=json.dumps({"listen": where}))
+
+    def link(d):
+        return {l["id"]: l for l in d.run("links")["links"]}["tcplink"]
+    eventually(lambda: link(b).get("endpoints") == [where], "the link names its address")
+    eventually(lambda: a.run("peer-caps", b.id, peer=b)["capabilities"]["links"] == {"tcplink": [where]}, "the other device tells it")
+    assert a.run("connection", b.id)["links"] == {"tcplink": where}, a.run("connection", b.id)
+    over = ["--transport", "tcplink"]
+    assert a.run(*over, "resolve", b.id)["transport"] == "tcplink"
+    a.run(*over, "pull", b.id, "shared", "hello.txt", str(a.dir / "over"))
+    assert (a.dir / "over").read_text() == "from far\n"
+    b.run("access", a.id, "set", "share:text")
+    a.refused(*over, "pull", b.id, "shared", "hello.txt", str(a.dir / "denied"))
+    assert a.run(*over, "roots", b.id) == a.run("roots", b.id, peer=b), "the same answer as on the LAN"
+    b.run("access", a.id, "set", ACCESS)
+    assert a.run(*over, "roots", b.id)
+    b.run("revoke", a.id)
+    a.refused(*over, "roots", b.id)
+    a.run("remove", "tcplink")
+    assert "not installed" in a.refused(*over, "peer-caps", b.id)
+    return "found, used for files, bound to the same grants, and gone when removed"
+
+
+def relay(make, args):
+    """The Relay add-on: joined by pairing, reaches a device without a direct route, restarts, leaves."""
+    a, b = make("relay-owner", bare=True), make("relay-guest", bare=True)
+    a.run("modules", "enable", "relay", "files")
+    b.run("modules", "enable", "files.host")
+    port = free_port()
+    log = (a.dir / "relay.err").open("w")
+    serve = subprocess.Popen([str(args.new), "--state", str(a.state), "relay-serve", "--name", "test", "--fleet", a.id, "--listen", f"127.0.0.1:{port}",
+                              "--state", str(a.dir / "relay")], env=a.env, stdout=log, stderr=log)
+    try:
+        def answers():
+            with socket.socket() as s:
+                return s.connect_ex(("127.0.0.1", port)) == 0
+        eventually(answers, "the relay runs")
+        a.run("relay", "add", f"127.0.0.1:{port}")
+        assert "relay" not in b.enabled()
+        connect(a, b)
+        assert "relay" in b.enabled(), "an invitation with a relay turns the add-on on"
+        over = ["--transport", "relay"]
+        eventually(lambda: a.run(*over, "resolve", b.id)["path_kind"] == "relay", "the device is reached through the relay", 25)
+        a.run(*over, "pull", b.id, "shared", "hello.txt", str(a.dir / "over"))
+        if args.source:
+            pid = children(b, "relay")
+            assert pid, children(b)
+            os.kill(pid, 9)
+            eventually(lambda: a.run(*over, "roots", b.id) is not None, "the relay program starts again", 25)
+        b.run("modules", "disable", "relay")
+        eventually(lambda: a.refused(*over, "roots", b.id), "turned off, it is not reached any more", 15)
+        a.run("roots", b.id, peer=b)
+        a.run("modules", "disable", "relay")
+        assert "not installed" in a.refused(*over, "roots", b.id) or not args.source
+        return "joined with the pairing, used for files, back after a crash, off when turned off"
+    finally:
+        serve.terminate()
+        serve.wait()
+        log.close()
+
+
+SYSTEMCTL = """#!/usr/bin/env python3
+# Stands in for systemd in the target's home: starts the agent of the written unit.
+import os, shlex, subprocess, sys
+unit = os.path.expanduser("~/.config/systemd/user/covey-agent.service")
+if "restart" in sys.argv or "start" in sys.argv:
+    line = next(l for l in open(unit) if l.startswith("ExecStart="))
+    args = shlex.split(line.removeprefix("ExecStart="))
+    log = open(os.path.expanduser("~/agent.log"), "a")
+    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    open(os.path.expanduser("~/agent.pid"), "w").write(str(p.pid))
+print("active")
+"""
+
+
+def ghost(make, args):
+    """Installs Covey with chosen plugins and their settings on another "computer" over real SSH."""
+    if not args.slim or not args.samples or not shutil.which("bwrap") or not shutil.which("sshd"):
+        return "skipped (needs --slim, --samples, sshd and bwrap)"
+    try:  # both ends are this computer, on its own address in its network
+        out = json.loads(subprocess.run(["ip", "-j", "route", "get", "1.1.1.1"], capture_output=True, check=True).stdout)[0]
+        lan, ip = out["dev"], out["prefsrc"]
+        info = json.loads(subprocess.run(["ip", "-j", "-4", "address", "show", "dev", lan], capture_output=True, check=True).stdout)[0]["addr_info"][0]
+        net = ["--interface", lan, "--lan-cidr", f"{ip}/{info['prefixlen']}"]
+        assert ipaddress.ip_address(ip).is_private
+    except (subprocess.CalledProcessError, KeyError, IndexError, AssertionError):
+        return "skipped (this computer has no private network)"
+    a = make("installer", bare=True)
+    a.run("install", "setup", "files", "terminal")
+    a.run("repo", "add", args.samples)
+    a.run("install", "hello", "tcplink")
+    where = f"127.0.0.1:{free_port()}"
+    a.run("run", "hello", "config", "set", data='{"greeting":"Set at home"}')
+    made = a.run("preset", "make")
+    assert {p["id"]: p.get("settings") for p in made["plugins"]}["hello"] == {"greeting": "Set at home"}, made
+    # The target: this user's sshd on loopback, whose sessions see an empty home folder.
+    ssh = a.dir / "ssh"
+    home, user = ssh / "home", getpass.getuser()
+    stubs = ssh / "stubs"
+    home.mkdir(parents=True), stubs.mkdir()
+    for tool in BLOCKED:
+        (stubs / tool).write_text("#!/bin/sh\nexit 1\n")
+    (stubs / "systemctl").write_text(SYSTEMCTL)
+    for tool in stubs.iterdir():
+        tool.chmod(0o755)
+    for key in ("host", "user"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(ssh / key)], check=True)
+    port, bridge = free_port(), free_port()
+    login = ssh / "login"
+    login.write_text(f"""#!/bin/sh
+exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp --bind {home} {Path.home()} --ro-bind {stubs} /tmp/stubs \\
+  --clearenv --setenv HOME {Path.home()} --setenv USER {user} --setenv PATH /tmp/stubs:/usr/bin --setenv LANG C.UTF-8 --chdir / \\
+  sh -c "$SSH_ORIGINAL_COMMAND"
+""")
+    login.chmod(0o755)
+    (ssh / "config").write_text(f"""Port {port}
+ListenAddress 127.0.0.1
+HostKey {ssh}/host
+AuthorizedKeysFile {ssh}/user.pub
+PasswordAuthentication no
+UsePAM no
+StrictModes no
+PidFile none
+ForceCommand {login}
+""")
+    log = (ssh / "sshd.log").open("w")
+    sshd = subprocess.Popen([shutil.which("sshd"), "-D", "-e", "-f", str(ssh / "config")], stdout=log, stderr=log)
+    try:
+        eventually(lambda: a.raw("ssh-probe", "127.0.0.1", str(port)).returncode == 0, "sshd answers")
+        probe = a.run("ssh-probe", "127.0.0.1", str(port))
+        made["addons"] = ["files.host", "terminal"]
+        for p in made["plugins"]:
+            if p["id"] == "tcplink":
+                p["settings"] = {"listen": where}
+        made["run"] = [{"args": ["export", "media", str(Path.home())]}]
+        a.run("preset", "save", "Server", "-", data=json.dumps(made))
+        assert a.run("preset", "list")["presets"] == ["Server"]
+        res = a.run(*net, "ssh-bootstrap", "-", data=json.dumps({
+            "host": "127.0.0.1", "port": port, "user": user, "private_key_pem": (ssh / "user").read_text(), "expected_host_key": probe["host_key_sha256"],
+            "ghost": True, "auto_pair": True, "bridge_port": bridge, "preset_name": "Server"}))
+        assert not res.get("preset_error") and not res.get("setup_error"), res
+        assert res["preset"]["plugins"] == ["hello", "tcplink"] and set(res["preset"]["configured"]) == {"hello", "tcplink"}, res
+        assert set(res["preset"]["addons"]) == {"files", "files.host", "terminal"} and res["preset"]["ran"] == 1, res
+        b = res["paired_peer_id"]
+        target = home / ".local/share/covey"
+        settings = json.loads((target / "plugin-data/hello/settings.json").read_text())
+        assert settings == {"greeting": "Set at home"}, settings
+        assert not (target / "preset-packages").exists(), "the sent packages are gone"
+        assert "Set at home" not in (home / "agent.log").read_text() + json.dumps(res), "settings stay out of logs"
+        far = [*net, "--endpoint", f"{ip}:{bridge}"]
+        assert Path(target, "programs/tcplink.sock").exists()
+        eventually(lambda: a.run(*far, "peer-caps", b)["capabilities"].get("links") == {"tcplink": [where]}, "the link plugin runs there with its settings")
+        assert any(r["name"] == "media" for r in a.run(*far, "roots", b)), a.run(*far, "roots", b)
+        a.start()
+        a.run("--transport", "tcplink", "roots", b)
+        out = a.run(*far, "agent-ssh-run", "-", data=json.dumps({"peer_id": b, "command": "echo re''ady"}))
+        assert "ready" in json.dumps(out), out
+        return "installed over SSH, paired, with add-ons, plugins, their settings and a command, reached over the plugin's own link"
+    finally:
+        if (home / "agent.pid").exists():
+            try:
+                os.kill(int((home / "agent.pid").read_text()), 15)
+            except ProcessLookupError:
+                pass
+        sshd.terminate()
+        sshd.wait()
+        log.close()
 
 
 def idle(make, _):
@@ -467,19 +706,24 @@ def main():
     p.add_argument("--package", type=Path, help="a .coveypack signed with the key NEW trusts")
     p.add_argument("--sync-package", type=Path, help="the same for this computer's folder sync engine")
     p.add_argument("--slim", type=Path, help="NEW is the bare Covey; its packages are in this folder")
+    p.add_argument("--samples", type=Path, help="the sample repository (examples/plugins/build.sh)")
     p.add_argument("--only", nargs="*", default=[])
     args = p.parse_args()
-    for name in ("new", "old", "package", "sync_package", "slim"):
+    for name in ("new", "old", "package", "sync_package", "slim", "samples"):
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve(strict=True))
-    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, idle]
+    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, plugins, third_party_link, relay, ghost, idle]
     cases = [c for c in cases if not args.only or c.__name__ in args.only]
     failed = 0
-    args.source, web = None, None
-    if args.slim:
-        web = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve_addons.py")), "--port", "0", str(args.slim)],
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        args.source = web.stdout.readline().split()[-1]
+    webs = []
+
+    def serve(folder):
+        if not folder:
+            return None
+        webs.append(subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve_addons.py")), "--port", "0", str(folder)],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True))
+        return webs[-1].stdout.readline().split()[-1]
+    args.source, args.samples = serve(args.slim), serve(args.samples)
     with tempfile.TemporaryDirectory(prefix="covey-addons-") as tmp:
         stubs = Path(tmp) / "stubs"
         stubs.mkdir()
@@ -505,11 +749,11 @@ def main():
             finally:
                 for d in made:
                     d.stop()
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
             for case, (result, note) in zip(cases, pool.map(work, cases)):
                 failed += result == "FAIL"
                 print(f"{result} {case.__name__}: {note}", flush=True)
-    if web:
+    for web in webs:
         web.terminate()
     sys.exit(1 if failed else 0)
 

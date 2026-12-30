@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serves the signed packages in artifacts/addons on this computer, for Covey's developer option.
+"""Serves the signed packages in artifacts/addons on this computer.
 
 Usage: scripts/serve_addons.py [--port 8740] [--listen 127.0.0.1] [FOLDER]
-Then:  covey packages source any-server on http://localhost:8740
+Then:  covey repo add http://localhost:8740
 Only the package list and package files are served; Covey checks their signatures itself.
 """
 import argparse

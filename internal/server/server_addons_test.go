@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,12 +76,16 @@ func TestServerServicesNeedTerminalAccess(t *testing.T) {
 	refused("unknown_server_addon", protocol.ServerAddonsRequest{On: []string{"vaults"}})
 	var out protocol.ServerAddons
 	must(t, cl.PostJSON(ctx, protocol.ServerAddonsPath, add, &out))
-	if a := out.Addons[0]; a.ID != "files.host" || !a.On || len(a.UsedBy) != 1 || a.UsedBy[0] != "laptop" {
+	if a := out.Addons[slices.IndexFunc(out.Addons, func(a protocol.ServerAddon) bool { return a.ID == "files.host" })]; a.ID != "files.host" || !a.On || len(a.UsedBy) != 1 || a.UsedBy[0] != "laptop" {
 		t.Fatalf("%+v", out)
 	}
 	var read protocol.ServerAddons
 	must(t, cl.JSON(ctx, protocol.ServerAddonsPath, nil, &read))
-	if !read.Addons[1].On || read.Addons[2].On {
+	on := map[string]bool{}
+	for _, a := range read.Addons {
+		on[a.ID] = a.On
+	}
+	if !on["files.receive"] || on["sync"] {
 		t.Fatalf("%+v", read)
 	}
 }

@@ -4,11 +4,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // RelayRouteEndpoint is the stand-in host every covey-relay route uses; the relay itself is chosen
@@ -16,22 +20,60 @@ import (
 const RelayRouteEndpoint = "relay.covey:443"
 
 type Connection struct {
-	Transport              string   `json:"transport"`
-	PreferredTransport     string   `json:"preferred_transport,omitempty"`
-	PreferredLink          string   `json:"preferred_link,omitempty"`
-	ActiveLink             string   `json:"active_link,omitempty"`
-	Endpoint               string   `json:"endpoint,omitempty"`
-	FallbackTransports     []string `json:"fallback_transports"`
-	LanEndpoint            string   `json:"lan_endpoint,omitempty"`
-	TailnetEndpoint        string   `json:"tailnet_endpoint,omitempty"`
-	AdbEndpoint            string   `json:"adb_endpoint,omitempty"`
-	SshEndpoint            string   `json:"ssh_endpoint,omitempty"`
-	WireGuardEndpoint      string   `json:"wireguard_endpoint,omitempty"`
-	LastMiBPerSecond       float64  `json:"last_mib_per_second,omitempty"`
-	LastRateTransport      string   `json:"last_rate_transport,omitempty"`
-	LastRateObservedAt     int64    `json:"last_rate_observed_at,omitempty"`
-	LastHandshakeAt        int64    `json:"last_handshake_at,omitempty"`
-	LastHandshakeTransport string   `json:"last_handshake_transport,omitempty"`
+	Transport          string   `json:"transport"`
+	PreferredTransport string   `json:"preferred_transport,omitempty"`
+	PreferredLink      string   `json:"preferred_link,omitempty"`
+	ActiveLink         string   `json:"active_link,omitempty"`
+	Endpoint           string   `json:"endpoint,omitempty"`
+	FallbackTransports []string `json:"fallback_transports"`
+	LanEndpoint        string   `json:"lan_endpoint,omitempty"`
+	TailnetEndpoint    string   `json:"tailnet_endpoint,omitempty"`
+	AdbEndpoint        string   `json:"adb_endpoint,omitempty"`
+	SshEndpoint        string   `json:"ssh_endpoint,omitempty"`
+	WireGuardEndpoint  string   `json:"wireguard_endpoint,omitempty"`
+	// Links are the device's addresses in links that plugins provide, by plugin.
+	Links                  map[string]string `json:"links,omitempty"`
+	LastMiBPerSecond       float64           `json:"last_mib_per_second,omitempty"`
+	LastRateTransport      string            `json:"last_rate_transport,omitempty"`
+	LastRateObservedAt     int64             `json:"last_rate_observed_at,omitempty"`
+	LastHandshakeAt        int64             `json:"last_handshake_at,omitempty"`
+	LastHandshakeTransport string            `json:"last_handshake_transport,omitempty"`
+}
+
+// LinkEndpoint is the device's saved address for a transport other than LAN.
+func (c Connection) LinkEndpoint(transport string) string {
+	ep := ""
+	switch transport {
+	case "adb":
+		ep = c.AdbEndpoint
+	case "ssh":
+		ep = c.SshEndpoint
+	case "wireguard":
+		ep = c.WireGuardEndpoint
+	case "tailnet":
+		ep = c.TailnetEndpoint
+	default:
+		ep = c.Links[transport]
+	}
+	if ep == "" && c.Transport == transport {
+		ep = c.Endpoint
+	}
+	return ep
+}
+
+var linkName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
+
+// pluginLink reports whether transport can be a link that a plugin provides.
+func pluginLink(transport string) bool {
+	switch transport {
+	case "auto", "lan", "direct", "tailnet", "tailscale", "wireguard", "relay", "adb", "ssh", "hotspot", "wifi_direct":
+		return false
+	}
+	return linkName.MatchString(transport)
+}
+
+func validPluginEndpoint(ep string) bool {
+	return ep != "" && len(ep) <= 255 && !strings.ContainsFunc(ep, unicode.IsControl)
 }
 
 type rateRecord struct {
@@ -186,6 +228,15 @@ func (s *Store) recordEndpoint(peer, transport, endpoint, status string) error {
 		field = "tailnet_endpoint"
 	case transport == "wireguard" && validWireGuardEndpoint(endpoint):
 		field = "wireguard_endpoint"
+	case pluginLink(transport) && validPluginEndpoint(endpoint):
+		_, err := s.DB.Exec(`
+			INSERT INTO preferences(key,value)
+			SELECT ?, json_object('transport','lan','preferred_transport','auto','links',json_object(?,?))
+			WHERE EXISTS (SELECT 1 FROM peers WHERE id=? AND status=?)
+			ON CONFLICT(key) DO UPDATE SET value=json_patch(preferences.value,json_object('links',json_object(?,?)))
+			WHERE COALESCE(json_extract(preferences.value,?), '') != ?
+		`, "connection."+peer, transport, endpoint, peer, status, transport, endpoint, "$.links."+transport, endpoint)
+		return err
 	default:
 		return nil
 	}
@@ -210,7 +261,29 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 		switch update.Transport {
 		case "lan", "tailnet", "wireguard", "relay", "adb", "ssh":
 		default:
-			return out, errors.New("unsupported connection choice")
+			if !pluginLink(update.Transport) {
+				return out, errors.New("unsupported connection choice")
+			}
+		}
+		prev, err := s.Connection(peer, nil)
+		if err != nil {
+			return out, err
+		}
+		kept := maps.Clone(prev.Links)
+		if kept == nil {
+			kept = map[string]string{}
+		}
+		maps.Copy(kept, update.Links)
+		if pluginLink(update.Transport) {
+			if update.Endpoint == "" {
+				update.Endpoint = kept[update.Transport]
+			}
+			kept[update.Transport] = update.Endpoint
+		}
+		for link, ep := range kept {
+			if !pluginLink(link) || !validPluginEndpoint(ep) {
+				return out, fmt.Errorf("an address for %s is required", link)
+			}
 		}
 		preferred := update.PreferredTransport
 		if preferred == "" {
@@ -219,6 +292,9 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 		switch preferred {
 		case "auto", "lan", "tailnet", "wireguard", "relay", "adb", "ssh", "hotspot", "wifi_direct":
 		default:
+			if pluginLink(preferred) {
+				break
+			}
 			return out, errors.New("unsupported preferred connection")
 		}
 		switch update.PreferredLink {
@@ -286,7 +362,12 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 					cleanedFallback = append(cleanedFallback, t)
 				}
 			default:
-				return out, errors.New("unsupported fallback transport")
+				if !pluginLink(t) {
+					return out, errors.New("unsupported fallback transport")
+				}
+				if kept[t] != "" {
+					cleanedFallback = append(cleanedFallback, t)
+				}
 			}
 		}
 		stored := Connection{
@@ -301,6 +382,7 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 			AdbEndpoint:        update.AdbEndpoint,
 			SshEndpoint:        update.SshEndpoint,
 			WireGuardEndpoint:  update.WireGuardEndpoint,
+			Links:              kept,
 		}
 		b, e := json.Marshal(stored)
 		if e != nil {

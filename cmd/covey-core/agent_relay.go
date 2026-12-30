@@ -1,16 +1,19 @@
+//go:build !slim || relay
+
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"covey/internal/auth"
-	"covey/internal/server"
+	"covey/internal/selfexe"
 	"covey/internal/storage"
 	"covey/internal/transport/relay"
 )
@@ -24,11 +27,11 @@ const relaySettingsPoll = time.Minute
 // enabled. Settings are re-read when the CLI changes them (and every minute), so enabling,
 // disabling or changing relays needs no agent restart. In wake-on-demand mode the listener
 // runs only while it is used (see relay_doze.go).
-func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, newSrv func() *server.Server) {
-	runRelayListenerEvery(ctx, stateDir, s, id, newSrv, relaySettingsPoll)
+func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, serve func(context.Context, net.Listener)) {
+	runRelayListenerEvery(ctx, stateDir, s, id, serve, relaySettingsPoll)
 }
 
-func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, newSrv func() *server.Server, poll time.Duration) {
+func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, serve func(context.Context, net.Listener), poll time.Duration) {
 	var (
 		current string
 		stop    context.CancelFunc
@@ -52,6 +55,9 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 	busyTimer.Stop()
 	defer busyTimer.Stop()
 	reportBusy := func() {
+		if selfexe.Program != "" {
+			return // the agent reports for all of Covey
+		}
 		busy := activity.busyNow()
 		if busy != wasBusy {
 			wasBusy = busy
@@ -182,7 +188,7 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 					lctx, cancel := context.WithCancel(ctx)
 					stop, ln = cancel, c.Listen(lctx)
 					l := ln
-					go func() { _ = newSrv().Serve(lctx, activityListener{Listener: l, a: activity}) }()
+					go serve(lctx, l)
 					fmt.Fprintf(os.Stderr, "{\"relay_listening\":%d}\n", len(c.Relays))
 				} else {
 					current = ""

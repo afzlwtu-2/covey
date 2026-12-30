@@ -10,20 +10,14 @@ import (
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
 	"covey/internal/netgw"
-	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/peerlink"
 	"covey/internal/platform"
 	"covey/internal/server"
 	"covey/internal/storage"
-	"covey/internal/tailnetipc"
 	"covey/internal/transfer"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
-	"covey/internal/transport/relay"
-	"covey/internal/transport/tailnet"
-	"covey/internal/transport/tailscaled"
-	"covey/internal/transport/wireguard"
 	"covey/protocol"
 	"encoding/json"
 	"errors"
@@ -116,26 +110,6 @@ func (c *command) peer(name string) (storage.Peer, error) {
 	}
 	return found[0], nil
 }
-func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode string) (transport.Provider, error) {
-	socket := controlSocket
-	if socket == "" {
-		socket = filepath.Join(stateDir, "tailnet", "control.sock")
-	}
-	if runtime.GOOS != "android" && tailnetMode != "app" {
-		sys := &tailscaled.Provider{}
-		st, e := sys.Status(ctx)
-		if e == nil && st.State == "Running" {
-			return sys, nil
-		} else if tailnetMode == "system" {
-			return nil, errors.New("system Tailscale unavailable")
-		}
-	}
-	app := &tailnet.Provider{Control: tailnetipc.Client{Socket: socket}}
-	if runtime.GOOS == "android" && tailnetMode == "auto" {
-		app.SystemVPN = tailnet.NewAndroidVPN(os.Getenv("COVEY_SYSTEM_TAILNET_HANDLE"), os.Getenv("COVEY_SYSTEM_TAILNET_IP"))
-	}
-	return app, nil
-}
 
 // connect reaches a peer's agent and records the route it used for the app's link badge.
 // When wakeFallback is enabled and the initial direct route fails with a transient/unreachable
@@ -169,21 +143,15 @@ func (c *command) connectViaGateway(id string, authenticate bool) (*client.Clien
 	if err := netgw.CheckDial(gwCtx, c.state, id); err != nil {
 		return nil, transport.Candidate{}, err
 	}
-	rp, ok := relayProvider(c.state, c.identity)
+	rp, ok := openRelay(gwCtx, c.stateDir, c.state, c.identity)
 	if !ok {
 		return nil, transport.Candidate{}, errors.New("covey-relay unavailable for wake")
 	}
 	policy, err := c.state.NetworkPolicy(gwCtx, nil)
-	if err != nil || !netgw.AllowsTransport(policy, relay.ID) {
+	if err != nil || !netgw.AllowsTransport(policy, relayLink) {
 		return nil, transport.Candidate{}, errors.New("covey-relay disabled in Network settings")
 	}
-	cand := transport.Candidate{
-		DeviceID:  id,
-		Endpoint:  relay.EndpointHost,
-		Transport: relay.ID,
-		PathKind:  "relay",
-		Cost:      rp.NetworkCost(transport.Candidate{}),
-	}
+	cand := relayCandidate(id, rp)
 	rcl := client.New(c.identity, c.state, rp, cand)
 	var device protocol.Device
 	start := time.Now()
@@ -392,10 +360,10 @@ func run() error {
 	iface := flag.String("interface", "wlan0", "LAN interface")
 	cidr := flag.String("lan-cidr", "", "this device's local LAN IPv4/CIDR")
 	endpoint := flag.String("endpoint", "", "diagnostic explicit endpoint (normal use discovers by identity)")
-	transportID := flag.String("transport", "lan", "lan, adb, ssh, or explicitly selected tailnet")
+	transportID := flag.String("transport", "lan", "lan, adb, ssh, or a link that is installed (covey links)")
 	controlSocket := flag.String("tailnet-socket", "", "private app-only tsnet control socket")
 	tailnetMode := flag.String("tailnet-mode", "auto", "auto prefers existing system tailscaled; app explicitly selects tsnet")
-	wgBackend := flag.String("wg-backend", wireguard.BackendAuto, "WireGuard backend: auto, userspace, or kernel")
+	wgBackend := flag.String("wg-backend", "auto", "WireGuard backend: auto, userspace, or kernel")
 	wgTunnelOnly := flag.Bool("wireguard-tunnel-only", false, "use only the configured WireGuard tunnel")
 	// Accepted and ignored: every route is allowed. Saved SSH configs and older
 	// apps still pass these.
@@ -476,92 +444,6 @@ func run() error {
 		return output(true)
 	}
 
-	if a[0] == "tsnet-proxy" {
-		if len(a) < 2 || len(a) > 3 {
-			return errors.New("tsnet-proxy HOST [PORT]")
-		}
-		targetHost := a[1]
-		targetPort := "22"
-		targetAddr := a[1]
-		if len(a) == 3 {
-			targetPort = a[2]
-			targetAddr = net.JoinHostPort(a[1], a[2])
-		} else if h, p, spErr := net.SplitHostPort(a[1]); spErr == nil {
-			targetHost = h
-			targetPort = p
-		}
-		socket := *controlSocket
-		if socket == "" {
-			socket = filepath.Join(*state, "tailnet", "control.sock")
-		}
-		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		var conn net.Conn
-		var err error
-		if runtime.GOOS != "android" && *tailnetMode != "app" {
-			if _, statErr := os.Stat(socket); os.IsNotExist(statErr) {
-				qCtx, qCancel := context.WithTimeout(sigCtx, 4*time.Second)
-				st, stErr := (&tailscaled.Provider{}).Status(qCtx)
-				qCancel()
-				if stErr == nil {
-					if resolvedIP := tailnetResolveIP(st, targetHost); resolvedIP != "" {
-						conn, err = (&gwsocket.Dialer{Timeout: 8 * time.Second}).DialContext(sigCtx, "tcp", net.JoinHostPort(resolvedIP, targetPort))
-					}
-				}
-			}
-		}
-		if conn == nil && err == nil {
-			_, conn, err = (tailnetipc.Client{Socket: socket}).Exchange(sigCtx, tailnetipc.Request{
-				Operation:    "stream",
-				Target:       targetAddr,
-				Purpose:      "termux",
-				LegacyStream: true,
-			})
-		}
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		done := make(chan struct{})
-		go func() {
-			_, _ = io.Copy(conn, os.Stdin)
-			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
-				_ = cw.CloseWrite()
-			}
-			close(done)
-		}()
-		_, _ = io.Copy(os.Stdout, conn)
-		_ = conn.Close()
-		<-done
-		return nil
-	}
-
-	if a[0] == "tsnet-match" {
-		if len(a) != 2 {
-			return errors.New("tsnet-match HOST")
-		}
-		socket := *controlSocket
-		if socket == "" {
-			socket = filepath.Join(*state, "tailnet", "control.sock")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if runtime.GOOS != "android" && *tailnetMode != "app" {
-			if _, statErr := os.Stat(socket); os.IsNotExist(statErr) {
-				if st, stErr := (&tailscaled.Provider{}).Status(ctx); stErr == nil && tailnetHostMatches(st, a[1]) {
-					return nil
-				}
-			}
-		}
-		st, _, err := (tailnetipc.Client{Socket: socket}).Exchange(ctx, tailnetipc.Request{
-			Operation: "status",
-		})
-		if err == nil && tailnetHostMatches(st, a[1]) {
-			return nil
-		}
-		os.Exit(1)
-	}
-
 	if a[0] == "network-process" {
 		return networkProcessCommand(*state, a[1:])
 	}
@@ -609,6 +491,9 @@ func run() error {
 	if relayAffectingCommands[a[0]] {
 		defer touchAgentWake(*state, agentWakeRelay)
 	}
+	if a[0] == relayLink {
+		defer touchAgentWake(*state, agentWakeModules) // its program runs once a relay is set up
+	}
 	if a[0] == "shell-user" {
 		// `shudo`: no store access; the Covey app runs the command.
 		os.Exit(shellUserCommand(*state, a[1:]))
@@ -621,6 +506,24 @@ func run() error {
 	defer s.Close()
 	if a[0] == "packages" {
 		return packagesCommand(*state, a[1:])
+	}
+	if a[0] == "links" {
+		return linksCommand(*state, s)
+	}
+	if a[0] == "preset" {
+		return presetCommand(*state, s, a[1:])
+	}
+	if a[0] == "run" {
+		return runPluginCommand(*state, a[1:])
+	}
+	if a[0] == "open" {
+		return openPluginCommand(*state, a[1:])
+	}
+	if a[0] == "repo" {
+		return repoCommand(*state, a[1:])
+	}
+	if a[0] == "store" {
+		return storeCommand(*state, s, a[1:])
 	}
 	if a[0] == "modules" {
 		return moduleCommand(*state, s, a[1:])
@@ -804,41 +707,6 @@ func run() error {
 			return e
 		}
 		return output(v)
-	case "tailnet":
-		if len(a) < 2 || len(a) > 3 {
-			return errors.New("tailnet status|login|logout|probe|stop [TAILNET_IP]")
-		}
-		if runtime.GOOS != "android" && *tailnetMode != "app" {
-			sys := &tailscaled.Provider{}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			st, e := sys.Status(ctx)
-			cancel()
-			if e == nil {
-				if a[1] != "status" {
-					return errors.New("existing system Tailscale is managed externally; Covey only reads/probes it")
-				}
-				return output(st)
-			}
-			if *tailnetMode == "system" {
-				return e
-			}
-		}
-		socket := *controlSocket
-		if socket == "" {
-			socket = filepath.Join(*state, "tailnet", "control.sock")
-		}
-		target := ""
-		if len(a) == 3 {
-			target = a[2]
-		}
-		v, _, err := (tailnetipc.Client{Socket: socket}).Exchange(context.Background(), tailnetipc.Request{Operation: a[1], Target: target})
-		if err != nil {
-			return err
-		}
-		if a[1] == "status" {
-			v.Mode = "app"
-		}
-		return output(v)
 	case "theme":
 		if len(a) > 2 {
 			return errors.New("theme [system|light|dark|amoled|amoled-green|amoled-red|matte|circuit|pack]")
@@ -857,10 +725,8 @@ func run() error {
 			// Install-time relays: the agent connects to them as soon as it starts.
 			rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer rcancel()
-			for _, host := range initRelays {
-				if _, _, err := addRelayHost(rctx, s, id, host, ""); err != nil {
-					return fmt.Errorf("identity created, but relay %s: %w", host, err)
-				}
+			if err := addRelays(rctx, *state, s, id, initRelays); err != nil {
+				return fmt.Errorf("identity created, but %w", err)
 			}
 		}
 		if homeOnly {
@@ -946,7 +812,7 @@ func run() error {
 		}
 		inv.LANEndpoint = invitationLANEndpoint(*state, *iface, *cidr)
 		if runtime.GOOS == "android" {
-			inv.TailnetEndpoint = invitationTailnetEndpoint(*state)
+			inv.TailnetEndpoint = linkEndpoint(context.Background(), *state, s, "tailnet")
 		}
 		if compact {
 			code, err := protocol.InvitationCode(inv)
@@ -956,7 +822,7 @@ func run() error {
 			// Short codes have no room for relays; use the JSON invitation to pair over a relay.
 			return output(map[string]any{"code": code, "id": inv.ID, "expires": inv.Expires})
 		}
-		if err := addInvitationRelay(context.Background(), s, id, &inv, relayClass); err != nil {
+		if err := addInvitationRelay(context.Background(), *state, s, id, &inv, relayClass); err != nil {
 			return err
 		}
 		return output(inv)
@@ -1230,10 +1096,6 @@ func run() error {
 		return aclCommand(s, a)
 	case "server":
 		return serverCmd(*state, s, a[1:])
-	case "relay":
-		return relayCommand(s, id, *state, a)
-	case "tailnet-pair-match", "tailnet-pair":
-		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":
 		return peerTagsCommand(s, a)
 	case "access":
@@ -1456,100 +1318,6 @@ func run() error {
 			return pe
 		}
 		return output(prof)
-	case "wireguard":
-		if len(a) < 2 {
-			return errors.New("wireguard status|import-conf|remove-conf|add-peer|probe")
-		}
-		switch a[1] {
-		case "status":
-			cfg, we := wireguard.LoadConfig(*state)
-			if errors.Is(we, wireguard.ErrNotConfigured) {
-				return output(map[string]any{
-					"configured":      false,
-					"backend":         wireguard.DetectBackend(*wgBackend),
-					"public_key":      "",
-					"local_tunnel_ip": "",
-					"peers":           []wireguard.PeerConfig{},
-				})
-			}
-			if we != nil {
-				return we
-			}
-			return output(map[string]any{
-				"configured":             true,
-				"imported":               cfg.Imported,
-				"default_route_stripped": cfg.DefaultRouteStripped,
-				"scoped_allowed_ips":     cfg.ScopedAllowedIPs,
-				"backend":                wireguard.DetectBackend(*wgBackend),
-				"public_key":             cfg.PublicKey,
-				"local_tunnel_ip":        cfg.LocalTunnelIP,
-				"listen_port":            cfg.ListenPort,
-				"peers":                  cfg.Peers,
-			})
-		case "import-conf":
-			if len(a) != 3 || a[2] != "-" {
-				return errors.New("wireguard import-conf - (reads .conf content from stdin)")
-			}
-			rawConf, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-			if re != nil {
-				return re
-			}
-			cfg, we := wireguard.ImportConf(*state, string(rawConf))
-			if we != nil {
-				return we
-			}
-			return output(map[string]any{
-				"configured":             true,
-				"imported":               cfg.Imported,
-				"default_route_stripped": cfg.DefaultRouteStripped,
-				"scoped_allowed_ips":     cfg.ScopedAllowedIPs,
-				"backend":                wireguard.DetectBackend(*wgBackend),
-				"public_key":             cfg.PublicKey,
-				"local_tunnel_ip":        cfg.LocalTunnelIP,
-				"listen_port":            cfg.ListenPort,
-				"peers":                  cfg.Peers,
-			})
-		case "remove-conf":
-			if we := wireguard.DeleteConfig(*state); we != nil {
-				return we
-			}
-			return output(map[string]any{"configured": false})
-		case "init":
-			return errors.New("WireGuard never auto-generates keys; import a .conf file with wireguard import-conf -")
-		case "add-peer":
-			if len(a) != 3 || a[2] != "-" {
-				return errors.New("wireguard add-peer - (reads PeerConfig JSON from stdin)")
-			}
-			rawP, re := io.ReadAll(io.LimitReader(os.Stdin, 16384))
-			if re != nil {
-				return re
-			}
-			var peerCfg wireguard.PeerConfig
-			if re = json.Unmarshal(rawP, &peerCfg); re != nil {
-				return re
-			}
-			cfg, we := wireguard.UpsertPeer(*state, peerCfg)
-			if we != nil {
-				return we
-			}
-			return output(map[string]any{"status": "peer_saved", "peers": cfg.Peers})
-		case "probe":
-			if len(a) != 3 {
-				return errors.New("wireguard probe TUNNEL_IP:PORT")
-			}
-			wp := &wireguard.Provider{
-				StateDir:    *state,
-				Control:     tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
-				BackendMode: *wgBackend,
-			}
-			cand, we := wp.Probe(context.Background(), transport.Candidate{Endpoint: a[2], Transport: wp.ID()})
-			if we != nil {
-				return we
-			}
-			return output(cand)
-		default:
-			return errors.New("unknown wireguard subcommand")
-		}
 	}
 	var p *direct.Provider
 	var lanErr error
@@ -1578,9 +1346,10 @@ func run() error {
 		if err != nil {
 			return err
 		}
-	case "tailnet", "wireguard", "relay":
 	default:
-		return errors.New("unsupported selected transport")
+		if !linkOn(*state, s, *transportID) {
+			return notInstalled(*transportID)
+		}
 	}
 	reg := &transport.Registry{}
 	if p != nil {
@@ -1604,30 +1373,21 @@ func run() error {
 		ifaceName: *iface, cidrVal: *cidr, controlSocket: *controlSocket,
 		tailnetMode: *tailnetMode, wgBackend: *wgBackend, wgTunnelOnly: *wgTunnelOnly,
 	}
-	if *transportID == "tailnet" {
-		c.overlay, err = openOverlay(ctx, *state, *controlSocket, *tailnetMode)
-		if err != nil {
-			return err
-		}
-		if err = reg.Register(c.overlay); err != nil {
-			return err
-		}
-	} else if *transportID == "relay" && a[0] != "pair" {
-		rp, ok := relayProvider(s, id)
+	switch {
+	case p != nil || lanErr != nil || *transportID == relayLink && a[0] == "pair":
+	case *transportID == relayLink:
+		rp, ok := openRelay(ctx, *state, s, id)
 		if !ok {
 			return errors.New("covey-relay is not set up on this device")
 		}
-		c.overlay, c.endpoint = rp, relay.EndpointHost
-		if err = reg.Register(c.overlay); err != nil {
+		c.overlay, c.endpoint = rp, relayEndpoint
+	default:
+		c.overlay, err = openLink(ctx, *transportID, g.linkCall(*transportID, s, id))
+		if err != nil {
 			return err
 		}
-	} else if *transportID == "wireguard" {
-		c.overlay = &wireguard.Provider{
-			StateDir:    *state,
-			Control:     tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
-			BackendMode: *wgBackend,
-			TunnelOnly:  *wgTunnelOnly,
-		}
+	}
+	if c.overlay != nil {
 		if err = reg.Register(c.overlay); err != nil {
 			return err
 		}
@@ -1666,7 +1426,7 @@ func run() error {
 		if *transportID == "relay" {
 			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
 			defer pcancel()
-			if status, err = pairViaRelay(pctx, s, id, inv); err != nil {
+			if status, err = pairViaRelay(pctx, *state, s, id, inv); err != nil {
 				return err
 			}
 			return output(map[string]any{"id": status.ID, "status": status.Status, "name": status.Name, "route": "relay"})
@@ -1677,7 +1437,7 @@ func run() error {
 			}
 			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
 			defer pcancel()
-			rs, rerr := pairViaRelay(pctx, s, id, inv)
+			rs, rerr := pairViaRelay(pctx, *state, s, id, inv)
 			if rerr != nil {
 				return fmt.Errorf("%w; relay: %v", lanErr, rerr)
 			}
@@ -1695,7 +1455,7 @@ func run() error {
 			// No direct route to the inviter: try its relays with the invitation's join pass.
 			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
 			defer pcancel()
-			rs, rerr := pairViaRelay(pctx, s, id, inv)
+			rs, rerr := pairViaRelay(pctx, *state, s, id, inv)
 			if rerr != nil {
 				return fmt.Errorf("%w; relay: %v", err, rerr)
 			}
@@ -1705,7 +1465,7 @@ func run() error {
 			return err
 		}
 		if inv.Relay != nil {
-			_ = joinRelays(ctx, s, inv.Relay)
+			_ = joinRelays(ctx, *state, s, inv.Relay)
 		}
 		return output(status)
 	}
@@ -1716,19 +1476,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if c.endpoint == "" && (*transportID == "adb" || *transportID == "ssh" || *transportID == "wireguard" || *transportID == "tailnet") {
-		if savedConn, ce := s.Connection(peer.ID, nil); ce == nil {
-			if *transportID == "adb" && savedConn.AdbEndpoint != "" {
-				c.endpoint = savedConn.AdbEndpoint
-			} else if *transportID == "ssh" && savedConn.SshEndpoint != "" {
-				c.endpoint = savedConn.SshEndpoint
-			} else if *transportID == "wireguard" && savedConn.WireGuardEndpoint != "" {
-				c.endpoint = savedConn.WireGuardEndpoint
-			} else if *transportID == "tailnet" && savedConn.TailnetEndpoint != "" {
-				c.endpoint = savedConn.TailnetEndpoint
-			} else if savedConn.Transport == *transportID && savedConn.Endpoint != "" {
-				c.endpoint = savedConn.Endpoint
-			}
+	if c.endpoint == "" && *transportID != "lan" && *transportID != relayLink {
+		if saved, ce := s.Connection(peer.ID, nil); ce == nil {
+			c.endpoint = saved.LinkEndpoint(*transportID)
 		}
 	}
 
@@ -1751,9 +1501,9 @@ func run() error {
 		}
 		if err != nil || *transportID == "relay" {
 			// A device paired through the owner's relay finishes there when no direct route works.
-			if rp, ok := relayProvider(s, id); ok {
+			if rp, ok := openRelay(ctx, *state, s, id); ok {
 				if cfg, _ := s.RelaySettings(ctx); cfg.IsOwner(peer.ID) {
-					rcl := client.New(id, s, rp, transport.Candidate{DeviceID: peer.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
+					rcl := client.New(id, s, rp, relayCandidate(peer.ID, rp))
 					fctx, fcancel := context.WithTimeout(ctx, 30*time.Second)
 					rerr := rcl.FinishPair(fctx)
 					fcancel()
@@ -1793,17 +1543,17 @@ func run() error {
 		if c.verifiedDevice.ID == peer.ID {
 			_ = s.RecordPeerSSHName(peer.ID, c.verifiedDevice.SSHName)
 			recordPeerSSHHostKey(s, c.stateDir, peer.ID, c.verifiedDevice.SSHHostKey)
+			recordPeerLinks(s, c.stateDir, peer.ID, c.verifiedDevice.Capabilities)
 		}
 		switch *transportID {
 		case "lan":
 			if !*manualLANContext && !isManualLAN(candidate.Interface) {
 				_ = s.RecordVerifiedEndpoint(peer.ID, "lan", candidate.Endpoint)
 			}
-		case "tailnet":
-			_ = s.RecordVerifiedEndpoint(peer.ID, "tailnet", candidate.Endpoint)
-		case "wireguard":
+		case "adb", "ssh", relayLink:
+		default:
 			if candidate.PathKind != "direct-lan" {
-				_ = s.RecordVerifiedEndpoint(peer.ID, "wireguard", candidate.Endpoint)
+				_ = s.RecordVerifiedEndpoint(peer.ID, *transportID, candidate.Endpoint)
 			}
 		}
 		if conn, e := s.Connection(peer.ID, nil); e == nil && conn.LastMiBPerSecond > 0 {
@@ -1824,6 +1574,7 @@ func run() error {
 		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, handshake.Unix()})
 	case "peer-caps":
 		dev := c.verifiedDevice
+		recordPeerLinks(s, c.stateDir, peer.ID, dev.Capabilities)
 		return output(map[string]any{
 			"id":                  dev.ID,
 			"name":                dev.Name,
@@ -1988,56 +1739,6 @@ func discoverADBDevices(ctx context.Context) []adbDeviceInfo {
 	return devices
 }
 
-func tailnetResolveIP(st tailnetipc.Response, target string) string {
-	want := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
-	if want == "" {
-		return ""
-	}
-	pickIP := func(ips []string) string {
-		for _, ip := range ips {
-			if parsed := net.ParseIP(strings.TrimSpace(ip)); parsed != nil && parsed.To4() != nil {
-				return parsed.String()
-			}
-		}
-		if len(ips) > 0 {
-			return strings.TrimSpace(ips[0])
-		}
-		return ""
-	}
-	if st.Hostname != "" && strings.EqualFold(strings.TrimSpace(st.Hostname), want) {
-		if ip := pickIP(st.IPs); ip != "" {
-			return ip
-		}
-	}
-	for _, selfIP := range st.IPs {
-		if strings.EqualFold(strings.TrimSpace(selfIP), want) {
-			return strings.TrimSpace(selfIP)
-		}
-	}
-	for _, peer := range st.Peers {
-		if strings.EqualFold(strings.TrimSpace(peer.Name), want) {
-			return pickIP(peer.IPs)
-		}
-		dnsFull := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(peer.DNSName), "."))
-		if dnsFull != "" {
-			dnsShort := strings.Split(dnsFull, ".")[0]
-			if want == dnsFull || want == dnsShort {
-				return pickIP(peer.IPs)
-			}
-		}
-		for _, ip := range peer.IPs {
-			if strings.EqualFold(strings.TrimSpace(ip), want) {
-				return strings.TrimSpace(ip)
-			}
-		}
-	}
-	return ""
-}
-
-func tailnetHostMatches(st tailnetipc.Response, target string) bool {
-	return tailnetResolveIP(st, target) != ""
-}
-
 // privilegedHelper runs the Remote desktop add-on's helper roles; nil without it.
 var privilegedHelper func(args []string) (bool, error)
 
@@ -2064,12 +1765,17 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "push-gateway" {
-		pushGatewayMain(os.Args[2:])
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "relay-serve" {
-		relayServeMain(os.Args[2:])
+	if len(os.Args) > 1 && (os.Args[1] == "push-gateway" || os.Args[1] == "relay-serve") {
+		// Services from before relays were an add-on start them without a state folder.
+		run := earlyCommands[os.Args[1]]
+		if run == nil {
+			fmt.Fprintln(os.Stderr, os.Args[1]+": the Relay add-on is not part of this program, start it as covey-core --state FOLDER "+os.Args[1]+" …")
+			os.Exit(1)
+		}
+		if err := run(nil, os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, os.Args[1]+":", err)
+			os.Exit(1)
+		}
 		return
 	}
 	// Installs from before the rename start the agent as bridge-agent.

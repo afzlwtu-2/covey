@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"covey/internal/addonpack"
 	"covey/internal/features"
@@ -25,11 +26,18 @@ import (
 type neededPackage struct {
 	id       string
 	optional bool
+	key      string // its repository's key, "" for Covey's own
 }
 
 // neededPackages lists what the given add-ons and the ones they build on need here. Add-ons
 // compiled into this Covey need nothing.
 func neededPackages(ids []string) []neededPackage {
+	return neededPackagesOn(addonpack.Target(), ids, builtIn)
+}
+
+// neededPackagesOn is the same for another kind of device, whose Covey contains the inside ones.
+func neededPackagesOn(target string, ids []string, inside map[string]bool) []neededPackage {
+	here := target == addonpack.Target()
 	var out []neededPackage
 	add := func(p neededPackage) {
 		if !slices.ContainsFunc(out, func(q neededPackage) bool { return q.id == p.id }) {
@@ -39,22 +47,29 @@ func neededPackages(ids []string) []neededPackage {
 	for _, id := range ids {
 		for d, ok := features.Find(id); ok; d, ok = features.Find(d.Parent) {
 			program, _, _ := strings.Cut(d.ID, ".")
-			if !addonpack.IsProgram(program) || builtIn[program] {
+			if !addonpack.IsProgram(program) || inside[program] {
 				continue
 			}
-			add(neededPackage{id: addonpack.Local(program)})
+			add(neededPackage{id: target + "-" + program})
 			switch program {
+			case "tailnet":
+				// Android has no Tailscale of its own that other apps may use.
+				if strings.HasPrefix(target, "android-") {
+					add(neededPackage{id: target + "-" + addonpack.KindTailnet})
+				}
+			case "wireguard":
+				add(neededPackage{id: target + "-" + addonpack.KindWireGuard})
 			case "sync":
-				add(neededPackage{id: addonpack.Local(addonpack.KindSyncthing)})
+				add(neededPackage{id: target + "-" + addonpack.KindSyncthing})
 			case "agents", "monitor":
-				if _, err := os.Stat(sysstats.I915PMU); err == nil && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-					add(neededPackage{addonpack.Local(addonpack.KindGPU), true})
+				if _, err := os.Stat(sysstats.I915PMU); here && err == nil && target == "linux-x86_64" {
+					add(neededPackage{id: target + "-" + addonpack.KindGPU, optional: true})
 				}
 			case "setup":
 				// The bare Covey for each other kind of computer it can set up.
-				for _, target := range setupTargets {
-					if core := target + "-" + addonpack.KindCore; core != addonpack.Local(addonpack.KindCore) {
-						add(neededPackage{core, true})
+				for _, other := range setupTargets {
+					if core := other + "-" + addonpack.KindCore; other != target {
+						add(neededPackage{id: core, optional: true})
 					}
 				}
 			}
@@ -75,9 +90,9 @@ func packageName(id string) string {
 	case addonpack.KindSyncthing:
 		return "Sync engine"
 	case addonpack.KindTailnet:
-		return "Built-in Tailscale"
+		return "Tailscale node"
 	case addonpack.KindWireGuard:
-		return "Built-in WireGuard"
+		return "WireGuard tunnel"
 	case addonpack.KindGPU:
 		return "GPU readings"
 	case addonpack.KindGUI:
@@ -106,11 +121,16 @@ func downloadPackages(ctx context.Context, packs addonpack.Store, list []neededP
 	if err != nil {
 		return err
 	}
+	return downloadOffers(ctx, packs, catalog, list, progress)
+}
+
+func downloadOffers(ctx context.Context, packs addonpack.Store, catalog addonpack.Offers, list []neededPackage, progress downloadProgress) error {
+	var err error
 	var offers []addonpack.Offer
 	optional := map[string]bool{}
 	total := int64(0)
 	for _, p := range list {
-		o, ok := catalog.Find(p.id)
+		o, ok := catalog.Find(p.id, cmp.Or(p.key, packs.Publisher))
 		_, kind, _ := addonpack.Split(p.id)
 		switch {
 		case ok && addonpack.Older(protocol.AppVersion, o.MinCore):
@@ -123,7 +143,10 @@ func downloadPackages(ctx context.Context, packs addonpack.Store, list []neededP
 			total += o.Packed
 			continue
 		default:
-			err = fmt.Errorf("the download server has no %s for this device", packageName(p.id))
+			err = fmt.Errorf("no repository has %s for this device", packageName(p.id))
+			if len(catalog.Problems) > 0 {
+				err = fmt.Errorf("%w (%w)", err, errors.Join(catalog.Problems...))
+			}
 		}
 		if !p.optional {
 			return err
@@ -246,32 +269,58 @@ func completePackages(ctx context.Context, state string, enabled []string) error
 		list = append(list, p)
 	}
 	for id, e := range entries {
+		if _, kind, _ := addonpack.Split(id); addonpack.IsPlugin(kind) {
+			continue // plugins have their own versions; the owner updates them
+		}
 		if addonpack.Older(e.Version, protocol.AppVersion) && !slices.ContainsFunc(list, func(p neededPackage) bool { return p.id == id }) {
-			list = append(list, neededPackage{id, true})
+			list = append(list, neededPackage{id: id, optional: true})
 		}
 	}
 	if len(list) == 0 {
 		return nil
 	}
-	if on, why := metered.Now(state); on && !packs.Source().OnThisDevice() {
-		return fmt.Errorf("packages wait for unmetered data (%s)", why)
+	catalog, err := packs.Offers(ctx)
+	if err != nil {
+		return err
 	}
-	if err := downloadPackages(ctx, packs, list, nil); err != nil {
+	var later error
+	if on, why := metered.Now(state); on {
+		list = slices.DeleteFunc(list, func(p neededPackage) bool {
+			// Links are small, and without them nobody may reach this device.
+			_, kind, _ := addonpack.Split(p.id)
+			o, ok := catalog.Find(p.id, packs.Publisher)
+			wait := ok && !o.FromThisDevice() && !ownLink(kind) && kind != addonpack.KindTailnet && kind != addonpack.KindWireGuard
+			if wait {
+				later = fmt.Errorf("packages wait for unmetered data (%s)", why)
+			}
+			return wait
+		})
+	}
+	if len(list) == 0 {
+		return later
+	}
+	if err := downloadOffers(ctx, packs, catalog, list, nil); err != nil {
 		return err
 	}
 	touchAgentWake(state, agentWakeModules) // programs start
-	return nil
+	return later
 }
 
-// installCommand: install|remove NAME… for add-ons, the desktop app (gui) and the built-in
-// Tailscale and WireGuard; install also takes a package file.
+// installCommand: install|remove NAME… for add-ons, links, the desktop app (gui) and plugins of any
+// repository (REPOSITORY/NAME when several have it); install also takes a package file.
 func installCommand(state string, s *storage.Store, a []string) error {
 	remove := a[0] == "remove"
 	if len(a) < 2 {
-		return errors.New(a[0] + " NAME…: an add-on (covey modules list), gui, tailnet or wireguard")
+		return errors.New(a[0] + " NAME…: an add-on, link or plugin (covey store) or gui")
 	}
 	var modules, files []string
-	var packages []neededPackage
+	var packages, plugins []neededPackage
+	var wanted []string // names of plugins to look up in the repositories
+	packs := packageStore(state)
+	installed, err := packs.List()
+	if err != nil {
+		return err
+	}
 	for _, name := range a[1:] {
 		id := strings.ToLower(name)
 		switch {
@@ -283,32 +332,45 @@ func installCommand(state string, s *storage.Store, a []string) error {
 			files = append(files, path)
 		case id == addonpack.KindGUI && (runtime.GOOS != "linux"):
 			return errors.New("the Covey app is part of this installation")
-		case id == addonpack.KindGUI || id == addonpack.KindTailnet || id == addonpack.KindWireGuard:
+		case id == addonpack.KindGUI:
 			packages = append(packages, neededPackage{id: addonpack.Local(id)})
 		default:
 			i := slices.IndexFunc(features.CatalogFor(runtime.GOOS), func(d features.Descriptor) bool {
 				return d.ID == id || strings.EqualFold(d.Name, name)
 			})
+			if e, ok := installed[addonpack.Local(id)]; i < 0 && remove {
+				if !ok || !addonpack.IsPlugin(id) {
+					return fmt.Errorf("%s is not installed", name)
+				}
+				plugins = append(plugins, neededPackage{id: e.ID})
+				continue
+			}
 			if i < 0 {
-				return fmt.Errorf("Covey has no add-on called %q (covey modules list)", name)
+				wanted = append(wanted, name)
+				continue
 			}
 			modules = append(modules, features.CatalogFor(runtime.GOOS)[i].ID)
 		}
 	}
-	packs := packageStore(state)
 	for _, file := range files {
 		if _, err := packs.Change("install", file); err != nil {
 			return err
 		}
 	}
 	if remove {
-		for _, p := range packages {
+		for _, p := range append(packages, plugins...) {
 			if _, err := packs.Change("remove", p.id); err != nil {
 				return fmt.Errorf("%s: %w", packageName(p.id), err)
 			}
 		}
-	} else if err := ensurePackages(context.Background(), state, packages, stderrProgress(os.Stderr, stderrIsTerminal())); err != nil {
-		return err
+	} else {
+		progress := stderrProgress(os.Stderr, stderrIsTerminal())
+		if err := installPlugins(context.Background(), packs, wanted, progress); err != nil {
+			return err
+		}
+		if err := ensurePackages(context.Background(), state, packages, progress); err != nil {
+			return err
+		}
 	}
 	if slices.ContainsFunc(packages, func(p neededPackage) bool { return p.id == addonpack.Local(addonpack.KindGUI) }) {
 		if err := followGUI(state, !remove); err != nil {
@@ -323,10 +385,38 @@ func installCommand(state string, s *storage.Store, a []string) error {
 		}
 		return moduleCommand(state, s, append([]string{action}, modules...))
 	}
-	if len(files) > 0 {
+	if len(files)+len(wanted)+len(plugins)+len(packages) > 0 {
 		touchAgentWake(state, agentWakeModules)
 	}
 	return packagesCommand(state, []string{"list"})
+}
+
+// installPlugins downloads plugins by NAME or REPOSITORY/NAME; an installed one is updated.
+func installPlugins(ctx context.Context, packs addonpack.Store, wanted []string, progress downloadProgress) error {
+	if len(wanted) == 0 {
+		return nil
+	}
+	repos, err := packs.Repos()
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	for _, r := range repos {
+		names[r.URL] = r.Name
+	}
+	offers, err := packs.Offers(ctx)
+	if err != nil {
+		return err
+	}
+	var list []neededPackage
+	for _, name := range wanted {
+		o, err := findPlugin(offers, names, name)
+		if err != nil {
+			return err
+		}
+		list = append(list, neededPackage{id: o.ID, key: o.Key})
+	}
+	return downloadOffers(ctx, packs, offers, list, progress)
 }
 
 // withDependents adds the add-ons that need the given ones and are on.

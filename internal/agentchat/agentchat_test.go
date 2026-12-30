@@ -42,7 +42,7 @@ func newTestManager(t *testing.T, pathPrefix ...string) (*Manager, string) {
 	return m, state
 }
 
-// startTestManager runs a manager on state until stop, which waits for Run to return.
+// startTestManager runs a manager on state until stop, which waits for Run and its readers to end.
 func startTestManager(state string, l *Launcher) (*Manager, func()) {
 	m := NewManager(state, l)
 	m.NoKeeper = true
@@ -52,7 +52,7 @@ func startTestManager(state string, l *Launcher) (*Manager, func()) {
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()
 	var once sync.Once
-	return m, func() { once.Do(func() { cancel(); <-done }) }
+	return m, func() { once.Do(func() { cancel(); <-done; m.readers.Wait() }) }
 }
 
 func waitFor(t *testing.T, m *Manager, id string, what string, cond func(Info, []Item) bool) (Info, []Item) {

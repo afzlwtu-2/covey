@@ -1,4 +1,4 @@
-// Tests for `covey-core server`: the agent, relay and push-gateway units it writes and the Server Agent role set without a running agent, including settings from older installs.
+// Tests for `covey-core server`: the agent and push-gateway units it writes and the Server Agent role set without a running agent, including settings from older installs.
 package main
 
 import (
@@ -11,22 +11,8 @@ import (
 	"covey/internal/bootstrap"
 )
 
-func TestRelayUnitRunsCoveyCoreWithTheRustRelaysFlags(t *testing.T) {
-	fleet := strings.Repeat("ab", 32)
-	u := relayUnit("/home/u/.local/bin/covey-core", "dxb", []string{fleet}, "127.0.0.1:4317", "/home/u/.local/state/covey-relay", true, "/home/u/.config/covey-relay/push-client.json")
-	for _, want := range []string{
-		"ExecStart=/home/u/.local/bin/covey-core relay-serve --name dxb --fleet " + fleet + " --listen 127.0.0.1:4317 --state /home/u/.local/state/covey-relay --push-gateway 127.0.0.1:4318 --push-client /home/u/.config/covey-relay/push-client.json",
-		"After=network-online.target covey-push-gateway.service",
-		"Restart=always",
-	} {
-		if !strings.Contains(u, want) {
-			t.Fatalf("relay unit lacks %q:\n%s", want, u)
-		}
-	}
-	if u := relayUnit("/opt/my covey/covey-core", "sin", []string{fleet}, "0.0.0.0:4317", "/s", false, ""); !strings.Contains(u, `ExecStart="/opt/my covey/covey-core" relay-serve`) || strings.Contains(u, "push") {
-		t.Fatalf("quoting or push without a gateway:\n%s", u)
-	}
-	if g := pushGatewayUnit("/b/covey-core", "/k/fcm-sa.json"); !strings.Contains(g, "ExecStart=/b/covey-core push-gateway --listen 127.0.0.1:4318 --key /k/fcm-sa.json") {
+func TestPushGatewayUnitUsesTheServersState(t *testing.T) {
+	if g := pushGatewayUnit("/b/covey-core", "/s", "/k/fcm-sa.json"); !strings.Contains(g, "ExecStart=/b/covey-core --state /s push-gateway --listen 127.0.0.1:4318 --key /k/fcm-sa.json") {
 		t.Fatal(g)
 	}
 }

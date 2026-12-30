@@ -109,6 +109,15 @@ type Request struct {
 	InstallTray  bool     `json:"install_tray,omitempty"`
 	TargetAccess []string `json:"target_access,omitempty"`
 	Group        string   `json:"group,omitempty"`
+	// Preset (or the saved one called PresetName) says which add-ons and plugins the target gets
+	// and how they are set up. It may hold secrets and only travels on standard input.
+	Preset     json.RawMessage `json:"preset,omitempty"`
+	PresetName string          `json:"preset_name,omitempty"`
+	// PreparePreset, filled in by the caller, puts the packages for target in dir and returns the
+	// preset to apply ("" for none). PresetGiven: the owner chose one, so it also applies to a
+	// Covey that was there before.
+	PreparePreset func(ctx context.Context, target, dir string) (preset []byte, files, notes []string, err error) `json:"-"`
+	PresetGiven   bool                                                                                            `json:"-"`
 	// RelayJoin are the resulting `relay join` arguments, filled in by the caller.
 	RelayJoin []string `json:"-"`
 }
@@ -128,7 +137,10 @@ type Result struct {
 	AppError     string `json:"app_error,omitempty"`
 	AccessError  string `json:"access_error,omitempty"`
 	GroupError   string `json:"group_error,omitempty"`
-	RelayJoined  bool   `json:"relay_joined,omitempty"`
+	// Preset is what the target reports about its preset; PresetError when it could not be applied.
+	Preset      json.RawMessage `json:"preset,omitempty"`
+	PresetError string          `json:"preset_error,omitempty"`
+	RelayJoined bool            `json:"relay_joined,omitempty"`
 	// ServerStatus is the target's `server setup` result; RelayHost is host:port of the relay
 	// it now runs, which the installing device adds to its relays.
 	ServerStatus     string   `json:"server_status,omitempty"`
@@ -888,8 +900,10 @@ fi
 if command -v tailscale >/dev/null 2>&1; then
   echo "TS=$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
 fi
-if command -v ip >/dev/null 2>&1; then
-  echo "WG=$(ip -4 -o addr show type wireguard 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1 || true)"
+# Not "ip addr show type wireguard": without the kernel module it lists every interface.
+WG_IF="$(grep -ls '^DEVTYPE=wireguard' /sys/class/net/*/uevent 2>/dev/null | head -n 1 | cut -d/ -f5 || true)"
+if [ -n "$WG_IF" ] && command -v ip >/dev/null 2>&1; then
+  echo "WG=$(ip -4 -o addr show dev "$WG_IF" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1 || true)"
 fi
 OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 case "$(uname -o 2>/dev/null || true)" in
@@ -1070,6 +1084,7 @@ fi
 	if agentBin != "" {
 		remoteAgent = agentBin
 	}
+	fresh := !hasCLI
 	remoteCLI := remoteBinDir + "/covey-core"
 	if cliBin != "" {
 		remoteCLI = cliBin
@@ -1181,7 +1196,11 @@ fi
 	res.Steps = append(res.Steps, "Verified precompiled agent/CLI on target")
 
 	cliCommand := fmt.Sprintf("%s --state %s ", shellQuote(remoteCLI), shellQuote(remoteState))
+	// A new Covey starts with connections only; the preset adds what it should have.
 	initialize := cliCommand + "init " + shellQuote(res.RemoteHostname)
+	if fresh && req.PreparePreset != nil {
+		initialize = cliCommand + "modules bootstrap && " + initialize
+	}
 	if isTermux {
 		initialize += " --home-only"
 	}
@@ -1242,6 +1261,12 @@ fi
 			res.AppError = "remove the desktop app: " + strings.TrimSpace(firstNonEmpty(details, err.Error()))
 		} else {
 			res.Steps = append(res.Steps, "Ghost mode: only the agent runs, with no desktop app or panel icon")
+		}
+	}
+
+	if req.PreparePreset != nil && (fresh || req.PresetGiven) {
+		if err := applyPreset(ctx, cl, req, targetPlatKey, remoteState, cliCommand, wrapUser, runUser, &res); err != nil {
+			res.PresetError = err.Error()
 		}
 	}
 

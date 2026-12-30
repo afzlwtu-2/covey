@@ -171,7 +171,7 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 		return srv
 	}
 	go func() { _ = newSrv().Serve(ctx, lan) }()
-	go runRelayListener(ctx, ownerDir, os_, owner, newSrv)
+	go runRelayListener(ctx, ownerDir, os_, owner, serveAs(newSrv))
 
 	rp, ok := relayProvider(ps, peer)
 	if !ok {
@@ -322,7 +322,7 @@ func TestPairAndEnrollThroughRelay(t *testing.T) {
 			return v
 		}
 	}
-	go runRelayListenerEvery(ctx, ownerDir, os_, owner, srv(os_, owner, ownerDir), 200*time.Millisecond)
+	go runRelayListenerEvery(ctx, ownerDir, os_, owner, serveAs(srv(os_, owner, ownerDir)), 200*time.Millisecond)
 
 	inv, err := owner.Invite(os_)
 	if err != nil {
@@ -332,12 +332,12 @@ func TestPairAndEnrollThroughRelay(t *testing.T) {
 	if err := os_.MarkInviteManual(inv.Token); err != nil {
 		t.Fatal(err)
 	}
-	if err := addInvitationRelay(ctx, os_, owner, &inv, ""); err != nil || inv.Relay == nil {
+	if err := addInvitationRelay(ctx, ownerDir, os_, owner, &inv, ""); err != nil || inv.Relay == nil {
 		t.Fatalf("invitation without relay: %v", err)
 	}
 	var status protocol.PairStatus
 	waitFor(t, "pairing request through the relay", 10*time.Second, func() bool {
-		status, err = pairViaRelay(ctx, ps, fresh, inv)
+		status, err = pairViaRelay(ctx, freshDir, ps, fresh, inv)
 		return err == nil
 	})
 	if status.Status != "pending" {
@@ -350,7 +350,7 @@ func TestPairAndEnrollThroughRelay(t *testing.T) {
 		t.Fatalf("invitation class not recorded: %+v", cfg.Peers)
 	}
 
-	go runRelayListenerEvery(ctx, freshDir, ps, fresh, srv(ps, fresh, freshDir), 200*time.Millisecond)
+	go runRelayListenerEvery(ctx, freshDir, ps, fresh, serveAs(srv(ps, fresh, freshDir)), 200*time.Millisecond)
 	agentStatus := func(dir string) string {
 		raw, _ := os.ReadFile(filepath.Join(dir, relayStatusFile))
 		return string(raw)

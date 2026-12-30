@@ -1,13 +1,17 @@
 // Verify dependency resolution and refusal of malformed or incompatible inventories.
 package features
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDependencies(t *testing.T) {
 	if err := ValidateCatalog(Catalog); err != nil {
 		t.Fatal(err)
 	}
-	for _, list := range [][]Descriptor{{Catalog[1]}, {Catalog[0], Catalog[0]}, {{"a", "A", "b", "local", "x"}, {"b", "B", "a", "local", "x"}}} {
+	child := Catalog[slices.IndexFunc(Catalog, func(d Descriptor) bool { return d.Parent != "" })]
+	for _, list := range [][]Descriptor{{child}, {Catalog[0], Catalog[0]}, {{ID: "a", Name: "A", Parent: "b", Role: "local", About: "x"}, {ID: "b", Name: "B", Parent: "a", Role: "local", About: "x"}}} {
 		if ValidateCatalog(list) == nil {
 			t.Fatal("invalid catalog accepted")
 		}
@@ -32,6 +36,9 @@ func TestUpgradeAndDowngrade(t *testing.T) {
 	full := Default(true)
 	if err := full.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	if !full.Has("relay") || !full.Has("tailnet") || !full.Has("wireguard") || Default(false).Has("relay") {
+		t.Fatal("an upgrade keeps its links, a bare Covey has none")
 	}
 	if full.Has("monitor") || !full.Has("agents.host") || !full.Has("terminal") {
 		t.Fatalf("upgrade choices: %v", full.Enabled)

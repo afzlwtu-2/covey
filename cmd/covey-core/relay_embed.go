@@ -1,3 +1,5 @@
+//go:build !slim || relay
+
 // The relay inside the agent: `covey-core agent --relay-name NAME --relay-fleet OWNER …` serves a Covey relay from the same process and service as the Server Agent, restarting it when it stops, so a server needs no separate relay service.
 package main
 
@@ -10,15 +12,6 @@ import (
 	"covey/internal/relayserver"
 	"covey/protocol"
 )
-
-type embeddedRelay struct {
-	name        string
-	fleets      []string
-	listen      string
-	state       string
-	pushGateway string
-	pushClient  string
-}
 
 // relayArgs are the relay-serve flags for these settings.
 func (r embeddedRelay) relayArgs() []string {

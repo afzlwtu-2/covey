@@ -1,3 +1,5 @@
+//go:build !slim || relay
+
 // `covey-core relay-serve`: runs a Covey relay inside covey-core with the Rust covey-relay's flags, state files and wire protocol, so a Server Agent can relay without a second program.
 package main
 

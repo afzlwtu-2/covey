@@ -77,7 +77,7 @@ func TestAgentDozesUntilAPushWakesIt(t *testing.T) {
 		srv.StateDir = phoneDir
 		return srv
 	}
-	go runRelayListenerEvery(ctx, phoneDir, ps, phone, newSrv, 200*time.Millisecond)
+	go runRelayListenerEvery(ctx, phoneDir, ps, phone, serveAs(newSrv), 200*time.Millisecond)
 	status := func() map[string]any {
 		var st map[string]any
 		raw, _ := os.ReadFile(filepath.Join(phoneDir, relayStatusFile))
@@ -247,4 +247,9 @@ func TestWorkingChatDoesNotKickRelayLoopFromBusyNow(t *testing.T) {
 	default:
 		t.Fatal("extending the hold should wake the relay loop")
 	}
+}
+
+// serveAs answers a link's connections like the agent does, with the server newSrv makes.
+func serveAs(newSrv func() *server.Server) func(context.Context, net.Listener) {
+	return func(ctx context.Context, ln net.Listener) { _ = newSrv().Serve(ctx, agentActivity.track(ln)) }
 }

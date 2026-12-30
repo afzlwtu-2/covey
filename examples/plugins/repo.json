@@ -1,0 +1,23 @@
+{
+  "name": "Covey samples",
+  "about": "Two small plugins that show how it is done",
+  "plugins": [
+    {
+      "id": "hello",
+      "version": "1.0.0",
+      "name": "Hello",
+      "about": "Greets you in the terminal and on a page",
+      "command": true,
+      "page": true,
+      "files": {"linux-x86_64": "bin/linux-x86_64/hello", "linux-aarch64": "bin/linux-aarch64/hello", "android-aarch64": "bin/android-aarch64/hello"}
+    },
+    {
+      "id": "tcplink",
+      "version": "1.0.0",
+      "name": "Plain TCP link",
+      "about": "Reaches your devices on an address and port you choose",
+      "link": true,
+      "files": {"linux-x86_64": "bin/linux-x86_64/tcplink", "linux-aarch64": "bin/linux-aarch64/tcplink", "android-aarch64": "bin/android-aarch64/tcplink"}
+    }
+  ]
+}

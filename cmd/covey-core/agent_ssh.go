@@ -7,16 +7,14 @@ import (
 	"covey/internal/discovery"
 	"covey/internal/netgw"
 	"covey/internal/storage"
-	"covey/internal/tailnetipc"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
-	"covey/internal/transport/relay"
-	"covey/internal/transport/wireguard"
 	"covey/protocol"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -239,7 +237,7 @@ func dialPeerRoute(
 	}
 	preferred := normalizeAgentSSHTransport(preferredTransport)
 	var directErr error
-	if preferred != relay.ID {
+	if preferred != relayLink {
 		dctx := ctx
 		if preferred == "" {
 			directTimeout := 8 * time.Second
@@ -269,24 +267,20 @@ func dialPeerRoute(
 	if err != nil {
 		return nil, linkUse{}, err
 	}
-	rp, ok := relayProvider(store, id)
-	if !ok || !netgw.AllowsTransport(policy, relay.ID) {
+	rp, ok := openRelay(ctx, stateDir, store, id)
+	if !ok || !netgw.AllowsTransport(policy, relayLink) {
 		if directErr != nil {
 			return nil, linkUse{}, directErr
 		}
 		return nil, linkUse{}, errors.New("covey-relay is not set up or is disabled in Network settings")
 	}
-	if netgw.IsNoPushWake(ctx) {
-		rprov, ok := rp.(*relay.Provider)
-		if !ok || rprov.Client == nil || !relayPeerOnline(ctx, rprov.Client, peerID) {
-			if directErr != nil {
-				return nil, linkUse{}, directErr
-			}
-			return nil, linkUse{}, errors.New("peer is offline on relay (push wake skipped)")
+	if netgw.IsNoPushWake(ctx) && !peerOnline(ctx, rp, peerID) {
+		if directErr != nil {
+			return nil, linkUse{}, directErr
 		}
+		return nil, linkUse{}, errors.New("peer is offline on relay (push wake skipped)")
 	}
-	cand := transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID,
-		PathKind: "relay", Cost: rp.NetworkCost(transport.Candidate{})}
+	cand := relayCandidate(peerID, rp)
 	start := time.Now()
 	conn, err := dial(ctx, id, store, rp, cand)
 	if err != nil {
@@ -294,19 +288,6 @@ func dialPeerRoute(
 	}
 	cand.RTT = time.Since(start)
 	return conn, linkUse{cand: cand}, nil
-}
-
-// relayPeerOnline queries relay presence without triggering an FCM push wake.
-func relayPeerOnline(ctx context.Context, c *relay.Client, peerID string) bool {
-	lctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	peers, _ := c.List(lctx)
-	for _, p := range peers {
-		if strings.EqualFold(p.ID, peerID) {
-			return true
-		}
-	}
-	return false
 }
 
 // dialAgentStreamDirect races the peer's LAN candidates (saved endpoints on this subnet, the
@@ -321,6 +302,12 @@ var (
 	overlayRaceLANHeadstart = 150 * time.Millisecond
 )
 
+// isOverlay reports whether a transport is a link with addresses of its own: neither this
+// network, a forwarded local port nor the relay.
+func isOverlay(tr string) bool {
+	return tr != "" && tr != "lan" && tr != "adb" && tr != "ssh" && tr != relayLink
+}
+
 func peerHasSavedOverlay(store *storage.Store, peerID string) bool {
 	if store == nil {
 		return false
@@ -330,10 +317,10 @@ func peerHasSavedOverlay(store *storage.Store, peerID string) bool {
 		return false
 	}
 	tr := normalizeAgentSSHTransport(conn.Transport)
-	if strings.TrimSpace(conn.Endpoint) != "" && (tr == "tailnet" || tr == "wireguard") {
+	if strings.TrimSpace(conn.Endpoint) != "" && isOverlay(tr) {
 		return true
 	}
-	return strings.TrimSpace(conn.TailnetEndpoint) != "" || strings.TrimSpace(conn.WireGuardEndpoint) != ""
+	return strings.TrimSpace(conn.TailnetEndpoint) != "" || strings.TrimSpace(conn.WireGuardEndpoint) != "" || len(conn.Links) > 0
 }
 
 func dialAgentStreamDirect(
@@ -356,7 +343,7 @@ func dialAgentStreamDirect(
 	add := func(tr, ep string) {
 		ep = strings.TrimSpace(ep)
 		tr = normalizeAgentSSHTransport(tr)
-		if ep == "" || (tr != "adb" && tr != "ssh" && tr != "tailnet" && tr != "wireguard") {
+		if ep == "" || tr == "" || tr == "lan" || tr == relayLink {
 			return
 		}
 		a := attempt{tr: tr, ep: ep}
@@ -395,6 +382,11 @@ func dialAgentStreamDirect(
 		if preferredTransport == "" || preferredTransport == "tailnet" {
 			add("tailnet", conn.TailnetEndpoint)
 		}
+		for _, link := range slices.Sorted(maps.Keys(conn.Links)) {
+			if preferredTransport == "" || preferredTransport == link {
+				add(link, conn.Links[link])
+			}
+		}
 		if preferredTransport == "" || preferredTransport == "adb" {
 			add("adb", conn.AdbEndpoint)
 		}
@@ -411,8 +403,7 @@ func dialAgentStreamDirect(
 		}
 	}
 
-	var overlayTailnet transport.Provider
-	var overlayWG transport.Provider
+	opened := map[string]transport.Provider{}
 	providerFor := func(tr string) (transport.Provider, error) {
 		policy, err := store.NetworkPolicy(ctx, nil)
 		if err != nil {
@@ -429,28 +420,17 @@ func dialAgentStreamDirect(
 			return lanProv, nil
 		case "adb", "ssh":
 			return direct.NewCIDR("lo", "127.0.0.1/8")
-		case "tailnet":
-			if overlayTailnet == nil {
-				p, err := openOverlay(ctx, stateDir, controlSock, tailnetModeVal)
-				if err != nil {
-					return nil, err
-				}
-				overlayTailnet = p
-			}
-			return overlayTailnet, nil
-		case "wireguard":
-			if overlayWG == nil {
-				overlayWG = &wireguard.Provider{
-					StateDir:    stateDir,
-					Control:     tailnetipc.Client{Socket: filepath.Join(stateDir, "wireguard", "control.sock")},
-					BackendMode: wgBackendVal,
-					TunnelOnly:  wgTunnelOnly,
-				}
-			}
-			return overlayWG, nil
-		default:
-			return nil, fmt.Errorf("unsupported transport %q", tr)
 		}
+		if p := opened[tr]; p != nil {
+			return p, nil
+		}
+		p, err := openLink(ctx, tr, linkCall{state: stateDir, store: store, id: id,
+			options: linkOptions(tr, controlSock, tailnetModeVal, wgBackendVal, wgTunnelOnly)})
+		if err != nil {
+			return nil, err
+		}
+		opened[tr] = p
+		return p, nil
 	}
 
 	type directOutcome struct {
@@ -499,7 +479,7 @@ func dialAgentStreamDirect(
 			}
 			timeout := 6 * time.Second
 			if preferredTransport == "" {
-				if a.tr == "tailnet" || a.tr == "wireguard" {
+				if isOverlay(a.tr) {
 					timeout = overlayDialTimeout
 				} else {
 					timeout = loopbackDialTimeout

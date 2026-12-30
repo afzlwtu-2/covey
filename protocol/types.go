@@ -63,6 +63,8 @@ type DeviceCapabilities struct {
 	CanSetRegdom       bool     `json:"can_set_regdom,omitempty"`
 	TailnetEndpoint    string   `json:"tailnet_endpoint,omitempty"`
 	WireGuardEndpoints []string `json:"wireguard_endpoints,omitempty"`
+	// Links are this device's addresses in links that plugins provide, by plugin.
+	Links map[string][]string `json:"links,omitempty"`
 	// LANEndpoints are this device's current direct listener addresses. Peers learn them
 	// over an authenticated stream (for example through covey-relay) and use them only
 	// if they fall inside their own local subnet.

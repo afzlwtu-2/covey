@@ -1,3 +1,5 @@
+//go:build !slim || relay
+
 package main
 
 import (
@@ -324,56 +326,9 @@ func addRelayHost(ctx context.Context, s *storage.Store, id *auth.Identity, host
 	return cfg, info, nil
 }
 
-func short(id string) string {
-	if len(id) > 12 {
-		return id[:12]
-	}
-	return id
-}
-
-// joinRelays saves the owner's relays on a device that paired through an invitation.
-func joinRelays(ctx context.Context, s *storage.Store, inv *protocol.RelayInvite) error {
-	relays := make([]storage.RelayEndpoint, 0, len(inv.Relays))
-	for _, r := range inv.Relays {
-		relays = append(relays, storage.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
-	}
-	_, err := s.JoinRelayFleet(ctx, inv.Fleet, relays, true)
-	if errors.Is(err, storage.ErrOtherRelayFleet) {
-		if cfg, e := s.RelaySettings(ctx); e == nil {
-			return fmt.Errorf("this device already uses relays of owner %s", short(cfg.Fleet))
-		}
-	}
-	return err
-}
-
-// offerRelays gives this owner's relays to a connected device that the owner approved
-// for relays and that reports none (it paired outside a relay invitation). It returns
-// the device's answer, or "" when nothing was offered.
-func offerRelays(ctx context.Context, s *storage.Store, id *auth.Identity, cl *client.Client, dev protocol.Device, force bool) (string, error) {
-	if !slices.Contains(dev.Features, protocol.RelayOfferFeature) {
-		return "", nil
-	}
-	if !force && (dev.Capabilities == nil || dev.Capabilities.RelayFleet != "") {
-		return "", nil
-	}
-	cfg, err := s.RelaySettings(ctx)
-	if err != nil || !cfg.Enabled || cfg.Fleet != id.ID || len(cfg.Relays) == 0 {
-		return "", err
-	}
-	if class := cfg.Peers[dev.ID]; class != "trusted" && class != "limited" {
-		return "", nil
-	}
-	offer := protocol.RelayOffer{Fleet: cfg.Fleet}
-	for _, r := range cfg.Relays {
-		offer.Relays = append(offer.Relays, protocol.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
-	}
-	res, err := cl.OfferRelays(ctx, offer)
-	return res.Status, err
-}
-
-// addInvitationRelay gives an owner's invitation the relays and a join pass, and records
+// signRelayInvitation gives an owner's invitation the relays and a join pass, and records
 // which relay class the paired device will get.
-func addInvitationRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv *protocol.Invitation, class string) error {
+func signRelayInvitation(ctx context.Context, s *storage.Store, id *auth.Identity, inv *protocol.Invitation, class string) error {
 	cfg, err := s.RelaySettings(ctx)
 	if err != nil || !cfg.Enabled || !cfg.IsOwner(id.ID) || len(cfg.Relays) == 0 {
 		return err
@@ -406,8 +361,8 @@ func addInvitationRelay(ctx context.Context, s *storage.Store, id *auth.Identity
 	return nil
 }
 
-// pairViaRelay sends the pairing request through the inviter's relays using the join pass.
-func pairViaRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv protocol.Invitation) (protocol.PairStatus, error) {
+// pairOverRelay sends the pairing request through the inviter's relays using the join pass.
+func pairOverRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv protocol.Invitation) (protocol.PairStatus, error) {
 	if inv.Relay == nil || inv.Relay.Fleet == "" {
 		return protocol.PairStatus{}, errors.New("this invitation has no relay")
 	}
@@ -421,11 +376,7 @@ func pairViaRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv 
 	}
 	cl := client.New(id, s, &relay.Provider{Client: rc}, transport.Candidate{DeviceID: inv.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
 	defer cl.Close()
-	status, err := cl.RequestPair(ctx, inv, id.Name)
-	if err != nil {
-		return status, err
-	}
-	return status, joinRelays(ctx, s, inv.Relay)
+	return cl.RequestPair(ctx, inv, id.Name)
 }
 
 func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []string) error {
@@ -732,13 +683,13 @@ func joinCommand(cfg storage.RelaySettings) string {
 	return strings.Join(parts, " ")
 }
 
-// relayProvider returns the relay transport when enabled, for agent dials.
+// relayProvider returns the relay transport when it is set up.
 func relayProvider(s *storage.Store, id *auth.Identity) (transport.Provider, bool) {
 	c, _, err := relayClient(s, id)
 	if err != nil {
 		return nil, false
 	}
-	return &relay.Provider{Client: c}, true
+	return relayTransport{&relay.Provider{Client: c}}, true
 }
 
 // relayOwnerCommand makes another device a relay owner, or removes one. Any owner may do

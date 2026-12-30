@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -48,16 +49,23 @@ type programMessage struct {
 	// Idle asks the program to end unless it still works; Stay is its refusal.
 	Idle bool `json:"idle,omitempty"`
 	Stay bool `json:"stay,omitempty"`
+	// Activity is how busy Covey is, for the Relay add-on.
+	Activity *activityReport `json:"activity,omitempty"`
 	// Busy says whether the device should stay awake for the program's own work.
 	Busy *bool `json:"busy,omitempty"`
 }
 
 type programHost struct {
-	ctx   context.Context
-	env   *agentEnv
-	args  []string
-	http  map[string]*http.Transport
-	procs map[string]*programProc
+	ctx  context.Context
+	env  *agentEnv
+	args []string
+	wg   sync.WaitGroup // keepRunning and follow
+
+	procMu   sync.RWMutex // plugins come and go while it runs
+	followMu sync.Mutex   // one followPlugins at a time
+	http     map[string]*http.Transport
+	procs    map[string]*programProc
+	pages    *pluginPages
 
 	mu       sync.Mutex
 	paths    map[string]string // resolved programs, valid while active.json is stamp
@@ -80,14 +88,35 @@ func newProgramHost(ctx context.Context, env *agentEnv, args []string) *programH
 		if builtIn[id] {
 			continue
 		}
-		p := &programProc{host: h, id: id}
-		p.cond = sync.NewCond(&p.mu)
-		h.procs[id] = p
-		h.http[id] = &http.Transport{IdleConnTimeout: 30 * time.Second, DisableCompression: true,
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx) }}
+		h.add(id, false, slices.Contains(backgroundPrograms, id))
 	}
 	onLANChange(func(l liveLAN) { h.broadcast(programMessage{LAN: &l, Announce: client.Announced(), Changed: true}) })
 	return h
+}
+
+// add makes the slot of an add-on's program or a plugin.
+func (h *programHost) add(id string, plugin, background bool) *programProc {
+	p := &programProc{host: h, id: id, plugin: plugin}
+	p.background.Store(background)
+	p.cond = sync.NewCond(&p.mu)
+	h.procMu.Lock()
+	defer h.procMu.Unlock()
+	h.procs[id] = p
+	h.http[id] = &http.Transport{IdleConnTimeout: 30 * time.Second, DisableCompression: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx) }}
+	return p
+}
+
+func (h *programHost) proc(id string) *programProc {
+	h.procMu.RLock()
+	defer h.procMu.RUnlock()
+	return h.procs[id]
+}
+
+func (h *programHost) all() []*programProc {
+	h.procMu.RLock()
+	defer h.procMu.RUnlock()
+	return slices.Collect(maps.Values(h.procs))
 }
 
 // path is an installed program, checked once per change of the installed packages.
@@ -115,7 +144,7 @@ func (h *programHost) path(id string) (string, error) {
 
 // Installed reports whether an add-on's program is there and usable.
 func (h *programHost) Installed(id string) bool {
-	if h.procs[id] == nil {
+	if h.proc(id) == nil {
 		return false
 	}
 	_, err := h.path(id)
@@ -124,7 +153,10 @@ func (h *programHost) Installed(id string) bool {
 
 // Transport reaches the add-on's program, starting it when needed.
 func (h *programHost) Transport(id string) http.RoundTripper {
-	if t := h.http[id]; t != nil {
+	h.procMu.RLock()
+	t := h.http[id]
+	h.procMu.RUnlock()
+	if t != nil {
 		return t
 	}
 	return missingProgram(id)
@@ -189,22 +221,58 @@ func (h *programHost) askFeatures(f *programFeatures, path string) {
 	f.loading = nil
 }
 
-// start keeps the programs that work in the background running while their add-on is on. The
-// returned function waits for every program after the host's context ended.
+// start keeps the programs that work in the background running while their add-on is on, and
+// plugins while they are installed. The returned function waits for every program after the
+// host's context ended.
 func (h *programHost) start() func() {
-	var wg sync.WaitGroup
-	for _, id := range backgroundPrograms {
-		if p := h.procs[id]; p != nil && !(id == "agents" && directAgent()) {
-			wg.Go(p.keepRunning)
+	for _, p := range h.all() {
+		if p.background.Load() && !(p.id == "agents" && directAgent()) {
+			h.wg.Go(p.keepRunning)
 		}
 	}
-	if h.procs["agents"] != nil {
+	if p := h.proc("agents"); p != nil {
 		// A chat that works keeps the device awake, as it does in one process.
 		agentActivity.setBusyCheck(h.busy)
-		forwardDeviceKey = func(line []byte) { h.procs["agents"].send(programMessage{Key: slices.Clone(line)}) }
+		forwardDeviceKey = func(line []byte) { p.send(programMessage{Key: slices.Clone(line)}) }
 	}
-	wg.Go(h.follow)
-	return wg.Wait
+	if !directAgent() { // Android's second agent only serves a direct link
+		h.pages = newPluginPages(h)
+		h.wg.Go(h.serveDoor)
+	}
+	if !builtIn[relayLink] {
+		h.wg.Go(h.followActivity)
+	}
+	h.wg.Go(h.follow)
+	return h.wg.Wait
+}
+
+// followActivity tells the Android app and the Relay add-on when Covey starts and stops working.
+func (h *programHost) followActivity() {
+	var last activityReport
+	first := true
+	for {
+		now := agentActivity.report()
+		if first || now.Busy != last.Busy {
+			fmt.Fprintf(os.Stderr, "{\"agent_busy\":%t}\n", now.Busy)
+		}
+		const step = 2000 // ms: small steps are not worth waking the program for
+		if p := h.proc(relayLink); first || now.Busy != last.Busy || now.Last > last.Last+step || now.Hold > last.Hold+step {
+			if p != nil {
+				p.send(programMessage{Activity: &now})
+			}
+			last, first = now, false
+		}
+		var again <-chan time.Time
+		if now.Busy {
+			again = time.After(3 * time.Second)
+		}
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-agentActivity.kick:
+		case <-again:
+		}
+	}
 }
 
 // follow stops programs whose add-on was turned off or updated, and idle ones.
@@ -213,9 +281,15 @@ func (h *programHost) follow() {
 	defer tick.Stop()
 	for h.ctx.Err() == nil {
 		changed := h.env.store.ModulesChanged()
-		for id, p := range h.procs {
-			path, err := h.path(id)
-			p.review(!h.env.store.ModuleEnabled(id) || err == nil && path != p.running())
+		if !directAgent() {
+			h.followPlugins()
+		}
+		for _, p := range h.all() {
+			if ownLink(p.id) {
+				p.background.Store(h.linkUsable(p.id))
+			}
+			path, err := h.path(p.id)
+			p.review(!p.wanted() || err == nil && path != p.running())
 		}
 		select {
 		case <-h.ctx.Done():
@@ -223,13 +297,13 @@ func (h *programHost) follow() {
 		case <-tick.C:
 		}
 	}
-	for _, p := range h.procs {
+	for _, p := range h.all() {
 		p.stop()
 	}
 }
 
 func (h *programHost) busy() bool {
-	for _, p := range h.procs {
+	for _, p := range h.all() {
 		if p.busy.Load() {
 			return true
 		}
@@ -238,16 +312,20 @@ func (h *programHost) busy() bool {
 }
 
 func (h *programHost) broadcast(m programMessage) {
-	for _, p := range h.procs {
+	for _, p := range h.all() {
 		p.send(m)
 	}
 }
 
-// programProc is one add-on's program. Its state changes under mu; cond signals each change.
+// programProc is one add-on's program or a plugin. Its state changes under mu; cond signals each change.
 type programProc struct {
-	host *programHost
-	id   string
-	busy atomic.Bool
+	host   *programHost
+	id     string
+	plugin bool
+	kept   bool // keepRunning looks after it (guarded by followMu)
+	busy   atomic.Bool
+	// background: it runs all the time, not only for a request.
+	background atomic.Bool
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -262,6 +340,14 @@ type programProc struct {
 	started time.Time
 	retry   time.Duration
 	notYet  time.Time
+}
+
+// wanted: its add-on is on, or the plugin is installed.
+func (p *programProc) wanted() bool {
+	if p.plugin {
+		return p.host.Installed(p.id)
+	}
+	return p.host.env.store.ModuleEnabled(p.id)
 }
 
 func (p *programProc) running() string {
@@ -370,9 +456,19 @@ func (p *programProc) launch(path string) error {
 	defer file.Close()
 	var lan liveLAN
 	lan.Interface, lan.CIDR = p.host.env.route()
-	first, _ := json.Marshal(programMessage{LAN: &lan, Announce: client.Announced()})
+	hello := programMessage{LAN: &lan, Announce: client.Announced()}
+	if p.id == relayLink {
+		now := agentActivity.report()
+		hello.Activity = &now
+	}
+	first, _ := json.Marshal(hello)
 	cmd := exec.Command(path, append([]string{"agent-program", p.id}, p.host.args...)...)
 	cmd.Env = append(selfexe.Environ(os.Environ()), programLANEnv+"="+string(first))
+	if p.plugin {
+		if cmd, err = pluginProcess(context.Background(), p.host.env.state, p.id, path, "serve"); err != nil {
+			return err
+		}
+	}
 	cmd.Stderr = os.Stderr
 	cmd.ExtraFiles = []*os.File{file}
 	cmd.WaitDelay = 2 * time.Second
@@ -462,7 +558,7 @@ func (p *programProc) review(unwanted bool) {
 	if p.cmd == nil || p.asking {
 		return
 	}
-	idle := !slices.Contains(backgroundPrograms, p.id) && p.conns <= 0 && time.Since(p.used) >= programIdle
+	idle := !p.background.Load() && p.conns <= 0 && time.Since(p.used) >= programIdle
 	if !idle && !(unwanted && p.conns <= 0) {
 		return
 	}
@@ -494,13 +590,47 @@ func (p *programProc) stop() {
 	}
 }
 
-// keepRunning runs a background program while its add-on is on.
+// restart ends the program so that it reads its settings again when it starts next.
+func (p *programProc) restart() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cmd == nil || p.asking {
+		return
+	}
+	p.asking = true
+	_ = p.in.Close()
+	cmd := p.cmd
+	time.AfterFunc(programStopWait, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.cmd == cmd {
+			_ = cmd.Process.Kill()
+		}
+	})
+}
+
+// linkUsable reports whether one of Covey's own links has something to carry: relays that are set
+// up, or a tunnel. Without that its program would only take memory.
+func (h *programHost) linkUsable(id string) bool {
+	if id == relayLink {
+		return *h.env.flags.relayName != "" || relayReady(h.env.store)
+	}
+	return tunnelPresent(h.env.state, id)
+}
+
+// keepRunning runs a background program while its add-on is on or the plugin is installed.
 func (p *programProc) keepRunning() {
 	h := p.host
 	for h.ctx.Err() == nil {
 		changed := h.env.store.ModulesChanged()
 		var again <-chan time.Time
-		if h.env.store.ModuleEnabled(p.id) && h.Installed(p.id) {
+		if ownLink(p.id) {
+			p.background.Store(h.linkUsable(p.id))
+			if !p.background.Load() {
+				again = time.After(tunnelLook)
+			}
+		}
+		if p.background.Load() && p.wanted() && h.Installed(p.id) {
 			if err := p.ensure(); err == nil {
 				p.released()
 				p.waitEnd()
@@ -529,6 +659,9 @@ func (p *programProc) waitEnd() {
 // programCommand runs a command in an add-on's program from inside Covey itself.
 func programCommand(ctx context.Context, state, id string, args ...string) (*exec.Cmd, error) {
 	path, err := programPath(state, id)
+	if builtIn[id] {
+		path, err = os.Executable()
+	}
 	if err != nil {
 		return nil, err
 	}

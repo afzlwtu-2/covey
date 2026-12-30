@@ -1,3 +1,5 @@
+//go:build !slim || relay
+
 // `covey-core push-gateway`: the loopback FCM sender that covey-relay calls to wake a dozing phone.
 package main
 

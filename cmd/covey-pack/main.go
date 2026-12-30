@@ -17,7 +17,13 @@ import (
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) < 2 {
-		log.Fatal("covey-pack public | VERSION ID=FILE_OR_FOLDER ... (COVEY_ADDON_SEED: 64 hex digits)")
+		log.Fatal("covey-pack public | VERSION ID=FILE_OR_FOLDER ... (COVEY_ADDON_SEED: 64 hex digits)\ncovey-pack key FILE | repo REPO.json KEYFILE FOLDER (your own repository, docs/PLUGINS.md)")
+	}
+	if run := map[string]func([]string) error{"key": newKey, "repo": buildRepo}[os.Args[1]]; run != nil {
+		if err := run(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	seed, err := hex.DecodeString(strings.TrimSpace(os.Getenv("COVEY_ADDON_SEED")))
 	if err != nil || len(seed) != ed25519.SeedSize {
@@ -35,7 +41,7 @@ func main() {
 			})
 		}
 		wg.Wait()
-		if err := list(key, public); err != nil {
+		if err := list("Covey", "Covey's own add-ons, links and app", key, public); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -68,7 +74,7 @@ func pack(arg, version string, key ed25519.PrivateKey) error {
 }
 
 // list signs the list of every package in the current folder, all checked with the same key.
-func list(key ed25519.PrivateKey, public string) error {
+func list(name, about string, key ed25519.PrivateKey, public string) error {
 	files, err := filepath.Glob("*" + addonpack.Extension)
 	if err != nil {
 		return err
@@ -86,7 +92,7 @@ func list(key ed25519.PrivateKey, public string) error {
 		}
 		offers = append(offers, addonpack.Offer{Manifest: m, Packed: int64(len(data))})
 	}
-	data, err := addonpack.SignCatalog(offers, key)
+	data, err := addonpack.SignCatalog(name, about, offers, key)
 	if err != nil {
 		return err
 	}

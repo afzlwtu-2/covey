@@ -5,6 +5,7 @@ import (
 	"context"
 	"covey/internal/auth"
 	"covey/internal/client"
+	"covey/internal/links"
 	"covey/internal/platform"
 	"covey/internal/server"
 	"covey/internal/storage"
@@ -89,8 +90,17 @@ func agentProgram(args []string) error {
 	go watchModuleChanges(ctx, *f.state, s)
 	env := newAgentEnv(ctx, f, s, id, sess.route)
 	defer env.close()
+	env.deliver = func(c net.Conn, in links.Incoming) { _ = links.Deliver(linkIncomingPath(env.state), in, c) }
 	wait := env.startServices(nil)
-	go sess.reportBusy(ctx)
+	if first.Activity != nil {
+		agentActivity.adopt(*first.Activity)
+	}
+	if sess.id != relayLink { // it follows the agent's activity itself
+		go sess.reportBusy(ctx)
+	}
+	if part, ok := linkParts[sess.id]; ok {
+		ln = links.Serve(ctx, ln, linkServer{part: part, env: env})
+	}
 	srv := env.server()
 	// Terminals and other upgraded connections outlive their request.
 	hs := &http.Server{Handler: srv.ProgramHandler(), ReadHeaderTimeout: 10 * time.Second,
@@ -134,6 +144,8 @@ func (p *programSession) listen(dec *json.Decoder) {
 		switch {
 		case m.LAN != nil:
 			p.network(m)
+		case m.Activity != nil:
+			agentActivity.adopt(*m.Activity)
 		case len(m.Key) > 0:
 			forwardDeviceKey(m.Key)
 		case m.Idle:

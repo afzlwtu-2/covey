@@ -10,7 +10,6 @@ import (
 	"covey/internal/bootstrap"
 	"covey/internal/selfexe"
 	"covey/internal/storage"
-	"covey/internal/transport/relay"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -63,7 +62,7 @@ func init() {
 			return err
 		}
 		defer conn.Close()
-		if ep == relay.EndpointHost && *g.followDirect {
+		if ep == relayEndpoint && *g.followDirect {
 			// A tmux workspace survives a reconnect: once a direct route answers, end the
 			// relay stream so the terminal's reconnect loop comes back over it.
 			lanIface, lanCIDR := *g.iface, *g.cidr

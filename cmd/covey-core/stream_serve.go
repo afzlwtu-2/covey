@@ -17,7 +17,6 @@ import (
 	"covey/internal/client"
 	"covey/internal/mediastream"
 	"covey/internal/netgw"
-	"covey/internal/transport/relay"
 	"covey/protocol"
 )
 
@@ -55,7 +54,7 @@ func (c *command) runStreamServe(ctx context.Context, state, peerID string, a []
 		if err != nil {
 			return nil, err
 		}
-		if ep == relay.EndpointHost && preferred == "" && cl != nil && upgradeRunning.CompareAndSwap(false, true) {
+		if ep == relayEndpoint && preferred == "" && cl != nil && upgradeRunning.CompareAndSwap(false, true) {
 			go func() {
 				defer upgradeRunning.Store(false)
 				lanNow := func() (string, string) { return currentLAN(state, c.ifaceName, c.cidrVal) }
