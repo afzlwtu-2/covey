@@ -1,4 +1,4 @@
-// Home's one app-bar action: a "More" menu with Files (Linux), Find a device, Vaults and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and this menu on a phone.
+// Home's one app-bar action: a "More" menu with Find a device and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and this menu on a phone.
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -6,28 +6,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'device_ring.dart';
-import 'vaults.dart';
 import '../core/ui_helpers.dart';
 
 /// Home's "More" menu. The Workspace (terminal) is the first row of Quick terminals, so the
 /// bar carries only what is used now and then.
 class HomeMoreMenu extends StatefulWidget {
-  const HomeMoreMenu({
-    super.key,
-    required this.core,
-    required this.peers,
-    this.onOpenFiles,
-  });
+  const HomeMoreMenu({super.key, required this.core, required this.peers});
 
   final CoreBridge core;
   final List peers;
-  final VoidCallback? onOpenFiles;
 
   @override
   State<HomeMoreMenu> createState() => _HomeMoreMenuState();
 }
 
-enum _HomeAction { files, find, vaults, keepAwake }
+enum _HomeAction { find, keepAwake }
 
 class _HomeMoreMenuState extends State<HomeMoreMenu>
     with WidgetsBindingObserver {
@@ -106,19 +99,8 @@ class _HomeMoreMenuState extends State<HomeMoreMenu>
 
   void _choose(_HomeAction action) {
     switch (action) {
-      case _HomeAction.files:
-        widget.onOpenFiles?.call();
       case _HomeAction.find:
         unawaited(showRingDevicesSheet(context, widget.core, widget.peers));
-      case _HomeAction.vaults:
-        unawaited(
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => VaultsScreen(core: widget.core),
-            ),
-          ),
-        );
       case _HomeAction.keepAwake:
         unawaited(_toggleKeepAwake());
     }
@@ -135,29 +117,12 @@ class _HomeMoreMenuState extends State<HomeMoreMenu>
       onOpened: () => unawaited(_read()),
       onSelected: _choose,
       itemBuilder: (_) => [
-        if (widget.onOpenFiles != null)
-          const PopupMenuItem(
-            key: ValueKey('home-open-file-manager'),
-            value: _HomeAction.files,
-            child: ListTile(
-              leading: Icon(Icons.folder_outlined),
-              title: Text('Files'),
-            ),
-          ),
         const PopupMenuItem(
           key: ValueKey('home-find-device'),
           value: _HomeAction.find,
           child: ListTile(
             leading: Icon(Icons.notifications_active_outlined),
             title: Text('Find a device'),
-          ),
-        ),
-        const PopupMenuItem(
-          key: ValueKey('home-open-vaults'),
-          value: _HomeAction.vaults,
-          child: ListTile(
-            leading: Icon(Icons.shield_outlined),
-            title: Text('Vaults'),
           ),
         ),
         if (_keepAwakeKnown) ...[

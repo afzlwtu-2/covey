@@ -34,7 +34,7 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
 
     with zipfile.ZipFile(apk) as archive:
         sizes = {entry.filename: entry.file_size for entry in archive.infolist()}
-    actual_abis = {name.split("/")[1] for name in sizes if name.startswith("lib/") and name.endswith("/libflutter.so")}
+    actual_abis = {name.split("/")[1] for name in sizes if name.startswith("lib/") and name.endswith(".so")}
     if actual_abis != abis:
         raise ValueError(f"{apk.name} supports {sorted(actual_abis)}, expected {sorted(abis)}.")
     required = {f"lib/{abi}/{name}" for abi in abis for name in NATIVE}

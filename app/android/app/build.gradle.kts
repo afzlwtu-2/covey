@@ -72,6 +72,13 @@ android {
     }
     packaging {
         jniLibs {
+            // Flutter filters its own engine, but other plugins and previous builds
+            // can leave native libraries for unrelated ABIs in a single-target APK.
+            val targets = project.findProperty("target-platform")?.toString()?.split(",").orEmpty()
+            val abis = mapOf("android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+            if (targets.size == 1 && targets.single() in abis) {
+                abis.filterKeys { it != targets.single() }.values.forEach { excludes += "**/$it/*.so" }
+            }
             useLegacyPackaging = true
             // These executables are stripped by their Go/NDK build scripts.
             keepDebugSymbols += "**/libcovey_*.so"

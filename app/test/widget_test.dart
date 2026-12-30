@@ -1135,7 +1135,7 @@ void main() {
     expect(find.byTooltip('Networks'), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(5));
     expect(find.text('Sync'), findsNothing);
-    for (final label in ['Home', 'Devices', 'Share', 'Projects', 'Agents']) {
+    for (final label in ['Home', 'Devices', 'Files', 'Share', 'Agents']) {
       expect(find.text(label), findsWidgets);
     }
     expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);
@@ -7112,6 +7112,19 @@ void registerNetworkRefactorTests() {
       expect(core.localCalls, contains('list:laptop:home:projects/other:'));
     },
   );
+  testWidgets('One storage grant restores both file panes', (tester) async {
+    var granted = false;
+    final core = _PermFileCore(() => granted, () => granted = true);
+    await tester.pumpWidget(MaterialApp(home: FileManager(core: core)));
+    await tester.pumpAndSettle();
+    expect(find.text('Grant storage access'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('file-pane-0-grant-storage')));
+    await tester.pumpAndSettle();
+    expect(core.listedInternalBeforeGrant, isFalse);
+    expect(find.text('DCIM'), findsNWidgets(2));
+    expect(find.text('Grant storage access'), findsNothing);
+  });
+
   testWidgets(
     'FileManager prompts cleanly when Internal storage permission is missing and switches to Termux Home',
     (tester) async {
@@ -7126,7 +7139,7 @@ void registerNetworkRefactorTests() {
         find.byKey(const ValueKey('file-pane-0-storage-prompt')),
         findsOneWidget,
       );
-      expect(find.text('Phone storage access needed'), findsNWidgets(2));
+      expect(find.text('Phone storage access needed'), findsOneWidget);
       expect(core.listedInternalBeforeGrant, isFalse);
 
       await tester.tap(
@@ -7785,7 +7798,12 @@ class _WorkspaceRunningCore extends FakeCore {
     'workspace': {
       'running': true,
       'background_count': 4,
-      'processes': ['panel', 'kingdomd', 'rok-bootstrap-server', 'native-replay-server'],
+      'processes': [
+        'panel',
+        'kingdomd',
+        'rok-bootstrap-server',
+        'native-replay-server',
+      ],
       'tmux_running': false,
     },
   };

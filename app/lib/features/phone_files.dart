@@ -13,6 +13,7 @@ import 'folder_exclusions.dart';
 import 'folder_name_dialog.dart';
 import 'local_terminal.dart';
 import 'registry.dart';
+import 'modules.dart';
 import 'remote_files.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
@@ -1057,6 +1058,15 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       }
     }
     await load(pane, roots: true);
+    if (!mounted || pane.device != 'local') return;
+    for (final other in panes) {
+      if (other != pane &&
+          other.root == root &&
+          _needsAccess(other) &&
+          localRoots.any((r) => r['id'] == root && r['available'] == true)) {
+        await load(other, roots: true);
+      }
+    }
   }
 
   String deviceName(_Pane pane) => pane.device == 'local'
@@ -2169,14 +2179,21 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     }
   }
 
+  bool _needsAccess(_Pane pane) =>
+      pane.device == 'local' &&
+      pane.roots.any((r) => r['id'] == pane.root && r['available'] != true);
+
+  // One Android grant covers both panes when they start on the same blocked root.
+  bool get _sharedPrompt =>
+      panes.every(_needsAccess) &&
+      panes.first.root == panes.last.root &&
+      !panes.any((p) => p.busy);
+
   Widget pane(int index) {
     final pane = panes[index];
     final other = panes[1 - index];
     final canSync = supportsFolderSync(pane);
     final inTrash = isRecycleBin(pane);
-    final missingStorageAccess =
-        pane.device == 'local' &&
-        pane.roots.any((r) => r['id'] == pane.root && r['available'] != true);
     final entries = pane.entries
         .where(
           (entry) =>
@@ -2216,10 +2233,10 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 child: Text(pane.error!, style: const TextStyle(fontSize: 11)),
               ),
             Expanded(
-              child: missingStorageAccess && !pane.busy
+              child: _needsAccess(pane) && !pane.busy
                   ? Center(
                       key: ValueKey('file-pane-$index-storage-prompt'),
-                      child: Padding(
+                      child: SingleChildScrollView(
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -2238,7 +2255,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Allow All Files Access in Android settings (or enable Root / Shizuku in Settings) to browse Internal storage.',
+                              'To browse internal storage, allow All files access in Android settings.',
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
@@ -2684,11 +2701,6 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                           value: 'public-list',
                           child: Text('HTTP & FTP shares'),
                         ),
-                      if (pane.device == 'local')
-                        const PopupMenuItem(
-                          value: 'vaults',
-                          child: Text('Vaults'),
-                        ),
                     ],
                   ],
                   onSelected: (action) {
@@ -2708,13 +2720,6 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                         if (share != null) {
                           manageSharedItem(context, widget.core, share);
                         }
-                      case 'vaults':
-                        Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => VaultsScreen(core: widget.core),
-                          ),
-                        );
                       case 'public-list':
                         Navigator.push<void>(
                           context,
@@ -2796,13 +2801,15 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             key: const ValueKey('file-panes-fade'),
             opacity: firstLoaded ? 1 : 0,
             duration: const Duration(milliseconds: 160),
-            child: Row(
-              children: [
-                Expanded(child: pane(0)),
-                const VerticalDivider(width: 1),
-                Expanded(child: pane(1)),
-              ],
-            ),
+            child: _sharedPrompt
+                ? pane(0)
+                : Row(
+                    children: [
+                      Expanded(child: pane(0)),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: pane(1)),
+                    ],
+                  ),
           ),
         ),
         if (_showCopyProgress) _copyProgressBar(),
@@ -2866,12 +2873,26 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final actions = <Widget>[
-      IconButton(
-        key: const ValueKey('open-synced-folders'),
-        tooltip: 'Synced folders',
-        onPressed: transferring ? null : manageSync,
-        icon: const Icon(Icons.sync),
-      ),
+      for (final action in ModuleAction.forParent(WorkspaceModule.files))
+        IconButton(
+          key: ValueKey(
+            action == ModuleAction.sync ? 'open-synced-folders' : 'open-vaults',
+          ),
+          tooltip: action.label,
+          icon: Icon(action.icon),
+          onPressed: transferring
+              ? null
+              : () => switch (action) {
+                  ModuleAction.sync => manageSync(),
+                  ModuleAction.vaults => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VaultsScreen(core: widget.core),
+                    ),
+                  ),
+                  _ => throw StateError('Unsupported file action'),
+                },
+        ),
       IconButton(
         tooltip: showHidden ? 'Hide hidden files' : 'Show hidden files',
         icon: Icon(
@@ -2889,7 +2910,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           appBarBuilder?.call(actions) ??
           AppBar(
             automaticallyImplyLeading: !widget.embedded,
-            title: const Text('File manager'),
+            title: Text(widget.embedded ? 'Files' : 'File manager'),
             actions: actions,
           ),
       body: appBarBuilder == null

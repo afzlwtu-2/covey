@@ -164,10 +164,21 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _readStatus({bool prepare = false, bool quiet = false}) async {
     if (!quiet) setState(() => _busy = true);
     try {
-      final result = await widget.core.run([
-        'syncthing',
-        prepare ? 'prepare' : 'status',
-      ]) as Map;
+      Map result;
+      try {
+        result = await widget.core.run([
+          'syncthing',
+          prepare ? 'prepare' : 'status',
+        ]) as Map;
+      } on PlatformException catch (error) {
+        // Older Android cores report a missing optional binary as a command failure.
+        final reason = plainError(error);
+        if (prepare ||
+            !reason.contains('libcovey_sync.so: no such file or directory')) {
+          rethrow;
+        }
+        result = {'installed': false, 'prepared': false};
+      }
       if (mounted) {
         setState(() {
           _profile = Map<String, dynamic>.from(result);
@@ -203,7 +214,7 @@ class _SyncScreenState extends State<SyncScreen> {
         ]);
       }
     } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
+      if (mounted) setState(() => _message = plainError(error));
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -265,7 +276,7 @@ class _SyncScreenState extends State<SyncScreen> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
+      if (mounted) setState(() => _message = plainError(error));
     } finally {
       if (mounted) {
         setState(() => _running = false);
@@ -593,7 +604,7 @@ class _SyncScreenState extends State<SyncScreen> {
         peerLabel = '${peers.first['name']}';
       }
     } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
+      if (mounted) setState(() => _message = plainError(error));
       return;
     }
     if (!mounted) return;
@@ -751,7 +762,7 @@ class _SyncScreenState extends State<SyncScreen> {
         );
       }
     } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
+      if (mounted) setState(() => _message = plainError(error));
     } finally {
       unawaited(subscription.cancel());
       if (mounted) {
@@ -1014,14 +1025,15 @@ class _SyncScreenState extends State<SyncScreen> {
             ),
           ),
         if (widget.folder?.localPath == null)
-          const Text(
-            'Copy a paired device’s folder once. No Syncthing setup is required.',
-          ),
+          const Text('Copy a folder once from a paired device.'),
         if (profile != null && !installed)
-          Text(
-            Platform.isAndroid
-                ? 'The app sync engine is unavailable. Update Covey to a build with the sync engine. Termux and root are not required for phone-storage sync.'
-                : 'Install Syncthing separately to prepare a Covey profile.',
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Text(
+              Platform.isAndroid
+                  ? 'Folder sync needs Syncthing, which is missing from this build.'
+                  : 'Install Syncthing separately to prepare a Covey profile.',
+            ),
           ),
         if (installed && !prepared) ...[
           const Text('Covey uses a dedicated local Syncthing profile.'),

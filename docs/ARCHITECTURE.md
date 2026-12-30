@@ -2,13 +2,17 @@
 
 The laptop source tree is authoritative per the user's 2026-11-18 correction. Termux receives disposable, hashed snapshots for native builds/tests. There is no second editable repository. The original v4 specification remains authoritative except for this explicit workflow correction and the absolute phone system/partition safety rule in AGENTS.md.
 
+## Module boundaries
+
+[The modularization plan](MODULARIZATION.md) tracks the migration from bundled services. The shell uses `WorkspaceModule` for top-level destinations, `ModuleAction` for nested commands and `ThemePlugin` for built-in appearance extensions. Pinning is local presentation state. The Go listener registers optional peer handlers and their advertised IDs together in `Server.registerModules`. The agent startup flags `--no-text-share` and `--no-folder-sync` suppress incoming text and peer folder control independently. Neither removes binaries, revokes grants or changes outgoing requests. Other routes, including chat, still need the inventory migration.
+
 ## Processes and responsibilities
 
-- `covey-core agent`: user-started Go HTTPS/mTLS service, bound to one approved private IPv4 address; scoped read-only filesystem providers and DNS-SD responder. No shell execution endpoint, root, automatic daemon setup, Syncthing, relay or overlay.
+- `covey-core agent` hosts pairing and authenticated peer services over approved links. Agent chats are a service within this process.
 - `covey-core`: Go identity, pairing, policy, discovery and verified transfers. Also provides JSON operations to Flutter. SQLite state is private and shared safely between local processes; schema versions 1–2 migrate transactionally.
-- `app/`: Flutter Android/Linux presentation. Four main destinations: Home, Devices, Share, Sync. File browsing is nested within a device. Share/Sync explain their unavailable state rather than pretending to operate.
-- Android Kotlin: runs only the packaged app-private Go PIE executable, discovers Wi-Fi link properties, scopes multicast reception to operations, cancels on network loss, runs a user-started dataSync foreground service during pulls, and exports verified downloads through SAF. No Android-wide VPN, boot receiver or wake lock.
-- Termux CLI/agent: optional native companion, particularly for rootless access to Termux private directories. The standalone APK bundles its own NDK-built Go executable; it does not invoke Termux. Installed-APK execution is a separate acceptance gate.
+- `app/` renders Home, Devices, Files, Share and Agents in a bottom bar on Android and a rail on Linux. Projects and account management live inside Agents.
+- Android Kotlin manages app-private Go executables, platform permissions, connectivity, background services and Android integrations.
+- Android installs as `com.termux` with a local terminal workspace. See [WHY_COM_TERMUX.md](WHY_COM_TERMUX.md).
 
 The bundled executable approach was tested before adoption. NDK PIE execution, persistent identity, execution from the installed APK's native-library directory and the complete GUI pairing/browse/pull journey passed on the physical phone. The app runs as UID 10408, not root; root was used only for authorized installation and test observation. No gomobile binding or Go plugin ABI is assumed.
 
@@ -19,9 +23,9 @@ All contracts start at version 1, reject incompatible or duplicate registrations
 | Type | Contract and registry | Current implementation |
 | --- | --- | --- |
 | Transport | `internal/transport` | approved on-link TCP, `direct-lan-v1` |
-| Feature | `internal/features` and Flutter `features/registry.dart` | remote files, contextual device action |
+| Feature | `internal/features` and Flutter `features/registry.dart` | Registered file, text, sync and remote action endpoints. The Flutter device action registry covers remote files. |
 | Filesystem | `internal/filesproviders` | race-resistant scoped native/Termux read-only roots |
-| Sync engine | `internal/syncproviders` | contract only, empty registry; no sync runs |
+| Sync engine | `internal/syncproviders` | Syncthing worker and `internal/synccontrol` |
 | Platform | `internal/platform` | contract registry; Android typed platform-channel adapters |
 
 File features consume providers and clients consume authenticated transport streams. Integration tests substitute both a memory filesystem and a fake stream transport. Future modules do not inherit existing grants.

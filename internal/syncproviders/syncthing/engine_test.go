@@ -27,3 +27,23 @@ func TestExplicitEngineWithoutPATHAndInvalidOverride(t *testing.T) {
 		t.Fatal("invalid override silently fell back to PATH")
 	}
 }
+
+func TestAbsentPackagedEngineIsNotInstalled(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "libcovey_sync.so")
+	t.Setenv("COVEY_SYNCTHING_BINARY", path)
+	p := Open(dir)
+	info, err := p.Inspect(context.Background())
+	if err != nil || info.Installed || info.Prepared {
+		t.Fatalf("missing engine: %+v %v", info, err)
+	}
+	if _, err := p.Prepare(context.Background()); err == nil {
+		t.Fatal("prepared a missing engine")
+	}
+	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Inspect(context.Background()); err == nil {
+		t.Fatal("permission failure mistaken for an absent package")
+	}
+}

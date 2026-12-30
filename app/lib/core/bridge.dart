@@ -571,7 +571,7 @@ class LocalCore implements CoreBridge {
           'keyboard_decoration' ||
           'terminal_keyboard_config' =>
             entry.value is String && (entry.value as String).length <= 8192,
-          'agents_layout' =>
+          'hidden_modules' || 'agents_layout' =>
             entry.value is String && (entry.value as String).length <= 1024,
           'read_aloud_config' =>
             entry.value is String && (entry.value as String).length <= 2048,

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"covey/internal/actions"
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/auth"
@@ -109,22 +108,23 @@ func (r *countingReadCloser) Read(p []byte) (int, error) {
 }
 
 type Server struct {
-	Store           *storage.Store
-	Identity        *auth.Identity
-	Files           *filesproviders.Registry
-	SharedFiles     *os.Root
-	TermuxFiles     bool
-	StateDir        string
-	hostKeyOnce     sync.Once
-	hostKey         string
-	ActionState     string
-	DisableAgentSSH bool
-	Capabilities    func(context.Context) *protocol.DeviceCapabilities
-	LinkActive      func(context.Context) bool
-	PrepareLink     func(context.Context, protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error)
-	RestoreLink     func(context.Context) (protocol.ConnectionPrepareResult, error)
-	Sync            *synccontrol.Manager
-	Stats           *AgentStats
+	Store            *storage.Store
+	Identity         *auth.Identity
+	Files            *filesproviders.Registry
+	SharedFiles      *os.Root
+	TermuxFiles      bool
+	StateDir         string
+	hostKeyOnce      sync.Once
+	hostKey          string
+	ActionState      string
+	DisableAgentSSH  bool
+	DisableTextShare bool
+	Capabilities     func(context.Context) *protocol.DeviceCapabilities
+	LinkActive       func(context.Context) bool
+	PrepareLink      func(context.Context, protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error)
+	RestoreLink      func(context.Context) (protocol.ConnectionPrepareResult, error)
+	Sync             *synccontrol.Manager
+	Stats            *AgentStats
 	// UpdatePackage is the installed APK that paired phones may update from.
 	UpdatePackage string
 	// Alerts stores an alert from a paired device; it reports false for a repeat.
@@ -216,7 +216,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/pair/tailnet", s.tailnetPair)
 	mux.HandleFunc("GET /v1/pair/tailnet", s.tailnetPair)
 	mux.HandleFunc("GET /v1/pair", s.pairStatus)
-	mux.HandleFunc("GET /v1/device", s.device)
+	modules := s.registerModules(mux)
+	mux.HandleFunc("GET /v1/device", func(w http.ResponseWriter, r *http.Request) {
+		s.device(w, r, modules)
+	})
 	mux.HandleFunc("GET "+protocol.UpdatePackagePath, s.updatePackage)
 	mux.HandleFunc("POST "+protocol.UpdateOfferPath, s.updateOffer)
 	mux.HandleFunc("GET /v1/speedtest", s.speedtest)
@@ -238,22 +241,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/operate/expose", s.operateExpose)
 	mux.HandleFunc(chatPrefix, s.chat)
 	mux.HandleFunc(chatPrefix+"/", s.chat)
-	registry := &features.Registry{}
-	_ = registry.Register(&remoteFiles{s: s})
-	_ = registry.Register(&shareText{s: s})
-	if s.Sync != nil {
-		_ = registry.Register(&folderSync{s: s})
-	}
-	if s.TermuxFiles {
-		_ = registry.Register(&termuxFiles{s: s})
-	}
-	if s.ActionState != "" {
-		_ = registry.Register(&agentActions{s: s})
-	}
-	if s.SharedFiles != nil {
-		_ = registry.Register(&shareFile{s: s})
-	}
-	registry.RegisterBackend(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.PeerCertificates) != 1 {
 			fail(w, 401, "client_certificate_required")
@@ -450,7 +437,40 @@ func (s *Server) paired(r *http.Request) bool {
 	p, err := s.Store.Peer(peerID(r))
 	return err == nil && p.Status == "paired"
 }
-func (s *Server) device(w http.ResponseWriter, r *http.Request) {
+
+// registerModules builds one immutable snapshot per listener for both routing
+// and discovery. Registering an invalid built-in contract is a programming error.
+func (s *Server) registerModules(mux *http.ServeMux) []string {
+	var registry features.Registry
+	var ids []string
+	add := func(m features.Module) {
+		if err := registry.Register(m); err != nil {
+			panic(err)
+		}
+		ids = append(ids, m.ID())
+	}
+	add(&remoteFiles{s: s})
+	if !s.DisableTextShare {
+		add(&shareText{s: s})
+	}
+	if s.TermuxFiles {
+		add(&termuxFiles{s: s})
+	}
+	if s.Sync != nil {
+		add(&folderSync{s: s})
+	}
+	if s.ActionState != "" {
+		add(&agentActions{s: s})
+	}
+	if s.SharedFiles != nil {
+		add(&shareFile{s: s})
+		ids = append(ids, transfer.SharedFolderFeature)
+	}
+	registry.RegisterBackend(mux)
+	return ids
+}
+
+func (s *Server) device(w http.ResponseWriter, r *http.Request, modules []string) {
 	if !s.paired(r) {
 		fail(w, 403, "unpaired_device")
 		return
@@ -460,7 +480,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	if s.Capabilities != nil {
 		caps = s.Capabilities(r.Context())
 	}
-	available := []string{"remote-files-v1", protocol.TextShareFeature, protocol.RelayOfferFeature}
+	available := append(modules[:len(modules):len(modules)], protocol.RelayOfferFeature)
 	if cfg, err := s.Store.RelaySettings(r.Context()); err == nil && cfg.Fleet != "" {
 		if caps == nil {
 			caps = &protocol.DeviceCapabilities{}
@@ -481,18 +501,6 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Chat != nil {
 		available = append(available, ChatFeature)
-	}
-	if s.TermuxFiles {
-		available = append(available, protocol.TermuxFilesFeature)
-	}
-	if s.Sync != nil {
-		available = append(available, protocol.SyncControlFeature)
-	}
-	if s.ActionState != "" {
-		available = append(available, actions.Feature)
-	}
-	if s.SharedFiles != nil {
-		available = append(available, "quick-share-file-v1", transfer.SharedFolderFeature)
 	}
 	desktopOK, desktopReason := desktopAvailable()
 	if desktopOK {

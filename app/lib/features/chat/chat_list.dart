@@ -1,10 +1,10 @@
-/// Projects tab: all ~/@Projects and @ workspaces across this device and paired devices, agent chats (needs-you, working, recent), pull-based project borrowing, usage limits, new chats and resumes; on wide screens a sidebar beside the open chat, on phones a list with pushed chats.
+/// Agents workspace: all ~/@Projects and @ workspaces across this device and paired devices, agent chats (needs-you, working, recent), pull-based project borrowing, usage limits, new chats and resumes; on wide screens a sidebar beside the open chat, on phones a list with pushed chats.
 library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,10 +15,12 @@ import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
 import '../local_terminal.dart' show TerminalWorkspaceScope;
+import '../modules.dart';
 import '../phone_files.dart' show FileManager;
 import '../ssh_names.dart' show ExternalTerminal;
 import 'agent_tiles.dart' show mergeKnownModels;
 import 'agents_style.dart';
+import 'agents_tab.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart' show confirmChatRemoval;
 import 'chat_processes.dart';
@@ -322,6 +324,37 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
+  Iterable<PopupMenuEntry<String>> get _agentActions sync* {
+    for (final action in ModuleAction.forParent(WorkspaceModule.agents)) {
+      yield PopupMenuItem<String>(
+        key: ValueKey('agent-${action.name}'),
+        value: action.name,
+        child: ListTile(
+          dense: true,
+          leading: Icon(action.icon),
+          title: Text(action.label),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openAccounts() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(ModuleAction.accounts.label)),
+        body: SafeArea(
+          child: AgentsTab(
+            core: widget.core,
+            peers: widget.peers,
+            selfId: widget.selfId,
+            client: widget.client,
+          ),
+        ),
+      ),
+    ),
+  );
+
   /// New project or Borrow, from one button, so the bar keeps its room.
   Future<void> _projectMenu(BuildContext anchor, {required bool wide}) async {
     final box = anchor.findRenderObject() as RenderBox?;
@@ -335,8 +368,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         at & box.size,
         Offset.zero & overlay.size,
       ),
-      items: const [
-        PopupMenuItem(
+      items: [
+        ..._agentActions,
+        const PopupMenuItem(
           key: ValueKey('project-menu-new'),
           value: 'new',
           child: ListTile(
@@ -344,7 +378,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             title: Text('Create project folder'),
           ),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           key: ValueKey('project-menu-borrow'),
           value: 'borrow',
           child: ListTile(
@@ -355,6 +389,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ],
     );
     if (!mounted) return;
+    if (v == ModuleAction.accounts.name) unawaited(_openAccounts());
     if (v == 'borrow') unawaited(_openBorrowProjects());
     if (v == 'new') unawaited(_newProject(wide: wide));
   }
@@ -2490,15 +2525,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   Builder(
                     builder: (anchor) => IconButton(
                       key: const ValueKey('project-button'),
-                      tooltip: 'New or borrowed project',
+                      tooltip: 'Agent and project actions',
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.create_new_folder_outlined,
-                        size: 19,
-                      ),
-                      onPressed: _client == null
-                          ? null
-                          : () => unawaited(_projectMenu(anchor, wide: true)),
+                      icon: const Icon(Icons.more_vert, size: 19),
+                      onPressed: () =>
+                          unawaited(_projectMenu(anchor, wide: true)),
                     ),
                   ),
                 if (compactHeader)
@@ -3032,10 +3063,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           ),
           PopupMenuButton<String>(
             key: const ValueKey('project-button'),
-            tooltip: 'More project actions',
+            tooltip: 'Agent and project actions',
             icon: const Icon(Icons.more_vert),
             onSelected: (v) {
-              if (v == 'new') {
+              if (v == ModuleAction.accounts.name) {
+                unawaited(_openAccounts());
+              } else if (v == 'new') {
                 unawaited(_newProject(wide: wide));
               } else if (v == 'borrow') {
                 unawaited(_openBorrowProjects());
@@ -3043,8 +3076,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 unawaited(_history(wide: wide));
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            itemBuilder: (_) => [
+              ..._agentActions,
+              const PopupMenuItem(
                 key: ValueKey('project-menu-new'),
                 value: 'new',
                 child: ListTile(
@@ -3053,7 +3087,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   title: Text('Create project folder'),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 key: ValueKey('project-menu-borrow'),
                 value: 'borrow',
                 child: ListTile(
@@ -3062,7 +3096,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   title: Text('Borrow from a device'),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 key: ValueKey('agent-history'),
                 value: 'history',
                 child: ListTile(

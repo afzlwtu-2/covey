@@ -1,5 +1,11 @@
 # Implementation status
 
+**Modularization step 0 · feature branch, unreleased (2026-12-30)**
+
+- See [MODULARIZATION.md](MODULARIZATION.md) for the next steps. Primary module navigation and theme extensions are compiled in. Hiding shortcuts preserves permissions. No package installer or new minimal default yet.
+- Portrait 360 dp x86_64 Waydroid debug session with the existing x86_64 core. Inspected Home, Files, Sync, Vaults, Agents, profiles, Settings, theme picker and Wiki. Hiding Share survived hot restart. Fixed the duplicate storage prompt and verified the older core missing-engine fallback. Debug APK contained only x86_64 native libraries. Linux rail checked via Flutter widget renders with a fake core, without restarting the deployed desktop.
+- Flutter analysis clean and 226 tests passed across the seven suites in the plan. Go server, CLI, Syncthing provider and sync control tests passed, including a focused server race run. The Go opt-outs were exercised at the route registration layer. No hardware, live peer upgrade, ARM release or download size claim.
+
 **0.3.25 · Delete guard, marked answers, reopened requests and ADB approval (2026-12-30).**
 
 - **Feedback #8 (`permit.go`, `claude.go`)**: the YOLO delete guard follows plain assignments (`NAME=literal`, `~`, `$HOME`, other known variables, `for … in`) and accepts `${NAME:?}`. A value set after `||`, in a pipe, subshell, block, heredoc or quoted text, or by `read`/`eval`/`$(…)` counts as unknown; the refusal then names the variable. It now also checks deletes after `then`/`do`. Refusals begin "Covey refused", not "The user declined". Verified with `TestDangerousRemoval` (table of commands) and `TestARefusalSaysWhoRefused`; not against a live Claude prompt.

@@ -12,7 +12,7 @@ import 'appearance.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
-import 'circuit_theme.dart';
+import 'theme_plugins.dart';
 import 'covey_keyboard_settings.dart';
 import 'keyboard_decoration.dart';
 import 'settings_section.dart';
@@ -49,8 +49,10 @@ class SettingsScreen extends StatefulWidget {
     this.appearance,
     this.amoledConfig,
     this.onAppearance,
+    this.onNavigation,
   });
   final CoreBridge core;
+  final Future<void> Function(BuildContext)? onNavigation;
 
   /// The current theme ('system', 'light', 'dark', 'amoled', 'matte' or Circuit).
   final String? appearance;
@@ -123,15 +125,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool get _backupBusy => _backupRequest || _backupProgress != null;
   late String? _appearance = widget.appearance;
 
-  static const _themes = [
-    ('system', 'System theme'),
-    ('light', 'Light'),
-    ('dark', 'Dark'),
-    ('amoled', 'AMOLED'),
-    ('matte', 'Matte'),
-    (circuitAppearance, 'Circuit'),
-  ];
-
   Future<void> _pickTheme() async {
     final apply = widget.onAppearance;
     if (apply == null) return;
@@ -140,22 +133,19 @@ class _SettingsScreenState extends State<SettingsScreen>
       builder: (context) => SimpleDialog(
         title: const Text('Theme'),
         children: [
-          for (final (id, label) in _themes)
+          for (final plugin in ThemePlugin.all)
             ListTile(
-              key: ValueKey('settings-theme-$id'),
+              key: ValueKey('settings-theme-${plugin.id}'),
               leading: Icon(
-                id == _appearance
+                plugin == ThemePlugin.resolve(_appearance)
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
               ),
-              title: Text(label),
-              subtitle: switch (id) {
-                'amoled' ||
-                'matte' ||
-                circuitAppearance => const Text('Opens its editor'),
-                _ => null,
-              },
-              onTap: () => Navigator.pop(context, id),
+              title: Text(plugin.label),
+              subtitle: plugin.editor == null
+                  ? null
+                  : const Text('Opens its editor'),
+              onTap: () => Navigator.pop(context, plugin.id),
             ),
         ],
       ),
@@ -621,6 +611,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ]),
                 if (widget.onAppearance != null)
                   section('Appearance', Icons.palette_outlined, [
+                    if (widget.onNavigation != null)
+                      ListTile(
+                        key: const ValueKey('settings-navigation'),
+                        leading: const Icon(Icons.dashboard_customize_outlined),
+                        title: const Text('Navigation'),
+                        subtitle: const Text('Choose module shortcuts'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => widget.onNavigation!(context),
+                      ),
                     ListTile(
                       key: const ValueKey('settings-theme'),
                       contentPadding: const EdgeInsets.symmetric(
@@ -629,13 +628,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                       leading: const Icon(Icons.brightness_6_outlined),
                       title: const Text('Theme'),
-                      subtitle: Text(
-                        _themes
-                                .where((t) => t.$1 == _appearance)
-                                .firstOrNull
-                                ?.$2 ??
-                            'System theme',
-                      ),
+                      subtitle: Text(ThemePlugin.resolve(_appearance).label),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: _pickTheme,
                     ),

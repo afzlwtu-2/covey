@@ -73,7 +73,8 @@ func engineBinary() (string, error) {
 func (p Profile) Inspect(ctx context.Context) (Info, error) {
 	info := Info{Dedicated: true}
 	binary, err := engineBinary()
-	if errors.Is(err, exec.ErrNotFound) {
+	// An explicitly configured optional engine can be absent from this ABI.
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return info, nil
 	}
 	if err != nil {

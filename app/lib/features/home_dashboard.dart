@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_cache.dart';
 import '../core/bridge.dart';
 import '../core/dev_server.dart';
+import 'modules.dart';
 import 'connections_hub.dart';
 import 'covey_traffic_card.dart';
 import 'chat/quick_chats.dart';
@@ -81,6 +82,7 @@ class HomeDashboard extends StatefulWidget {
     required this.listenerState,
     required this.onOpenNetworks,
     required this.onGoToTab,
+    this.hidden = const {},
     this.permissionsStatus,
     this.onOpenPermissions,
     this.quickTerminals = const [],
@@ -94,7 +96,8 @@ class HomeDashboard extends StatefulWidget {
   final List<dynamic> peers;
   final String? listenerState;
   final Future<void> Function() onOpenNetworks;
-  final ValueChanged<int> onGoToTab;
+  final Set<WorkspaceModule> hidden;
+  final ValueChanged<WorkspaceModule> onGoToTab;
   final Map<String, dynamic>? permissionsStatus;
   final VoidCallback? onOpenPermissions;
   final List<QuickTerminal> quickTerminals;
@@ -469,8 +472,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     final ws = _map('workspace');
     final bgCount = (ws['background_count'] as num?)?.toInt() ?? 0;
     final tmuxRunning = ws['tmux_running'] == true;
-    final running =
-        widget.localTerminalTabs > 0 || bgCount > 0 || tmuxRunning;
+    final running = widget.localTerminalTabs > 0 || bgCount > 0 || tmuxRunning;
     if (!running) {
       return const Text('This device');
     }
@@ -609,7 +611,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           title: '$pendingCount pending device pairing request(s)',
           detail: 'Review incoming pairing requests in Devices.',
           actionLabel: 'Devices',
-          onAction: () => widget.onGoToTab(1),
+          onAction: () => widget.onGoToTab(WorkspaceModule.devices),
         ),
       for (final offer in _updateOffers)
         _HomeAlert(
@@ -618,15 +620,16 @@ class _HomeDashboardState extends State<HomeDashboard>
           detail:
               'Open ${offer['name']} in Devices and choose “Update this device”.',
           actionLabel: 'Devices',
-          onAction: () => widget.onGoToTab(1),
+          onAction: () => widget.onGoToTab(WorkspaceModule.devices),
         ),
-      if (_shareInboxCount > 0)
+      if (!widget.hidden.contains(WorkspaceModule.share) &&
+          _shareInboxCount > 0)
         _HomeAlert(
           level: TrafficLightLevel.green,
           title: '$_shareInboxCount item(s) in Quick Share inbox',
           detail: 'Open Share to inspect or save received items.',
           actionLabel: 'Share',
-          onAction: () => widget.onGoToTab(2),
+          onAction: () => widget.onGoToTab(WorkspaceModule.share),
         ),
     ];
 
@@ -718,13 +721,14 @@ class _HomeDashboardState extends State<HomeDashboard>
             const SizedBox(height: 8),
             _PublicSharesCard(core: widget.core),
           ],
-          QuickAgentChats(
-            core: widget.core,
-            peers: widget.peers,
-            selfId: widget.identity?['id'] as String?,
-            onOpenAgents: () => widget.onGoToTab(3),
-            onBackHome: () => widget.onGoToTab(0),
-          ),
+          if (!widget.hidden.contains(WorkspaceModule.agents))
+            QuickAgentChats(
+              core: widget.core,
+              peers: widget.peers,
+              selfId: widget.identity?['id'] as String?,
+              onOpenAgents: () => widget.onGoToTab(WorkspaceModule.agents),
+              onBackHome: () => widget.onGoToTab(WorkspaceModule.home),
+            ),
           if (widget.quickTerminals.isNotEmpty ||
               widget.onOpenWorkspace != null)
             Card(
@@ -741,7 +745,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           ),
                         ),
                         TextButton(
-                          onPressed: () => widget.onGoToTab(1),
+                          onPressed: () =>
+                              widget.onGoToTab(WorkspaceModule.devices),
                           child: const Text('All devices'),
                         ),
                       ],

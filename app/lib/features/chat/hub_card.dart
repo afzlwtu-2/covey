@@ -84,7 +84,7 @@ class HubCard extends StatelessWidget {
           ? '${serving['name']} is serving'
           : '${hub.hub!['name']}';
       final subtitle = hub.hub == null
-          ? 'Each device keeps its own seats. Choose a Hub to sync them across devices.'
+          ? 'Choose a Hub to share seats across devices.'
           : hub.down
           ? '${hub.hub!['name']} is not answering'
           : hub.backup == null

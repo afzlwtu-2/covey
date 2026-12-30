@@ -106,6 +106,8 @@ func runAgent() error {
 	termuxFiles := flag.Bool("termux-home-files", false, "enable authorized file management in an unprivileged Termux Home")
 	disableActions := flag.Bool("no-remote-actions", false, "disable approved agent diagnostics")
 	disableAgentSSH := flag.Bool("no-agent-ssh", false, "disable mTLS agent SSH stream endpoint")
+	disableTextShare := flag.Bool("no-text-share", false, "omit incoming text sharing from peer services")
+	disableFolderSync := flag.Bool("no-folder-sync", false, "omit peer folder sync control")
 	disablePublicShares := flag.Bool("no-public-shares", false, "do not serve owner-selected HTTP/FTP public shares")
 	deferMigrations := flag.Bool("defer-migrations", false, "leave update migrations to the app, which runs them in the foreground (Android)")
 	// A Server Agent that also relays runs the relay inside this process (relay_embed.go).
@@ -477,7 +479,10 @@ func runAgent() error {
 			go func() { _ = newSrv().ServeWithTailnetTags(ctx, netstats.Listen(agentActivity.track(ln), ""), source) }()
 		})
 	}
-	syncManager := synccontrol.New(ctx, *state, s, providers)
+	var syncManager *synccontrol.Manager
+	if !*disableFolderSync {
+		syncManager = synccontrol.New(ctx, *state, s, providers)
+	}
 	sharedStats := &server.AgentStats{}
 	statusName := "agent-status.json"
 	if runtime.GOOS == "android" && os.Getenv("COVEY_DIRECT_AGENT") == "1" {
@@ -580,6 +585,7 @@ func runAgent() error {
 		srv.Chat = chatHandler
 		srv.Stats = sharedStats
 		srv.Sync = syncManager
+		srv.DisableTextShare = *disableTextShare
 		srv.TermuxFiles = *termuxFiles
 		srv.StateDir = *state
 		srv.DisableAgentSSH = *disableAgentSSH

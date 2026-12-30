@@ -18,7 +18,6 @@ import 'features/chat/chat_limits_panel.dart' show bindOtherModelLimits;
 import 'features/chat/chat_thread.dart' show applyChatThreadSettings;
 import 'features/chat/chat_client.dart';
 import 'features/chat/chat_list.dart';
-import 'features/chat/agents_tab.dart';
 import 'features/covey_keyboard.dart';
 import 'features/device_groups.dart';
 import 'features/covey_mark.dart';
@@ -35,8 +34,8 @@ import 'features/home_actions.dart';
 import 'features/home_dashboard.dart';
 import 'features/appearance.dart';
 import 'features/circuit_theme.dart';
-import 'features/amoled_editor.dart';
-import 'features/matte_editor.dart';
+import 'features/modules.dart';
+import 'features/theme_plugins.dart';
 import 'features/settings_screen.dart';
 import 'features/app_updates.dart';
 import 'features/changelog.dart';
@@ -111,6 +110,7 @@ class _CoveyAppState extends State<CoveyApp> {
   bool matteNight = false;
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
   CircuitConfig circuitConfig = const CircuitConfig();
+  Set<WorkspaceModule> _hidden = {};
   bool _appearanceReady = false;
   final _homeKey = GlobalKey<_BridgeHomeState>();
 
@@ -147,6 +147,7 @@ class _CoveyAppState extends State<CoveyApp> {
       final values = await (core is LocalCore
           ? core.startupSettings()
           : core.appSettings());
+      _hidden = WorkspaceModule.hiddenFrom(values[WorkspaceModule.preference]);
       applyChatStatsSettings(values);
       applyChatThreadSettings(values);
       if (values.containsKey('debug_mode')) {
@@ -180,10 +181,8 @@ class _CoveyAppState extends State<CoveyApp> {
   bool _translucent = false;
 
   ThemeData get dark {
-    if (isCircuitTheme(appearance)) return circuitTheme();
-    if (isAmoledTheme(appearance)) {
-      return amoledTheme(appearance, config: amoledConfig);
-    }
+    final custom = ThemePlugin.resolve(appearance).dark;
+    if (custom != null) return custom(appearance, amoledConfig);
     final scheme = ColorScheme.fromSeed(
       seedColor: const Color(0xff41c6b5),
       brightness: Brightness.dark,
@@ -211,15 +210,15 @@ class _CoveyAppState extends State<CoveyApp> {
       debugShowCheckedModeBanner: false,
       navigatorObservers: [DebugNavigatorObserver()],
       themeAnimationDuration: Duration.zero,
-      theme: appearance == 'matte'
-          ? mattePaperTheme(night: matteNight)
-          : ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: const Color(0xff176b62),
-              ),
-              scaffoldBackgroundColor: const Color(0xfff4f7f6),
-              useMaterial3: true,
+      theme:
+          ThemePlugin.resolve(appearance).light?.call(matteNight) ??
+          ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xff176b62),
             ),
+            scaffoldBackgroundColor: const Color(0xfff4f7f6),
+            useMaterial3: true,
+          ),
       darkTheme: dark,
       // The boundary lets Developer Mode capture screenshots, dialogs included.
       builder: (context, child) => RepaintBoundary(
@@ -267,14 +266,11 @@ class _CoveyAppState extends State<CoveyApp> {
           ),
         ),
       ),
-      themeMode: appearance == 'system'
-          ? ThemeMode.system
-          : appearance == 'light' || appearance == 'matte'
-          ? ThemeMode.light
-          : ThemeMode.dark,
+      themeMode: ThemePlugin.resolve(appearance).mode,
       home: _gated(
         BridgeHome(
           key: _homeKey,
+          initialHidden: _hidden,
           core: widget.core,
           appearance: appearance,
           matteItems: matteItems,
@@ -317,6 +313,7 @@ class BridgeHome extends StatefulWidget {
     required this.core,
     required this.appearance,
     required this.matteItems,
+    this.initialHidden = const {},
     this.matteNight = false,
     required this.amoledConfig,
     required this.onAppearance,
@@ -326,6 +323,7 @@ class BridgeHome extends StatefulWidget {
     this.onCircuitConfig,
   });
   final CoreBridge core;
+  final Set<WorkspaceModule> initialHidden;
   final String appearance;
   final List<MatteArtItem> matteItems;
   final bool matteNight;
@@ -350,10 +348,37 @@ class _BridgeHomeState extends State<BridgeHome> {
   static final Expando<_HomeSnapshot> _homeCache = Expando<_HomeSnapshot>(
     'homeCache',
   );
-  int tab = 0;
+  WorkspaceModule tab = WorkspaceModule.home;
+  late Set<WorkspaceModule> _hidden = widget.initialHidden;
+  List<WorkspaceModule> get _destinations =>
+      WorkspaceModule.destinations(_hidden, tab);
+
+  Future<void> _navigationSettings(BuildContext context) async {
+    final value = await chooseNavigation(context, _hidden);
+    if (value == null || !mounted) return;
+    try {
+      await widget.core.appSettings(
+        update: {
+          WorkspaceModule.preference: value.map((m) => m.name).join(','),
+        },
+      );
+      if (!mounted) return;
+      setState(() => _hidden = value);
+      if (value.contains(tab)) _selectTab(WorkspaceModule.home);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save navigation settings.')),
+        );
+      }
+    }
+  }
+
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
+  bool _filesVisited = false;
+  bool get _filesActive => !_terminalOpen && tab == WorkspaceModule.files;
 
   /// The terminal screen was first opened for another device, so it starts no local tab.
   bool _terminalStartsRemote = false;
@@ -497,7 +522,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           }
           setState(() {
             _sharedDraft = draft;
-            tab = 2;
+            tab = WorkspaceModule.share;
           });
         },
         onError: (Object error) {
@@ -625,7 +650,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       if (mounted) {
         setState(() {});
       }
-      if (tab == 1) {
+      if (tab == WorkspaceModule.devices) {
         unawaited(_refreshLanCandidates());
       }
       if (Platform.isAndroid && widget.core is LocalCore) {
@@ -759,7 +784,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     return mounted &&
         !_terminalOpen &&
-        tab <= 1 &&
+        tab.fixed &&
         (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
         ModalRoute.isCurrentOf(context) != false;
   }
@@ -970,7 +995,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       );
     }
     _schedulePairingCompletion();
-    if (tab <= 1) unawaited(_refreshDeviceReadings());
+    if (tab.fixed) unawaited(_refreshDeviceReadings());
   }
 
   void _pruneIncomingPairingRequests() {
@@ -1304,14 +1329,19 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   /// Desktop and tablet windows use a side rail instead of a bottom bar.
-  bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
+  bool get _wideLayout =>
+      defaultTargetPlatform == TargetPlatform.linux ||
+      (defaultTargetPlatform != TargetPlatform.android &&
+          MediaQuery.sizeOf(context).width >= 840);
 
-  void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share', 'Projects', 'Agents'];
-    DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
-    setState(() => tab = v);
-    if (v == 1) unawaited(_refreshLanCandidates());
-    _watchPeerList(v == 1);
+  void _selectTab(WorkspaceModule v) {
+    DebugTrace.logScreen('Tab', v.label);
+    setState(() {
+      tab = v;
+      if (v == WorkspaceModule.files) _filesVisited = true;
+    });
+    if (v == WorkspaceModule.devices) unawaited(_refreshLanCandidates());
+    _watchPeerList(v == WorkspaceModule.devices);
   }
 
   /// A device can pair from outside this screen (its own side finishing, the CLI, a relay
@@ -1322,7 +1352,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     _peerListPoll = null;
     if (!on) return;
     Future<void> reload() async {
-      if (!mounted || tab != 1 || busy) return;
+      if (!mounted || tab != WorkspaceModule.devices || busy) return;
       final state = WidgetsBinding.instance.lifecycleState;
       if (state != null && state != AppLifecycleState.resumed) return;
       final before = jsonEncode(peers);
@@ -1351,6 +1381,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             appearance: widget.appearance,
             amoledConfig: widget.amoledConfig,
             onAppearance: _chooseAppearance,
+            onNavigation: _navigationSettings,
           ),
         ),
       );
@@ -1367,53 +1398,47 @@ class _BridgeHomeState extends State<BridgeHome> {
     tooltip: 'Networks',
   );
 
-  bool get _hideWideAgentsTopBar => _wideLayout && !_terminalOpen && tab == 3;
+  bool get _hideWideAgentsTopBar =>
+      _wideLayout && !_terminalOpen && tab == WorkspaceModule.agents;
 
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
-    selectedIndex: tab.clamp(0, 4),
-    onDestinationSelected: _selectTab,
+    selectedIndex: _destinations.indexOf(tab),
+    onDestinationSelected: (i) => _selectTab(_destinations[i]),
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
-    leading: _hideWideAgentsTopBar
+    scrollable: true,
+    trailingAtBottom: true,
+    leading: _hideWideAgentsTopBar || tab == WorkspaceModule.files
         ? Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 6),
             child: CoveyMark(appearance: widget.appearance),
           )
         : null,
-    trailing: _hideWideAgentsTopBar
-        ? Expanded(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [_networksActionButton(), _settingsActionButton()],
-                ),
-              ),
+    trailing: _hideWideAgentsTopBar || tab == WorkspaceModule.files
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [_networksActionButton(), _settingsActionButton()],
             ),
           )
         : null,
     destinations: [
-      for (final (icon, selected, label) in const [
-        (Icons.home_outlined, Icons.home, 'Home'),
-        (Icons.devices_outlined, Icons.devices, 'Devices'),
-        (Icons.send_outlined, Icons.send, 'Share'),
-        (Icons.workspaces_outlined, Icons.workspaces, 'Projects'),
-        (Icons.psychology_outlined, Icons.psychology, 'Agents'),
-      ])
+      for (final m in _destinations)
         NavigationRailDestination(
-          icon: Icon(icon),
-          selectedIcon: amoledNavIcon(
-            context,
-            selected,
-            widget.appearance,
-            config: widget.amoledConfig,
-          ),
-          label: Text(label),
+          icon: Icon(m.icon, key: ValueKey('nav-${m.name}')),
+          selectedIcon: _activeIcon(m),
+          label: Text(m.label),
         ),
     ],
+  );
+
+  Widget _activeIcon(WorkspaceModule m) => amoledNavIcon(
+    context,
+    m.selectedIcon,
+    widget.appearance,
+    config: widget.amoledConfig,
   );
 
   /// Applies a theme from Settings; Matte, AMOLED and Circuit open their editors on [context].
@@ -1428,76 +1453,44 @@ class _BridgeHomeState extends State<BridgeHome> {
         await widget.core.run(['theme', value]);
       } catch (_) {}
     }());
-    if (value == 'matte') {
-      _openingThemeEditor = true;
+    final editor = ThemePlugin.resolve(value).editor;
+    if (editor == null) return;
+    Future<void> persist(Map<String, dynamic> data) async {
       try {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => MatteThemeEditor(
-              initialItems: widget.matteItems,
-              initialNight: widget.matteNight,
-              onSave: (items, night) async {
-                widget.onMatteItems(items, night);
-                unawaited(() async {
-                  try {
-                    await widget.core.appSettings(
-                      update: {
-                        'matte_items': encodeMatteItems(items),
-                        'matte_night': night,
-                      },
-                    );
-                  } catch (_) {}
-                }());
-              },
-            ),
-          ),
-        );
-      } finally {
-        _openingThemeEditor = false;
+        await widget.core.appSettings(update: data);
+      } catch (e) {
+        DebugTrace.logCore('Appearance', 'Could not save theme: $e');
       }
-      return;
     }
-    if (value == circuitAppearance) {
-      await showCircuitOptions(
+
+    _openingThemeEditor = true;
+    try {
+      await editor(
         context,
-        config: widget.circuitConfig,
-        onChanged: (cfg) {
-          widget.onCircuitConfig?.call(cfg);
-          unawaited(() async {
-            try {
-              await widget.core.appSettings(
-                update: {'circuit_config': cfg.encode()},
-              );
-            } catch (_) {}
-          }());
-        },
+        ThemeBindings(
+          matteItems: widget.matteItems,
+          matteNight: widget.matteNight,
+          amoled: widget.amoledConfig,
+          circuit: widget.circuitConfig,
+          saveMatte: (items, night) async {
+            widget.onMatteItems(items, night);
+            await persist({
+              'matte_items': encodeMatteItems(items),
+              'matte_night': night,
+            });
+          },
+          saveAmoled: (cfg) async {
+            widget.onAmoledConfig(cfg);
+            await persist({'amoled_config': encodeAmoledConfig(cfg)});
+          },
+          saveCircuit: (cfg) {
+            widget.onCircuitConfig?.call(cfg);
+            unawaited(persist({'circuit_config': cfg.encode()}));
+          },
+        ),
       );
-      return;
-    }
-    if (value == 'amoled') {
-      _openingThemeEditor = true;
-      try {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => AmoledThemeEditor(
-              initialConfig: widget.amoledConfig,
-              onSave: (cfg) async {
-                widget.onAmoledConfig(cfg);
-                unawaited(() async {
-                  try {
-                    await widget.core.appSettings(
-                      update: {'amoled_config': encodeAmoledConfig(cfg)},
-                    );
-                  } catch (_) {}
-                }());
-              },
-            ),
-          ),
-        );
-      } finally {
-        _openingThemeEditor = false;
-      }
-      return;
+    } finally {
+      _openingThemeEditor = false;
     }
   }
 
@@ -1730,7 +1723,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           ? (_terminalFilesVisible || _browserFullscreen
                 ? null
                 : _terminalToolbar())
-          : _hideWideAgentsTopBar
+          : _hideWideAgentsTopBar || tab == WorkspaceModule.files
           ? null
           : AppBar(
               title: Row(
@@ -1738,13 +1731,13 @@ class _BridgeHomeState extends State<BridgeHome> {
                   CoveyMark(appearance: widget.appearance),
                   // On a phone, Home (the device name) and Agents carry their own heading
                   // below; Home's bar holds its actions instead.
-                  if ((tab != 0 && tab != 3) ||
+                  if ((tab != WorkspaceModule.home &&
+                          tab != WorkspaceModule.agents) ||
                       MediaQuery.sizeOf(context).width >= 480) ...[
                     const SizedBox(width: 12),
                     Flexible(
                       child: Text(
-                        ['Covey', 'Devices', 'Share', 'Projects', 'Agents'][tab
-                            .clamp(0, 4)],
+                        tab == WorkspaceModule.home ? 'Covey' : tab.label,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1754,7 +1747,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               actions: [
                 _settingsActionButton(),
                 _networksActionButton(),
-                if (tab == 0) _homeMenu(),
+                if (tab == WorkspaceModule.home) _homeMenu(),
               ],
             ),
       body: Row(
@@ -1771,7 +1764,10 @@ class _BridgeHomeState extends State<BridgeHome> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: _terminalFilesVisible || tab == 3
+                    maxWidth:
+                        _terminalFilesVisible ||
+                            tab == WorkspaceModule.files ||
+                            tab == WorkspaceModule.agents
                         ? double.infinity
                         : 1000,
                   ),
@@ -1804,9 +1800,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                           children: [
                             if (!_terminalOpen)
                               switch (tab) {
-                                0 => home(),
-                                1 => devices(),
-                                3 => AgentChatsTab(
+                                WorkspaceModule.home => home(),
+                                WorkspaceModule.devices => devices(),
+                                WorkspaceModule.agents => AgentChatsTab(
                                   core: widget.core,
                                   peers: peers,
                                   selfId: identity?['id'] as String?,
@@ -1814,12 +1810,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                                     _openQuickTerminal(peer, isPeer: true),
                                   ),
                                 ),
-                                4 => AgentsTab(
-                                  core: widget.core,
-                                  peers: peers,
-                                  selfId: identity?['id'] as String?,
-                                ),
-                                _ => QuickShare(
+                                WorkspaceModule.files =>
+                                  const SizedBox.shrink(),
+                                WorkspaceModule.share => QuickShare(
                                   core: widget.core,
                                   peers: peers,
                                   sharedDraft: _sharedDraft,
@@ -1831,6 +1824,23 @@ class _BridgeHomeState extends State<BridgeHome> {
                                   },
                                 ),
                               },
+                            // Keep pane locations and in-flight transfers when switching modules.
+                            if (_filesVisited)
+                              Offstage(
+                                key: const ValueKey('workspace-files'),
+                                offstage: !_filesActive,
+                                child: ExcludeFocus(
+                                  excluding: !_filesActive,
+                                  child: TickerMode(
+                                    enabled: _filesActive,
+                                    child: FileManager(
+                                      core: widget.core,
+                                      candidates: candidates,
+                                      embedded: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (_terminalVisited || _terminalOpen)
                               Offstage(
                                 offstage:
@@ -1911,6 +1921,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                                             core: widget.core,
                                             appearance: widget.appearance,
                                             onAppearance: _chooseAppearance,
+                                            onNavigation: _navigationSettings,
                                           ),
                                         ),
                                       );
@@ -1953,61 +1964,16 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: tab.clamp(0, 4),
-              onDestinationSelected: _selectTab,
+              selectedIndex: _destinations.indexOf(tab),
+              onDestinationSelected: (i) => _selectTab(_destinations[i]),
               destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.home_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.home,
-                    widget.appearance,
-                    config: widget.amoledConfig,
+                for (final m in _destinations)
+                  NavigationDestination(
+                    key: ValueKey('nav-${m.name}'),
+                    icon: Icon(m.icon),
+                    selectedIcon: _activeIcon(m),
+                    label: m.label,
                   ),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.devices_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.devices,
-                    widget.appearance,
-                    config: widget.amoledConfig,
-                  ),
-                  label: 'Devices',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.send_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.send,
-                    widget.appearance,
-                    config: widget.amoledConfig,
-                  ),
-                  label: 'Share',
-                ),
-                NavigationDestination(
-                  key: const ValueKey('nav-projects'),
-                  icon: const Icon(Icons.workspaces_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.workspaces,
-                    widget.appearance,
-                    config: widget.amoledConfig,
-                  ),
-                  label: 'Projects',
-                ),
-                NavigationDestination(
-                  key: const ValueKey('nav-agents'),
-                  icon: const Icon(Icons.psychology_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.psychology,
-                    widget.appearance,
-                    config: widget.amoledConfig,
-                  ),
-                  label: 'Agents',
-                ),
               ],
             ),
     ),
@@ -2339,16 +2305,13 @@ class _BridgeHomeState extends State<BridgeHome> {
     switch (kind) {
       case 'devices':
         setState(() => _terminalOpen = false);
-        _selectTab(1);
+        _selectTab(WorkspaceModule.devices);
       case 'share':
         setState(() => _terminalOpen = false);
-        _selectTab(2);
-      case 'projects':
+        _selectTab(WorkspaceModule.share);
+      case 'projects' || 'agents':
         setState(() => _terminalOpen = false);
-        _selectTab(3);
-      case 'agents':
-        setState(() => _terminalOpen = false);
-        _selectTab(4);
+        _selectTab(WorkspaceModule.agents);
       case 'chat':
         // chat:<device>|<chat> from a clicked chat alert or the tray (device empty: here).
         final bar = id.indexOf('|');
@@ -2365,6 +2328,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               core: widget.core,
               appearance: widget.appearance,
               onAppearance: _chooseAppearance,
+              onNavigation: _navigationSettings,
             ),
           ),
         );
@@ -2377,7 +2341,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             .where((p) => p['id'] == id)
             .firstOrNull;
         if (peer == null) {
-          _selectTab(1);
+          _selectTab(WorkspaceModule.devices);
           return;
         }
         setState(() => _terminalOpen = false);
@@ -2435,6 +2399,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     listenerState: listenerState,
     onOpenNetworks: _openConnections,
     onGoToTab: _selectTab,
+    hidden: _hidden,
     quickTerminals: _quickTerminals(),
     onOpenWorkspace: _openWorkspace,
     localTerminalTabs: LocalTerminalScreenState.openTabs(widget.core)
@@ -2445,19 +2410,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
 
-  /// Home's "More" menu (Files on Linux, Find a device, Vaults, Stay reachable offline).
-  Widget _homeMenu() => HomeMoreMenu(
-    core: widget.core,
-    peers: peers,
-    onOpenFiles: _hasTerminalFiles
-        ? null
-        : () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  FileManager(core: widget.core, candidates: candidates),
-            ),
-          ),
-  );
+  Widget _homeMenu() => HomeMoreMenu(core: widget.core, peers: peers);
 
   /// This device's terminal (the Workspace on Android), first in Quick terminals.
   void _openWorkspace() => unawaited(() async {
@@ -2620,7 +2573,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       }
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _terminalOpen = false);
-      _selectTab(3);
+      _selectTab(WorkspaceModule.agents);
       return;
     }
     final from = '${alert['from_id'] ?? ''}';
