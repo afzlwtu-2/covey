@@ -4,7 +4,7 @@ Keep a paired device useful with only connectivity and trust installed. Android 
 
 ## Resume here
 
-Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased. Read the project rules, the map and this table before changing anything here. Keep the existing full configuration operational throughout.
+Steps 0–10 are implemented on `feature/modular-covey` (2026-12-30), unreleased. Read the project rules, the map and this table before changing anything here. Keep the existing full configuration operational throughout.
 
 | Step | State | Where | Evidence |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 | 6. Agents and providers | Done | `Manager.ProviderEnabled`, `agentchat.go`, `chat_list.dart`, `chat_new.dart` | agentchat suite, `addons_test.dart` |
 | 7. Remaining services and themes | Done | `moduleCommands`, `ThemePack` | `TestEveryGatedCommand…`, `theme_switch_test.dart`, Waydroid import |
 | 7b. Tray icon (Linux) | Done | `followTray`, `trayAllowed`, `CatalogFor`, `LinuxTrayHint` | `TestTrayFollowsItsAddOn`, `addons_test.dart` |
+| 10. Repositories, plugins, link add-ons, presets | Done, unreleased; stages in [PLUGIN_PLAN.md](PLUGIN_PLAN.md) | `internal/addonpack/repos.go`, `internal/links`, `plugins.go`, `store_cmd.go`, `preset.go`, `ghost_preset.go`, `addon_store.dart`, `repositories.dart`, `preset_editor.dart` | `preset_test.go`, `addons_test.dart`, `addons_e2e.py --samples`, Waydroid |
 | 9. Add-ons as separate programs | Done, unreleased | `programs.go`, `program_*.go`, `internal/server/programs.go`, `internal/addonpack/catalog.go`, `packages.dart` | `program_host_test.go`, `programs_test.go`, `catalog_test.go`, `addons_e2e.py --slim` |
 | 8. Default minimal install | Done for fresh installs | `BootstrapModules` | `addons_e2e.py` (`upgrade`, `idle`) |
 
@@ -43,7 +44,8 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 4. Run background work under `superviseModule`, so it starts and ends with the choice.
 5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do.
 6. If a server must do something for it, add its part to `ServerParts` (`internal/features/server_parts.go`).
-7. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.
+7. A new way to connect devices is a **link** (`Link: true` in the catalog): implement the contract of `internal/links` ([PLUGINS.md](PLUGINS.md), "A link") in its program and leave the base alone; the app takes its name and state from `DeviceLinks`. Only direct LAN over TCP is built in.
+8. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.
 
 ### Servers follow the devices (owner, 2026-12-30)
 

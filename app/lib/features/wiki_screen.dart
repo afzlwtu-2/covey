@@ -326,11 +326,23 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'What is downloaded',
-                        'Each add-on is a program of its own that Covey downloads when you turn it on (about 6 to 10 MB), starts when it is needed and deletes when you turn it off. The sync engine, the built-in Tailscale and WireGuard, GPU readings and the files for setting up other computers are separate downloads too. Every program brings its own copy of Covey’s connection code, so many add-ons take more space than one program would. Updates come with a new Covey and wait for unmetered data. This works the same on Android and needs no install questions; the screens themselves stay in the app there.',
+                        'Each add-on is a program of its own that Covey downloads when you turn it on (about 6 to 10 MB), starts when it is needed and deletes when you turn it off. The sync engine, GPU readings and the files for setting up other computers are separate downloads too. Every program brings its own copy of Covey’s connection code, so many add-ons take more space than one program would. Updates come with a new Covey and wait for unmetered data. This works the same on Android and needs no install questions; the screens themselves stay in the app there.',
                       ),
                       (
-                        'Packages',
-                        'Settings → Add-ons → Packages lists the downloads. Install from a file or Get from a paired device work without internet. Covey accepts only packages signed by its publisher. Any download server is a developer option: it also allows a plain web server, even one on this device, for testing. The signature is still checked.',
+                        'Repositories',
+                        'Add-ons and plugins come from repositories, as in apt on Ubuntu. Covey brings its own; under Settings → Add-ons → Repositories you can add as many others as you like by address, switch one off or remove it. Everything a repository offers then appears in Add-ons, where Install downloads and installs it. Covey remembers the key a repository had when you added it and refuses packages signed with any other. Removing a repository keeps what you installed from it.',
+                      ),
+                      (
+                        'Plugins from others',
+                        'Anyone can write a plugin: commands, a page, something that runs in the background, or a new way to connect devices. A plugin runs with Covey’s own rights, so it can read your files and use the network. The signature shows who made it, not that it is safe. Add only repositories you trust. Only Covey’s own key can deliver Covey’s own parts, and plugins are updated only when you say so.',
+                      ),
+                      (
+                        'Connections are add-ons too',
+                        'Only direct LAN connections over TCP are built in. Tailscale, WireGuard, Covey relay and any link from a plugin are installed from Add-ons → Connections, and Networks shows them only then. Covey encrypts and checks the other device itself inside every link, so a link never has to be trusted with your data. A link’s program runs only while there is a tunnel or relay to use, which costs a few megabytes of memory for each. Phone wake-ups come with Covey relay.',
+                      ),
+                      (
+                        'Without internet',
+                        'Add-ons → Downloaded packages lists what is stored here. Install from a file or Get from a paired device work without internet.',
                       ),
                       (
                         'Linux with and without the app',
@@ -692,6 +704,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'The installing device decides everything up front: the group, whether the Covey desktop app (and its panel icon) goes on the target or only the background agent (right for VMs with no display), the relays and their class, the tag, and what the installer may do on the target. Nothing is asked on the target and no second approval is needed. Ghost mode (agent only) picks all of it at once: only the agent as a systemd user service, no app or panel icon, every access for the installing device, folder sync control and all your relays.',
                       ),
                       (
+                        'What the new device gets',
+                        'Add-ons and plugins there is Automatic at first: the connections this device has, and what your add-ons need on the other side. Same as here copies this device’s add-ons, plugins and settings. The button beside it opens the list to choose each one, change a plugin’s settings and save it all as a preset for next time. The packages travel with the installation, so nothing has to be set up on the new device. Plugin settings can hold passwords; a saved preset keeps them on this device.',
+                      ),
+                      (
                         'Pair through a device you already trust',
                         'If device X is paired with your phone and the phone is paired with your laptop, open X on the phone and choose Pair with my other devices → Laptop. The phone vouches for each to the other, so no second invitation is needed. It needs the Introduce my other devices access (device page → Access → More) on both X and the laptop. Each side gets at most the access the phone has there, never the right to introduce further, and a revoked device is never re-paired this way. You can take an introduction back from the same phone; LAN and Tailscale addresses the phone knows are passed on as hints, and only a live connection proves them.',
                       ),
@@ -916,7 +932,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Most Battery Friendly Tunnel', true),
                       ('Stateless UDP Crypto', false),
                     ],
-                    summary: 'App-scoped WireGuard tunnel (.conf import strips default routes so system traffic never hijacks battery/data).',
+                    summary: 'App-scoped WireGuard tunnel (.conf import strips default routes so system traffic never hijacks battery/data). Install it from Settings → Add-ons.',
                     rows: const [
                       (
                         'Why it is battery friendly',
@@ -935,7 +951,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Best NAT Traversal & Anywhere Access', true),
                       ('Direct UDP Preferred Over DERP', false),
                     ],
-                    summary: 'Reaches peers across CGNAT/firewalls without root or VpnService on Android (uses system tailscaled on Linux).',
+                    summary: 'Reaches peers across CGNAT/firewalls without root or VpnService on Android (uses system tailscaled on Linux). Install it from Settings → Add-ons.',
                     rows: const [
                       (
                         'Efficiency',
@@ -954,7 +970,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Off by default: local-only', true),
                       ('Works on mobile data without Tailscale', false),
                     ],
-                    summary: 'Your own relay servers join encrypted streams between your devices when no direct, Tailscale or WireGuard route works, for example a phone on mobile data and a laptop behind a home router. Without a relay Covey never uses the cloud.',
+                    summary: 'Your own relay servers join encrypted streams between your devices when no direct, Tailscale or WireGuard route works, for example a phone on mobile data and a laptop behind a home router. Without a relay Covey never uses the cloud. Install it from Settings → Add-ons.',
                     rows: const [
                       (
                         'Adding a relay',

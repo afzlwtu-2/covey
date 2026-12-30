@@ -7519,7 +7519,11 @@ void registerRelayOptionTests() {
     await tester.tap(ghost);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ssh-install-app')), findsNothing);
-    await tester.tap(find.text('Automatic'));
+    final preset = find.byWidgetPredicate(
+      (w) => '${w.key}'.contains('ssh-preset-needed'),
+    );
+    await tester.ensureVisible(preset);
+    await tester.tap(preset);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Same as here').last);
     await tester.pumpAndSettle();
