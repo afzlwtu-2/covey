@@ -68,7 +68,11 @@ void main() {
       reason: 'the question wraps instead of being cut',
     );
     expect(find.text('Release logs'), findsOneWidget);
-    expect(find.textContaining('Auto-answer in 1:0'), findsOneWidget);
+    // The countdown follows the real clock, which moves on while a busy computer lays this out.
+    expect(
+      find.textContaining(RegExp(r'Auto-answer in [01]:[0-5]\d')),
+      findsOneWidget,
+    );
     expect(_typing(client), 0);
     // The first letter stops it at once, and later ones do not ask again.
     await tester.enterText(find.byType(TextField).first, 'n');

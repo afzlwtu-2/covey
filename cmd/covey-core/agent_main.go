@@ -614,10 +614,15 @@ func runAgent() error {
 		if !*disableActions {
 			srv.ActionState = *state
 		}
+		// Read from the settings file: a server that runs no Agents service is still a server.
+		srv.ServerAgent = func() bool {
+			role, _ := agentRole(*state)
+			return (agentchat.Settings{Role: role}).ServerAgent()
+		}
 		srv.Capabilities = func(ctx context.Context) *protocol.DeviceCapabilities {
 			caps := linkctl.DetectCapabilities(ctx)
 			caps.Battery = platform.Battery(*state)
-			if current := active.Load(); current != nil && current.manager.Settings().ServerAgent() {
+			if srv.ServerAgent() {
 				caps.Kind = protocol.DeviceKindServer
 			}
 			if overlays != nil {
@@ -673,6 +678,9 @@ func runAgent() error {
 		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
+	if chatHandler != nil {
+		go followServerAddons(ctx, *state, s, newAlertDialer(s, id, *state, agentRoute))
+	}
 	go browserhost.StopWhenIdle(ctx, *state)
 	// Find paired devices on a new network at once instead of after a failed dial; also
 	// once at start, since peers may still hold this agent's address on an older network.

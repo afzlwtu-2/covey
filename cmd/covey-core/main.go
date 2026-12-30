@@ -162,7 +162,7 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 				os, kind = c.verifiedDevice.Capabilities.OS, c.verifiedDevice.Capabilities.Kind
 			}
 			c.state.RecordPeerContact(id, v.Transport, os, time.Now())
-			c.state.RecordPeerKind(id, kind)
+			notePeerKind(c.state, c.stateDir, id, kind)
 		}
 	}
 	return cl, v, err
@@ -813,6 +813,10 @@ func run() error {
 		})
 	case "monitor":
 		return output(sysstats.New(*state).Get(context.Background(), sysstats.All))
+	case "server-addons":
+		if len(a) == 1 || len(a) == 2 && a[1] == "retry" {
+			return serverAddonsList(*state, s, len(a) == 2)
+		}
 	case "monitor-access":
 		if len(a) < 2 || len(a) > 3 {
 			return errors.New("monitor-access PEER [on|off]")
@@ -1799,6 +1803,9 @@ func run() error {
 			res.SetupError = be.Error()
 		}
 		if res.PairedPeerID != "" {
+			if req.Server && res.ServerError == "" {
+				notePeerKind(s, *state, res.PairedPeerID, protocol.DeviceKindServer)
+			}
 			if err := recordBootstrapSSHAccount(context.Background(), s, req, res, upgrade); err != nil {
 				res.AssociationError = err.Error()
 			}
@@ -2603,6 +2610,8 @@ func run() error {
 			return errors.New("the peer does not offer approved agent actions")
 		}
 		return remoteAction(ctx, cl, a)
+	case "server-addons":
+		return serverAddonsCommand(ctx, cl, a)
 	case "monitor-peer":
 		var stats sysstats.Stats
 		if err := cl.JSON(ctx, "/v1/monitor", nil, &stats); err != nil {

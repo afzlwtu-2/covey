@@ -256,26 +256,38 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
       if (l.$3.isNotEmpty && l.$3.every(_allowed.contains)) current = l.$2;
     }
     final all = {for (final l in levels) ...l.$3};
-    return ListTile(
-      key: ValueKey('access-$key'),
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: DropdownButton<String>(
-        key: ValueKey('access-$key-level'),
-        value: current,
-        onChanged: _busy
-            ? null
-            : (v) {
-                if (v == null) return;
-                final level = levels.firstWhere((l) => l.$2 == v);
-                _write(_with(_allowed, all, level.$3));
-              },
-        items: [
-          for (final l in levels)
-            DropdownMenuItem(value: l.$2, child: Text(l.$1)),
-        ],
-      ),
+    final choice = DropdownButton<String>(
+      key: ValueKey('access-$key-level'),
+      value: current,
+      onChanged: _busy
+          ? null
+          : (v) {
+              if (v == null) return;
+              final level = levels.firstWhere((l) => l.$2 == v);
+              _write(_with(_allowed, all, level.$3));
+            },
+      items: [
+        for (final l in levels)
+          DropdownMenuItem(value: l.$2, child: Text(l.$1)),
+      ],
+    );
+    // Beside a wide choice the text has no room on a phone, so the choice goes below it.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final narrow = box.maxWidth < 420;
+        return ListTile(
+          key: ValueKey('access-$key'),
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: narrow
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Text(subtitle), choice],
+                )
+              : Text(subtitle),
+          trailing: narrow ? null : choice,
+        );
+      },
     );
   }
 

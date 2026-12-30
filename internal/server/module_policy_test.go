@@ -31,7 +31,7 @@ import (
 var coreRoutes = []string{"/v1/pair", "/v1/pair/tailnet", "/v1/device", "/v1/speedtest",
 	"/v1/connections/prepare", "/v1/connections/restore", "/v1/connections/commit",
 	"protocol.UpdatePackagePath", "protocol.UpdateOfferPath", "protocol.IntroducePath", "protocol.RelayOfferPath",
-	"protocol.AddonPackagesPath"}
+	"protocol.AddonPackagesPath", "protocol.ServerAddonsPath"}
 
 func TestEveryRouteHasAnOwner(t *testing.T) {
 	files, err := filepath.Glob("*.go")

@@ -26,4 +26,5 @@ DNS-SD: PTR `_covey._tcp.local.`, SRV port, TXT `v=1,id=<key-id>`, local A recor
 
 - A request for a service the owner turned off gets `404 service_unavailable`; its feature ID is absent from `GET /v1/device`. Earlier clients need no change.
 - `GET /v1/monitor` returns CPU, memory and GPU readings when `monitor.host` is on and the peer was allowed (`covey-core monitor-access PEER on`).
+- `GET /v1/addons/server` lists a Server Agent's services (`id`, `name`, `about`, `on`, `used_by`); `POST` changes them with `wants` (the caller's complete list of add-ons, replacing its earlier one) or the owner's own `on` and `off`. Advertised as `server-addons-v1`. 403 `server_addons_denied` without Terminal and commands, 404 `not_a_server_agent` on any other device.
 - `GET /v1/addons/packages` lists the signed packages a device has; `GET /v1/addons/packages/{id}` streams the original signed file. The receiver checks the publisher signature itself, so the sender is not trusted.

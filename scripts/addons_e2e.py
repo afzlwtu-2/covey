@@ -247,6 +247,68 @@ def recovery(make, _):
     return "an unreadable list turns services off, keeps the connection and can be restored"
 
 
+def server(make, _):
+    """A bare server gains and loses services with the add-ons of two devices, also after being offline."""
+    host, a, b = make("server"), make("laptop", bare=True), make("phone", bare=True)
+    host.run("server", "setup", "--no-start")
+    assert host.enabled() == set(), host.enabled()
+    host.start(), a.start(), b.start()
+    for d in (a, b):
+        pair(host, d)
+        host.run("access", d.id, "set", ACCESS + ",ssh,sync")
+
+    def follows(want, what):
+        def check():
+            now = host.enabled()
+            assert now == set(want), sorted(now)
+            return True
+        eventually(check, what, 12)
+    caps = a.features(host)
+    assert "server-addons-v1" in caps and not caps & {"remote-files-v1", "agent-chat-v1"}, caps
+    b.features(host)
+    a.refused("roots", host.id, peer=host)
+    a.run("modules", "enable", "files", "monitor")
+    everything = {"files", "files.host", "files.receive", "monitor", "monitor.host"}
+    follows(everything, "Files and Monitoring reach the server")
+    a.run("pull", host.id, "shared", "hello.txt", str(a.dir / "got"), peer=host)
+    assert a.run("monitor-peer", host.id, peer=host)
+    b.run("modules", "enable", "files", "agents")
+    follows(everything | {"agents", "agents.host"}, "Agents of the second device")
+    eventually(lambda: "agent-chat-v1" in b.features(host), "the sign-in service is offered")
+    a.run("modules", "disable", "files", "monitor")
+    follows({"files", "files.host", "files.receive", "agents", "agents.host"}, "readings leave, files stay for the other device")
+    host.stop()
+    b.run("modules", "disable", "files", "agents")
+    eventually(lambda: b.run("server-addons")["servers"][0].get("problem") == "offline", "the change waits", 40)
+    host.start()
+    b.features(host)  # what the app does when it refreshes Home
+    follows(set(), "the waiting removal arrives")
+    b.refused("roots", host.id, peer=host)
+    assert host.run("monitor-access", b.id)["allowed"] is False
+    # The owner's own choice on the server is left alone.
+    a.run("server-addons", host.id, "on", "terminal", peer=host)
+    a.run("modules", "enable", "terminal")
+    a.run("modules", "disable", "terminal")
+    time.sleep(3)
+    follows({"terminal"}, "a service the owner added stays")
+    a.run("server-addons", host.id, "off", "terminal", peer=host)
+    host.run("access", b.id, "set", ACCESS)
+    b.refused("server-addons", host.id, "on", "terminal", peer=host)
+    b.run("modules", "enable", "sync")
+    eventually(lambda: b.run("server-addons")["servers"][0].get("problem") == "denied", "a device without Terminal access changes nothing", 12)
+    assert host.enabled() == set()
+    a.run("modules", "enable", "files")
+    follows({"files", "files.host", "files.receive"}, "files again")
+    host.run("revoke", a.id)
+    follows(set(), "a removed device leaves nothing behind")
+    # An existing full installation that becomes a server, or is one already, keeps its services.
+    old = make("old-server")
+    connect(old, b)
+    old.run("server", "setup", "--no-start")
+    assert "vaults" in old.enabled()
+    return "bare at first; services follow the devices' add-ons both ways, wait while it is offline and stop at the owner's own choices"
+
+
 def packages(make, args):
     if not args.package:
         return "skipped (no --package)"
@@ -322,7 +384,7 @@ def main():
     for name in ("new", "old", "package", "sync_package"):
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve(strict=True))
-    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, packages, sync_engine, idle]
+    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, idle]
     cases = [c for c in cases if not args.only or c.__name__ in args.only]
     failed = 0
     with tempfile.TemporaryDirectory(prefix="covey-addons-") as tmp:

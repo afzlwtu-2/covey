@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
 #
-# A Server Agent is a full Covey agent without a UI (covey-agent.service): SSH, files, projects and
-# agents work on it once it is paired, and its 5-hour warm-ups stay off until the owner turns them on
-# per account. This script does not pair it; pair it afterwards (see the end of its output).
+# A Server Agent is Covey without a UI (covey-agent.service). A new one starts with connections and the
+# relay only; its services come and go with the add-ons on the paired devices. A server that already
+# runs keeps the services it has. It may keep agent sign-ins but never runs an agent. This script does
+# not pair it; pair it afterwards (see the end of its output).
 # Usage: scripts/deploy_covey_server.sh SSH_TARGET RELAY_NAME [FLEET_ID] [LISTEN]
 #   SSH_TARGET  ssh destination, for example ubuntu@dubai
 #   RELAY_NAME  relay name the devices know it by (dxb, sin)

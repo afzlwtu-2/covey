@@ -120,10 +120,24 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 		state = abs
 	}
 	var steps []string
+	bare := false
+	if role, _ := agentRole(state); s != nil && !(agentchat.Settings{Role: role}).ServerAgent() {
+		// A new server only connects (and relays when asked). A server or paired device from
+		// before keeps its services.
+		var err error
+		if bare, err = s.StartBareServer(); err != nil {
+			return err
+		}
+	}
 	if err := setAgentRole(state, agentchat.RoleServer); err != nil {
 		return err
 	}
-	steps = append(steps, "Server Agent: a full agent without a UI; 5-hour warm-ups stay off until you turn them on for an account")
+	if bare {
+		touchAgentWake(state, agentWakeModules)
+		steps = append(steps, "Server Agent: connections only; services are added when your devices' add-ons need them")
+	} else {
+		steps = append(steps, "Server Agent: keeps the services it has; add-ons on your devices add what they need")
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		return err

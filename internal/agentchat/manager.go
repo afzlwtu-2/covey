@@ -355,7 +355,8 @@ func (m *Manager) stopIdle() {
 }
 
 func (m *Manager) permitsProvider(id string) bool {
-	if m.ProviderEnabled == nil {
+	// A Server Agent runs none of them; it keeps the sign-ins of whichever the owner's devices use.
+	if m.ProviderEnabled == nil || m.custodyOnly() {
 		return true
 	}
 	switch id {

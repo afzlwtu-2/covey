@@ -30,7 +30,16 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 3. List its CLI commands in `moduleCommands`. Leave permission and stop commands out: they must work while it is off.
 4. Run background work under `superviseModule`, so it starts and ends with the choice.
 5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do.
-6. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.
+6. If a server must do something for it, add its part to `ServerParts` (`internal/features/server_parts.go`).
+7. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.
+
+### Servers follow the devices (owner, 2026-12-30)
+
+- A new Server Agent starts with an empty inventory (`StartBareServer`, called by `server setup` when the device was neither a server nor ever paired). A relay is separate and only runs when asked for. Servers from before keep their services.
+- A device reports its complete list of add-ons that have a server part to each paired Server Agent (`followServerAddons`, `POST /v1/addons/server`). It does so at a change, at start and after pairing changes, and retries while the server is offline. It never reports when its own list cannot be read.
+- The server keeps one list per device (`server-addons.v1`). A part is added when a device newly has the add-on. It is removed when it was added this way and no paired device needs it any more, including after the last such device is revoked. A choice made on the server or in its screen is the owner's: devices do not take it back.
+- Removing a part stops its routes and background work and takes back the reading permission that came with Monitoring. Saved data, such as agent sign-ins, stays.
+- This is the one exception to "a remote request can never trigger installation": it works only on a Server Agent, only for `ServerParts`, and only for devices the server already allows Terminal and commands.
 
 **Evidence rule.** For each step record the changed entry points, tests run and outcomes, package contents, remaining gaps and next step in the current status docs. Update this table only after exercising the exit condition. A build passing alone does not prove a feature works. If a test fails, keep the failure evidence, fix the cause, rerun the failed case and its siblings. Never weaken the test to accept missing functionality.
 
@@ -52,7 +61,7 @@ The process called `covey-core agent` hosts connectivity. Removing **Agents** mu
 
 - The canonical primary list lives in `app/lib/features/modules.dart`. Android uses the bottom bar. Linux uses the left rail. Stable IDs survive ordering, filtering and translations. Home and Devices are always reachable. With more than five active destinations give Android up to four direct slots plus a More selector for additional major modules. Never shrink touch targets or put a child there.
 - Projects is the default workspace in Agents. Keep project IDs, paths, locks, histories and borrowing. The Projects overflow opens Profiles & Agent Hub on both widths. Preserve old `projects`, `agents` and `chat:` links. Files exposes Sync and Vaults directly, including in the terminal context. Reuse the same screens.
-- Settings → Appearance → Navigation only pins shortcuts. Never map hidden to disabled. Incoming explicit intents can expose an unpinned installed module temporarily. A missing service instead offers its installation with the original intent retained locally until accepted or discarded. A remote request can never trigger installation.
+- Settings → Appearance → Navigation only pins shortcuts. Never map hidden to disabled. Incoming explicit intents can expose an unpinned installed module temporarily. A missing service instead offers its installation with the original intent retained locally until accepted or discarded. A remote request can never trigger installation, except the server parts described above.
 - Theme definitions live in `theme_plugins.dart`. Keep existing serialized IDs and AMOLED aliases. When adding new built-ins check `internal/storage/store.go`, the CLI theme command, launcher icon, keyboard and AppearanceSurface. Keep unknown IDs recoverable with System fallback. Only one selection/editor path.
 - The Add-ons screen belongs in Settings and must be reachable on a bare install. Show role, dependency sizes, installed version and a single appropriate action. Keep services, nested providers and downloadable payloads distinct. Use “Enable” for built-ins and “Install” only when files will actually be installed.
 - Test 360 dp portrait, text scaling, a narrow Linux window and desktop split chat. Inspect screenshots of every changed surface. No duplicate controls, clipped paths, permanent banners or lost navigation on resize. Back from a child restores the same folder/chat. An opening Settings screen must never trigger service changes.

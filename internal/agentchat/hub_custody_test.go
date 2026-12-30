@@ -395,3 +395,20 @@ func TestSeatHandoverCarriesItsReading(t *testing.T) {
 		t.Fatalf("the Hub lost the reading: %+v", got)
 	}
 }
+
+// The add-ons that name agent CLIs are off on a server; the sign-ins it keeps for the owner's
+// devices must stay usable all the same, while an ordinary device follows its choices.
+func TestServerAgentKeepsSignInsOfEveryAgent(t *testing.T) {
+	m, _ := newCountingManager(t)
+	m.ProviderEnabled = func(string) bool { return false }
+	if _, err := m.provider("claude"); !errors.Is(err, ErrNoProvider) || len(m.Providers()) != 0 {
+		t.Fatalf("an agent that is off here was offered: %v", err)
+	}
+	makeServerAgent(t, m)
+	if _, err := m.provider("claude"); err != nil || len(m.Providers()) == 0 {
+		t.Fatalf("the server lost its sign-ins: %v", err)
+	}
+	if err := m.denyProviderRun(); !errors.Is(err, ErrCustodyOnly) {
+		t.Fatalf("a server may never run one: %v", err)
+	}
+}

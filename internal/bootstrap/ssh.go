@@ -93,10 +93,9 @@ type Request struct {
 	// icon (an existing one is removed), and this device gets every access resource, because
 	// nobody is at the target's screen to turn things on.
 	Ghost bool `json:"ghost,omitempty"`
-	// Server makes the ghost install a Server Agent: a full agent without a UI (SSH, files,
-	// projects, agents and seats all work) whose 5-hour warm-ups stay off until the owner
-	// turns them on per account, so the agents' companies see a server address only by
-	// choice. Paired devices label it "Server Agent". RelayName also runs a relay there for
+	// Server makes the ghost install a Server Agent: connections only at first, with services
+	// that come and go with the add-ons on the owner's devices (server_addons.go). It keeps
+	// agent sign-ins but never runs an agent. Paired devices label it "Server Agent". RelayName also runs a relay there for
 	// this device's devices, on RelayListen (default 0.0.0.0:4317, opened in the firewall
 	// when it is public).
 	Server      bool   `json:"server,omitempty"`
@@ -1281,7 +1280,7 @@ fi
 			res.ServerError = strings.TrimSpace(firstNonEmpty(details, err.Error()))
 		} else {
 			res.ServerStatus = strings.TrimSpace(out)
-			res.Steps = append(res.Steps, "Server Agent: a full agent without a UI; 5-hour warm-ups off until turned on for an account")
+			res.Steps = append(res.Steps, "Server Agent: starts with connections only and adds what your devices' add-ons need")
 			if req.RelayName != "" {
 				res.Steps = append(res.Steps, "Relay "+req.RelayName+" running on "+req.RelayListen)
 				if host, port, _ := net.SplitHostPort(req.RelayListen); !isLoopbackHost(host) {

@@ -104,6 +104,15 @@ func (s *Store) ChangeModules(ids []string, enable, restore bool, revision uint6
 		if err != nil {
 			return v, err
 		}
+		// On a server this is the owner's own choice: no device's add-on takes it back.
+		if needs, err := readServerNeeds(tx); err == nil && len(needs.Added) > 0 {
+			for _, id := range ids {
+				needs.Added = without(needs.Added, id)
+			}
+			if err = putPreference(tx, serverNeedsKey, needs); err != nil {
+				return v, err
+			}
+		}
 	}
 	if readErr == nil {
 		if _, err = tx.Exec("INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)", inventoryKey+".backup", raw); err != nil {

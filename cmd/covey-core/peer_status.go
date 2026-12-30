@@ -157,7 +157,7 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	if device.Capabilities != nil {
 		os, kind = device.Capabilities.OS, device.Capabilities.Kind
 	}
-	s.RecordPeerKind(peer, kind)
+	notePeerKind(s, state, peer, kind)
 	normTransport := peerlink.NormalizeTransport(use.cand.Transport)
 	if normTransport == "" {
 		normTransport = use.cand.Transport

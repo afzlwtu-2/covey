@@ -11,6 +11,7 @@
 - Phone safety: no root commands, system files/partitions, boot/AVB/verity changes, root modules or SELinux changes. Temporary root never grants authorization.
 
 - Add-ons: a service that is off refuses peers before its handler runs and ends requests already running, whatever the peer advertises or was granted. Turning a service on grants nobody anything. An unreadable choice list turns every service off; pairing, revocation and links keep working.
+- Server add-ons: a paired device that a Server Agent allows Terminal and commands may turn the server's services on and off, also while the Terminal service itself is off. Such a device could already do this from a shell, so it gains nothing new; to lock a server's services, take that access away. Peer access lists stay as they were. The one grant that comes along is reading the server's CPU, memory and GPU use when the device has Monitoring, and it leaves with it.
 - Offline packages: only payloads signed by the Ed25519 publisher key compiled into the app are accepted, from a file or a paired device alike. ID, version, target, size and content are under the signature. The binary is probed before it becomes active, and an SSH setup package older than the app is ignored. Builds without a publisher key accept none. The private seed is only in the Agent Hub.
 - Imported themes are at most 1 KiB of data: a name and a colour.
 

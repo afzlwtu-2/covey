@@ -6,6 +6,7 @@ import 'package:covey/features/permission_wizard.dart';
 import 'package:covey/features/modules.dart';
 import 'package:covey/features/monitor.dart';
 import 'package:covey/features/packages.dart';
+import 'package:covey/features/server_addons.dart';
 import 'package:covey/features/theme_plugins.dart';
 import 'package:covey/main.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,8 @@ class ModuleCore extends FakeCore {
   final asked = <List<String>>[];
   Map packages = {};
   bool offers = true;
+  String? serverProblem;
+  final serverOn = <String>{'files.host'};
 
   String? _parent(String id) => _catalog.firstWhere((d) => d.$1 == id).$3;
 
@@ -95,6 +98,37 @@ class ModuleCore extends FakeCore {
         };
       case 'monitor-peer':
         throw StateError('monitor_access_denied');
+      case 'server-addons' when arguments.length < 2 || arguments[1] == 'retry':
+        return {
+          'servers': [
+            {'peer': 'srv', 'name': 'dubai', 'problem': ?serverProblem},
+          ],
+        };
+      case 'server-addons':
+        if (serverProblem == 'denied') {
+          throw StateError('remote 403: server_addons_denied');
+        }
+        if (arguments.length > 3) {
+          arguments[2] == 'on'
+              ? serverOn.add(arguments[3])
+              : serverOn.remove(arguments[3]);
+        }
+        return {
+          'addons': [
+            for (final (id, name) in [
+              ('files.host', 'Browse files'),
+              ('agents.host', 'Agent sign-ins and projects'),
+              ('terminal', 'Terminal'),
+            ])
+              {
+                'id': id,
+                'name': name,
+                'about': 'About $name',
+                'on': serverOn.contains(id),
+                'used_by': [if (id == 'files.host') 'ProBook'],
+              },
+          ],
+        };
       case 'packages':
         if (arguments[1] == 'remove') packages = {};
         return {'supported': true, 'packages': packages};
@@ -342,6 +376,71 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A server shows what it runs, who uses it and what is waiting', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore()..serverProblem = 'offline';
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('server-addons-srv'));
+    await tester.scrollUntilVisible(row, 300);
+    expect(find.textContaining('when it is back'), findsOneWidget);
+    // Opening the screen asks the agent to try again, once.
+    int retries() => core.asked.where((a) => a.last == 'retry').length;
+    expect(retries(), 1);
+    core.serverProblem = null;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Follows the add-ons'), findsOneWidget);
+    expect(retries(), 1);
+    // A change here is on its way for a moment, so the row reads once more by itself.
+    await Addons.of(core).change('files', true);
+    core.serverProblem = 'denied';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Terminal and commands on dubai'),
+      findsOneWidget,
+    );
+    core.serverProblem = null;
+
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Used by ProBook'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('server-addon-terminal')));
+    await tester.pumpAndSettle();
+    expect(core.serverOn, {'files.host', 'terminal'});
+    // Turning off something a device uses names the device and asks.
+    await tester.tap(find.byKey(const ValueKey('server-addon-files.host')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(core.serverOn, contains('files.host'));
+    await tester.tap(find.byKey(const ValueKey('server-addon-files.host')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn off'));
+    await tester.pumpAndSettle();
+    expect(core.serverOn, {'terminal'});
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('A server that refuses says what to allow', (tester) async {
+    final core = ModuleCore()..serverProblem = 'denied';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerAddonsScreen(core: core, peer: 'srv', name: 'dubai'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Allow this device Terminal'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
   });
 
   test('Imported themes are bounded data with a fallback', () {

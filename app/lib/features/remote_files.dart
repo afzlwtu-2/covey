@@ -30,6 +30,8 @@ import 'device_groups.dart' show friendlyCoreError;
 import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
+import 'server_addons.dart';
+import 'device_kind.dart';
 import 'ssh_names.dart';
 import 'chat/chat_client.dart' show ChatPresence;
 import 'peer_link_badge.dart';
@@ -4505,7 +4507,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   ),
                 // Always shown so the row does not change shape when the device answers;
                 // usable only once connected and the device offers remote desktop.
-                if (hasAddon(widget.core, 'desktop'))
+                // A server usually has no screen: the button appears there only when it has one.
+                if (hasAddon(widget.core, 'desktop') &&
+                    (!isServerAgent(widget.peer, reading: _lastContact) ||
+                        (peerCaps?['features'] as List? ?? const []).contains(
+                          remoteDesktopFeature,
+                        )))
                   FilledButton.tonalIcon(
                     key: const ValueKey('device-open-desktop'),
                     onPressed:
@@ -4533,6 +4540,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     'Agent SSH is off on $_deviceName. Turn it on there in Networks → Services → SSH.',
                   ),
                 if (route != null &&
+                    hasAddon(widget.core, 'desktop') &&
                     (peerCaps?['features'] as List? ?? const []).contains(
                       remoteDesktopOffFeature,
                     ))
@@ -4541,6 +4549,8 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     'Screen sharing is off on $_deviceName. Turn on Networks → Services → Screen sharing there.',
                   ),
                 if (route != null &&
+                    hasAddon(widget.core, 'desktop') &&
+                    !isServerAgent(widget.peer, reading: _lastContact) &&
                     !(peerCaps?['features'] as List? ?? const []).contains(
                       remoteDesktopOffFeature,
                     ) &&
@@ -4563,6 +4573,23 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             }.contains(_linkOperation['stage']) ||
             const {'preparing', 'needs_recovery'}.contains(_localLeaseStage))
           _recoveryCard(),
+        if (!isRevoked &&
+            widget.peer['status'] == 'paired' &&
+            isServerAgent(widget.peer, reading: _lastContact))
+          Card(
+            child: ListTile(
+              key: const ValueKey('device-server-addons'),
+              leading: const Icon(Icons.extension_outlined),
+              title: const Text('Services on this server'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openServerAddons(
+                context,
+                widget.core,
+                widget.peer['id'] as String,
+                _deviceName,
+              ),
+            ),
+          ),
         if (!isRevoked && widget.peer['status'] == 'paired')
           DeviceAccessCard(
             key: ValueKey('access-${widget.peer['id']}'),

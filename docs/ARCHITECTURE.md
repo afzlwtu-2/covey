@@ -9,6 +9,7 @@ Core is identity, pairing, access, links and transports. Everything else is an a
 - **Peers**: `routeModule` gives every optional route an owner. A request for a service that is off is refused before its handler, running requests end when it is turned off, and `featureModule` removes it from the advertised features. Grants are separate and stay.
 - **Commands and workers**: `moduleCommands` gates CLI commands, `superviseModule` starts and ends background work. A change made by another process wakes the agent through `STATE/wake/modules`; nothing polls.
 - **App**: `Addons` (`addons.dart`) holds the choices, `WorkspaceModule` the main tabs, `ModuleAction` nested commands, `ThemePlugin` themes. Hiding a tab is presentation only.
+- **Servers**: a new Server Agent starts bare; `cmd/covey-core/server_addons.go` tells it this device's add-ons and `internal/storage/server_addons.go` adds and removes the matching parts, counted per device.
 - **Packages**: `internal/addonpack` installs signed payloads (Ed25519 publisher signature over the header and content, XXH64 for later file checks) under `STATE/addons-v1`, with one version kept for rollback.
 
 ## Processes and responsibilities

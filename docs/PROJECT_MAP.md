@@ -308,6 +308,7 @@ first comment does not describe it yet; adding one improves this map.
 - `remote_files.dart` — The client transport (`--transport`) for a route a `resolve` reading reports. · DeviceDetail, FileBrowser
 - `remote_stream.dart` — Streams paired-device files to players through `covey-core stream-serve` (Range requests, a small read-ahead buffer) and saves a whole file on request. · StreamStatus, StreamControl, RemoteStreamServer, RemoteFile, StreamPlayerScreen
 - `restart_countdown.dart` — Pausable countdown dialog and watcher shown before Covey restarts so the user can save work, adjust the timeout slider, pause, defer, or restart immediately. · RestartCountdownDialog, RestartCountdownWatcher
+- `server_addons.dart` — The services a paired Server Agent runs: they follow this and other devices' add-ons, and the owner can change them here. · ServerAddonRows, ServerAddonsScreen
 - `server_sync_screen.dart` — Global Settings → Sync screen: chooses which items (Agent Hub docs, MCP servers, zero-knowledge encrypted secrets and unmetered Wi-Fi) auto-sync to the configured Covey… · ServerSyncScreen
 - `settings_screen.dart` — (no header) · SettingsScreen
 - `settings_section.dart` — A titled group of settings: an icon chip and heading above one rounded card. · SettingsSection
@@ -501,6 +502,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · stopDesktopRingByNotif, desktopRing, speakDesktop
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `secret.go` — `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed… · secretClient, apiError, newChatClient, isCode, explainLocked, secretCommand, lastPart, parseEnvFile, sshPassword, runChild
+- `server_addons.go` — Keeps the owner's Server Agents in step with this device's add-ons: turning one on or off here adds or removes its server part, also after the server was offline. · notePeerKind, followServerAddons, sendServerAddons, serverAddonsList, serverAddonsCommand
 - `server_cmd.go` — `covey-core server`: makes a headless Linux install a Server Agent (a full Covey agent without a UI, run by covey-agent.service, with 5-hour warm-ups off until chosen pe… · serverStatus, serverCmd, serverState, serverSetup, stringFlags, fileExists, systemdQuote, relayUnit, serverAgentUnit, pushGatewayUnit +8
 - `share_folder.go` — (no header) · sendSharedFolder
 - `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
@@ -801,7 +803,8 @@ Package discovery implements the bounded DNS-SD subset Covey needs.
 
 - `features.go` — (no header) · Action, Module, Registry
 - `inventory.go` — Service descriptors and versioned, dependency-checked activation choices for one device. · Descriptor, Inventory, Default, Find, ValidateCatalog
-- tests: `inventory_test.go`
+- `server_parts.go` — The part a Server Agent runs for a device's add-on: which ones exist, and adding or removing them with the services they need. · ServerPart, NeedServer, PartsFor
+- tests: `inventory_test.go`, `server_parts_test.go`
 
 ### `internal/files/`
 
@@ -1056,6 +1059,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `ring.go` — Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
+- `server_addons.go` — A Server Agent's services for the owner's devices (GET/POST /v1/addons/server): a device tells it which add-ons it has, and the matching server parts come and go with th…
 - `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · SetOnSessionEnded, LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
 - `share_text.go` — (no header) · shareText
@@ -1066,7 +1070,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `terminal_files.go` — (no header)
 - `termux_files.go` — Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant. · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `module_policy_test.go`, `modules_test.go`, `operate_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `module_policy_test.go`, `modules_test.go`, `operate_test.go`, `ring_test.go`, `server_addons_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -1095,6 +1099,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess, HubAllows
 - `preference.go` — Preference reads one raw preference value.
 - `relay.go` — RelayEndpoint is one covey-relay server (docs/RELAY.md). · RelayEndpoint, RelaySettings, RelayInvite
+- `server_addons.go` — What a Server Agent's paired devices need from it: each device's list, the parts added for them, and removing a part once no paired device needs it. · ServerNeeds, ServerNeedsUpdate, ServerSent
 - `share_text.go` — TextShareAccess returns or changes the local owner's grant for one paired sender. · aclResourceForSharePrefix
 - `ssh_access.go` — SSHAccess is separate from pairing and file grants. · SSHAccess
 - `ssh_hosts.go` — SSHHost is persistent trust metadata. · SSHHost
@@ -1103,7 +1108,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `sync.go` — (no header)
 - `tailnet_pair.go` — (no header) · evaluatePeerPolicy
 - `terminal_usage.go` — RecordTerminalUse counts only terminals opened against a currently saved host or paired peer. · TerminalUsage
-- tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `modules_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `store_test.go`, `terminal_usage_test.go`
+- tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `modules_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `server_addons_test.go`, `store_test.go`, `terminal_usage_test.go`
 
 ### `internal/synccontrol/`
 
@@ -1256,7 +1261,7 @@ Package vault implements encrypted folders in the Cryptomator vault format 8 (ci
 
 Package protocol defines the backwards-compatible Covey JSON wire schema.
 
-- `addons.go` — Signed offline packages a paired device can hand on, and the monitoring feature name. · AddonPackage, AddonPackages
+- `addons.go` — Signed offline packages a paired device can hand on, and the monitoring feature name. · AddonPackage, AddonPackages, ServerAddonsRequest, ServerAddon, ServerAddons
 - `introduce.go` — IntroducedPeer names the device being introduced. · IntroducedPeer, IntroduceRequest, IntroduceResponse
 - `invitation.go` — InvitationCode encodes the information needed before authenticating the peer. · InvitationCode, ParseInvitation
 - `software.go` — Software describes what a device runs, for version display and upgrades. · Software, LocalSoftware
@@ -1336,4 +1341,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1140 files indexed, 101 without a descriptive header._
+_1148 files indexed, 101 without a descriptive header._

@@ -76,6 +76,9 @@ func waitForRestart(ctx context.Context, peerID string, dial agentStreamDial) bo
 }
 
 func maintainDialError(name string, err error) error {
+	if strings.Contains(err.Error(), "service_unavailable") {
+		return fmt.Errorf("the Terminal service is off on %s: turn it on in its add-ons first (for a server: Settings → Add-ons → %s)", name, name)
+	}
 	if strings.Contains(err.Error(), "ssh_approval_required") || strings.Contains(err.Error(), "403") {
 		return fmt.Errorf("turn on Terminal and commands for this device on %s first (its Access page)", name)
 	}

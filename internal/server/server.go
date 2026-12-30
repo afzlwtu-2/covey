@@ -134,6 +134,9 @@ type Server struct {
 	Agents *AgentWatch
 	// Chat serves agent chats (internal/agentchat) to paired devices with terminal access.
 	Chat http.Handler
+	// ServerAgent reports whether this device is a Server Agent, whose services follow the
+	// owner's devices (server_addons.go).
+	ServerAgent func() bool
 	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
 	Ring func(context.Context, ring.Event) error
 	// Operate serves agents of chats this device operates on other devices (operate.go).
@@ -234,6 +237,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+protocol.UpdateOfferPath, s.updateOffer)
 	mux.HandleFunc("GET "+protocol.AddonPackagesPath, s.addonPackages)
 	mux.HandleFunc("GET "+protocol.AddonPackagesPath+"/{id}", s.addonPackage)
+	mux.HandleFunc("GET "+protocol.ServerAddonsPath, s.serverAddons)
+	mux.HandleFunc("POST "+protocol.ServerAddonsPath, s.serverAddons)
 	mux.HandleFunc("GET /v1/speedtest", s.speedtest)
 	mux.HandleFunc("POST /v1/connections/prepare", s.prepareConnection)
 	mux.HandleFunc("POST /v1/connections/restore", s.restoreConnection)
@@ -515,6 +520,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request, modules []string
 	available = append(available, protocol.RelayOfferFeature)
 	if inventory.Has("monitor.host") {
 		available = append(available, protocol.MonitorFeature)
+	}
+	if s.ServerAgent != nil && s.ServerAgent() {
+		available = append(available, protocol.ServerAddonsFeature)
 	}
 	if len(s.offeredPackages()) > 0 {
 		available = append(available, protocol.AddonPackagesFeature)

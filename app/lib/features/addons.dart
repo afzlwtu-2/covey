@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/ui_helpers.dart';
 import 'packages.dart';
+import 'server_addons.dart';
 
 class Addons extends ChangeNotifier {
   Addons._(this.core);
@@ -184,6 +185,8 @@ class AddonsScreen extends StatelessWidget {
                       (e) => e['parent'] == parent,
                     ))
                       _entry(context, model, d),
+                    if (parent == null && model.catalog.isNotEmpty)
+                      ServerAddonRows(core: core),
                     if (parent == null)
                       ListTile(
                         key: const ValueKey('offline-packages'),

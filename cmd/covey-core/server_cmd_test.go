@@ -134,3 +134,39 @@ func TestServerAgentUnitCarriesTheRelayInsideTheAgent(t *testing.T) {
 		t.Fatalf("relay args %v", got)
 	}
 }
+
+func TestServerSetupStartsBareOnce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	s, state := moduleStore(t)
+	setup := func() []string {
+		t.Helper()
+		if err := serverSetup(state, s, []string{"--no-start"}); err != nil {
+			t.Fatal(err)
+		}
+		inv, err := s.Modules()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inv.Enabled
+	}
+	if on := setup(); len(on) != 0 {
+		t.Fatalf("a new server starts with %v", on)
+	}
+	if _, err := s.ChangeModules([]string{"terminal"}, true, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if on := setup(); len(on) != 1 {
+		t.Fatalf("running setup again (a deploy) changed the services: %v", on)
+	}
+	// A server from before add-ons has the role and no list, even when nothing is paired.
+	old, oldState := moduleStore(t)
+	if err := setAgentRole(oldState, agentchat.RoleServer); err != nil {
+		t.Fatal(err)
+	}
+	if err := serverSetup(oldState, old, []string{"--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	if !old.ModuleEnabled("vaults") || !old.ModuleEnabled("agents.host") {
+		t.Fatal("an existing server lost services on an update")
+	}
+}

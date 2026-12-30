@@ -301,8 +301,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
             }),
       title: const Text('Server Agent'),
       subtitle: const Text(
-        'An always-on agent with no screen. Terminal, files, projects and agents work as on '
-        'any device; 5-hour warm-ups stay off until you turn them on.',
+        'An always-on Covey with no screen. It starts with connections only and gets the '
+        'services your devices\' add-ons need. It can keep your agent sign-ins but runs no agents.',
       ),
     ),
     if (_server)

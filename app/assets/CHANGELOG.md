@@ -7,6 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - **Add-ons**: a new Covey now only connects your devices (and has the terminal on Android). Turn on what you use in **Settings → Add-ons**: Files, Agents, Text Share, Monitoring, remote terminal and desktop, voice, backup and more. Each main add-on gets its own tab, and its extras (folder sync, vaults, agent CLIs…) live inside it. Devices that already have Covey keep everything they had.
 - Turning an add-on off stops it at once for other devices, and keeps its data and permissions for later.
+- **Servers follow your add-ons**: a new Server Agent starts with connections only. Turning on an add-on such as Agents or Files on a device also adds its part on your servers, and turning it off removes that part once no other device uses it. What it saved stays. A server that is offline catches up when it is back. **Settings → Add-ons** lists your servers and what each runs. Servers you already have keep everything.
 - **Monitoring**: a new tab with the CPU, memory and GPU use of this device and of paired devices that allow it, without Agents.
 - **Text Share** works without Files, and Agents can be used from a device that runs no agent itself. A new chat on a device without agents says where to choose one instead of showing an empty list.
 - **Offline packages**: the files for setting up Linux computers and the folder sync engine can be installed from a file or a paired device. Covey accepts only packages signed by its publisher.
