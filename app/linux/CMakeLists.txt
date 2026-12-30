@@ -96,8 +96,14 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 
 # The presentation process invokes the same versioned Go core used by the CLI.
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-core"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-sync"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
+# A slim build leaves the folder sync engine to its signed package (scripts/build_addons.sh).
+if("$ENV{COVEY_SLIM}" STREQUAL "1")
+  file(REMOVE "${CMAKE_INSTALL_PREFIX}/covey-sync")
+else()
+  install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-sync"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
+endif()
 foreach(optional_bin covey-tailnet covey-wg covey-gpu-pmu)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}")
     install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}"

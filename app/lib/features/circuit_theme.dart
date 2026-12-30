@@ -250,6 +250,9 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
     return null;
   }
 
+  // Components' default styles do not inherit; matching them lets a theme change animate.
+  TextStyle? own(TextStyle? style) => style?.copyWith(inherit: false);
+
   return base.copyWith(
     textTheme: text,
     primaryTextTheme: text,
@@ -281,8 +284,7 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
     listTileTheme: ListTileThemeData(
       iconColor: p.accent,
       textColor: p.text,
-      // Match the default ListTile subtitle's inheritance during theme changes.
-      subtitleTextStyle: text.bodySmall?.copyWith(inherit: false),
+      subtitleTextStyle: own(text.bodySmall),
       shape: rounded(16),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
     ),
@@ -307,7 +309,7 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
         ),
         shape: pill,
         padding: tapPadding,
-        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        textStyle: WidgetStatePropertyAll(own(text.labelLarge)),
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
@@ -321,7 +323,7 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
         side: WidgetStatePropertyAll(hairline),
         shape: pill,
         padding: tapPadding,
-        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        textStyle: WidgetStatePropertyAll(own(text.labelLarge)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -343,7 +345,7 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
         ),
         shape: pill,
         padding: tapPadding,
-        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        textStyle: WidgetStatePropertyAll(own(text.labelLarge)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -355,7 +357,7 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
           (s) => overlay(s, p.accent),
         ),
         shape: pill,
-        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        textStyle: WidgetStatePropertyAll(own(text.labelLarge)),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(

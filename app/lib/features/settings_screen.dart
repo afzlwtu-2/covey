@@ -8,6 +8,7 @@ import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import '../core/dev_server.dart';
 import '../core/linux_shell.dart';
+import 'addons.dart';
 import 'appearance.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
@@ -137,7 +138,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             ListTile(
               key: ValueKey('settings-theme-${plugin.id}'),
               leading: Icon(
-                plugin == ThemePlugin.resolve(_appearance)
+                plugin.id == ThemePlugin.resolve(_appearance).id
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
               ),
@@ -147,12 +148,121 @@ class _SettingsScreenState extends State<SettingsScreen>
                   : const Text('Opens its editor'),
               onTap: () => Navigator.pop(context, plugin.id),
             ),
+          if (widget.core is LocalCore)
+            ListTile(
+              key: const ValueKey('theme-import'),
+              leading: const Icon(Icons.file_open_outlined),
+              title: const Text('Import theme'),
+              onTap: () => Navigator.pop(context, 'import'),
+            ),
+          if (ThemePlugin.imported != null)
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Remove imported theme'),
+              onTap: () => Navigator.pop(context, 'remove'),
+            ),
         ],
       ),
     );
     if (value == null || !mounted) return;
-    setState(() => _appearance = value);
-    await apply(context, value);
+    var selected = value;
+    if (value == 'import' || value == 'remove') {
+      try {
+        var raw = '';
+        ThemePack? pack;
+        if (value == 'import') {
+          final data = await (widget.core as LocalCore).withPickedFile<String>((
+            path,
+          ) async {
+            final file = File(path);
+            if (await file.length() > 1024) {
+              throw const FormatException('Themes must be 1 KiB or smaller.');
+            }
+            return file.readAsString();
+          });
+          if (data == null || !mounted) return;
+          raw = data;
+          pack = ThemePack.parse(raw);
+        }
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(
+              pack == null ? 'Remove imported theme?' : 'Apply ${pack.label}?',
+            ),
+            content: pack == null
+                ? Text(
+                    'Remove ${ThemePlugin.imported!.label} from this device.',
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final brightness in Brightness.values)
+                        Builder(
+                          builder: (_) {
+                            final scheme = ColorScheme.fromSeed(
+                              seedColor: pack!.seed,
+                              brightness: brightness,
+                            );
+                            return ListTile(
+                              tileColor: scheme.surface,
+                              title: Text(
+                                brightness == Brightness.dark ? 'Dark' : 'Light',
+                                style: TextStyle(color: scheme.onSurface),
+                              ),
+                              leading: CircleAvatar(
+                                backgroundColor: scheme.primary,
+                              ),
+                            );
+                          },
+                        ),
+                      if (ThemePlugin.imported != null)
+                        Text('Replaces ${ThemePlugin.imported!.label}.'),
+                    ],
+                  ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text(pack == null ? 'Remove' : 'Apply'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+        await widget.core.appSettings(update: {'theme_pack': raw});
+        if (!mounted) return;
+        ThemePlugin.loadPack(raw);
+        selected = pack != null
+            ? 'pack'
+            : _appearance == 'pack'
+            ? 'system'
+            : _appearance ?? 'system';
+        if (pack == null && _appearance != 'pack') {
+          setState(() {});
+          return;
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                e is FormatException
+                    ? 'Invalid theme. Choose a version 1 Covey theme file.'
+                    : 'Could not update the imported theme.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _appearance = selected);
+    await apply(context, selected);
   }
 
   @override
@@ -571,43 +681,65 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ],
                     ),
                   ),
-                if (android)
+                if (android || Addons.of(widget.core).supported)
                   section('Setup', Icons.verified_user_outlined, [
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
+                    if (Addons.of(widget.core).supported)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        key: const ValueKey('settings-addons'),
+                        leading: const Icon(Icons.extension_outlined),
+                        title: const Text('Add-ons'),
+                        subtitle: const Text('Services on this device'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () async {
+                          await openAddons(context, widget.core);
+                          if (mounted) setState(() {});
+                        },
                       ),
-                      key: const ValueKey('settings-permissions-wizard'),
-                      leading: const Icon(Icons.verified_user_outlined),
-                      title: const Text('Permissions & setup'),
-                      subtitle: Text(() {
-                        final items =
-                            (permissions['permissions'] as List? ?? const [])
-                                .whereType<Map>()
-                                .toList();
-                        final mode = _modeLabel(execMode);
-                        if (items.isEmpty) return mode;
-                        final granted = items
-                            .where((p) => p['granted'] == true)
-                            .length;
-                        return '$granted/${items.length} granted · $mode';
-                      }()),
-                      trailing: const Icon(Icons.chevron_right),
-                      enabled: !saving,
-                      onTap: () async {
-                        final updated = await showPermissionWizard(
-                          context,
-                          widget.core,
-                          initialStatus: permissions.isEmpty
-                              ? null
-                              : permissions,
-                        );
-                        if (mounted && updated != null) {
-                          await load();
-                        }
-                      },
-                    ),
+                    if (android)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        key: const ValueKey('settings-permissions-wizard'),
+                        leading: const Icon(Icons.verified_user_outlined),
+                        title: const Text('Permissions & setup'),
+                        subtitle: Text(() {
+                          final items =
+                              (neededPermissions(
+                                            widget.core,
+                                            permissions,
+                                          )['permissions']
+                                          as List? ??
+                                      const [])
+                                  .whereType<Map>()
+                                  .toList();
+                          final mode = _modeLabel(execMode);
+                          if (items.isEmpty) return mode;
+                          final granted = items
+                              .where((p) => p['granted'] == true)
+                              .length;
+                          return '$granted/${items.length} granted · $mode';
+                        }()),
+                        trailing: const Icon(Icons.chevron_right),
+                        enabled: !saving,
+                        onTap: () async {
+                          final updated = await showPermissionWizard(
+                            context,
+                            widget.core,
+                            initialStatus: permissions.isEmpty
+                                ? null
+                                : permissions,
+                          );
+                          if (mounted && updated != null) {
+                            await load();
+                          }
+                        },
+                      ),
                   ]),
                 if (widget.onAppearance != null)
                   section('Appearance', Icons.palette_outlined, [
@@ -616,7 +748,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         key: const ValueKey('settings-navigation'),
                         leading: const Icon(Icons.dashboard_customize_outlined),
                         title: const Text('Navigation'),
-                        subtitle: const Text('Choose module shortcuts'),
+                        subtitle: const Text('Choose which tabs to show'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => widget.onNavigation!(context),
                       ),
@@ -689,16 +821,18 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ),
                 ]),
-                section('Agent chats', Icons.forum_outlined, [
-                  ChatStatsSettings(core: widget.core),
-                ]),
-                section('Voice', Icons.record_voice_over_outlined, [
-                  ReadAloudSettings(core: widget.core),
-                  if (android) ...[
-                    const Divider(height: 1),
-                    RomanVoiceSettings(core: widget.core),
-                  ],
-                ]),
+                if (hasAddon(widget.core, 'agents'))
+                  section('Agent chats', Icons.forum_outlined, [
+                    ChatStatsSettings(core: widget.core),
+                  ]),
+                if (hasAddon(widget.core, 'voice'))
+                  section('Voice', Icons.record_voice_over_outlined, [
+                    ReadAloudSettings(core: widget.core),
+                    if (android) ...[
+                      const Divider(height: 1),
+                      RomanVoiceSettings(core: widget.core),
+                    ],
+                  ]),
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [
                     LinuxTraySettings(core: widget.core),
@@ -967,107 +1101,113 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ],
                   ]),
-                section('Sync', Icons.cloud_sync_outlined, [
-                  ListTile(
-                    key: const ValueKey('settings-server-sync'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 6,
-                    ),
-                    leading: const Icon(Icons.cloud_sync_outlined),
-                    title: const Text('Covey server sync'),
-                    subtitle: const Text(
-                      'Auto-sync Agent Hub docs, MCP servers, encrypted secrets and unmetered Wi-Fi',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ServerSyncScreen(core: widget.core),
-                      ),
-                    ),
-                  ),
-                ]),
-                section('Data', Icons.inventory_2_outlined, [
-                  ListTile(
-                    key: const ValueKey('app-data-backup'),
-                    leading: const Icon(Icons.backup_outlined),
-                    title: const Text('Back up Covey data'),
-                    subtitle: const Text(
-                      'Identity, pairings, settings and vaults, encrypted',
-                    ),
-                    onTap: () => backUpAppData(context, widget.core),
-                  ),
-                  ListTile(
-                    key: const ValueKey('app-data-restore'),
-                    leading: const Icon(Icons.settings_backup_restore),
-                    title: const Text('Restore Covey data'),
-                    subtitle: const Text(
-                      'Keeps every pairing after a reinstall',
-                    ),
-                    onTap: () => restoreAppData(context, widget.core),
-                  ),
-                  if (Platform.isAndroid)
+                if (hasAddon(widget.core, 'agents'))
+                  section('Sync', Icons.cloud_sync_outlined, [
                     ListTile(
-                      key: const ValueKey('share-app-package'),
-                      leading: const Icon(Icons.share_outlined),
-                      title: const Text('Share this app'),
+                      key: const ValueKey('settings-server-sync'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.cloud_sync_outlined),
+                      title: const Text('Covey server sync'),
                       subtitle: const Text(
-                        'Serve the APK over HTTP/FTP for 24 hours',
+                        'Auto-sync Agent Hub docs, MCP servers, encrypted secrets and unmetered Wi-Fi',
                       ),
-                      onTap: () => shareAppPackage(context, widget.core),
-                    ),
-                  if (android) ...[
-                    SwitchListTile.adaptive(
-                      key: const ValueKey('uninstall-protection'),
-                      secondary: const Icon(Icons.lock_person_outlined),
-                      title: const Text('Protect from uninstall'),
-                      subtitle: const Text(
-                        'Android refuses to uninstall Covey, and with it Termux, its packages and your code, '
-                        'until you turn this off. Covey uses no device-admin powers. '
-                        'Shizuku and Root turn it on directly; Standard asks Android.',
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ServerSyncScreen(core: widget.core),
+                        ),
                       ),
-                      value: permissions['uninstall_protection'] == true,
-                      onChanged: saving
-                          ? null
-                          : (on) => action(() async {
-                              final next = await widget.core
-                                  .requestAppPermission(
-                                    on
-                                        ? 'uninstall_protection'
-                                        : 'uninstall_protection_off',
-                                  );
-                              if (mounted) setState(() => permissions = next);
-                            }),
                     ),
-                    const Divider(height: 1),
-                    if (_backupBusy || _backupNotice != null)
-                      _termuxBackupStatus(),
-                    ListTile(
-                      key: const ValueKey('termux-backup-create'),
-                      leading: const Icon(Icons.terminal),
-                      title: const Text('Back up Termux Home'),
-                      subtitle: const Text(
-                        'Includes hidden and .env files; skips caches and builds',
+                  ]),
+                if (hasAddon(widget.core, 'backup') || android)
+                  section('Data', Icons.inventory_2_outlined, [
+                    if (hasAddon(widget.core, 'backup'))
+                      ListTile(
+                        key: const ValueKey('app-data-backup'),
+                        leading: const Icon(Icons.backup_outlined),
+                        title: const Text('Back up Covey data'),
+                        subtitle: const Text(
+                          'Identity, pairings, settings and vaults, encrypted',
+                        ),
+                        onTap: () => backUpAppData(context, widget.core),
                       ),
-                      enabled: !saving && !_backupBusy,
-                      onTap: () => termuxBackup(restore: false),
-                    ),
-                    ListTile(
-                      key: const ValueKey('termux-backup-restore'),
-                      leading: const Icon(Icons.restore),
-                      title: const Text('Restore Termux backup'),
-                      enabled: !saving && !_backupBusy,
-                      onTap: () => termuxBackup(restore: true),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.content_copy),
-                      title: const Text('Copy package install command'),
-                      enabled: !saving && !_backupBusy,
-                      onTap: copyTermuxPackages,
-                    ),
-                  ],
-                ]),
+                    if (hasAddon(widget.core, 'backup'))
+                      ListTile(
+                        key: const ValueKey('app-data-restore'),
+                        leading: const Icon(Icons.settings_backup_restore),
+                        title: const Text('Restore Covey data'),
+                        subtitle: const Text(
+                          'Keeps every pairing after a reinstall',
+                        ),
+                        onTap: () => restoreAppData(context, widget.core),
+                      ),
+                    if (Platform.isAndroid)
+                      ListTile(
+                        key: const ValueKey('share-app-package'),
+                        leading: const Icon(Icons.share_outlined),
+                        title: const Text('Share this app'),
+                        subtitle: const Text(
+                          'Serve the APK over HTTP/FTP for 24 hours',
+                        ),
+                        onTap: () => shareAppPackage(context, widget.core),
+                      ),
+                    if (android) ...[
+                      SwitchListTile.adaptive(
+                        key: const ValueKey('uninstall-protection'),
+                        secondary: const Icon(Icons.lock_person_outlined),
+                        title: const Text('Protect from uninstall'),
+                        subtitle: const Text(
+                          'Android refuses to uninstall Covey, and with it Termux, its packages and your code, '
+                          'until you turn this off. Covey uses no device-admin powers. '
+                          'Shizuku and Root turn it on directly; Standard asks Android.',
+                        ),
+                        value: permissions['uninstall_protection'] == true,
+                        onChanged: saving
+                            ? null
+                            : (on) => action(() async {
+                                final next = await widget.core
+                                    .requestAppPermission(
+                                      on
+                                          ? 'uninstall_protection'
+                                          : 'uninstall_protection_off',
+                                    );
+                                if (mounted) setState(() => permissions = next);
+                              }),
+                      ),
+                      const Divider(height: 1),
+                      if (hasAddon(widget.core, 'backup')) ...[
+                        if (_backupBusy || _backupNotice != null)
+                          _termuxBackupStatus(),
+                        ListTile(
+                          key: const ValueKey('termux-backup-create'),
+                          leading: const Icon(Icons.terminal),
+                          title: const Text('Back up Termux Home'),
+                          subtitle: const Text(
+                            'Includes hidden and .env files; skips caches and builds',
+                          ),
+                          enabled: !saving && !_backupBusy,
+                          onTap: () => termuxBackup(restore: false),
+                        ),
+                        ListTile(
+                          key: const ValueKey('termux-backup-restore'),
+                          leading: const Icon(Icons.restore),
+                          title: const Text('Restore Termux backup'),
+                          enabled: !saving && !_backupBusy,
+                          onTap: () => termuxBackup(restore: true),
+                        ),
+                      ],
+                      ListTile(
+                        leading: const Icon(Icons.content_copy),
+                        title: const Text('Copy package install command'),
+                        enabled: !saving && !_backupBusy,
+                        onTap: copyTermuxPackages,
+                      ),
+                    ],
+                  ]),
                 section('Help', Icons.help_outline, [
                   ListTile(
                     key: const ValueKey('whats-new'),
@@ -1138,35 +1278,37 @@ class _SettingsScreenState extends State<SettingsScreen>
                     'Record errors, screens and connection flows',
                   ),
                   const Divider(height: 1),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: DevServer.active,
-                    builder: (context, on, _) => SwitchListTile.adaptive(
-                      key: const ValueKey('developer-mode'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
+                  if (hasAddon(widget.core, 'developer')) ...[
+                    ValueListenableBuilder<bool>(
+                      valueListenable: DevServer.active,
+                      builder: (context, on, _) => SwitchListTile.adaptive(
+                        key: const ValueKey('developer-mode'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        secondary: const Icon(Icons.developer_mode_outlined),
+                        title: const Text('Developer mode'),
+                        subtitle: const Text(
+                          'Lets this device\'s Termux and paired devices with Terminal and commands '
+                          'read the app\'s logs and errors, see its screens and tap, type and scroll in it '
+                          '(covey dev). Works in release builds. Turn off when you are done.',
+                        ),
+                        value: on,
+                        onChanged: saving
+                            ? null
+                            : (value) => action(() async {
+                                await DevServer.setMode(widget.core.run, value);
+                                if (value && !DevServer.active.value) {
+                                  throw StateError(
+                                    'The developer server did not start; see Debug & flow log.',
+                                  );
+                                }
+                              }),
                       ),
-                      secondary: const Icon(Icons.developer_mode_outlined),
-                      title: const Text('Developer mode'),
-                      subtitle: const Text(
-                        'Lets this device\'s Termux and paired devices with Terminal and commands '
-                        'read the app\'s logs and errors, see its screens and tap, type and scroll in it '
-                        '(covey dev). Works in release builds. Turn off when you are done.',
-                      ),
-                      value: on,
-                      onChanged: saving
-                          ? null
-                          : (value) => action(() async {
-                              await DevServer.setMode(widget.core.run, value);
-                              if (value && !DevServer.active.value) {
-                                throw StateError(
-                                  'The developer server did not start; see Debug & flow log.',
-                                );
-                              }
-                            }),
                     ),
-                  ),
-                  const Divider(height: 1),
+                    const Divider(height: 1),
+                  ],
                   toggle(
                     'verbose_logging',
                     'Verbose debug logging',

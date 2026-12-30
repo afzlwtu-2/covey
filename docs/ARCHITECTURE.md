@@ -4,7 +4,12 @@ The laptop source tree is authoritative per the user's 2026-11-18 correction. Te
 
 ## Module boundaries
 
-[The modularization plan](MODULARIZATION.md) tracks the migration from bundled services. The shell uses `WorkspaceModule` for top-level destinations, `ModuleAction` for nested commands and `ThemePlugin` for built-in appearance extensions. Pinning is local presentation state. The Go listener registers optional peer handlers and their advertised IDs together in `Server.registerModules`. The agent startup flags `--no-text-share` and `--no-folder-sync` suppress incoming text and peer folder control independently. Neither removes binaries, revokes grants or changes outgoing requests. Other routes, including chat, still need the inventory migration.
+Core is identity, pairing, access, links and transports. Everything else is an add-on in `internal/features` (`Catalog`), chosen per device and stored as `modules.v1` with a revision and one backup. [MODULARIZATION.md](MODULARIZATION.md) has the boundaries and how to add one.
+
+- **Peers**: `routeModule` gives every optional route an owner. A request for a service that is off is refused before its handler, running requests end when it is turned off, and `featureModule` removes it from the advertised features. Grants are separate and stay.
+- **Commands and workers**: `moduleCommands` gates CLI commands, `superviseModule` starts and ends background work. A change made by another process wakes the agent through `STATE/wake/modules`; nothing polls.
+- **App**: `Addons` (`addons.dart`) holds the choices, `WorkspaceModule` the main tabs, `ModuleAction` nested commands, `ThemePlugin` themes. Hiding a tab is presentation only.
+- **Packages**: `internal/addonpack` installs signed payloads (Ed25519 publisher signature over the header and content, XXH64 for later file checks) under `STATE/addons-v1`, with one version kept for rollback.
 
 ## Processes and responsibilities
 

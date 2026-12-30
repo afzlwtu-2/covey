@@ -49,33 +49,34 @@ type TailnetOptions struct {
 }
 
 type Request struct {
-	Host                 string         `json:"host"`
-	Port                 int            `json:"port"`
-	User                 string         `json:"user"`
-	Password             string         `json:"password,omitempty"`
-	PrivateKeyPEM        string         `json:"private_key_pem,omitempty"`
-	KeyPassphrase        string         `json:"key_passphrase,omitempty"`
-	SSHHostID            string         `json:"ssh_host_id,omitempty"`
-	ExpectedHostKey      string         `json:"expected_host_key,omitempty"`
-	PrivilegedSetup      bool           `json:"privileged_setup,omitempty"`
-	ServiceUser          string         `json:"service_user,omitempty"`
-	SudoPassword         string         `json:"sudo_password,omitempty"`
-	OpenFirewall         bool           `json:"open_firewall"`
-	InstallSystemd       bool           `json:"install_systemd"`
-	InstallSystemService bool           `json:"install_system_service,omitempty"`
-	TermuxCompanion      bool           `json:"termux_companion,omitempty"`
-	AutoPair             bool           `json:"auto_pair"`
-	UpdateBinaries       bool           `json:"update_binaries,omitempty"`
-	Reinstall            bool           `json:"reinstall,omitempty"`
-	AllowTermuxFiles     bool           `json:"allow_termux_files,omitempty"`
-	AllowSyncControl     bool           `json:"allow_sync_control,omitempty"`
-	BridgePort           int            `json:"bridge_port,omitempty"`
-	LocalArtifacts       string         `json:"local_artifacts,omitempty"`
-	PreferredRoute       string         `json:"preferred_route,omitempty"` // "lan" | "tailnet"
-	Transport            string         `json:"transport,omitempty"`       // "auto" | "direct" | "tailnet" | "wireguard" | "adb"
-	LocalIface           string         `json:"local_iface,omitempty"`
-	LocalCIDR            string         `json:"local_cidr,omitempty"`
-	Tailnet              TailnetOptions `json:"-"`
+	Host                 string            `json:"host"`
+	Port                 int               `json:"port"`
+	User                 string            `json:"user"`
+	Password             string            `json:"password,omitempty"`
+	PrivateKeyPEM        string            `json:"private_key_pem,omitempty"`
+	KeyPassphrase        string            `json:"key_passphrase,omitempty"`
+	SSHHostID            string            `json:"ssh_host_id,omitempty"`
+	ExpectedHostKey      string            `json:"expected_host_key,omitempty"`
+	PrivilegedSetup      bool              `json:"privileged_setup,omitempty"`
+	ServiceUser          string            `json:"service_user,omitempty"`
+	SudoPassword         string            `json:"sudo_password,omitempty"`
+	OpenFirewall         bool              `json:"open_firewall"`
+	InstallSystemd       bool              `json:"install_systemd"`
+	InstallSystemService bool              `json:"install_system_service,omitempty"`
+	TermuxCompanion      bool              `json:"termux_companion,omitempty"`
+	AutoPair             bool              `json:"auto_pair"`
+	UpdateBinaries       bool              `json:"update_binaries,omitempty"`
+	Reinstall            bool              `json:"reinstall,omitempty"`
+	AllowTermuxFiles     bool              `json:"allow_termux_files,omitempty"`
+	AllowSyncControl     bool              `json:"allow_sync_control,omitempty"`
+	BridgePort           int               `json:"bridge_port,omitempty"`
+	Packages             map[string]string `json:"-"` // installed packages, by "target/binary"
+	LocalArtifacts       string            `json:"local_artifacts,omitempty"`
+	PreferredRoute       string            `json:"preferred_route,omitempty"` // "lan" | "tailnet"
+	Transport            string            `json:"transport,omitempty"`       // "auto" | "direct" | "tailnet" | "wireguard" | "adb"
+	LocalIface           string            `json:"local_iface,omitempty"`
+	LocalCIDR            string            `json:"local_cidr,omitempty"`
+	Tailnet              TailnetOptions    `json:"-"`
 	// Relays optionally names the owner's relays the target should join (none by default:
 	// Covey stays local-only unless the user chooses a relay). RelayClass is its access
 	// ("limited" sees only the owner, "trusted" sees all approved devices). Tags are ACL tags
@@ -1111,6 +1112,9 @@ fi
 		targetPlatKey = "android-aarch64"
 	}
 	findLocalArt := func(name string) string {
+		if path := req.Packages[targetPlatKey+"/"+name]; path != "" {
+			return path
+		}
 		if req.LocalArtifacts == "" {
 			return ""
 		}
@@ -1131,7 +1135,7 @@ fi
 
 	if req.PrivilegedSetup {
 		if (!hasAgent || !hasCLI || req.UpdateBinaries) && findLocalArt("covey-core") == "" {
-			return res, fmt.Errorf("the bundled covey-core binary is required for %s", targetPlatform)
+			return res, missingSetupFiles(targetPlatform)
 		}
 		sudoPassword := req.SudoPassword
 		if sudoPassword == "" {
@@ -1146,7 +1150,7 @@ fi
 	if req.Reinstall {
 		cliArtifact := findLocalArt("covey-core")
 		if cliArtifact == "" {
-			return res, fmt.Errorf("reinstall requires the bundled covey-core binary for %s", targetPlatform)
+			return res, missingSetupFiles(targetPlatform)
 		}
 		prepare := func(mode string) string {
 			return "set -- " + shellQuote(remoteHome) + " " + shellQuote(remoteUser) + " " + mode + "\n" + uninstallLinux
@@ -1180,7 +1184,7 @@ fi
 		req.InstallSystemd, req.UpdateBinaries, req.AutoPair = true, false, false
 	}
 
-	if (!hasAgent || !hasCLI || req.UpdateBinaries) && req.LocalArtifacts != "" {
+	if (!hasAgent || !hasCLI || req.UpdateBinaries) && (req.LocalArtifacts != "" || len(req.Packages) > 0) {
 		if req.UpdateBinaries || !hasCLI {
 			remoteCLI = remoteBinDir + "/covey-core"
 		}
@@ -1193,7 +1197,7 @@ fi
 		}
 	}
 	if !hasAgent || !hasCLI {
-		return res, fmt.Errorf("precompiled covey-core not found on target or in local_artifacts (%s)", targetPlatform)
+		return res, missingSetupFiles(targetPlatform)
 	}
 	res.AgentInstalled = true
 	if localPath := findLocalArt("covey-sync"); !req.Reinstall && localPath != "" && (!isTermux || req.UpdateBinaries || !companionEngine) {
@@ -1658,4 +1662,9 @@ func isLoopbackHost(h string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// missingSetupFiles tells the owner how to get the files this app does not carry.
+func missingSetupFiles(platform string) error {
+	return fmt.Errorf("this app carries no Covey %s for %s: add that version's setup package in Settings → Add-ons → Offline packages", protocol.AppVersion, platform)
 }

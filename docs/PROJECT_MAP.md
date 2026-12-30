@@ -52,6 +52,7 @@ configures the policy, the app-UID Root firewall and the loopback proxy.
 | Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
 | --- | --- | --- | --- |
 | App shell, navigation (Home, Devices, Files, Share, Agents), Home's Workspace button | `../main.dart`, `modules.dart`, `theme_plugins.dart`, `home_dashboard.dart`, `../core/window_effects.dart` (focus gates UI motion and desktop translucency) | — | `MainActivity.kt`, `CoreRuntime.kt` (core runner, private `files/covey` state dir) |
+| Add-ons (services per device), signed offline packages, Monitoring | `addons.dart`, `packages.dart`, `monitor.dart` | `internal/features/inventory.go`, `internal/storage/modules.go`, `internal/server/{modules,packages}.go`, `internal/addonpack`, `cmd/covey-core/{modules,module_runtime,packages}.go`, `cmd/covey-pack`, `scripts/{addons_e2e.py,addon_key.sh,build_addons.sh}` | — |
 | Pairing, invitations, introduce | `pair_dialog.dart`, `incoming_pair.dart`, `device_introduce.dart` | `cmd/covey-core/pairing.go`, `introduce.go`, `protocol/invitation.go`, `internal/server` | — |
 | Devices, access, ACL, groups | `remote_files.dart` (DeviceDetail), `device_access.dart`, `access_screen.dart`, `acl_screen.dart`, `device_groups.dart` | `internal/storage/acl.go`, `device_groups.go`, `cmd/covey-core/acl.go`, `groups.go` | — |
 | File transfer and file manager | `phone_files.dart` (two-pane selection, drag and drop, verified copies and byte progress), `remote_files.dart`, `quick_share.dart`, `media_viewer.dart` | `internal/transfer`, `internal/files`, `internal/filesproviders`, `cmd/covey-core/pull.go`, `local_files.go`, `termux_files.go` | `LocalFiles.kt`, `TransferService.kt`, `DocumentsGateway.kt` |
@@ -247,6 +248,7 @@ first comment does not describe it yet; adding one improves this map.
 
 - `access_screen.dart` — One place for what paired devices may do here: groups (where a device is placed when it pairs) and tags with ACL rules (for many devices at once). · AccessScreen
 - `acl_screen.dart` — (no header) · AclScreen
+- `addons.dart` — Per-device service choices shared by the shell, settings, nested extensions and deep links. · Addons, ChooseAgentsButton, AddonsScreen
 - `agent_actions.dart` — (no header) · AgentActionsScreen
 - `amoled_editor.dart` — (no header) · AmoledThemeEditor
 - `app_backup.dart` — Backs up Covey's own data (identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync and private network state) to one encrypt… · _BackupDialog, _BackupDialogState, _RestoreDialog, _RestoreDialogState
@@ -286,13 +288,15 @@ first comment does not describe it yet; adding one improves this map.
 - `matte_editor.dart` — (no header) · MatteThemeEditor
 - `media_viewer.dart` — (no header) · MediaKind, MediaUrls, MediaItem, PhotoViewer, PdfViewer, MediaGridTile
 - `modules.dart` — Defines primary workspace destinations and the local navigation preference shared by both shells. · WorkspaceModule, ModuleAction
+- `monitor.dart` — CPU, memory and GPU use of this device or a paired one that allows it, read only while the screen is in view. · MonitorScreen
 - `network_card.dart` — (no header) · NetworkLayer, NetworkCard
 - `network_rules.dart` — Availability is policy; it never means that a service or route is ready. · NetworkRules
 - `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
+- `packages.dart` — Signed offline packages (Linux setup files and sync engines): install one from a file or a paired device, save it to a file, go back a version or remove it. · PackageScreen
 - `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
 - `path_text.dart` — PathText: a folder path on one line that drops leading folders ("…/mine/covey") rather than its end, so the folder you are in always shows. · PathText
 - `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
-- `permission_wizard.dart` — Launches the interactive Android permission setup wizard and returns the updated status. · PermissionWizardDialog
+- `permission_wizard.dart` — [status] without the phone storage and microphone rows while no add-on that uses them is on. · PermissionWizardDialog
 - `phone_files.dart` — (no header) · FileManager
 - `process_network.dart` — Configures Covey's managed shell and agent traffic and shows the active platform backend. · ProcessNetworkScreen
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
@@ -324,7 +328,7 @@ first comment does not describe it yet; adding one improves this map.
 - `terminal_traffic.dart` — Terminal traffic: programs in Covey's terminal using the network now, and the terminal's totals for 24 hours or 7 days. · TerminalProgram, TerminalRates, TerminalTrafficScreen
 - `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings, RomanVoiceSettings
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
-- `theme_plugins.dart` — Appearance extensions supply the theme picker, palette factory and optional editor in one place. · ThemeEditor, ThemeBindings, ThemePlugin
+- `theme_plugins.dart` — Appearance extensions supply the theme picker, palette factory and optional editor in one place. · ThemeEditor, ThemeBindings, ThemePlugin, ThemePack
 - `traffic_details.dart` — (no header) · TrafficDetails
 - `traffic_light.dart` — (no header) · TrafficLightLevel, TrafficLightDot, TrafficLightPill
 - `update_migrations.dart` — Finishes an app update in the foreground before Covey opens: the state migrations and, on Android, carrying the installed Termux forward to the new APK. · UpdateGate
@@ -381,7 +385,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `background_chats_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_client_reconnect_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_requests_test.dart`, `chat_row_actions_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_feedback_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `fake_requests_client.dart`, `file_manager_batch_test.dart`, `folder_picker_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keep_reading_place_test.dart`, `keyboard_decoration_test.dart`, `keyboard_skin_examples_test.dart`, `keyboard_skin_store_test.dart`, `keyboard_skin_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `mobile_chat_history_test.dart`, `modules_test.dart`, `new_project_sheet_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `plain_error_test.dart`, `project_inspect_test.dart`, `project_secrets_sheet_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `restart_countdown_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `server_agent_test.dart`, `server_sync_screen_test.dart`, `shared_primitives_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `unmetered_wifi_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`, `workspaces_sheet_test.dart`
+- tests: `addons_test.dart`, `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `background_chats_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_client_reconnect_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_requests_test.dart`, `chat_row_actions_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_feedback_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `fake_requests_client.dart`, `file_manager_batch_test.dart`, `folder_picker_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keep_reading_place_test.dart`, `keyboard_decoration_test.dart`, `keyboard_skin_examples_test.dart`, `keyboard_skin_store_test.dart`, `keyboard_skin_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `mobile_chat_history_test.dart`, `modules_test.dart`, `new_project_sheet_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `plain_error_test.dart`, `project_inspect_test.dart`, `project_secrets_sheet_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `restart_countdown_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `server_agent_test.dart`, `server_sync_screen_test.dart`, `shared_primitives_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `theme_switch_test.dart`, `tool_updates_test.dart`, `unmetered_wifi_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`, `workspaces_sheet_test.dart`
 
 ### `app/tool/`
 
@@ -467,12 +471,15 @@ first comment does not describe it yet; adding one improves this map.
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `metered_cmd.go` — `covey-core metered`: reads this device's metered/unmetered network state from Covey's own policy (free Wi-Fi list + system metered flag) and adds, removes or replaces u… · meteredReport, buildMeteredReport, meteredCommand, putToolUpdateSettings
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
+- `module_runtime.go` — Starts and stops optional long-lived services when the owner turns them on or off, independently of the transport listeners. · watchModuleChanges, superviseModule, runModule
+- `modules.go` — Local module administration, capability discovery and command requirements. · moduleCommand, localFeatures
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, enrichGatewaySnapshot, cachedMetered, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal, managed scopes, agent chats, and Covey app with open or gateway-routed network connections. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, coveyManagedPIDs, tmuxTerminalPIDs
 - `network_process.go` — Provides the local process network policy CLI and starts managed commands with their scope. · networkProcessCommand, linuxManagedScopes, parseProperties
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath, browserOptions, browserQuery, debouncer
 - `operator_cmd.go` — `covey operator`: for an agent in a Covey chat, the device the owner operates the chat from, and opening a page in that device's chat browser or ringing it. · operatorCommand
+- `packages.go` — The `packages` commands: signed offline packages from a file or a paired device, their rollback and export, and the ones SSH setup uses. · packageStore, packagesCommand, packageReply, setupPackages, peerPackages
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
@@ -521,11 +528,15 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `agents_list_test.go`, `agents_new_tui_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_helpers_test.go`, `chat_reconnect_test.go`, `chat_screen_test.go`, `chat_snapshot_test.go`, `chat_view_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `hub_lint_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_background_chat_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_feedback_test.go`, `mcp_project_session_test.go`, `mcp_requests_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `overlay_dial_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `server_cmd_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `stuck_hook_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `agents_list_test.go`, `agents_new_tui_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_helpers_test.go`, `chat_reconnect_test.go`, `chat_screen_test.go`, `chat_snapshot_test.go`, `chat_view_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `hub_lint_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_background_chat_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_feedback_test.go`, `mcp_project_session_test.go`, `mcp_requests_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `modules_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `overlay_dial_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `server_cmd_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `stuck_hook_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `cmd/covey-gpu-pmu/`
 
 - `main.go` — Covey's GPU helper: prints the Intel GPU's busiest engine as "PERCENT ENGINE" from the i915 perf counters; it is the only Covey program given CAP_PERFMON (covey-core gpu…
+
+### `cmd/covey-pack/`
+
+- `main.go` — Builds signed Covey offline packages (ID.coveypack in the current folder) with the publisher key from COVEY_ADDON_SEED, and prints the public key builds must trust.
 
 ### `docs/`
 
@@ -557,6 +568,13 @@ first comment does not describe it yet; adding one improves this map.
 Package actions implements finite, typed diagnostics for an approved peer.
 
 - `presets.go` — (no header) · Preset, Presets, Known, Run
+
+### `internal/addonpack/`
+
+Package addonpack authenticates bounded, single-payload offline packages before atomic activation.
+
+- `pack.go` — Local is the package ID of kind ("core" or "sync") for the device this runs on. · Manifest, Local, Older, Sign, Verify, Entry, Store
+- tests: `pack_test.go`
 
 ### `internal/agentchat/`
 
@@ -782,6 +800,8 @@ Package discovery implements the bounded DNS-SD subset Covey needs.
 ### `internal/features/`
 
 - `features.go` — (no header) · Action, Module, Registry
+- `inventory.go` — Service descriptors and versioned, dependency-checked activation choices for one device. · Descriptor, Inventory, Default, Find, ValidateCatalog
+- tests: `inventory_test.go`
 
 ### `internal/files/`
 
@@ -1030,7 +1050,9 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
+- `modules.go` — Apply live per-device service policy to matched routes, including older peers that skip discovery. · routeModule, featureModule
 - `operate.go` — Operator grants on the operating device (`/v1/operate…`): a device running a chat that this device operates presents the token it was given, and may then reach this devi… · ExposedPort, OperateHooks
+- `packages.go` — Hands signed offline packages installed here to paired devices, which check the signature themselves.
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `ring.go` — Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
@@ -1044,7 +1066,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `terminal_files.go` — (no header)
 - `termux_files.go` — Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant. · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `modules_test.go`, `operate_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `module_policy_test.go`, `modules_test.go`, `operate_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -1067,6 +1089,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `introduce.go` — MayIntroduce reports whether the device was explicitly given the right to introduce others.
 - `link_lease.go` — LinkLease survives the control connection and contains no network credentials. · LinkLease
 - `link_operation.go` — LinkOperation journals metadata only: never SSIDs, passphrases or credentials. · LinkOperation
+- `modules.go` — Persist module choices and one recovery snapshot atomically without changing peer grants. · moduleSignal, decodeInventory
 - `network_policy.go` — NetworkPolicy stores availability, independently of runtime readiness.
 - `outbound_rules.go` — Stores per-device outbound connection rules using versioned local preferences.
 - `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess, HubAllows
@@ -1080,7 +1103,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `sync.go` — (no header)
 - `tailnet_pair.go` — (no header) · evaluatePeerPolicy
 - `terminal_usage.go` — RecordTerminalUse counts only terminals opened against a currently saved host or paired peer. · TerminalUsage
-- tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `store_test.go`, `terminal_usage_test.go`
+- tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `modules_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `store_test.go`, `terminal_usage_test.go`
 
 ### `internal/synccontrol/`
 
@@ -1233,6 +1256,7 @@ Package vault implements encrypted folders in the Cryptomator vault format 8 (ci
 
 Package protocol defines the backwards-compatible Covey JSON wire schema.
 
+- `addons.go` — Signed offline packages a paired device can hand on, and the monitoring feature name. · AddonPackage, AddonPackages
 - `introduce.go` — IntroducedPeer names the device being introduced. · IntroducedPeer, IntroduceRequest, IntroduceResponse
 - `invitation.go` — InvitationCode encodes the information needed before authenticating the peer. · InvitationCode, ParseInvitation
 - `software.go` — Software describes what a device runs, for version display and upgrades. · Software, LocalSoftware
@@ -1253,10 +1277,13 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 
 ### `scripts/`
 
+- `addon_key.sh` — The publisher key that signs Covey's offline packages.
+- `addons_e2e.py` — Two-process add-on checks on loopback: bare and full devices, an earlier Covey, upgrade and downgrade, recovery, signed packages and idle use.
 - `android_release_e2e.py` — Verify the optimized installed app against the already-authorized GUI fixture.
 - `android_saf_e2e.py` — App-scoped export test after android_ui_e2e.py.
 - `android_target.sh` — Shared ABI mapping for Android package and executable builds.
 - `android_ui_e2e.py` — Explicitly authorized physical Covey UI test; no ADB/system changes.
+- `build_addons.sh` — Signs the payloads a slim app leaves out as offline packages in artifacts/addons, from the binaries already in artifacts/.
 - `build_android_core.sh` — NDK-built app-private executable.
 - `build_apps.sh` — (no header)
 - `build_syncthing.sh` — Build a pinned external engine for Covey's app UID, never Termux/root.
@@ -1309,4 +1336,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1117 files indexed, 101 without a descriptive header._
+_1140 files indexed, 101 without a descriptive header._

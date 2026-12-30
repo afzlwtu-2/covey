@@ -169,7 +169,9 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	r := &agyLoginRun{AgyLogin: AgyLogin{ID: newID(), Provider: provider, Account: account, NeedsCode: provider != "codex"},
 		stdin: stdin, out: &tailBuffer{max: 16 << 10}, done: make(chan struct{}), hold: hold, stop: stop}
 	urlCh := make(chan [2]string, 1)
+	read := make(chan struct{})
 	go func() {
+		defer close(read)
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
 		sent := false
@@ -201,6 +203,7 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	go func() {
 		r.err = cmd.Wait()
 		_ = pw.Close()
+		<-read // the last lines may hold the link or the reason it failed
 		stop()
 		hold()
 		close(r.done)
@@ -212,6 +215,11 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	case u := <-urlCh:
 		r.URL, r.Code = u[0], u[1]
 	case <-r.done:
+		select {
+		case u := <-urlCh: // a login that ended at once still showed its link
+			r.URL, r.Code = u[0], u[1]
+		default:
+		}
 	case <-time.After(30 * time.Second):
 	}
 	if r.URL == "" {

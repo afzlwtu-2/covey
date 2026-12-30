@@ -320,6 +320,7 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
       showDragHandle: true,
       builder: (_) => NewChatSheet(
         client: client,
+        core: widget.core,
         host: const ChatHost(null, 'This device'),
         hosts: [
           const ChatHost(null, 'This device'),

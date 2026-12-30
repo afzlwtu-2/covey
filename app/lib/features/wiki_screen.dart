@@ -301,6 +301,45 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Add-ons: only what you use',
+                    badges: const [
+                      ('Per device', true),
+                      ('Data is kept', false),
+                    ],
+                    summary: 'A new Covey only connects your devices (Home, Devices, Networks), and on Android it also has the local Termux terminal. Everything else is an add-on you turn on in Settings → Add-ons.',
+                    rows: const [
+                      (
+                        'Main add-ons and their extras',
+                        'Files, Agents, Text Share and Monitoring get their own tab when on (behind More on a narrow phone). Extras belong to a main add-on and never get a tab: Folder sync, Vaults, Media streaming and Public shares in Files; Run agents here and each agent CLI in Agents. Remote terminal, Remote desktop, Device actions, Set up over SSH, Backup, Voice and Developer tools appear where they are used. Turning a main add-on off names the extras that go with it.',
+                      ),
+                      (
+                        'Using and sharing are separate',
+                        'Files lets you open other devices. Browse this device and Receive files let others reach this one, and only those you allow under Device access. The same holds for Text Share, Monitoring and Agents: you can chat with agents on a laptop without running any on the phone. Turning an add-on on never gives another device access.',
+                      ),
+                      (
+                        'What off means',
+                        'The other device is refused at once, also in the middle of a transfer or chat, and also when it runs an earlier Covey. Files, vaults, chats, sign-ins, sync pairs and permissions stay on this device for when you turn the add-on on again. An off add-on runs nothing in the background.',
+                      ),
+                      (
+                        'After an update',
+                        'A device that had Covey before add-ons keeps everything it had. Only Monitoring is new and starts off. Going back to an earlier Covey works too: it ignores the choices. If they cannot be read, services stay off while connections keep working, and Add-ons offers Restore previous choices.',
+                      ),
+                      (
+                        'Offline packages',
+                        'The files that set up a Linux computer over SSH and the folder sync engine can be left out of the app to make it smaller. Settings → Add-ons → Offline packages installs them from a file or from a paired device that has them, without internet. Covey accepts only packages signed by its publisher, keeps the version before as a way back, and tells you when a feature needs one.',
+                      ),
+                      (
+                        'Themes',
+                        'Settings → Appearance → Theme → Import theme reads a small file with a name and one colour, such as {"version":1,"name":"Ocean","seed":"#1E88E5"}, and shows both brightnesses before you apply it. A theme file cannot carry code, fonts or web addresses.',
+                      ),
+                      (
+                        'Root, Shizuku and Standard',
+                        'Add-ons and packages work the same in all three, with no speed or battery difference. Permissions & setup asks for phone storage only while Files or Run agents here is on, and for the microphone only while Voice is on. Monitoring reads memory everywhere; CPU and GPU readings on Android depend on what the phone lets apps read, as in the terminal’s status band.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: '1. Root mode (UID 0)',
                     badges: const [
                       ('Highest Link Control', true),
@@ -542,7 +581,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Battery and quick terminals',
-                        'Home’s top bar keeps to Networks, Settings and a More menu (⋮) with Find a device and Stay reachable offline (its switch and what it is doing now); the page below keeps to status and shortcuts. Files includes Vaults and Synced folders. Settings → Appearance → Navigation lets you hide module shortcuts without changing access or stopping services. Quick agent chats lists your three newest agent chats (a tap opens one). Quick terminals start with this device’s Workspace (terminal tabs, Files and browser), then the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
+                        'Home’s top bar keeps to Networks, Settings and a More menu (⋮) with Find a device and Stay reachable offline (its switch and what it is doing now); the page below keeps to status and shortcuts. Files includes Vaults and Synced folders. Settings → Appearance → Navigation hides tabs without turning anything off; Settings → Add-ons turns services on and off. Quick agent chats lists your three newest agent chats (a tap opens one). Quick terminals start with this device’s Workspace (terminal tabs, Files and browser), then the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
                       ),
                       (
                         'Bluetooth',

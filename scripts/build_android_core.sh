@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 source scripts/android_target.sh
 mkdir -p "$android_jni" "$android_output"
 release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -ldflags="-s -w -X covey/protocol.AppVersion=$release_version -extldflags=-Wl,-z,max-page-size=16384" -o "$android_output/libcovey_core.so" ./cmd/covey-core
+publisher=$(bash scripts/addon_key.sh public)
+GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -ldflags="-s -w -X covey/protocol.AppVersion=$release_version -X covey/internal/addonpack.Publisher=$publisher -extldflags=-Wl,-z,max-page-size=16384" -o "$android_output/libcovey_core.so" ./cmd/covey-core
 cp "$android_output/libcovey_core.so" "$android_jni/libcovey_core.so"
 mkdir -p app/assets/bin
 gzip -9 -n -c "$android_output/libcovey_core.so" > "app/assets/bin/android-$android_arch-libcovey_core.gzbin"

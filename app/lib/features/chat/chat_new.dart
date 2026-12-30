@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/bridge.dart' show CoreBridge;
 import '../../core/ui_helpers.dart' show EnterSubmitField;
+import '../addons.dart' show ChooseAgentsButton;
 import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
@@ -70,6 +72,7 @@ class NewChatSheet extends StatefulWidget {
     super.key,
     required this.client,
     required this.host,
+    this.core,
     this.hosts = const [],
     this.cwd,
     this.quick = false,
@@ -83,6 +86,9 @@ class NewChatSheet extends StatefulWidget {
   });
 
   final ChatClient client;
+
+  /// Lets a device with no agent turned on open its choices.
+  final CoreBridge? core;
 
   /// The device the chat runs on: the one in hand, or the one whose project folder it opens.
   final ChatHost host;
@@ -1054,6 +1060,21 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 )
+              else if (o != null && providers.isEmpty && _targets.isEmpty)
+                Align(
+                  key: const ValueKey('new-chat-no-agents'),
+                  alignment: Alignment.centerLeft,
+                  child: switch (widget.core) {
+                    final core? when host.id == null => ChooseAgentsButton(
+                      core: core,
+                      onReturn: _load,
+                    ),
+                    _ => Text(
+                      '${host.name} runs no agents. Turn them on there in Settings → Add-ons.',
+                      style: TextStyle(color: p.muted),
+                    ),
+                  },
+                )
               else
                 AgentTiles(
                   targets: _targets,
@@ -1091,7 +1112,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     style: TextStyle(fontSize: 12, color: p.muted),
                   ),
                 ),
-              if (o != null) _modelRow(p),
+              if (o != null && _targets.isNotEmpty) _modelRow(p),
               const SizedBox(height: 14),
               _label(p, 'Folder'),
               Material(

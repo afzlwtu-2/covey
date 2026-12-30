@@ -9,6 +9,7 @@ import (
 	"covey/internal/bootstrap"
 	"covey/internal/client"
 	"covey/internal/discovery"
+	"covey/internal/features"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
 	"covey/internal/netgw"
@@ -19,6 +20,7 @@ import (
 	"covey/internal/remotedesk"
 	"covey/internal/server"
 	"covey/internal/storage"
+	"covey/internal/sysstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transfer"
 	"covey/internal/transport"
@@ -544,7 +546,10 @@ func run() error {
 				enableSSHD = &v
 			}
 		}
-		return bootstrap.EnsureTermuxSSHWithMode(*state, exe, enableSSHD, *iface, *cidr)
+		if err := bootstrap.EnsureTermuxSSHWithMode(*state, exe, enableSSHD, *iface, *cidr); err != nil {
+			return err
+		}
+		return output(map[string]bool{"ok": true})
 	}
 
 	if a[0] == "termux-setup" {
@@ -762,6 +767,16 @@ func run() error {
 		return err
 	}
 	defer s.Close()
+	if a[0] == "packages" {
+		return packagesCommand(*state, a[1:])
+	}
+	if a[0] == "modules" {
+		return moduleCommand(*state, s, a[1:])
+	}
+	if required := moduleCommands[a[0]]; required != "" && !s.ModuleEnabled(required) {
+		d, _ := features.Find(required)
+		return fmt.Errorf("turn on %s in Settings → Add-ons first", d.Name)
+	}
 	name := ""
 	var initRelays []string
 	homeOnly := false
@@ -796,6 +811,25 @@ func run() error {
 			}
 			return agentLANContext(*state)
 		})
+	case "monitor":
+		return output(sysstats.New(*state).Get(context.Background(), sysstats.All))
+	case "monitor-access":
+		if len(a) < 2 || len(a) > 3 {
+			return errors.New("monitor-access PEER [on|off]")
+		}
+		var update *bool
+		if len(a) == 3 {
+			if a[2] != "on" && a[2] != "off" {
+				return errors.New("expected on or off")
+			}
+			v := a[2] == "on"
+			update = &v
+		}
+		allowed, e := s.MonitorAccess(a[1], update)
+		if e != nil {
+			return e
+		}
+		return output(map[string]bool{"allowed": allowed})
 	case "doctor":
 		return doctorCommand(s, id, *state, a[1:])
 	case "ssh-names", "ssh-name":
@@ -1160,7 +1194,7 @@ func run() error {
 		return output(v)
 	case "theme":
 		if len(a) > 2 {
-			return errors.New("theme [system|light|dark|amoled|amoled-green|amoled-red|matte|circuit]")
+			return errors.New("theme [system|light|dark|amoled|amoled-green|amoled-red|matte|circuit|pack]")
 		}
 		value := ""
 		if len(a) == 2 {
@@ -1205,9 +1239,9 @@ func run() error {
 				}
 			}
 		}
-		return output(protocol.Device{Version: 1, ID: id.ID, Name: id.Name, Features: []string{"remote-files-v1"}})
+		return output(protocol.Device{Version: 1, ID: id.ID, Name: id.Name, Features: localFeatures(s)})
 	case "identity":
-		return output(protocol.Device{Version: 1, ID: id.ID, Name: id.Name, Features: []string{"remote-files-v1"}})
+		return output(protocol.Device{Version: 1, ID: id.ID, Name: id.Name, Features: localFeatures(s)})
 	case "networks":
 		interfaces, e := net.Interfaces()
 		if e != nil {
@@ -1678,6 +1712,9 @@ func run() error {
 		}
 		var req bootstrap.Request
 		if re = json.Unmarshal(rawReq, &req); re != nil {
+			return re
+		}
+		if req.Packages, re = setupPackages(*state); re != nil {
 			return re
 		}
 		if req.Port == 0 {
@@ -2465,7 +2502,7 @@ func run() error {
 		return output(map[string]string{"status": "paired", "id": peer.ID})
 	}
 	switch a[0] {
-	case "roots", "list", "stat", "preview", "terminal-files", "send-file", "send-folder", "speedtest", "update-offer", "update-pull":
+	case "roots", "list", "stat", "preview", "terminal-files", "send-file", "send-folder", "speedtest", "update-offer", "update-pull", "packages-offered", "packages-pull":
 		c.wakeFallback = true
 	}
 	cl, candidate, err := c.connect(peer.ID, true)
@@ -2566,6 +2603,12 @@ func run() error {
 			return errors.New("the peer does not offer approved agent actions")
 		}
 		return remoteAction(ctx, cl, a)
+	case "monitor-peer":
+		var stats sysstats.Stats
+		if err := cl.JSON(ctx, "/v1/monitor", nil, &stats); err != nil {
+			return err
+		}
+		return output(stats)
 	case "send-text":
 		if len(a) != 3 || a[2] != "-" {
 			return errors.New("send-text PEER - (reads JSON containing a message ID and text from stdin)")
@@ -2703,6 +2746,8 @@ func run() error {
 			return errors.New("update-pull PEER ABSOLUTE_DIR")
 		}
 		return pullUpdatePackage(ctx, cl, a[2])
+	case "packages-offered", "packages-pull":
+		return peerPackages(ctx, cl, *state, a)
 	case "speedtest":
 		secs := 5
 		if len(a) >= 3 {

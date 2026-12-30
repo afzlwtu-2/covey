@@ -5,8 +5,9 @@ enum WorkspaceModule {
   home('Home', Icons.home_outlined, Icons.home, fixed: true),
   devices('Devices', Icons.devices_outlined, Icons.devices, fixed: true),
   files('Files', Icons.folder_outlined, Icons.folder),
+  agents('Agents', Icons.psychology_outlined, Icons.psychology),
   share('Share', Icons.send_outlined, Icons.send),
-  agents('Agents', Icons.psychology_outlined, Icons.psychology);
+  monitor('Monitor', Icons.monitor_heart_outlined, Icons.monitor_heart);
 
   const WorkspaceModule(
     this.label,
@@ -30,10 +31,14 @@ enum WorkspaceModule {
   // Explicit share intents and notification links can temporarily open an unpinned tab.
   static List<WorkspaceModule> destinations(
     Set<WorkspaceModule> hidden,
-    WorkspaceModule active,
-  ) => [
+    WorkspaceModule active, {
+    bool Function(WorkspaceModule)? available,
+  }) => [
     for (final m in values)
-      if (m.fixed || m == active || !hidden.contains(m)) m,
+      if (m.fixed ||
+          (available?.call(m) ?? m != WorkspaceModule.monitor) &&
+              (m == active || !hidden.contains(m)))
+        m,
   ];
 }
 
@@ -58,8 +63,9 @@ enum ModuleAction {
 
 Future<Set<WorkspaceModule>?> chooseNavigation(
   BuildContext context,
-  Set<WorkspaceModule> hidden,
-) {
+  Set<WorkspaceModule> hidden, {
+  required bool Function(WorkspaceModule) available,
+}) {
   final draft = {...hidden};
   return showDialog<Set<WorkspaceModule>>(
     context: context,
@@ -73,7 +79,9 @@ Future<Set<WorkspaceModule>?> chooseNavigation(
               const Text(
                 'Choose shortcuts alongside Home and Devices. Hiding a shortcut keeps its services and permissions active.',
               ),
-              for (final m in WorkspaceModule.values.where((m) => !m.fixed))
+              for (final m in WorkspaceModule.values.where(
+                (m) => !m.fixed && available(m),
+              ))
                 CheckboxListTile(
                   key: ValueKey('pin-${m.name}'),
                   contentPadding: EdgeInsets.zero,

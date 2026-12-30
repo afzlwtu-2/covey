@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_cache.dart';
 import '../core/bridge.dart';
 import '../core/dev_server.dart';
+import 'addons.dart';
 import 'modules.dart';
 import 'connections_hub.dart';
 import 'covey_traffic_card.dart';
@@ -357,12 +358,14 @@ class _HomeDashboardState extends State<HomeDashboard>
           now.difference(_inboxCheckedAt!) >= const Duration(seconds: 15);
       if (inboxDue) {
         _inboxCheckedAt = now;
-        unawaited(PublicShareState.refresh(widget.core));
+        if (hasAddon(widget.core, 'public')) {
+          unawaited(PublicShareState.refresh(widget.core));
+        }
         unawaited(_readUpdateOffers());
       }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
-        if (inboxDue)
+        if (inboxDue && hasAddon(widget.core, 'share'))
           widget.core
               .run(['share-inbox'])
               .then((v) => (v as List).length)
@@ -564,7 +567,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _HomeAlert(
           level: TrafficLightLevel.amber,
           title: 'Permissions needed',
-          detail: 'Grant storage or Wi-Fi permissions for File manager and Direct links.',
+          detail: 'Review what the services you use need from Android.',
           actionLabel: 'Review',
           onAction: widget.onOpenPermissions!,
         ),
@@ -721,6 +724,21 @@ class _HomeDashboardState extends State<HomeDashboard>
             const SizedBox(height: 8),
             _PublicSharesCard(core: widget.core),
           ],
+          // A new device starts with connections only: offer the services once, until one is on.
+          if (Addons.of(widget.core).supported &&
+              !Addons.of(widget.core).anyService)
+            Card(
+              child: ListTile(
+                key: const ValueKey('home-choose-addons'),
+                leading: const Icon(Icons.extension_outlined),
+                title: const Text('Choose add-ons'),
+                subtitle: const Text(
+                  'Files, text sharing, agents, monitoring and more',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openAddons(context, widget.core),
+              ),
+            ),
           if (!widget.hidden.contains(WorkspaceModule.agents))
             QuickAgentChats(
               core: widget.core,

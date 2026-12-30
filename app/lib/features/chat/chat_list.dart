@@ -13,6 +13,7 @@ import '../../core/debug_trace.dart';
 import '../../core/formatters.dart' show pathLeaf, workspaceKey, workspaceName;
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import '../../core/bridge.dart';
+import '../addons.dart';
 import '../device_alerts.dart';
 import '../local_terminal.dart' show TerminalWorkspaceScope;
 import '../modules.dart';
@@ -325,6 +326,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   Iterable<PopupMenuEntry<String>> get _agentActions sync* {
+    if (Addons.of(widget.core).supported) {
+      yield const PopupMenuItem(
+        value: 'providers',
+        child: ListTile(
+          leading: Icon(Icons.extension_outlined),
+          title: Text('Agents on this device'),
+        ),
+      );
+    }
     for (final action in ModuleAction.forParent(WorkspaceModule.agents)) {
       yield PopupMenuItem<String>(
         key: ValueKey('agent-${action.name}'),
@@ -389,6 +399,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ],
     );
     if (!mounted) return;
+    if (v == 'providers') {
+      unawaited(openAddons(context, widget.core, parent: 'agents.host'));
+      return;
+    }
     if (v == ModuleAction.accounts.name) unawaited(_openAccounts());
     if (v == 'borrow') unawaited(_openBorrowProjects());
     if (v == 'new') unawaited(_newProject(wide: wide));
@@ -1848,6 +1862,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       showDragHandle: true,
       builder: (_) => NewChatSheet(
         client: client,
+        core: widget.core,
         host: targetHost,
         hosts: localProject == null ? _hosts : const [],
         cwd: quick ? null : localProject,
@@ -2337,6 +2352,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               child: NewChatSheet(
                 key: c.key,
                 client: _client!,
+                core: widget.core,
                 host: _host(c.host),
                 hosts: c.cwd == null ? _hosts : const [],
                 cwd: c.cwd,
@@ -2410,6 +2426,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     child: NewChatSheet(
                       key: const ValueKey('start'),
                       client: _client!,
+                      core: widget.core,
                       host: _host(null),
                       hosts: _hosts,
                       quick: widget.recent,
@@ -3066,6 +3083,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             tooltip: 'Agent and project actions',
             icon: const Icon(Icons.more_vert),
             onSelected: (v) {
+              if (v == 'providers') {
+                unawaited(
+                  openAddons(context, widget.core, parent: 'agents.host'),
+                );
+                return;
+              }
               if (v == ModuleAction.accounts.name) {
                 unawaited(_openAccounts());
               } else if (v == 'new') {
@@ -3203,14 +3226,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                                     style: TextStyle(color: p.muted),
                                   ),
                                   const SizedBox(height: 12),
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        unawaited(_history(wide: wide)),
-                                    icon: const Icon(Icons.history),
-                                    label: const Text(
-                                      'Resume a session started in a terminal',
+                                  if (Addons.of(widget.core)
+                                      .hasChild('agents.host'))
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          unawaited(_history(wide: wide)),
+                                      icon: const Icon(Icons.history),
+                                      label: const Text(
+                                        'Resume a session started in a terminal',
+                                      ),
+                                    )
+                                  else
+                                    ChooseAgentsButton(
+                                      key: const ValueKey('agents-choose-cli'),
+                                      core: widget.core,
                                     ),
-                                  ),
                                 ],
                               ),
                             ),

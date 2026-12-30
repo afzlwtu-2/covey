@@ -1,0 +1,140 @@
+// Checks that turning services on or off starts and stops their workers once, waits for running work, and that every gated command names a real add-on.
+package main
+
+import (
+	"context"
+	"covey/internal/features"
+	"covey/internal/storage"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func moduleStore(t *testing.T) (*storage.Store, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "device")
+	s, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, dir
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("timed out: " + what)
+}
+
+func TestSupervisedServiceFollowsChoicesFromAnotherProcess(t *testing.T) {
+	s, dir := moduleStore(t)
+	other, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err = s.BootstrapModules(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go watchModuleChanges(ctx, dir, s)
+	var running, starts atomic.Int32
+	var busy atomic.Bool
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		superviseModule(ctx, s, func() bool { return s.ModuleEnabled("agents") }, busy.Load, func(ctx context.Context) <-chan struct{} {
+			done := make(chan struct{})
+			starts.Add(1)
+			if running.Add(1) != 1 {
+				t.Error("two instances at once")
+			}
+			go func() {
+				defer close(done)
+				<-ctx.Done()
+				time.Sleep(20 * time.Millisecond)
+				running.Add(-1)
+			}()
+			return done
+		})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if starts.Load() != 0 {
+		t.Fatal("started while off")
+	}
+	set := func(id string, on bool) {
+		t.Helper()
+		if _, err := other.ChangeModules([]string{id}, on, false, 0); err != nil {
+			t.Fatal(err)
+		}
+		touchAgentWake(dir, agentWakeModules)
+	}
+	set("agents", true)
+	eventually(t, "start", func() bool { return running.Load() == 1 })
+	set("share", true)
+	time.Sleep(50 * time.Millisecond)
+	if starts.Load() != 1 {
+		t.Fatal("an unrelated change restarted the service")
+	}
+	busy.Store(true)
+	set("agents", false)
+	time.Sleep(100 * time.Millisecond)
+	if running.Load() != 1 {
+		t.Fatal("stopped during its work")
+	}
+	busy.Store(false)
+	eventually(t, "stop after work", func() bool { return running.Load() == 0 })
+	set("agents", true)
+	eventually(t, "restart", func() bool { return running.Load() == 1 && starts.Load() == 2 })
+	cancel()
+	<-ended
+	if running.Load() != 0 {
+		t.Fatal("left running")
+	}
+}
+
+func TestEveryGatedCommandNamesAnAddOn(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, line := range regexp.MustCompile(`(?m)^\tcase (".*"):`).FindAllStringSubmatch(strings.ReplaceAll(string(src), ",\n\t\t", ", "), -1) {
+		for _, op := range strings.Split(line[1], ", ") {
+			seen[strings.Trim(op, `"`)] = true
+		}
+	}
+	for _, m := range regexp.MustCompile(`a\[0\] == "([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		seen[m[1]] = true
+	}
+	for op := range moduleCommands {
+		if !seen[op] {
+			t.Errorf("%s is gated but is no command", op)
+		}
+		if _, ok := features.Find(moduleCommands[op]); !ok {
+			t.Errorf("%s names an unknown add-on %s", op, moduleCommands[op])
+		}
+	}
+	// Connectivity, trust and recovery must work on a device with no add-ons.
+	for _, op := range []string{"init", "identity", "pair", "finish", "peers", "approve", "revoke", "remove", "invite",
+		"resolve", "relay", "tailnet", "wireguard", "networks", "discover", "network-policy", "speedtest", "modules", "packages",
+		"update-offer", "update-pull", "prepare-link", "theme", "doctor", "migrate", "share-text-access", "access", "sync-owner-stop"} {
+		if moduleCommands[op] != "" {
+			t.Errorf("%s must not need an add-on", op)
+		}
+	}
+	if !slices.Contains([]string{"files"}, moduleCommands["media-serve"]) {
+		t.Error("vaults and local previews need the loopback media server without Media streaming")
+	}
+}

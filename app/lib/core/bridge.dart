@@ -411,6 +411,27 @@ class LocalCore implements CoreBridge {
     };
   }
 
+  // Android document URIs are staged privately only for the duration of an import.
+  Future<T?> withPickedFile<T>(Future<T> Function(String path) use) async {
+    final file = await pickShareFile();
+    if (file == null) return null;
+    if (!Platform.isAndroid) return use(file['path'] as String);
+    final path = await channel.invokeMethod<String>('stageShareFile', {
+      'uri': file['uri'],
+      'directory': false,
+    });
+    if (path == null) throw StateError('Cannot open this file.');
+    try {
+      return await use(path);
+    } finally {
+      try {
+        await File(path).parent.delete(recursive: true);
+      } on FileSystemException {
+        /* Reclaimed with the app cache. */
+      }
+    }
+  }
+
   @override
   Future<Map<String, dynamic>> sendShareFile(
     String peer,
@@ -571,7 +592,7 @@ class LocalCore implements CoreBridge {
           'keyboard_decoration' ||
           'terminal_keyboard_config' =>
             entry.value is String && (entry.value as String).length <= 8192,
-          'hidden_modules' || 'agents_layout' =>
+          'theme_pack' || 'hidden_modules' || 'agents_layout' =>
             entry.value is String && (entry.value as String).length <= 1024,
           'read_aloud_config' =>
             entry.value is String && (entry.value as String).length <= 2048,

@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,8 +89,55 @@ func TestPairedTextDeliveryPermissionAndIdempotency(t *testing.T) {
 	if _, err = receiver.TextShareAccess(senderID.ID, &allow); err != nil {
 		t.Fatal(err)
 	}
+	// Existing TLS connections must honor changes without a server restart.
+	if err = receiver.BootstrapModules(); err != nil {
+		t.Fatal(err)
+	}
+	disable := []string{"files", "files.host", "files.receive", "sync", "media", "public", "vaults", "agents.host", "agents", "acp", "claude", "codex", "qwen", "agy", "gemini", "opencode", "share.receive"}
+	if _, err = receiver.ChangeModules(disable, false, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	var caps protocol.Device
+	if err = cl.JSON(ctx, "/v1/device", nil, &caps); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{protocol.TextShareFeature, "remote-files-v1", "quick-share-file-v1", ChatFeature} {
+		if slices.Contains(caps.Features, id) {
+			t.Fatal("disabled capability", id)
+		}
+	}
+	deliver("service_unavailable")
+	if messages, err := receiver.TextInbox(); err != nil || len(messages) != 0 {
+		t.Fatalf("disabled inbox: %v %v", messages, err)
+	}
+	if _, err = receiver.ChangeModules([]string{"share.receive", "monitor.host"}, true, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err = cl.JSON(ctx, "/v1/device", nil, &caps); err != nil || !slices.Contains(caps.Features, protocol.TextShareFeature) {
+		t.Fatal("missing enabled capability", err)
+	}
+	var stats map[string]any
+	if err = cl.JSON(ctx, "/v1/monitor", nil, &stats); err == nil {
+		t.Fatal("monitoring without permission")
+	}
+	if _, err = receiver.MonitorAccess(senderID.ID, &allow); err != nil {
+		t.Fatal(err)
+	}
+	if err = cl.JSON(ctx, "/v1/monitor", nil, &stats); err != nil || stats["ram_available"] == nil {
+		t.Fatal("monitoring without chat", err)
+	}
+	denyMonitor := false
+	if _, err = receiver.MonitorAccess(senderID.ID, &denyMonitor); err != nil {
+		t.Fatal(err)
+	}
+	if err = cl.JSON(ctx, "/v1/monitor", nil, &stats); err == nil {
+		t.Fatal("monitoring after revoke")
+	}
 	deliver("")
 	deliver("")
+	if _, err = receiver.ChangeModules([]string{"files.receive", "files.host"}, true, false, 0); err != nil {
+		t.Fatal(err)
+	}
 	msg.Text = "Different text with the same ID"
 	deliver("text_message_id_conflict")
 	messages, err := receiver.TextInbox()

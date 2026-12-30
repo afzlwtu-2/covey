@@ -17,7 +17,7 @@ NATIVE.update(("libflutter.so", "libapp.so"))
 ASSETS = "assets/flutter_assets/assets/bin/"
 
 
-def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
+def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path, slim: bool = False):
     badging = subprocess.check_output([tools / "aapt", "dump", "badging", apk], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
     if package is None or package.groups() != (PACKAGE_ID, code, version):
@@ -51,6 +51,13 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
         required.update(fallback)
     elif fallback.intersection(sizes):
         raise ValueError(f"{apk.name} contains a second copy of its native Termux SSH binaries.")
+    if slim:
+        # These ship as signed packages instead (scripts/build_addons.sh), so none may remain here.
+        packaged = {name for name in sizes if name.startswith(ASSETS) and name.endswith(".gzbin")}
+        packaged.update(name for name in sizes if name.endswith("/libcovey_sync.so"))
+        if packaged:
+            raise ValueError(f"{apk.name} is not slim: {sorted(packaged)}")
+        required = {name for name in required if not name.endswith((".gzbin", "/libcovey_sync.so"))}
     missing = sorted(name for name in required if not sizes.get(name))
     if missing:
         raise ValueError(f"{apk.name} lacks required contents: {missing}")
@@ -67,6 +74,8 @@ def main():
     parser.add_argument("build_tools", type=Path)
     parser.add_argument("--only", nargs="+", metavar="VARIANT",
                         help="verify only these APK variants (for parallel builds)")
+    parser.add_argument("--slim", action="store_true",
+                        help="require the packaged payloads to be absent from the app")
     args = parser.parse_args()
     variants = {name: {name} for name in ABIS}
     variants["universal"] = set(ABIS)
@@ -77,7 +86,7 @@ def main():
         variants = {name: variants[name] for name in args.only}
     for name, abis in variants.items():
         apk = args.directory / f"covey-android-{name}.apk"
-        verify_apk(apk, abis, args.version, args.version_code, args.build_tools)
+        verify_apk(apk, abis, args.version, args.version_code, args.build_tools, args.slim)
 
 
 if __name__ == "__main__":

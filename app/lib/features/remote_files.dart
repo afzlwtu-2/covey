@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import 'addons.dart';
 import 'file_browser_widgets.dart';
 import 'path_text.dart';
 import 'registry.dart';
@@ -4178,6 +4179,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     required String effectiveTransport,
   }) {
     final action = widget.initialAction;
+    if (action != null && !hasAddon(widget.core, action)) return;
     if (action == null || _initialActionDone || busy || !_preferencesReady) {
       return;
     }
@@ -4474,49 +4476,53 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               spacing: 12,
               runSpacing: 8,
               children: [
-                FilledButton.tonalIcon(
-                  key: const ValueKey('device-open-terminal'),
-                  onPressed: busy || !_preferencesReady || !hasSsh
-                      ? null
-                      : () => _openSelectedSsh(
-                          activeEndpoint,
-                          effectiveTransport,
-                        ),
-                  icon: const Icon(Icons.terminal),
-                  label: const Text('Terminal'),
-                ),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('device-open-files'),
-                  onPressed: busy || route == null ? null : _openDeviceFiles,
-                  icon: const Icon(Icons.folder_open),
-                  label: const Text('Files'),
-                ),
+                if (hasAddon(widget.core, 'terminal'))
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('device-open-terminal'),
+                    onPressed: busy || !_preferencesReady || !hasSsh
+                        ? null
+                        : () => _openSelectedSsh(
+                            activeEndpoint,
+                            effectiveTransport,
+                          ),
+                    icon: const Icon(Icons.terminal),
+                    label: const Text('Terminal'),
+                  ),
+                if (hasAddon(widget.core, 'files'))
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('device-open-files'),
+                    onPressed: busy || route == null ? null : _openDeviceFiles,
+                    icon: const Icon(Icons.folder_open),
+                    label: const Text('Files'),
+                  ),
                 // Rings through the relay's push wake too, so it needs no open route.
-                DeviceRingButton(
-                  core: widget.core,
-                  peerId: widget.peer['id'] as String,
-                  name: _deviceName,
-                  enabled: !busy,
-                ),
+                if (hasAddon(widget.core, 'actions'))
+                  DeviceRingButton(
+                    core: widget.core,
+                    peerId: widget.peer['id'] as String,
+                    name: _deviceName,
+                    enabled: !busy,
+                  ),
                 // Always shown so the row does not change shape when the device answers;
                 // usable only once connected and the device offers remote desktop.
-                FilledButton.tonalIcon(
-                  key: const ValueKey('device-open-desktop'),
-                  onPressed:
-                      busy ||
-                          route == null ||
-                          !(peerCaps?['features'] as List? ?? const [])
-                              .contains(remoteDesktopFeature)
-                      ? null
-                      : () => openRemoteDesktop(
-                          context,
-                          widget.core,
-                          peerId: widget.peer['id'] as String,
-                          name: _deviceName,
-                        ),
-                  icon: const Icon(Icons.desktop_windows_outlined),
-                  label: const Text('Remote desktop'),
-                ),
+                if (hasAddon(widget.core, 'desktop'))
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('device-open-desktop'),
+                    onPressed:
+                        busy ||
+                            route == null ||
+                            !(peerCaps?['features'] as List? ?? const [])
+                                .contains(remoteDesktopFeature)
+                        ? null
+                        : () => openRemoteDesktop(
+                            context,
+                            widget.core,
+                            peerId: widget.peer['id'] as String,
+                            name: _deviceName,
+                          ),
+                    icon: const Icon(Icons.desktop_windows_outlined),
+                    label: const Text('Remote desktop'),
+                  ),
                 if (needsTerminalSetup && !hasSsh)
                   Text(
                     'On $_deviceName, open Networks → Services → SSH to set up Terminal.',

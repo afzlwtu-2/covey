@@ -39,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -249,6 +250,7 @@ func runAgent() error {
 			state: *relayState, pushGateway: *relayPushGateway, pushClient: *relayPushClient})
 	}
 	defer cancel()
+	go watchModuleChanges(ctx, *state, s)
 	defer linkctl.CloseWifiDirect()
 	go func() {
 		if err := netprocess.ServeProcessProxy(ctx, *state); err != nil {
@@ -276,13 +278,20 @@ func runAgent() error {
 	defer stopDynamic()
 	if !*disablePublicShares {
 		// One agent per state directory serves the owner's explicit HTTP/FTP shares.
-		go publicshare.Run(ctx, *state, func() []netip.Addr {
-			primaryMu.Lock()
-			defer primaryMu.Unlock()
-			if currentPrimaryP == nil {
-				return nil
-			}
-			return []netip.Addr{currentPrimaryP.Address}
+		go superviseModule(ctx, s, func() bool { return s.ModuleEnabled("public") }, nil, func(ctx context.Context) <-chan struct{} {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				publicshare.Run(ctx, *state, func() []netip.Addr {
+					primaryMu.Lock()
+					defer primaryMu.Unlock()
+					if currentPrimaryP == nil {
+						return nil
+					}
+					return []netip.Addr{currentPrimaryP.Address}
+				})
+			}()
+			return done
 		})
 	}
 
@@ -558,21 +567,27 @@ func runAgent() error {
 		}
 	}()
 	// Chats belong to the main agent; Android's second (direct-link) agent leaves them alone.
-	var chatMgr *agentchat.Manager
+	type activeChats struct {
+		manager *agentchat.Manager
+		handler http.Handler
+		tools   *toolupdate.Manager
+	}
+	var active atomic.Pointer[activeChats]
 	var chatHandler http.Handler
-	var tools *toolupdate.Manager
 	if os.Getenv("COVEY_DIRECT_AGENT") != "1" {
-		chatMgr = newChatManager(*state)
-		chatMgr.DeviceKey = deviceKey
-		tools = newToolUpdater(*state, chatMgr)
-		chatHandler = tools.Mount(chatMgr.Handler())
-		onLANChange(func(liveLAN) { tools.TriggerLANSync() })
-		go func() {
-			// Agent CLIs started in a terminal show Covey's status line and register with it.
-			env := chatMgr.Launcher.Environ()
-			statuslinePath = envValueOf(env, "PATH")
-			ensureStatuslinesIn(*state, envValueOf(env, "HOME"))
-		}()
+		chatHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			current := active.Load()
+			if current == nil {
+				http.NotFound(w, r)
+				return
+			}
+			current.handler.ServeHTTP(w, r)
+		})
+		onLANChange(func(liveLAN) {
+			if current := active.Load(); current != nil && s.ModuleEnabled("agents.host") {
+				current.tools.TriggerLANSync()
+			}
+		})
 	}
 	grants := opgrant.Open(*state)
 	exposed := newExposer()
@@ -602,7 +617,7 @@ func runAgent() error {
 		srv.Capabilities = func(ctx context.Context) *protocol.DeviceCapabilities {
 			caps := linkctl.DetectCapabilities(ctx)
 			caps.Battery = platform.Battery(*state)
-			if chatMgr != nil && chatMgr.Settings().ServerAgent() {
+			if current := active.Load(); current != nil && current.manager.Settings().ServerAgent() {
 				caps.Kind = protocol.DeviceKindServer
 			}
 			if overlays != nil {
@@ -675,65 +690,94 @@ func runAgent() error {
 		conn, _, err := dialAgentStream(ctx, client.DialAgentSSH, s, id, peer, *state, iface, cidr, "", "auto", "auto", false, "", "")
 		return conn, err
 	}
-	if chatMgr != nil {
-		chatDial := newAlertDialer(s, id, *state, agentRoute)
-		chatMgr.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
-			return peerJSON(ctx, chatDial, peer, method, path, in, out)
-		}
-		projectDial := newPeerDialer(s, id, *state, agentRoute, "lan", "")
-		chatMgr.ProjectRequest = func(ctx context.Context, peer, method, path string, body io.Reader) (*http.Response, error) {
-			return peerProjectRequest(ctx, projectDial, peer, method, path, body)
-		}
-		chatMgr.PeerName = func(peer string) string {
-			if p, err := s.Peer(peer); err == nil {
-				return p.Name
-			}
-			return ""
-		}
-		chatMgr.DeviceID = func() string { return id.ID }
-		chatMgr.DeviceName = func() string { return id.Name }
-		chatMgr.PeerOS = peerOSCache(chatDial)
-		chatMgr.LocalRing = func(ctx context.Context, mode, message string) error {
-			return receiveRing(*state)(ctx, ring.Event{Mode: mode, Message: message, From: "An agent chat", FromID: id.ID})
-		}
-		chatMgr.PeerKnownOS = func(peer string) string { return s.LastPeerContact(peer).OS }
-		chatMgr.PeerKind = s.PeerKind
-		chatMgr.PeerIDs = func() []string {
-			list, err := s.Peers()
-			if err != nil {
-				return nil
-			}
-			var ids []string
-			for _, p := range list {
-				if p.Status == "paired" {
-					ids = append(ids, p.ID)
-				}
-			}
-			return ids
-		}
-		chatDone := make(chan struct{})
+	if chatHandler != nil {
+		supervisorDone := make(chan struct{})
 		go func() {
-			defer close(chatDone)
-			chatMgr.Run(ctx)
+			defer close(supervisorDone)
+			superviseModule(ctx, s, func() bool { return s.ModuleEnabled("agents") }, func() bool {
+				current := active.Load()
+				return current != nil && current.manager.HasWorking()
+			}, func(ctx context.Context) <-chan struct{} {
+				chatMgr := newChatManager(*state)
+				chatMgr.ProviderEnabled = s.ModuleEnabled
+				chatMgr.DeviceKey = deviceKey
+				tools := newToolUpdater(*state, chatMgr)
+				handler := tools.Mount(chatMgr.Handler())
+				chatDial := newAlertDialer(s, id, *state, agentRoute)
+				chatMgr.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
+					return peerJSON(ctx, chatDial, peer, method, path, in, out)
+				}
+				projectDial := newPeerDialer(s, id, *state, agentRoute, "lan", "")
+				chatMgr.ProjectRequest = func(ctx context.Context, peer, method, path string, body io.Reader) (*http.Response, error) {
+					return peerProjectRequest(ctx, projectDial, peer, method, path, body)
+				}
+				chatMgr.PeerName = func(peer string) string {
+					if p, err := s.Peer(peer); err == nil {
+						return p.Name
+					}
+					return ""
+				}
+				chatMgr.DeviceID = func() string { return id.ID }
+				chatMgr.DeviceName = func() string { return id.Name }
+				chatMgr.PeerOS = peerOSCache(chatDial)
+				chatMgr.LocalRing = func(ctx context.Context, mode, message string) error {
+					return receiveRing(*state)(ctx, ring.Event{Mode: mode, Message: message, From: "An agent chat", FromID: id.ID})
+				}
+				chatMgr.PeerKnownOS = func(peer string) string { return s.LastPeerContact(peer).OS }
+				chatMgr.PeerKind = s.PeerKind
+				chatMgr.PeerIDs = func() []string {
+					list, err := s.Peers()
+					if err != nil {
+						return nil
+					}
+					var ids []string
+					for _, p := range list {
+						if p.Status == "paired" {
+							ids = append(ids, p.ID)
+						}
+					}
+					return ids
+				}
+				chatDone := make(chan struct{})
+				chatUpgrade := func(ctx context.Context, peer string, keep func() bool) bool {
+					return waitForDirect(ctx, s, id, peer, *state, agentRoute, keep)
+				}
+				tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
+				active.Store(&activeChats{chatMgr, handler, tools})
+				go func() {
+					defer close(chatDone)
+					defer active.Store(nil)
+					defer agentActivity.setBusyCheck(nil)
+					var services sync.WaitGroup
+					services.Go(func() {
+						runChatSocket(ctx, *state, handler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade, operatorGrantFor(grants, chatMgr))
+					})
+					services.Go(func() {
+						superviseModule(ctx, s, func() bool { return s.ModuleEnabled("agents.host") }, nil, func(ctx context.Context) <-chan struct{} {
+							done := make(chan struct{})
+							go func() {
+								defer close(done)
+								env := chatMgr.Launcher.Environ()
+								statuslinePath = envValueOf(env, "PATH")
+								ensureStatuslinesIn(*state, envValueOf(env, "HOME"))
+								tools.Run(ctx)
+							}()
+							return done
+						})
+					})
+					chatMgr.Run(ctx)
+					services.Wait()
+				}()
+				return chatDone
+			})
 		}()
 		defer func() {
 			cancel()
-			// Let the manager finish parking idle assignments before closing
-			// the device store and transport. A stuck process cannot delay exit indefinitely.
 			select {
-			case <-chatDone:
+			case <-supervisorDone:
 			case <-time.After(8 * time.Second):
 			}
 		}()
-		chatUpgrade := func(ctx context.Context, peer string, keep func() bool) bool {
-			return waitForDirect(ctx, s, id, peer, *state, agentRoute, keep)
-		}
-		go runChatSocket(ctx, *state, chatHandler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade,
-			operatorGrantFor(grants, chatMgr))
-		// LAN-only peer source for tool/artifact sharing: never fall back to relay,
-		// which would dial covey-relay and wake sleeping phones via FCM in the background.
-		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
-		go tools.Run(ctx)
 	}
 	refreshRoutes()
 	lbPort := *loopbackPort

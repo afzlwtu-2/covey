@@ -1,0 +1,109 @@
+// Local module administration, capability discovery and command requirements.
+package main
+
+import (
+	"context"
+	"covey/internal/features"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/synccontrol"
+	"covey/protocol"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func moduleCommand(state string, s *storage.Store, a []string) error {
+	var inv features.Inventory
+	var err error
+	if len(a) == 0 {
+		a = []string{"list"}
+	}
+	switch a[0] {
+	case "list", "bootstrap":
+		if a[0] == "bootstrap" {
+			if err = s.BootstrapModules(); err != nil {
+				return err
+			}
+		}
+		inv, err = s.Modules()
+	case "enable", "disable", "restore":
+		ids := a[1:]
+		var rev uint64
+		if len(ids) > 0 && strings.HasPrefix(ids[0], "--revision=") {
+			rev, err = strconv.ParseUint(strings.TrimPrefix(ids[0], "--revision="), 10, 64)
+			if err != nil || rev == 0 {
+				return errors.New("invalid service revision")
+			}
+			ids = ids[1:]
+		}
+		if (a[0] == "restore") != (len(ids) == 0) {
+			return errors.New("choose one or more services to change")
+		}
+		inv, err = s.ChangeModules(ids, a[0] == "enable", a[0] == "restore", rev)
+	default:
+		return errors.New("modules list|bootstrap|enable ID...|disable ID...|restore")
+	}
+	if err != nil {
+		return err
+	}
+	if a[0] != "list" {
+		touchAgentWake(state, agentWakeModules)
+	}
+	if a[0] != "list" && !inv.Has("sync") {
+		// Folders stay registered; a sync still running on this device ends.
+		if _, err = synccontrol.New(context.Background(), state, s, &filesproviders.Registry{}).StopOwnedJobs(""); err != nil {
+			fmt.Fprintln(os.Stderr, "stop folder sync:", err)
+		}
+	}
+	theme := ""
+	if a[0] == "bootstrap" {
+		// The app reads its saved theme at the same moment.
+		theme, _ = s.Theme("")
+	}
+	return output(struct {
+		features.Inventory
+		Catalog []features.Descriptor `json:"catalog"`
+		Theme   string                `json:"theme,omitempty"`
+	}{inv, features.Catalog, theme})
+}
+func localFeatures(s *storage.Store) []string {
+	v, _ := s.Modules()
+	out := []string{}
+	if v.Has("files.host") {
+		out = append(out, "remote-files-v1")
+	}
+	if v.Has("share.receive") {
+		out = append(out, protocol.TextShareFeature)
+	}
+	return out
+}
+
+// moduleCommands lists the commands an add-on provides. Permissions, stopping and connectivity
+// commands stay out: they must work when a service is off.
+var moduleCommands = func() map[string]string {
+	out := map[string]string{}
+	for module, ops := range map[string]string{
+		"share": "send-text share-inbox share-forget-text",
+		"files": "share-files send-file send-folder pull pull-tar roots list preview stat terminal-files file-push " +
+			"file-remove local-files archive fs media-serve",
+		"media":     "stream-serve",
+		"sync":      "syncthing sync-pairs sync-control sync-local sync-worker",
+		"vaults":    "vault",
+		"public":    "public-share",
+		"desktop":   "desktop",
+		"actions":   "agent-actions action ring action-inbox action-approve",
+		"monitor":   "monitor monitor-peer",
+		"setup":     "ssh-bootstrap",
+		"agents":    "agents project",
+		"terminal":  "agent-terminal",
+		"developer": "dev",
+	} {
+		for _, op := range strings.Fields(ops) {
+			out[op] = module
+		}
+	}
+	return out
+}()

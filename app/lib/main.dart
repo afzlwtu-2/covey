@@ -35,6 +35,8 @@ import 'features/home_dashboard.dart';
 import 'features/appearance.dart';
 import 'features/circuit_theme.dart';
 import 'features/modules.dart';
+import 'features/addons.dart';
+import 'features/monitor.dart';
 import 'features/theme_plugins.dart';
 import 'features/settings_screen.dart';
 import 'features/app_updates.dart';
@@ -132,21 +134,28 @@ class _CoveyAppState extends State<CoveyApp> {
   Future<void> _loadAppearance() async {
     final core = widget.core;
     try {
-      if (core is LocalCore) await core.prepare();
+      if (core is LocalCore) {
+        await core.prepare();
+        await Addons.of(core).load(bootstrap: true);
+      }
       unawaited(bindOtherModelLimits(core));
       if (core is LocalCore && Platform.isLinux) {
         LinuxShell.loadWindowOpacity(core);
         _translucent = await LinuxShell.windowTranslucent();
       }
       try {
-        final saved = await core.run(['theme']) as Map;
-        appearance = saved['theme'] as String? ?? 'circuit';
+        // Startup read the theme with the add-on choices; one core process less.
+        final saved =
+            Addons.of(core).theme ??
+            (await core.run(['theme']) as Map)['theme'] as String?;
+        appearance = saved ?? 'circuit';
       } catch (e) {
         DebugTrace.logCore('Appearance', 'Saved theme unavailable: $e');
       }
       final values = await (core is LocalCore
           ? core.startupSettings()
           : core.appSettings());
+      ThemePlugin.loadPack(values['theme_pack'] as String?);
       _hidden = WorkspaceModule.hiddenFrom(values[WorkspaceModule.preference]);
       applyChatStatsSettings(values);
       applyChatThreadSettings(values);
@@ -351,10 +360,26 @@ class _BridgeHomeState extends State<BridgeHome> {
   WorkspaceModule tab = WorkspaceModule.home;
   late Set<WorkspaceModule> _hidden = widget.initialHidden;
   List<WorkspaceModule> get _destinations =>
-      WorkspaceModule.destinations(_hidden, tab);
+      WorkspaceModule.destinations(_hidden, tab, available: _available);
+  bool _available(WorkspaceModule m) =>
+      m.fixed || hasAddon(widget.core, m.name);
+  void _servicesChanged() {
+    if (!mounted || Addons.of(widget.core).busy) return;
+    setState(() {
+      if (!_available(tab)) tab = WorkspaceModule.home;
+      if (!hasAddon(widget.core, 'files')) {
+        _filesVisited = false;
+        _terminalDirectories = null;
+      }
+    });
+  }
 
   Future<void> _navigationSettings(BuildContext context) async {
-    final value = await chooseNavigation(context, _hidden);
+    final value = await chooseNavigation(
+      context,
+      _hidden,
+      available: _available,
+    );
     if (value == null || !mounted) return;
     try {
       await widget.core.appSettings(
@@ -387,7 +412,9 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, dynamic>? _terminalFilesTarget;
   bool get _terminalFilesVisible =>
       _terminalOpen && _terminalDirectories != null;
-  bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
+  bool get _hasTerminalFiles =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      hasAddon(widget.core, 'files');
   String? _terminalPeerName;
 
   /// The paired device the terminal's current tab reaches over Agent SSH (for its link chip).
@@ -440,6 +467,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   @override
   void initState() {
     super.initState();
+    Addons.of(widget.core).addListener(_servicesChanged);
     final cached = _homeCache[widget.core];
     if (cached != null) {
       identity = cached.identity;
@@ -505,6 +533,16 @@ class _BridgeHomeState extends State<BridgeHome> {
         (_) async {
           final draft = await local.takeSharedDraft();
           if (!mounted || draft == null) return;
+          bool ready() =>
+              hasAddon(local, 'share') &&
+              (draft['file'] == null || hasAddon(local, 'files'));
+          if (!ready()) {
+            await openAddons(context, local);
+            if (!mounted || !ready()) {
+              _sharedDraft = draft;
+              return;
+            }
+          }
           if (ModalRoute.of(context)?.isCurrent == false) {
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -666,6 +704,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   @override
   void dispose() {
+    Addons.of(widget.core).removeListener(_servicesChanged);
     _errorTimer?.cancel();
     _resumed?.dispose();
     networkEvents?.cancel();
@@ -1335,6 +1374,10 @@ class _BridgeHomeState extends State<BridgeHome> {
           MediaQuery.sizeOf(context).width >= 840);
 
   void _selectTab(WorkspaceModule v) {
+    if (!_available(v)) {
+      unawaited(openAddons(context, widget.core));
+      return;
+    }
     DebugTrace.logScreen('Tab', v.label);
     setState(() {
       tab = v;
@@ -1428,7 +1471,10 @@ class _BridgeHomeState extends State<BridgeHome> {
       for (final m in _destinations)
         NavigationRailDestination(
           icon: Icon(m.icon, key: ValueKey('nav-${m.name}')),
-          selectedIcon: _activeIcon(m),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey('nav-${m.name}'),
+            child: _activeIcon(m),
+          ),
           label: Text(m.label),
         ),
     ],
@@ -1801,6 +1847,10 @@ class _BridgeHomeState extends State<BridgeHome> {
                             if (!_terminalOpen)
                               switch (tab) {
                                 WorkspaceModule.home => home(),
+                                WorkspaceModule.monitor => MonitorScreen(
+                                  core: widget.core,
+                                  peers: peers,
+                                ),
                                 WorkspaceModule.devices => devices(),
                                 WorkspaceModule.agents => AgentChatsTab(
                                   core: widget.core,
@@ -1964,15 +2014,51 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: _destinations.indexOf(tab),
-              onDestinationSelected: (i) => _selectTab(_destinations[i]),
+              selectedIndex:
+                  _destinations.length > 5 && _destinations.indexOf(tab) >= 4
+                  ? 4
+                  : _destinations.indexOf(tab),
+              onDestinationSelected: (i) async {
+                if (_destinations.length <= 5 || i < 4) {
+                  _selectTab(_destinations[i]);
+                  return;
+                }
+                final selected = await showModalBottomSheet<WorkspaceModule>(
+                  context: context,
+                  useSafeArea: true,
+                  builder: (ctx) => SafeArea(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final m in _destinations.skip(4))
+                          ListTile(
+                            key: ValueKey('nav-${m.name}'),
+                            leading: Icon(m.icon),
+                            title: Text(m.label),
+                            selected: m == tab,
+                            onTap: () => Navigator.pop(ctx, m),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+                if (mounted && selected != null) _selectTab(selected);
+              },
               destinations: [
-                for (final m in _destinations)
+                for (final m in _destinations.take(
+                  _destinations.length > 5 ? 4 : 5,
+                ))
                   NavigationDestination(
                     key: ValueKey('nav-${m.name}'),
                     icon: Icon(m.icon),
                     selectedIcon: _activeIcon(m),
                     label: m.label,
+                  ),
+                if (_destinations.length > 5)
+                  NavigationDestination(
+                    key: const ValueKey('nav-more'),
+                    icon: const Icon(Icons.more_horiz),
+                    label: _destinations.indexOf(tab) >= 4 ? tab.label : 'More',
                   ),
               ],
             ),
@@ -2037,11 +2123,13 @@ class _BridgeHomeState extends State<BridgeHome> {
     try {
       final status = await widget.core.permissionsStatus(autoGrant: autoGrant);
       if (!mounted) return;
+      // Kept whole: which rows matter depends on the add-ons that are on.
       setState(() => _permissionsStatus = status);
       if (promptWizard && !_permissionWizardChecked) {
         _permissionWizardChecked = true;
         if (status['wizard_completed'] != true &&
-            status['all_essential_granted'] != true) {
+            neededPermissions(widget.core, status)['all_essential_granted'] !=
+                true) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               unawaited(_openPermissionWizard(initialStatus: status));
@@ -2399,14 +2487,26 @@ class _BridgeHomeState extends State<BridgeHome> {
     listenerState: listenerState,
     onOpenNetworks: _openConnections,
     onGoToTab: _selectTab,
-    hidden: _hidden,
-    quickTerminals: _quickTerminals(),
-    onOpenWorkspace: _openWorkspace,
+    hidden: {
+      ..._hidden,
+      ...WorkspaceModule.values.where((m) => !_available(m)),
+    },
+    quickTerminals: hasAddon(widget.core, 'terminal')
+        ? _quickTerminals()
+        : const [],
+    onOpenWorkspace:
+        defaultTargetPlatform == TargetPlatform.android ||
+            hasAddon(widget.core, 'terminal')
+        ? _openWorkspace
+        : null,
     localTerminalTabs: LocalTerminalScreenState.openTabs(widget.core)
         .where((tab) => tab == null)
         .length,
     refreshDevices: _refreshDeviceReadings,
-    permissionsStatus: _permissionsStatus,
+    permissionsStatus: switch (_permissionsStatus) {
+      final status? => neededPermissions(widget.core, status),
+      _ => null,
+    },
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
 
@@ -2785,32 +2885,39 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Future<void> _addDevice() async {
     // One flat list: invitations first, then agents and SSH.
-    final choice = await _deviceChoices('Add a device', const [
-      (
+    final choice = await _deviceChoices('Add a device', [
+      const (
         'add-device-scan-invite',
         Icons.qr_code_scanner,
         'Scan or enter invitation',
         null,
       ),
-      ('add-device-show-invite', Icons.qr_code, 'Show my invitation', null),
-      (
+      const (
+        'add-device-show-invite',
+        Icons.qr_code,
+        'Show my invitation',
+        null,
+      ),
+      const (
         'add-device-agent',
         Icons.devices,
         'Nearby Covey agent',
         'Pair with an agent already running',
       ),
-      (
-        'add-device-ssh-agent',
-        Icons.dns_outlined,
-        'Install over SSH',
-        'Set up Covey on a computer or phone',
-      ),
-      (
-        'add-device-ssh-only',
-        Icons.terminal,
-        'SSH-only device',
-        'Save a login, no Covey needed',
-      ),
+      if (hasAddon(widget.core, 'setup'))
+        const (
+          'add-device-ssh-agent',
+          Icons.dns_outlined,
+          'Install over SSH',
+          'Set up Covey on a computer or phone',
+        ),
+      if (hasAddon(widget.core, 'terminal'))
+        const (
+          'add-device-ssh-only',
+          Icons.terminal,
+          'SSH-only device',
+          'Save a login, no Covey needed',
+        ),
     ]);
     if (!mounted) return;
     switch (choice) {
@@ -3041,12 +3148,13 @@ class _BridgeHomeState extends State<BridgeHome> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextButton.icon(
-            key: ValueKey('ssh-device-upgrade-${host['id'] ?? host['host']}'),
-            onPressed: busy ? null : () => _openSshBootstrap(host),
-            icon: const Icon(Icons.upgrade, size: 18),
-            label: const Text('Upgrade'),
-          ),
+          if (hasAddon(widget.core, 'setup'))
+            TextButton.icon(
+              key: ValueKey('ssh-device-upgrade-${host['id'] ?? host['host']}'),
+              onPressed: busy ? null : () => _openSshBootstrap(host),
+              icon: const Icon(Icons.upgrade, size: 18),
+              label: const Text('Upgrade'),
+            ),
           const Icon(Icons.chevron_right),
         ],
       ),

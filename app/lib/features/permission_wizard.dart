@@ -5,6 +5,31 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import '../core/ui_helpers.dart';
+import 'addons.dart';
+
+/// [status] without the phone storage and microphone rows while no add-on that uses them is on.
+Map<String, dynamic> neededPermissions(
+  CoreBridge core,
+  Map<String, dynamic> status,
+) {
+  final unused = {
+    if (!hasAddon(core, 'files') && !hasAddon(core, 'agents.host')) 'storage',
+    if (!hasAddon(core, 'voice')) 'microphone',
+  };
+  if (unused.isEmpty) return status;
+  final items = [
+    for (final p in status['permissions'] as List? ?? const [])
+      if (p is Map && !unused.contains(p['id'])) p,
+  ];
+  return {
+    ...status,
+    'permissions': items,
+    'all_granted': items.every((p) => p['granted'] == true),
+    'all_essential_granted': items.every(
+      (p) => p['required'] != true || p['granted'] == true,
+    ),
+  };
+}
 
 /// Launches the interactive Android permission setup wizard and returns the updated status.
 Future<Map<String, dynamic>?> showPermissionWizard(
@@ -161,13 +186,14 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final mode = '${_status['execution_mode'] ?? 'standard'}';
-    final rootOn = _status['root_enabled'] == true;
-    final shizukuRunning = _status['shizuku_running'] == true;
-    final shizukuOn = _status['shizuku_enabled'] == true;
-    final allGranted = _status['all_granted'] == true;
-    final hasMissingRuntime = _status['has_missing_runtime'] == true;
-    final perms = (_status['permissions'] as List? ?? const [])
+    final status = neededPermissions(widget.core, _status);
+    final mode = '${status['execution_mode'] ?? 'standard'}';
+    final rootOn = status['root_enabled'] == true;
+    final shizukuRunning = status['shizuku_running'] == true;
+    final shizukuOn = status['shizuku_enabled'] == true;
+    final allGranted = status['all_granted'] == true;
+    final hasMissingRuntime = status['has_missing_runtime'] == true;
+    final perms = (status['permissions'] as List? ?? const [])
         .whereType<Map>()
         .map((m) => Map<String, dynamic>.from(m))
         .toList();

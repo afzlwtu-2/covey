@@ -70,12 +70,14 @@ func (a Attention) OperatorTarget() string {
 
 // Manager runs chats on this device.
 type Manager struct {
-	State    string
-	files    fileIndex  // the @ file search's recent folder lists
-	folders  folderWalk // the new-chat folder search's walk of the home folder
-	sysOnce  sync.Once
-	sys      *sysstats.Sampler // `GET /v1/chat/system`: this device's CPU, RAM and GPU use
-	Launcher *Launcher
+	// ProviderEnabled is supplied by the host and is checked again before launch.
+	ProviderEnabled func(string) bool
+	State           string
+	files           fileIndex  // the @ file search's recent folder lists
+	folders         folderWalk // the new-chat folder search's walk of the home folder
+	sysOnce         sync.Once
+	sys             *sysstats.Sampler // `GET /v1/chat/system`: this device's CPU, RAM and GPU use
+	Launcher        *Launcher
 	// procSampler turns process scans into CPU use for `GET …/processes`.
 	procSampler chatprocs.Sampler
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
@@ -352,11 +354,28 @@ func (m *Manager) stopIdle() {
 	}
 }
 
+func (m *Manager) permitsProvider(id string) bool {
+	if m.ProviderEnabled == nil {
+		return true
+	}
+	switch id {
+	case "claude-acp":
+		id = "claude"
+	case "codex", "claude", "agy", "qwen", "gemini", "opencode":
+	default:
+		id = "acp"
+	}
+	return m.ProviderEnabled(id)
+}
+
 // Providers lists the agents and whether each is installed here.
 func (m *Manager) Providers() []ProviderStatus {
 	list, custom := loadProviders(m.State)
 	out := make([]ProviderStatus, 0, len(list))
 	for _, p := range list {
+		if !m.permitsProvider(p.ID) {
+			continue
+		}
 		path := ""
 		if len(p.Command) > 0 {
 			path = m.Launcher.lookPath(p.Command[0])
@@ -367,6 +386,9 @@ func (m *Manager) Providers() []ProviderStatus {
 }
 
 func (m *Manager) provider(id string) (Provider, error) {
+	if !m.permitsProvider(id) {
+		return Provider{}, ErrNoProvider
+	}
 	list, _ := loadProviders(m.State)
 	for _, p := range list {
 		if p.ID == id {

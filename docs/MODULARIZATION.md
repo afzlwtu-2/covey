@@ -4,19 +4,33 @@ Keep a paired device useful with only connectivity and trust installed. Android 
 
 ## Resume here
 
-Read the project rules, project map overview, v4 spec sections 2A and 10A, then this table. Use the current worktree. Inspect Git status, progress and running jobs before choosing work. Work on the first unverified step whose prerequisites are met, unless the owner names another. Each numbered step is a separate change. Keep the existing full configuration operational throughout.
+Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased. Read the project rules, the map and this table before changing anything here. Keep the existing full configuration operational throughout.
 
-| Step | Depends on | State | Concrete exit condition |
+| Step | State | Where | Evidence |
 | --- | --- | --- | --- |
-| 0. Shell and first backend boundaries | — | Implemented on feature branch | Both layouts share stable module IDs. Parent actions and themes have no shell entries. Two optional peer routes match discovery. |
-| 1. Installed service inventory | 0 | Next | A temporary state directory can run connectivity alone, upgrade an existing installation and recover from invalid inventory. |
-| 2. Text Share end to end | 1 | Planned | Two peers send text with Files absent. Disabling reception rejects direct requests and removes the capability on every transport. |
-| 3. Package store and offline setup | 1 | Planned | A signed Linux setup package can be added, verified, reused offline, upgraded, rolled back and removed. |
-| 4. Files, Vaults and Sync | 2, 3 | Planned | Transfer works without Sync. Sync works without Vaults. An endpoint installs its own engine only when requested. |
-| 5. Monitoring | 1 | Planned | A dashboard reads an authorized collector without Agents running. |
-| 6. Agents and providers | 1, 3, shared transfer primitives from 4 | Planned | Remote chat with no local CLI and local chat with one compatible CLI both work. |
-| 7. Remaining services and themes | 3, 4, 6 | Planned | Each optional capability has a tested absent state and a working parent action or main destination. |
-| 8. Default minimal install | 1–7 | Planned | Migration, recovery, size and mixed-version gates pass. Release requires separate authorization. |
+| 0. Shell and first backend boundaries | Done | `modules.dart`, `theme_plugins.dart` | `modules_test.dart` |
+| 1. Installed service inventory | Done | `internal/features/inventory.go`, `internal/storage/modules.go`, `cmd/covey-core/modules.go`, `module_runtime.go`, `addons.dart` | `inventory_test.go`, `modules_test.go`, `addons_e2e.py` (`bare_bare`, `recovery`) |
+| 2. Text Share end to end | Done | `internal/server/modules.go`, `share_text.go`, `quick_share.dart` | `share_text_test.go`, `addons_e2e.py` (`share_only`) |
+| 3. Package store and offline setup | Done | `internal/addonpack`, `cmd/covey-pack`, `cmd/covey-core/packages.go`, `internal/server/packages.go`, `packages.dart` | `pack_test.go`, `addons_e2e.py` (`packages`), Waydroid file install |
+| 4. Files, Vaults and Sync | Done | same gates, `internal/syncproviders/syncthing/profile.go` | `module_policy_test.go`, `addons_e2e.py` (`bare_full`) |
+| 5. Monitoring | Done | `/v1/monitor`, `monitor.dart` | `addons_e2e.py` (`monitoring`), Waydroid |
+| 6. Agents and providers | Done | `Manager.ProviderEnabled`, `agentchat.go`, `chat_list.dart`, `chat_new.dart` | agentchat suite, `addons_test.dart` |
+| 7. Remaining services and themes | Done | `moduleCommands`, `ThemePack` | `TestEveryGatedCommand…`, `theme_switch_test.dart`, Waydroid import |
+| 8. Default minimal install | Done for fresh installs | `BootstrapModules` | `addons_e2e.py` (`upgrade`, `idle`) |
+
+**Still open**
+- The slim build (`COVEY_SLIM=1`) is opt-in. It needs the publisher key once (`scripts/addon_key.sh create`), and existing phones lose their built-in sync engine until they install the package, so a slim update must offer it first.
+- Not exercised: a slim **release** APK, an ARM device, real hardware, provider CLI version ranges (step 6.2), Shizuku and Root on Waydroid for these screens, sync between two devices with the packaged engine.
+- Heavy transport engines (tsnet, WireGuard) stay in the app.
+
+### How a service is added or changed
+
+1. Add a `Descriptor` to `Catalog` (parents first; never rename an ID). If older installations should not get it by themselves, add it to `optIn`.
+2. Map its peer routes in `routeModule` and its advertised features in `featureModule`. `TestEveryRouteHasAnOwner` fails for a route without an owner.
+3. List its CLI commands in `moduleCommands`. Leave permission and stop commands out: they must work while it is off.
+4. Run background work under `superviseModule`, so it starts and ends with the choice.
+5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do.
+6. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.
 
 **Evidence rule.** For each step record the changed entry points, tests run and outcomes, package contents, remaining gaps and next step in the current status docs. Update this table only after exercising the exit condition. A build passing alone does not prove a feature works. If a test fails, keep the failure evidence, fix the cause, rerun the failed case and its siblings. Never weaken the test to accept missing functionality.
 
@@ -40,7 +54,7 @@ The process called `covey-core agent` hosts connectivity. Removing **Agents** mu
 - Projects is the default workspace in Agents. Keep project IDs, paths, locks, histories and borrowing. The Projects overflow opens Profiles & Agent Hub on both widths. Preserve old `projects`, `agents` and `chat:` links. Files exposes Sync and Vaults directly, including in the terminal context. Reuse the same screens.
 - Settings → Appearance → Navigation only pins shortcuts. Never map hidden to disabled. Incoming explicit intents can expose an unpinned installed module temporarily. A missing service instead offers its installation with the original intent retained locally until accepted or discarded. A remote request can never trigger installation.
 - Theme definitions live in `theme_plugins.dart`. Keep existing serialized IDs and AMOLED aliases. When adding new built-ins check `internal/storage/store.go`, the CLI theme command, launcher icon, keyboard and AppearanceSurface. Keep unknown IDs recoverable with System fallback. Only one selection/editor path.
-- The future Add-ons screen belongs in Settings and must be reachable on a bare install. Show role, dependency sizes, installed version and a single appropriate action. Keep services, nested providers and downloadable payloads distinct. Use “Enable” for built-ins and “Install” only when files will actually be installed.
+- The Add-ons screen belongs in Settings and must be reachable on a bare install. Show role, dependency sizes, installed version and a single appropriate action. Keep services, nested providers and downloadable payloads distinct. Use “Enable” for built-ins and “Install” only when files will actually be installed.
 - Test 360 dp portrait, text scaling, a narrow Linux window and desktop split chat. Inspect screenshots of every changed surface. No duplicate controls, clipped paths, permanent banners or lost navigation on resize. Back from a child restores the same folder/chat. An opening Settings screen must never trigger service changes.
 
 ## 1. Make inventory authoritative

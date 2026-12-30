@@ -21,3 +21,9 @@ The app shares invitations as `db1-` followed by unpadded base64url. The payload
 The issuer stores a hash of the secret. Share the invitation out of band and verify the fingerprint before sending a pairing request. The owner approves the requesting device and grants access separately. The recipient then finishes pairing. The CLI accepts compact and earlier JSON invitations, prints JSON by default for existing scripts, and generates a compact code through `invite --code`.
 
 DNS-SD: PTR `_covey._tcp.local.`, SRV port, TXT `v=1,id=<key-id>`, local A record. Advertised names/addresses are untrusted. The browser uses the on-link datagram source and verifies the pinned key during the TLS handshake. No remote peer IP is needed for ordinary `pair`, `resolve`, `list` or `pull` operations.
+
+## Services that are off, monitoring and packages
+
+- A request for a service the owner turned off gets `404 service_unavailable`; its feature ID is absent from `GET /v1/device`. Earlier clients need no change.
+- `GET /v1/monitor` returns CPU, memory and GPU readings when `monitor.host` is on and the peer was allowed (`covey-core monitor-access PEER on`).
+- `GET /v1/addons/packages` lists the signed packages a device has; `GET /v1/addons/packages/{id}` streams the original signed file. The receiver checks the publisher signature itself, so the sender is not trusted.

@@ -48,6 +48,7 @@ class DeviceSettings(
 
     fun startupSettings(): Map<String, Any?> = mapOf(
         "debug_mode" to prefs.getBoolean("debug_mode", true),
+        "theme_pack" to (prefs.getString("theme_pack", "") ?: ""),
         "hidden_modules" to (prefs.getString("hidden_modules", "") ?: ""),
         "matte_items" to (prefs.getString("matte_items", "") ?: ""),
         "matte_night" to prefs.getBoolean("matte_night", false),
@@ -167,7 +168,7 @@ class DeviceSettings(
                 "terminal_keyboard_config",
                 "termux_keyboard_config" -> value is String && value.length <= 8192
                 "tsnet_exit_node_id" -> value is String && value.length <= 1024
-                "hidden_modules", "agents_layout" -> value is String && value.length <= 1024
+                "theme_pack", "hidden_modules", "agents_layout" -> value is String && value.length <= 1024
                 "chat_stats_interval_ms" ->
                     value is String && value.length <= 16 && value.toIntOrNull()?.let { it in 0..600000 } == true
                 "chat_focus_mode",
@@ -278,7 +279,7 @@ class DeviceSettings(
         for ((key, value) in values) {
             when (key) {
                 "matte_items", "amoled_config", "circuit_config", "keyboard_decoration", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id",
-                "hidden_modules", "agents_layout", "chat_stats_interval_ms", "chat_focus_mode", "chat_requests_panel",
+                "theme_pack", "hidden_modules", "agents_layout", "chat_stats_interval_ms", "chat_focus_mode", "chat_requests_panel",
                 "terminal_browser_url", CoveySpeaker.PREF ->
                     editor.putString(key, value as String)
                 "tsnet_socks5_port" ->

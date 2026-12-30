@@ -5,6 +5,7 @@ import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'addons.dart';
 import 'device_ring.dart';
 import '../core/ui_helpers.dart';
 
@@ -110,6 +111,9 @@ class _HomeMoreMenuState extends State<HomeMoreMenu>
   Widget build(BuildContext context) {
     final on = _settings?['keep_awake_offline'] == true;
     final colors = Theme.of(context).colorScheme;
+    if (!_keepAwakeKnown && !hasAddon(widget.core, 'actions')) {
+      return const SizedBox.shrink();
+    }
     return PopupMenuButton<_HomeAction>(
       key: const ValueKey('home-more'),
       tooltip: 'More',
@@ -117,14 +121,15 @@ class _HomeMoreMenuState extends State<HomeMoreMenu>
       onOpened: () => unawaited(_read()),
       onSelected: _choose,
       itemBuilder: (_) => [
-        const PopupMenuItem(
-          key: ValueKey('home-find-device'),
-          value: _HomeAction.find,
-          child: ListTile(
-            leading: Icon(Icons.notifications_active_outlined),
-            title: Text('Find a device'),
+        if (hasAddon(widget.core, 'actions'))
+          const PopupMenuItem(
+            key: ValueKey('home-find-device'),
+            value: _HomeAction.find,
+            child: ListTile(
+              leading: Icon(Icons.notifications_active_outlined),
+              title: Text('Find a device'),
+            ),
           ),
-        ),
         if (_keepAwakeKnown) ...[
           const PopupMenuDivider(),
           PopupMenuItem(

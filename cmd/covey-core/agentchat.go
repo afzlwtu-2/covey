@@ -474,6 +474,10 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 	}
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s != nil && !s.ModuleEnabled("agents") {
+				http.NotFound(w, r)
+				return
+			}
 			if rest, ok := strings.CutPrefix(r.URL.Path, "/peer/"); ok {
 				peer, sub, _ := strings.Cut(rest, "/")
 				r2 := r.Clone(r.Context())

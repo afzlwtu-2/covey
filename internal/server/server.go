@@ -15,6 +15,7 @@ import (
 	"covey/internal/ring"
 	"covey/internal/storage"
 	"covey/internal/synccontrol"
+	"covey/internal/sysstats"
 	"covey/internal/transfer"
 	"covey/protocol"
 	"crypto/tls"
@@ -217,11 +218,22 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/pair/tailnet", s.tailnetPair)
 	mux.HandleFunc("GET /v1/pair", s.pairStatus)
 	modules := s.registerModules(mux)
+	sampler := sync.OnceValue(func() *sysstats.Sampler { return sysstats.New(s.StateDir) })
+	mux.HandleFunc("GET /v1/monitor", func(w http.ResponseWriter, r *http.Request) {
+		if allowed, err := s.Store.MonitorAccess(peerID(r), nil); err != nil || !allowed {
+			fail(w, 403, "monitor_access_denied")
+			return
+		}
+		w.Header().Set("X-Covey-Version", "1")
+		sampler().ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /v1/device", func(w http.ResponseWriter, r *http.Request) {
 		s.device(w, r, modules)
 	})
 	mux.HandleFunc("GET "+protocol.UpdatePackagePath, s.updatePackage)
 	mux.HandleFunc("POST "+protocol.UpdateOfferPath, s.updateOffer)
+	mux.HandleFunc("GET "+protocol.AddonPackagesPath, s.addonPackages)
+	mux.HandleFunc("GET "+protocol.AddonPackagesPath+"/{id}", s.addonPackage)
 	mux.HandleFunc("GET /v1/speedtest", s.speedtest)
 	mux.HandleFunc("POST /v1/connections/prepare", s.prepareConnection)
 	mux.HandleFunc("POST /v1/connections/restore", s.restoreConnection)
@@ -249,6 +261,16 @@ func (s *Server) Handler() http.Handler {
 		if r.Header.Get("X-Covey-Version") != "1" {
 			fail(w, 426, "unsupported_protocol_version")
 			return
+		}
+		_, pattern := mux.Handler(r)
+		if module := routeModule(pattern); module != "" {
+			if !s.Store.ModuleEnabled(module) {
+				fail(w, 404, "service_unavailable")
+				return
+			}
+			var stop context.CancelFunc
+			r, stop = s.watchModule(r, module)
+			defer stop()
 		}
 		if m, _ := r.Context().Value(meterKey{}).(*netstats.Meter); m != nil {
 			// The connection's bytes count as this request's service until the next request
@@ -480,7 +502,23 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request, modules []string
 	if s.Capabilities != nil {
 		caps = s.Capabilities(r.Context())
 	}
-	available := append(modules[:len(modules):len(modules)], protocol.RelayOfferFeature)
+	inventory, err := s.Store.Modules()
+	if err != nil {
+		inventory = features.Default(false)
+	}
+	available := []string{}
+	for _, id := range modules {
+		if inventory.Has(featureModule(id)) {
+			available = append(available, id)
+		}
+	}
+	available = append(available, protocol.RelayOfferFeature)
+	if inventory.Has("monitor.host") {
+		available = append(available, protocol.MonitorFeature)
+	}
+	if len(s.offeredPackages()) > 0 {
+		available = append(available, protocol.AddonPackagesFeature)
+	}
 	if cfg, err := s.Store.RelaySettings(r.Context()); err == nil && cfg.Fleet != "" {
 		if caps == nil {
 			caps = &protocol.DeviceCapabilities{}
@@ -490,34 +528,34 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request, modules []string
 	if s.PrepareLink != nil && s.RestoreLink != nil {
 		available = append(available, "network-link-lease-v1")
 	}
-	if s.Alerts != nil {
+	if inventory.Has("agents") && s.Alerts != nil {
 		available = append(available, alerts.Feature)
 	}
-	if s.Agents != nil {
+	if inventory.Has("agents.host") && s.Agents != nil {
 		available = append(available, agentwatch.Feature)
 	}
-	if s.Ring != nil {
+	if inventory.Has("actions") && s.Ring != nil {
 		available = append(available, ring.Feature)
 	}
-	if s.Chat != nil {
+	if inventory.Has("agents.host") && s.Chat != nil {
 		available = append(available, ChatFeature)
 	}
 	desktopOK, desktopReason := desktopAvailable()
-	if desktopOK {
+	if inventory.Has("desktop") && desktopOK {
 		available = append(available, remotedesk.Feature)
-	} else if runtime.GOOS == "android" {
+	} else if inventory.Has("desktop") && runtime.GOOS == "android" {
 		available = append(available, remotedesk.OffFeature)
 	}
-	if s.agentSSHEnabled(r.Context()) {
+	if inventory.Has("terminal") && s.agentSSHEnabled(r.Context()) {
 		if s.agentSSHShellReady() {
 			available = append(available, AgentSSHFeature)
-			if s.terminalFilesReady() {
+			if inventory.Has("files.host") && s.terminalFilesReady() {
 				available = append(available, protocol.TerminalFilesFeature)
 			}
 		} else {
 			available = append(available, agentSSHSetupFeature)
 		}
-	} else if !s.DisableAgentSSH && !(runtime.GOOS == "linux" && os.Geteuid() == 0) {
+	} else if inventory.Has("terminal") && !s.DisableAgentSSH && !(runtime.GOOS == "linux" && os.Geteuid() == 0) {
 		available = append(available, agentSSHOffFeature)
 	}
 	software := protocol.LocalSoftware()

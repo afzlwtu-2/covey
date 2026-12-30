@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import '../core/ui_helpers.dart' show EnterSubmitField;
+import 'addons.dart';
 
 class QuickShare extends StatefulWidget {
   const QuickShare({
@@ -29,6 +30,7 @@ class QuickShare extends StatefulWidget {
 }
 
 class _QuickShareState extends State<QuickShare> {
+  bool get filesEnabled => hasAddon(widget.core, 'files');
   static const _textLimit = 4096;
   static const _fileLimit = 64 * 1024 * 1024;
   final _draft = TextEditingController();
@@ -115,14 +117,16 @@ class _QuickShareState extends State<QuickShare> {
     final cached = ScreenCache.read<List>(widget.core, 'share-inbox');
     if (cached == null) return;
     _inbox = cached[0] as List;
-    _receivedFiles = cached[1] as List;
+    _receivedFiles = filesEnabled ? cached[1] as List : [];
     _loaded = true;
   }
 
   Future<void> _refresh() async {
     try {
       final inbox = await widget.core.run(['share-inbox']) as List;
-      final files = await widget.core.run(['share-files']) as List;
+      final files = filesEnabled
+          ? await widget.core.run(['share-files']) as List
+          : [];
       ScreenCache.write(widget.core, 'share-inbox', [inbox, files]);
       if (mounted) {
         setState(() {
@@ -143,7 +147,9 @@ class _QuickShareState extends State<QuickShare> {
     if (peer == null) return;
     try {
       final text = await widget.core.run(['share-text-access', peer]) as Map;
-      final files = await widget.core.run(['share-file-access', peer]) as Map;
+      final files = filesEnabled
+          ? await widget.core.run(['share-file-access', peer]) as Map
+          : const {};
       if (mounted && peer == _peerId) {
         setState(() {
           _allowedText = text['allowed'] == true;
@@ -338,16 +344,17 @@ class _QuickShareState extends State<QuickShare> {
                   },
           ),
           const SizedBox(height: 12),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Text')),
-              ButtonSegment(value: true, label: Text('Files & folders')),
-            ],
-            selected: {_fileMode},
-            onSelectionChanged: busy
-                ? null
-                : (values) => setState(() => _fileMode = values.first),
-          ),
+          if (filesEnabled)
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Text')),
+                ButtonSegment(value: true, label: Text('Files & folders')),
+              ],
+              selected: {_fileMode},
+              onSelectionChanged: busy
+                  ? null
+                  : (values) => setState(() => _fileMode = values.first),
+            ),
           const SizedBox(height: 12),
           if (_fileMode) ...[
             if (_file case final file?)
@@ -447,24 +454,26 @@ class _QuickShareState extends State<QuickShare> {
               ],
             ),
           ],
-          if (_allowedText case final allowed?)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Accept text from this device'),
-              value: allowed,
-              onChanged: busy
-                  ? null
-                  : (value) => _changeAccess(value, files: false),
-            ),
-          if (_allowedFiles case final allowed?)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Accept files from this device'),
-              value: allowed,
-              onChanged: busy
-                  ? null
-                  : (value) => _changeAccess(value, files: true),
-            ),
+          if (hasAddon(widget.core, 'share.receive'))
+            if (_allowedText case final allowed?)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Accept text from this device'),
+                value: allowed,
+                onChanged: busy
+                    ? null
+                    : (value) => _changeAccess(value, files: false),
+              ),
+          if (hasAddon(widget.core, 'files.receive'))
+            if (_allowedFiles case final allowed?)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Accept files from this device'),
+                value: allowed,
+                onChanged: busy
+                    ? null
+                    : (value) => _changeAccess(value, files: true),
+              ),
         ],
         if (_status case final status?)
           Padding(padding: const EdgeInsets.only(top: 10), child: Text(status)),
@@ -486,24 +495,29 @@ class _QuickShareState extends State<QuickShare> {
         ),
         if (_inbox.isEmpty && _receivedFiles.isEmpty && _loaded)
           const Text('Nothing received.'),
-        for (final file in _receivedFiles.whereType<Map>())
-          Card(
-            child: ListTile(
-              leading: Icon(
-                file['directory'] == true
-                    ? Icons.folder_outlined
-                    : Icons.insert_drive_file_outlined,
-              ),
-              title: Text('${file['name']}'),
-              subtitle: Text(
-                file['directory'] == true ? 'Folder' : '${file['size']} bytes',
-              ),
-              trailing: TextButton(
-                onPressed: busy ? null : () => _saveReceived('${file['name']}'),
-                child: Text(Platform.isAndroid ? 'Save' : 'Open folder'),
+        if (filesEnabled)
+          for (final file in _receivedFiles.whereType<Map>())
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  file['directory'] == true
+                      ? Icons.folder_outlined
+                      : Icons.insert_drive_file_outlined,
+                ),
+                title: Text('${file['name']}'),
+                subtitle: Text(
+                  file['directory'] == true
+                      ? 'Folder'
+                      : '${file['size']} bytes',
+                ),
+                trailing: TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => _saveReceived('${file['name']}'),
+                  child: Text(Platform.isAndroid ? 'Save' : 'Open folder'),
+                ),
               ),
             ),
-          ),
         for (final item in _inbox.whereType<Map>())
           Card(
             child: ListTile(

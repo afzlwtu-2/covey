@@ -3,6 +3,18 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Add-ons**: a new Covey now only connects your devices (and has the terminal on Android). Turn on what you use in **Settings → Add-ons**: Files, Agents, Text Share, Monitoring, remote terminal and desktop, voice, backup and more. Each main add-on gets its own tab, and its extras (folder sync, vaults, agent CLIs…) live inside it. Devices that already have Covey keep everything they had.
+- Turning an add-on off stops it at once for other devices, and keeps its data and permissions for later.
+- **Monitoring**: a new tab with the CPU, memory and GPU use of this device and of paired devices that allow it, without Agents.
+- **Text Share** works without Files, and Agents can be used from a device that runs no agent itself. A new chat on a device without agents says where to choose one instead of showing an empty list.
+- **Offline packages**: the files for setting up Linux computers and the folder sync engine can be installed from a file or a paired device. Covey accepts only packages signed by its publisher.
+- **Import theme**: Settings → Appearance → Theme can read a small theme file.
+- **Permissions & setup** asks for phone storage and the microphone only when something you turned on uses them.
+- Switching to or from the Circuit theme no longer causes a drawing error for a moment.
+- Signing in to an agent that finishes at once no longer sometimes reports that no sign-in was stored.
+
 ## 0.3.25
 
 - The **Requests** panel shows every item's number (agents name them as "#33"), and a finished request that an agent opens again comes back at the top of its section, marked **Reopened**. When the list could not be read, the panel tries again by itself.

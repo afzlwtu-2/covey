@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'addons.dart';
 import 'file_browser_widgets.dart';
 import 'path_text.dart';
 import 'peer_link_badge.dart';
@@ -238,6 +239,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   }
 
   Future<void> readSyncFolders() async {
+    if (!hasAddon(widget.core, 'sync')) return;
     try {
       final status = await widget.core.run(['syncthing', 'status']) as Map;
       syncFolders = (status['registered'] as List? ?? [])
@@ -291,7 +293,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   /// A paired device's media streams with Range requests (no 64 KiB cap).
   Future<void> openFile(_Pane pane, Map<String, dynamic> entry) async {
     final kind = mediaKindOf('${entry['name']}');
-    if (kind != MediaKind.other &&
+    if (hasAddon(widget.core, 'media') &&
+        kind != MediaKind.other &&
         pane.device != 'local' &&
         !isRecycleBin(pane)) {
       return openRemoteMedia(pane, entry);
@@ -691,10 +694,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   value: 'compress',
                   child: Text('Compress…'),
                 ),
-                const PopupMenuItem(
-                  value: 'vault',
-                  child: Text('Add to vault…'),
-                ),
+                if (hasAddon(widget.core, 'vaults'))
+                  const PopupMenuItem(
+                    value: 'vault',
+                    child: Text('Add to vault…'),
+                  ),
               ],
               if (local) ...[
                 const PopupMenuItem(
@@ -833,6 +837,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   }
 
   bool supportsFolderSync(_Pane pane) {
+    if (!hasAddon(widget.core, 'sync')) return false;
     if (pane.root.isEmpty || isRecycleBin(pane)) return false;
     if (pane.device != 'local') return true;
     return pane.roots.any(
@@ -2012,7 +2017,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                           value: 'public-manage',
                           child: Text('Shared via HTTP / FTP: link or stop…'),
                         )
-                      else if (pane.device == 'local' &&
+                      else if (hasAddon(widget.core, 'public') &&
+                          pane.device == 'local' &&
                           nativePathOf(pane, '${entry['path']}') != null)
                         const PopupMenuItem(
                           value: 'public',
@@ -2020,10 +2026,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                         ),
                       if (pane.device == 'local' &&
                           nativePathOf(pane, '${entry['path']}') != null)
-                        const PopupMenuItem(
-                          value: 'vault',
-                          child: Text('Add to vault…'),
-                        ),
+                        if (hasAddon(widget.core, 'vaults'))
+                          const PopupMenuItem(
+                            value: 'vault',
+                            child: Text('Add to vault…'),
+                          ),
                       if (pane.device == 'local') ...[
                         const PopupMenuItem(
                           value: 'trash',
@@ -2690,13 +2697,15 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                           value: 'public-manage',
                           child: Text('This folder is shared: link or stop…'),
                         )
-                      else if (pane.device == 'local' &&
+                      else if (hasAddon(widget.core, 'public') &&
+                          pane.device == 'local' &&
                           nativePathOf(pane, pane.path) != null)
                         const PopupMenuItem(
                           value: 'public',
                           child: Text('Share this folder via HTTP / FTP…'),
                         ),
-                      if (pane.device == 'local')
+                      if (hasAddon(widget.core, 'public') &&
+                          pane.device == 'local')
                         const PopupMenuItem(
                           value: 'public-list',
                           child: Text('HTTP & FTP shares'),
@@ -2873,7 +2882,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final actions = <Widget>[
-      for (final action in ModuleAction.forParent(WorkspaceModule.files))
+      for (final action in ModuleAction.forParent(
+        WorkspaceModule.files,
+      ).where((a) => hasAddon(widget.core, a.name)))
         IconButton(
           key: ValueKey(
             action == ModuleAction.sync ? 'open-synced-folders' : 'open-vaults',

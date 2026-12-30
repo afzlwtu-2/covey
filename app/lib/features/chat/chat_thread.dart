@@ -34,6 +34,7 @@ import '../peer_link_badge.dart';
 import '../read_aloud.dart';
 import '../remote_stream.dart'
     show RemoteFile, RemoteStreamServer, streamKeepDir;
+import '../addons.dart';
 import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
@@ -225,7 +226,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   LiveVoice? _live;
 
   void _readAloudChanged() {
-    final on = ReadAloud.instance.config.value.chats && _live == null;
+    final on =
+        addonOn(widget.core, 'voice') &&
+        ReadAloud.instance.config.value.chats &&
+        _live == null;
     if (on && _reader == null) {
       _reader = ChatReader(t)..start();
     } else if (!on && _reader != null) {
@@ -2452,13 +2456,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
               if (chatRequestCounts(info)?.open == 0)
                 _menuItem(p, 'requests', Icons.checklist, 'Finished requests'),
-              _menuItem(
-                p,
-                'read-aloud',
-                Icons.record_voice_over_outlined,
-                'Read replies aloud',
-                state: ReadAloud.instance.config.value.chats ? 'on' : 'off',
-              ),
+              if (addonOn(widget.core, 'voice'))
+                _menuItem(
+                  p,
+                  'read-aloud',
+                  Icons.record_voice_over_outlined,
+                  'Read replies aloud',
+                  state: ReadAloud.instance.config.value.chats ? 'on' : 'off',
+                ),
               _menuItem(
                 p,
                 'workspace',
@@ -3575,10 +3580,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   text: reply,
                   tooltip: 'Copy reply',
                 ),
-                ReadAloudButton(
-                  key: ValueKey('turn-speak-${blocks.last.last['id']}'),
-                  text: reply,
-                ),
+                if (addonOn(widget.core, 'voice'))
+                  ReadAloudButton(
+                    key: ValueKey('turn-speak-${blocks.last.last['id']}'),
+                    text: reply,
+                  ),
                 SelectTextButton(
                   key: ValueKey('turn-select-${blocks.last.last['id']}'),
                   text: reply,
@@ -5412,6 +5418,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                   empty &&
                                   !_sending &&
                                   !blocked &&
+                                  addonOn(widget.core, 'voice') &&
                                   liveVoiceSupported;
                               if (working && empty && !_sending && !live) {
                                 return const SizedBox.shrink();

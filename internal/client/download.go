@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"covey/protocol"
 	"io"
 	"net/http"
 	"net/url"
@@ -69,4 +70,9 @@ func (b *downloadBody) Close() error {
 // OpenUpdatePackage streams the peer's installed APK.
 func (c *Client) OpenUpdatePackage(ctx context.Context) (*http.Response, error) {
 	return c.openDownload(ctx, "/v1/update/package", nil)
+}
+
+// OpenAddonPackage streams one signed offline package installed on the peer.
+func (c *Client) OpenAddonPackage(ctx context.Context, id string) (*http.Response, error) {
+	return c.openDownload(ctx, protocol.AddonPackagesPath+"/"+url.PathEscape(id), nil)
 }

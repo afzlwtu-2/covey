@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -208,14 +209,14 @@ func startShellUser(ctx context.Context, socket string) (*shell, error) {
 		return nil, err
 	}
 	req, _ := json.Marshal(map[string]any{"argv": []string{"/system/bin/sh"}, "cwd": "/data/local/tmp"})
-	if err := writeFrame(c, frameRequest, req); err != nil {
-		c.Close()
-		return nil, err
-	}
+	// An app that refuses at once may have closed already; its reason is still there to read.
+	sent := writeFrame(c, frameRequest, req)
 	pr, pw := io.Pipe()
 	var mu sync.Mutex
 	mode, failure := "", ""
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		for {
 			kind, p, err := readFrame(c)
 			if err != nil {
@@ -241,11 +242,24 @@ func startShellUser(ctx context.Context, socket string) (*shell, error) {
 			}
 		}
 	}()
+	var started atomic.Bool
 	s := newShell("", stdinFrames{c}, pr, func() {
+		if !started.Load() {
+			select {
+			case <-ended: // the reason for a refusal has been read
+			case <-ctx.Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
 		_ = c.Close()
 		_ = pr.Close()
 	})
-	if err := s.init(ctx, ""); err != nil {
+	err = sent
+	if err == nil {
+		err = s.init(ctx, "")
+	}
+	if err != nil {
+		s.close()
 		mu.Lock()
 		defer mu.Unlock()
 		if failure != "" {
@@ -253,6 +267,7 @@ func startShellUser(ctx context.Context, socket string) (*shell, error) {
 		}
 		return nil, err
 	}
+	started.Store(true)
 	mu.Lock()
 	switch mode {
 	case "root", "shizuku", "adb":

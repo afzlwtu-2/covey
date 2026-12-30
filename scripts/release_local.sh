@@ -11,6 +11,8 @@
 #   phones  adb install -r on every ADB device that has Covey (root not needed), then check the version
 #   phones-idle  wait until active Covey chats are idle, then run phones
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
+#      COVEY_SLIM=1 leaves the Linux setup files and folder sync engines out of the app and puts
+#        them in artifacts/addons as signed packages (needs scripts/addon_key.sh create once).
 #      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -35,11 +37,20 @@ build() {
   [[ "${SKIP_CHECK:-0}" == 1 ]] || bash scripts/check.sh
   # Linux binaries the bundle embeds (CMake installs them from artifacts/linux).
   mkdir -p artifacts/linux
-  go build -trimpath -ldflags="-X covey/protocol.AppVersion=$version" -o artifacts/linux/covey-core ./cmd/covey-core
+  local slim=() publisher
+  publisher=$(bash scripts/addon_key.sh public)
+  if [[ "${COVEY_SLIM:-0}" == 1 ]]; then
+    slim=(--slim)
+    [[ -n "$publisher" ]] || { echo "run scripts/addon_key.sh create first: a slim app needs its packages" >&2; exit 1; }
+  fi
+  go build -trimpath -ldflags="-X covey/protocol.AppVersion=$version -X covey/internal/addonpack.Publisher=$publisher" -o artifacts/linux/covey-core ./cmd/covey-core
   bash scripts/build_android_core.sh
   bash scripts/build_tsnet.sh
   bash scripts/build_wg.sh
+  [[ -f app/android/app/src/main/jniLibs/arm64-v8a/libcovey_sync.so ]] ||
+    cp artifacts/android-arm64/libcovey_sync.so app/android/app/src/main/jniLibs/arm64-v8a/ # an earlier slim build removed it
   bash scripts/prepare_bundled_bins.sh
+  [[ -z "$publisher" ]] || bash scripts/build_addons.sh
   # License notices the verifier requires (as .github/workflows/release.yml writes them).
   local notices=app/android/app/src/main/assets/covey-notices
   mkdir -p "$notices"
@@ -62,7 +73,7 @@ PY
   cp app/build/app/outputs/flutter-apk/app-release.apk "$apk"
   local tmp; tmp=$(mktemp -d)
   cp "$apk" "$tmp/covey-android-arm64-v8a.apk"
-  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$build_tools" --only arm64-v8a
+  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$build_tools" --only arm64-v8a "${slim[@]}"
   rm -rf "$tmp"
   local stamped; stamped=$("$bundle/covey-core" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["software"]["core"])')
   [[ "$stamped" == "$version" ]] || { echo "bundle covey-core is $stamped, not $version" >&2; exit 1; }

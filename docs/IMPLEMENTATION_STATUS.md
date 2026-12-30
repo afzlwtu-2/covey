@@ -1,10 +1,16 @@
 # Implementation status
 
-**Modularization step 0 · feature branch, unreleased (2026-12-30)**
+**Add-ons (modular Covey) · feature branch, unreleased (2026-12-30)**
 
-- See [MODULARIZATION.md](MODULARIZATION.md) for the next steps. Primary module navigation and theme extensions are compiled in. Hiding shortcuts preserves permissions. No package installer or new minimal default yet.
-- Portrait 360 dp x86_64 Waydroid debug session with the existing x86_64 core. Inspected Home, Files, Sync, Vaults, Agents, profiles, Settings, theme picker and Wiki. Hiding Share survived hot restart. Fixed the duplicate storage prompt and verified the older core missing-engine fallback. Debug APK contained only x86_64 native libraries. Linux rail checked via Flutter widget renders with a fake core, without restarting the deployed desktop.
-- Flutter analysis clean and 226 tests passed across the seven suites in the plan. Go server, CLI, Syncthing provider and sync control tests passed, including a focused server race run. The Go opt-outs were exercised at the route registration layer. No hardware, live peer upgrade, ARM release or download size claim.
+- Design, steps and how to add a service: [MODULARIZATION.md](MODULARIZATION.md). Fresh installs start with connections only (plus the local terminal on Android); installations with an identity keep every service they had; a CLI-only server without an inventory counts as full.
+- **Two processes on loopback** (`scripts/addons_e2e.py NEW OLD --package FILE --sync-package FILE`, temporary identities, `sudo` and `systemctl` blocked), all pass: bare ↔ bare, bare ↔ full in both directions with live changes, Text Share without Files, Monitoring without Agents, 0.3.25 → new → 0.3.25 → new with the same identity, peers and grants, an unreadable inventory and its recovery, a signed package from file to device to device to file with a damaged one refused, and the folder sync engine found from its package.
+- **Idle, 20 s after an 8 s settle, two runs on the laptop**: bare agent 0.00–0.01 s CPU and 27–29 MiB, full agent 0.04–0.07 s and 33–36 MiB, no child processes in either.
+- **Portrait Waydroid (360 dp, x86_64 debug)**: bare Home, Add-ons and its extras, permissions, More, Files, Agents empty state and CLI choice, Share, Monitor, missing sync engine, Settings, theme import and apply, package install from the file picker, turning Files off. Fixed there: storage and microphone were asked for with nothing using them; the Add-ons row sat outside its card; an empty agent list had no explanation.
+- **Linux desktop**: the slim debug bundle ran under Xvfb with its own HOME: bare rail, Add-ons, all main services, New project without agents.
+- **Slim build**: a scratch copy built with `COVEY_SLIM=1` has no sync engine or setup files. For size, the 0.3.25 arm64 APK is 99.1 MiB as released, 83.0 MiB with only arm64 libraries, 46.8 MiB with the packaged payloads also removed (repacked copies, not a release build). `verify_release_apks.py --slim` accepts only the last one. Packages: Linux setup 11.0 MB, Linux sync 14.4 MB, Android arm64 sync 13.9 MB.
+- **Suites on the final code**: 581 Flutter tests, analysis clean, every Go package, and the race detector over all Go packages.
+- Fixed on the way: every switch to or from Circuit threw a text-style error (`theme_switch_test.dart` covers all pairs); a sign-in tool that exits at once could lose its link (about 2 % of runs under load before, 0 of 480 after); a refused `shudo`-style shell reported "broken pipe" instead of the reason (10 of 60 test runs before, 0 of 400 after); `ensure-termux-ssh` logged an error at every start because it printed no result; Files asked for public shares while they were off.
+- **Not verified**: a slim release, ARM or physical devices, live sync with the packaged engine, two real agent CLIs, Root and Shizuku for these screens. The publisher key does not exist yet, so packages cannot be installed in normal builds.
 
 **0.3.25 · Delete guard, marked answers, reopened requests and ADB approval (2026-12-30).**
 

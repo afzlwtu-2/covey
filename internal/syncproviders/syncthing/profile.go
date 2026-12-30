@@ -4,6 +4,7 @@ package syncthing
 
 import (
 	"context"
+	"covey/internal/addonpack"
 	"covey/internal/fileutil"
 	"crypto/rand"
 	"encoding/hex"
@@ -70,9 +71,20 @@ func engineBinary() (string, error) {
 	return "", exec.ErrNotFound
 }
 
+func (p Profile) engineBinary() (string, error) {
+	if addonpack.Publisher != "" {
+		// An engine the owner installed as a package goes before the one in the app.
+		packs := addonpack.Store{State: filepath.Dir(p.dir), Publisher: addonpack.Publisher}
+		if path, err := packs.Resolve(addonpack.Local("sync")); !errors.Is(err, os.ErrNotExist) {
+			return path, err
+		}
+	}
+	return engineBinary()
+}
+
 func (p Profile) Inspect(ctx context.Context) (Info, error) {
 	info := Info{Dedicated: true}
-	binary, err := engineBinary()
+	binary, err := p.engineBinary()
 	// An explicitly configured optional engine can be absent from this ABI.
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return info, nil
@@ -250,7 +262,7 @@ func (p Profile) setLeaseAlias(group, target string) (string, error) {
 }
 
 func (p Profile) withDaemon(ctx context.Context, listen string, action func(context.Context, *restClient, string) error) (runErr error) {
-	binary, err := engineBinary()
+	binary, err := p.engineBinary()
 	if err != nil {
 		return err
 	}

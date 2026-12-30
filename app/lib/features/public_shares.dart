@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'addons.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import '../core/ui_helpers.dart';
@@ -49,6 +50,10 @@ class PublicShareState {
       _loading ??= _load(core).whenComplete(() => _loading = null);
 
   static Future<void> _load(CoreBridge core) async {
+    if (!hasAddon(core, 'public')) {
+      data.value = null;
+      return;
+    }
     try {
       var next = await PublicShareApi(core).list();
       if (await _refreshAppPackage(core, next)) {

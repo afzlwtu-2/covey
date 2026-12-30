@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
-import 'folder_pair_sync.dart';
 import '../core/ui_helpers.dart';
+import 'folder_pair_sync.dart';
+import 'packages.dart';
 
 class SyncFolderSelection {
   const SyncFolderSelection({
@@ -1031,8 +1032,23 @@ class _SyncScreenState extends State<SyncScreen> {
             padding: const EdgeInsets.only(top: 16),
             child: Text(
               Platform.isAndroid
-                  ? 'Folder sync needs Syncthing, which is missing from this build.'
-                  : 'Install Syncthing separately to prepare a Covey profile.',
+                  ? 'Folder sync needs its engine, which this app does not carry.'
+                  : 'Folder sync needs its engine: add the package, or Install Syncthing from your distribution.',
+            ),
+          ),
+        if (profile != null && !installed)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: FilledButton(
+                key: const ValueKey('sync-engine-package'),
+                onPressed: () async {
+                  await openPackages(context, widget.core);
+                  if (mounted) await _readStatus();
+                },
+                child: const Text('Add the sync engine'),
+              ),
             ),
           ),
         if (installed && !prepared) ...[

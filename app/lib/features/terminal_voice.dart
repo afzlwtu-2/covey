@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/ui_helpers.dart' show EnterSubmitField;
+import 'addons.dart';
 import 'chat/chat_client.dart';
 import 'chat/live_voice.dart' show AndroidEars;
 import 'local_terminal.dart' show TerminalKeyboardConfig;
@@ -20,7 +21,11 @@ Future<VoiceTypingResult?> showCoveyVoiceTyping(
   CoreBridge core,
   TerminalKeyboardConfig config, {
   ValueChanged<String>? onLanguage,
-}) {
+}) async {
+  if (!hasAddon(core, 'voice')) {
+    await openAddons(context, core);
+    if (!context.mounted || !hasAddon(core, 'voice')) return null;
+  }
   final roman = config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
   return VoiceTypingSheet.show(
     context,
