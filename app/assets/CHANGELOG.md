@@ -10,7 +10,9 @@ these notes after an update and when a newer release is offered.
 - **Servers follow your add-ons**: a new Server Agent starts with connections only. Turning on an add-on such as Agents or Files on a device also adds its part on your servers, and turning it off removes that part once no other device uses it. What it saved stays. A server that is offline catches up when it is back. **Settings → Add-ons** lists your servers and what each runs. Servers you already have keep everything.
 - **Monitoring**: a new tab with the CPU, memory and GPU use of this device and of paired devices that allow it, without Agents.
 - **Text Share** works without Files, and Agents can be used from a device that runs no agent itself. A new chat on a device without agents says where to choose one instead of showing an empty list.
-- **Offline packages**: the files for setting up Linux computers and the folder sync engine can be installed from a file or a paired device. Covey accepts only packages signed by its publisher.
+- **Smaller Covey**: add-ons are no longer inside the app. Covey downloads each one when you turn it on, shows the progress, and deletes it when you turn it off. It accepts only packages signed by its publisher, and they can also come from a file or a paired device.
+- **Covey without a window** (Linux): `covey-core self-install` sets up the small Covey, `covey install gui` adds the window, and `covey install files` or any other add-on works the same way.
+- Android: Covey no longer closes by itself in rare cases right after an update or a very short transfer.
 - **Tray icon** (Linux) is an add-on too: a new Covey puts nothing in the panel and nothing in the login items until you add it. The helper that reads Intel GPU use likewise comes only with Monitoring or Agents. The icon's add-on replaces the switch in Settings → Desktop, and computers that show the icon now keep it.
 - **Import theme**: Settings → Appearance → Theme can read a small theme file.
 - **Permissions & setup** asks for phone storage and the microphone only when something you turned on uses them.
