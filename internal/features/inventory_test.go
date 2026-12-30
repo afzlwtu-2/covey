@@ -46,3 +46,20 @@ func TestUpgradeAndDowngrade(t *testing.T) {
 		t.Fatal("newer inventory format accepted")
 	}
 }
+
+func TestTrayExistsOnLinuxOnly(t *testing.T) {
+	has := func(goos string) bool {
+		for _, d := range CatalogFor(goos) {
+			if d.ID == "tray" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("linux") || has("android") || len(CatalogFor("android")) != len(Catalog)-1 {
+		t.Fatal("wrong catalog")
+	}
+	if Default(false).Has("tray") || !Default(true).Has("tray") {
+		t.Fatal("a bare device has no tray, an upgraded one keeps it")
+	}
+}

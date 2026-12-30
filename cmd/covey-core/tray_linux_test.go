@@ -99,14 +99,15 @@ func TestTrayAutostartEntry(t *testing.T) {
 func TestTrayAutostartCommandAcceptsTrailingFlags(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
-	if err := trayCommand(t.TempDir(), []string{"autostart", "on", "--app", "/opt/covey/covey"}); err != nil {
+	_, state := moduleStore(t) // the state folder is always private (0700)
+	if err := trayCommand(state, []string{"autostart", "on", "--app", "/opt/covey/covey"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(trayAutostartPath())
 	if err != nil || !strings.Contains(string(data), `--app "/opt/covey/covey"`) {
 		t.Fatalf("%s %v", data, err)
 	}
-	if err := trayCommand(t.TempDir(), []string{"--app", "/x", "autostart", "off"}); err != nil {
+	if err := trayCommand(state, []string{"--app", "/x", "autostart", "off"}); err != nil {
 		t.Fatal(err)
 	}
 	if trayAutostartEnabled() {
@@ -120,5 +121,57 @@ func TestTrayPreview(t *testing.T) {
 	}
 	if got := preview(strings.Repeat("ب", 50), 10); got != strings.Repeat("ب", 9)+"…" {
 		t.Fatal(got)
+	}
+}
+
+// The tray is an add-on: a bare device has no login entry and refuses to run it, and the switch
+// writes and removes the entry.
+func TestTrayFollowsItsAddOn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	s, state := moduleStore(t)
+	if err := s.BootstrapModules(); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"run"}, {"autostart", "on"}} {
+		if err := trayCommand(state, args); err == nil || !strings.Contains(err.Error(), "Tray icon") {
+			t.Fatalf("a bare device accepted tray %v: %v", args, err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(state, "app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(state, "app", "covey")
+	// The entry's Exec is this test binary; with an unknown role it exits at once instead of testing again.
+	t.Setenv("COVEY_TEST_ROLE", "none")
+	if err := os.WriteFile(app, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := moduleCommand(state, s, []string{"enable", "share"}); err != nil || trayAutostartEnabled() {
+		t.Fatal("another add-on added the tray", err)
+	}
+	if err := moduleCommand(state, s, []string{"enable", "tray"}); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err := os.ReadFile(trayAutostartPath()); err != nil || !strings.Contains(string(entry), app) {
+		t.Fatalf("no login entry for %s: %s %v", app, entry, err)
+	}
+	if err := moduleCommand(state, s, []string{"disable", "tray"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trayAutostartPath()); !os.IsNotExist(err) {
+		t.Fatal("the login entry stayed", err)
+	}
+	// An entry left by an earlier Covey goes at the next start of the app.
+	if err := writeTrayAutostart("/old/covey-core", state, app); err != nil {
+		t.Fatal(err)
+	}
+	if err := linuxIntegrateCommand(state, []string{"--app", app}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trayAutostartPath()); !os.IsNotExist(err) {
+		t.Fatal("linux-integrate kept the old login entry", err)
 	}
 }

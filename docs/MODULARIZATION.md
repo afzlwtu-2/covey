@@ -16,6 +16,7 @@ Steps 0–8 are implemented on `feature/modular-covey` (2026-12-30), unreleased.
 | 5. Monitoring | Done | `/v1/monitor`, `monitor.dart` | `addons_e2e.py` (`monitoring`), Waydroid |
 | 6. Agents and providers | Done | `Manager.ProviderEnabled`, `agentchat.go`, `chat_list.dart`, `chat_new.dart` | agentchat suite, `addons_test.dart` |
 | 7. Remaining services and themes | Done | `moduleCommands`, `ThemePack` | `TestEveryGatedCommand…`, `theme_switch_test.dart`, Waydroid import |
+| 7b. Tray icon (Linux) | Done | `followTray`, `trayAllowed`, `CatalogFor`, `LinuxTrayHint` | `TestTrayFollowsItsAddOn`, `addons_test.dart` |
 | 8. Default minimal install | Done for fresh installs | `BootstrapModules` | `addons_e2e.py` (`upgrade`, `idle`) |
 
 **Still open**

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/ui_helpers.dart';
+import 'linux_tray_settings.dart';
 import 'packages.dart';
 import 'server_addons.dart';
 
@@ -94,6 +95,7 @@ IconData addonIcon(String id) => switch (id) {
   'terminal' => Icons.terminal,
   'desktop' => Icons.desktop_windows_outlined,
   'actions' => Icons.notifications_active_outlined,
+  'tray' => Icons.dock_outlined,
   'setup' => Icons.dns_outlined,
   'backup' => Icons.backup_outlined,
   'voice' => Icons.record_voice_over_outlined,
@@ -253,6 +255,7 @@ class AddonsScreen extends StatelessWidget {
             subtitle: Text('${d['about'] ?? ''}'),
             trailing: toggle,
           ),
+          if (id == 'tray' && enabled) LinuxTrayHint(core: core),
           if (children.isNotEmpty && enabled)
             ListTile(
               key: ValueKey('children-$id'),

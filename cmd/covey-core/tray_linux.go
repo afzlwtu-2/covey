@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"covey/internal/linuxtray"
+	"covey/internal/storage"
 	"covey/protocol"
 
 	"github.com/godbus/dbus/v5"
@@ -103,19 +104,14 @@ func trayCommand(state string, args []string) error {
 	}
 	switch sub {
 	case "run":
+		if err := trayAllowed(state); err != nil {
+			return err
+		}
 		return runTray(state, self, *appPath)
 	case "status":
 		return output(trayStatus())
 	case "quit":
-		conn, err := dbus.ConnectSessionBus()
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		if !nameOwned(conn, trayBusName) {
-			return output(map[string]any{"running": false})
-		}
-		if err := conn.Object(trayBusName, trayBusPath).Call(trayBusName+".Quit", 0).Err; err != nil {
+		if err := quitTray(); err != nil {
 			return err
 		}
 		return output(map[string]any{"running": false})
@@ -125,11 +121,14 @@ func trayCommand(state string, args []string) error {
 		}
 		switch words[0] {
 		case "on":
+			if err := trayAllowed(state); err != nil {
+				return err
+			}
 			if err := writeTrayAutostart(self, state, *appPath); err != nil {
 				return err
 			}
 		case "off":
-			if err := os.Remove(trayAutostartPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := removeTrayAutostart(); err != nil {
 				return err
 			}
 		case "status":
@@ -139,6 +138,71 @@ func trayCommand(state string, args []string) error {
 		return output(trayStatus())
 	}
 	return errors.New("tray [run|status|quit|autostart on|off|status] [--app PATH]")
+}
+
+// trayEnabled reports whether the owner added the tray icon (the "tray" add-on).
+func trayEnabled(state string) (bool, error) {
+	s, err := storage.Open(state)
+	if err != nil {
+		return false, err
+	}
+	defer s.Close()
+	return s.ModuleEnabled("tray"), nil
+}
+
+func trayAllowed(state string) error {
+	on, err := trayEnabled(state)
+	if err == nil && !on {
+		err = errors.New("turn on Tray icon in Settings → Add-ons first")
+	}
+	return err
+}
+
+func removeTrayAutostart() error {
+	if err := os.Remove(trayAutostartPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func quitTray() error {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if !nameOwned(conn, trayBusName) {
+		return nil
+	}
+	return conn.Object(trayBusName, trayBusPath).Call(trayBusName+".Quit", 0).Err
+}
+
+// followTray applies the add-on's switch: on shows the icon now and at login, off leaves neither
+// a process nor a login entry. A device without the desktop app gets no icon.
+func followTray(state string, on bool) error {
+	if !on {
+		err := removeTrayAutostart()
+		if quitErr := quitTray(); err == nil && os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
+			err = quitErr
+		}
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	for _, app := range []string{filepath.Join(filepath.Dir(self), "covey"), filepath.Join(state, "app", "covey")} {
+		if st, err := os.Stat(app); err != nil || !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
+			continue
+		}
+		if err := writeTrayAutostart(self, state, app); err != nil {
+			return err
+		}
+		cmd := exec.Command(self, "--state", state, "tray", "--app", app)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		return cmd.Start()
+	}
+	return nil
 }
 
 func nameOwned(conn *dbus.Conn, name string) bool {
@@ -591,8 +655,8 @@ func (t *trayApp) toggleLogin(on bool) {
 	var err error
 	if on {
 		err = writeTrayAutostart(t.self, t.state, t.app)
-	} else if err = os.Remove(trayAutostartPath()); errors.Is(err, os.ErrNotExist) {
-		err = nil
+	} else {
+		err = removeTrayAutostart()
 	}
 	if err != nil {
 		t.notify("Covey", err.Error())

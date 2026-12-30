@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,7 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	if len(a) == 0 {
 		a = []string{"list"}
 	}
+	trayBefore := s.ModuleEnabled("tray")
 	switch a[0] {
 	case "list", "bootstrap":
 		if a[0] == "bootstrap" {
@@ -58,6 +60,11 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 			fmt.Fprintln(os.Stderr, "stop folder sync:", err)
 		}
 	}
+	if on := inv.Has("tray"); a[0] != "list" && a[0] != "bootstrap" && on != trayBefore {
+		if err = followTray(state, on); err != nil {
+			fmt.Fprintln(os.Stderr, "tray icon:", err)
+		}
+	}
 	theme := ""
 	if a[0] == "bootstrap" {
 		// The app reads its saved theme at the same moment.
@@ -67,7 +74,7 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 		features.Inventory
 		Catalog []features.Descriptor `json:"catalog"`
 		Theme   string                `json:"theme,omitempty"`
-	}{inv, features.Catalog, theme})
+	}{inv, features.CatalogFor(runtime.GOOS), theme})
 }
 func localFeatures(s *storage.Store) []string {
 	v, _ := s.Modules()

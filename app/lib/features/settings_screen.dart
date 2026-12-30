@@ -835,8 +835,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ]),
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [
-                    LinuxTraySettings(core: widget.core),
-                    const Divider(height: 1),
                     LinuxWindowSettings(core: widget.core),
                     const Divider(height: 1),
                     LinuxTerminalSettings(core: widget.core),

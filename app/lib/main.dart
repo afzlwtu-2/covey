@@ -522,7 +522,16 @@ class _BridgeHomeState extends State<BridgeHome> {
           await local.prepare();
           await LinuxShell.ensureDaemon(local);
           await LinuxShell.integrate(local);
-          await LinuxShell.ensureTray(local);
+          final addons = Addons.of(local);
+          if (addons.has('tray')) {
+            // The switch from before the add-on: carry its "off" over once.
+            if ((await local.appSettings())['linux_tray'] == false) {
+              await addons.change('tray', false);
+              await local.appSettings(update: {'linux_tray': true});
+            } else {
+              await LinuxShell.ensureTray(local);
+            }
+          }
         }());
       }
       _openedAlertEvents = local.openedAlertEvents.listen((_) async {

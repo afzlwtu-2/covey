@@ -14,7 +14,7 @@ import (
 )
 
 // linuxIntegrateCommand keeps the desktop integration current: the Covey
-// launcher and icon and the tray's login entry. The app runs it on each start;
+// launcher and icon and, with the Tray icon add-on, its login entry. The app runs it on each start;
 // it changes nothing when everything is current.
 //
 // linux-integrate [--app PATH]
@@ -43,7 +43,11 @@ func linuxIntegrateCommand(state string, args []string) error {
 	} else {
 		report["cli_updated"] = changed
 	}
-	if data, err := os.ReadFile(trayAutostartPath()); err == nil {
+	if on, err := trayEnabled(state); err == nil && !on {
+		if err := removeTrayAutostart(); err != nil {
+			problems = append(problems, "tray autostart: "+err.Error())
+		}
+	} else if data, err := os.ReadFile(trayAutostartPath()); err == nil {
 		want := "Exec=" + strings.Join([]string{desktopQuote(self), "--state", desktopQuote(state), "tray", "--app", desktopQuote(*appPath)}, " ")
 		if !bytes.Contains(data, []byte(want+"\n")) || !bytes.Contains(data, []byte("\nIcon=covey\n")) {
 			if err := writeTrayAutostart(self, state, *appPath); err != nil {

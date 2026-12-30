@@ -1003,7 +1003,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     badges: const [('Linux', false)],
                     summary:
                         'The Linux app updates itself from the same GitHub releases '
-                        'and adds a Covey icon to the panel for quick actions.',
+                        'and can add a Covey icon to the panel for quick actions.',
                     rows: const [
                       (
                         'Updates',
@@ -1016,18 +1016,19 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Tray icon',
-                        'Settings → Tray icon (on by default). Each paired device has Send '
+                        'An add-on: Settings → Add-ons → Tray icon. Without it nothing runs in the panel or '
+                            'starts at login. Each paired device has Send '
                             'files, Send clipboard, Browse files, Remote desktop and Terminal; '
                             'there are also Quick share, received texts to copy, agent '
                             'start/stop/restart and Settings. The icon turns red while a '
-                            'pairing request waits. It starts at login and keeps running after '
+                            'pairing request waits. While it is on it starts at login and keeps running after '
                             'the window closes.',
                       ),
                       (
                         'Desktops',
                         'COSMIC and KDE Plasma show it as is. GNOME needs the "AppIndicator '
                             'and KStatusNotifierItem Support" extension '
-                            '(gnome-shell-extension-appindicator); Settings says when it is '
+                            '(gnome-shell-extension-appindicator); the add-on says when it is '
                             'missing. The icon uses the StatusNotifierItem protocol over D-Bus, '
                             'so no extra libraries are needed.',
                       ),

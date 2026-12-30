@@ -165,22 +165,6 @@ class LinuxShell {
     }
   }
 
-  /// Shows or hides the indicator now and at login.
-  static Future<void> setTray(LocalCore core, bool enabled) async {
-    await core.run([
-      'tray',
-      'autostart',
-      enabled ? 'on' : 'off',
-      '--app',
-      Platform.resolvedExecutable,
-    ]);
-    if (enabled) {
-      await startTray(core);
-    } else {
-      await core.run(['tray', 'quit']);
-    }
-  }
-
   /// On launch: keeps the Covey launcher, icon, tray login entry and agent
   /// service current, and moves installs from before the Covey rename
   /// (covey.desktop, covey-agent.service). Development builds
@@ -212,12 +196,10 @@ class LinuxShell {
     }
   }
 
-  /// On launch: keep the indicator running when the user has it on.
+  /// On launch, with the Tray icon add-on: keep the indicator running and in the login items.
   static Future<void> ensureTray(LocalCore core) async {
     if (!Platform.isLinux) return;
     try {
-      final settings = await core.appSettings();
-      if (settings['linux_tray'] == false) return;
       final status = await trayStatus(core);
       if (status['autostart'] != true) {
         await core.run([

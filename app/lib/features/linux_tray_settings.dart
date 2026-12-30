@@ -5,23 +5,19 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'ssh_names.dart';
-import '../core/ui_helpers.dart';
 
-/// Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE
-/// Plasma or GNOME (AppIndicator extension) panel, now and at login.
-class LinuxTraySettings extends StatefulWidget {
-  const LinuxTraySettings({super.key, required this.core});
+/// Under the Tray icon add-on (Linux): what this desktop is missing to show the icon, if anything.
+/// COSMIC and KDE Plasma need nothing; GNOME needs its AppIndicator extension.
+class LinuxTrayHint extends StatefulWidget {
+  const LinuxTrayHint({super.key, required this.core});
   final CoreBridge core;
 
   @override
-  State<LinuxTraySettings> createState() => _LinuxTraySettingsState();
+  State<LinuxTrayHint> createState() => _LinuxTrayHintState();
 }
 
-class _LinuxTraySettingsState extends State<LinuxTraySettings> {
-  Map<String, dynamic>? status;
-  bool enabled = true;
-  bool busy = false;
-  String? error;
+class _LinuxTrayHintState extends State<LinuxTrayHint> {
+  String? hint;
 
   @override
   void initState() {
@@ -31,62 +27,21 @@ class _LinuxTraySettingsState extends State<LinuxTraySettings> {
 
   Future<void> _load() async {
     try {
-      final settings = await widget.core.appSettings();
-      final s = await LinuxShell.trayStatus(widget.core);
-      if (!mounted) return;
-      setState(() {
-        enabled = settings['linux_tray'] != false;
-        status = s;
-      });
-    } catch (e) {
-      if (mounted) setState(() => error = plainError(e));
-    }
-  }
-
-  Future<void> _set(bool value) async {
-    final core = widget.core;
-    if (core is! LocalCore) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await core.appSettings(update: {'linux_tray': value});
-      await LinuxShell.setTray(core, value);
-      // The tray needs a moment to claim its bus name.
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      await _load();
-    } catch (e) {
-      if (mounted) setState(() => error = plainError(e));
-    } finally {
-      if (mounted) setState(() => busy = false);
+      final status = await LinuxShell.trayStatus(widget.core);
+      if (mounted) setState(() => hint = status['hint'] as String?);
+    } catch (_) {
+      // An unknown state is no reason to warn.
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final s = status;
-    final hint = s?['hint'] as String?;
-    final subtitle =
-        error ??
-        (s == null
-            ? 'Checking the panel…'
-            : !enabled
-            ? 'Off. Turn on for quick actions in the panel: send files or the clipboard to a device, open its files, remote desktop or terminal, and pairing alerts.'
-            : s['host'] != true
-            ? hint ?? 'No tray host is running on this desktop.'
-            : s['running'] == true
-            ? 'In the panel now and at login. Right-click (or click) the Covey icon for quick actions.'
-            : 'Starting…');
-    return SwitchListTile(
-      key: const ValueKey('settings-linux-tray'),
-      secondary: const Icon(Icons.dock_outlined),
-      title: const Text('Tray icon'),
-      subtitle: Text(subtitle),
-      value: enabled,
-      onChanged: busy ? null : _set,
-    );
-  }
+  Widget build(BuildContext context) => hint == null
+      ? const SizedBox.shrink()
+      : Padding(
+          key: const ValueKey('tray-hint'),
+          padding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
+          child: Text(hint!),
+        );
 }
 
 /// Settings → Desktop → Window title bar (Linux): the title bar. Tiling window managers draw their own borders, so

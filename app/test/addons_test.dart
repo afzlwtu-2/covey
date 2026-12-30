@@ -26,6 +26,7 @@ const _catalog = [
   ('monitor', 'Monitoring', null, 'client'),
   ('monitor.host', 'Share readings', 'monitor', 'host'),
   ('terminal', 'Remote terminal', null, 'both'),
+  ('tray', 'Tray icon', null, 'local'),
   ('setup', 'Set up over SSH', null, 'client'),
   ('backup', 'Backup and restore', null, 'local'),
   ('voice', 'Voice', null, 'local'),
@@ -41,6 +42,7 @@ class ModuleCore extends FakeCore {
   Map packages = {};
   bool offers = true;
   String? serverProblem;
+  String? trayHint;
   final serverOn = <String>{'files.host'};
 
   String? _parent(String id) => _catalog.firstWhere((d) => d.$1 == id).$3;
@@ -96,6 +98,8 @@ class ModuleCore extends FakeCore {
           'ram_total_gb': 8.0,
           'gpu_available': false,
         };
+      case 'tray':
+        return {'host': trayHint == null, 'hint': ?trayHint};
       case 'monitor-peer':
         throw StateError('monitor_access_denied');
       case 'server-addons' when arguments.length < 2 || arguments[1] == 'retry':
@@ -491,6 +495,26 @@ void main() {
     await tester.tap(find.byType(ChooseAgentsButton));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('addon-codex')), findsOneWidget);
+  });
+
+  testWidgets('The tray icon is off until added, and says what is missing', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 2400);
+    addTearDown(tester.view.reset);
+    final core = ModuleCore()..trayHint = 'Install the AppIndicator extension.';
+    await Addons.of(core).load();
+    await tester.pumpWidget(MaterialApp(home: AddonsScreen(core: core)));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('addon-tray'));
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(find.byKey(const ValueKey('tray-hint')), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(core.enabled, contains('tray'));
+    expect(find.text('Install the AppIndicator extension.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('Permissions follow the services that need them', () async {

@@ -11,6 +11,7 @@ these notes after an update and when a newer release is offered.
 - **Monitoring**: a new tab with the CPU, memory and GPU use of this device and of paired devices that allow it, without Agents.
 - **Text Share** works without Files, and Agents can be used from a device that runs no agent itself. A new chat on a device without agents says where to choose one instead of showing an empty list.
 - **Offline packages**: the files for setting up Linux computers and the folder sync engine can be installed from a file or a paired device. Covey accepts only packages signed by its publisher.
+- **Tray icon** (Linux) is an add-on too: a new Covey puts nothing in the panel and nothing in the login items until you add it. It replaces the switch in Settings → Desktop, and computers that show the icon now keep it.
 - **Import theme**: Settings → Appearance → Theme can read a small theme file.
 - **Permissions & setup** asks for phone storage and the microphone only when something you turned on uses them.
 - Switching to or from the Circuit theme no longer causes a drawing error for a moment.

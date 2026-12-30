@@ -44,10 +44,16 @@ var Catalog = []Descriptor{
 	{"terminal", "Remote terminal", "", "both", "Open a shell on your other devices, and let allowed ones open one here"},
 	{"desktop", "Remote desktop", "", "both", "See and control another device's screen"},
 	{"actions", "Device actions", "", "both", "Ring a device to find it, and approve checks an agent asks for"},
+	{"tray", "Tray icon", "", "local", "Covey in the desktop's panel, with quick actions for your devices"},
 	{"setup", "Set up over SSH", "", "client", "Install Covey on a Linux computer or server from here"},
 	{"backup", "Backup and restore", "", "local", "Save Covey's data to a file and bring it back"},
 	{"voice", "Voice", "", "local", "Read answers aloud and type by speaking"},
 	{"developer", "Developer tools", "", "both", "Inspect the running app from this or a paired device"},
+}
+
+// CatalogFor lists the add-ons that exist on this operating system.
+func CatalogFor(goos string) []Descriptor {
+	return slices.DeleteFunc(slices.Clone(Catalog), func(d Descriptor) bool { return d.ID == "tray" && goos != "linux" })
 }
 
 type Inventory struct {

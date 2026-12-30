@@ -282,7 +282,7 @@ first comment does not describe it yet; adding one improves this map.
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (static color, RGB borders, breathing, shine, lighting patterns, spider-web, broken-glass and spill key textures), the terminal windo… · KeyboardLightDirection, KeyboardLightPattern, KeyboardLightEffect, KeyboardKeyTexture, KeyboardDecor, KeyboardDecorService, KeyboardSkinStyle, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration +5
 - `keyboard_skin.dart` — Covey keyboard skins (format 1, assets/keyboard_skins/GUIDE.md): JSON parsing and validation, the per-key expression compiler, the SVG path parser and the keycap texture… · SkinKeyContext, SkinExpr, SkinColor, SkinFill, SkinLight, SkinTextureLayer, SkinTexture, KeyboardSkin
 - `keyboard_skin_store.dart` — Keyboard skins on this device: the bundled examples plus the JSON files in the skin folder, read once, cached by size and time, and written atomically. · KeyboardSkinStore
-- `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
+- `linux_tray_settings.dart` — Under the Tray icon add-on (Linux): what this desktop is missing to show the icon, if anything. · LinuxTrayHint, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
 - `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `markdown_viewer.dart` — A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy an… · MarkdownText, MarkdownViewerScreen
 - `matte_editor.dart` — (no header) · MatteThemeEditor
@@ -450,7 +450,7 @@ first comment does not describe it yet; adding one improves this map.
 - `lan_port.go` — The agent's LAN port: one well-known port (8731) on every network, so a paired device that moved to a new network can reach it at a guessed address (the gateway, a known… · lanListenPorts, listenLAN
 - `lan_rediscover.go` — Right after the agent starts or moves to another LAN, looks for every paired device on the new network at once and tells each one this agent's endpoint, so neither side… · rediscoverPeers
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
-- `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
+- `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and, with the Tray icon add-on, its login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
 - `live_lan.go` — Live LAN: the agent publishes its current interface and address so commands started earlier (terminal reconnects, transfers) follow a network change. · liveLAN, onLANChange, writeLiveLAN, lanChanged, readLiveLAN, addressHere, currentLAN
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
 - `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, routeHit, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP +2
@@ -524,8 +524,8 @@ first comment does not describe it yet; adding one improves this map.
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta… · tmuxSessions
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, applyLANCoveyArtifact, copyFileAtomic, lanPeers
-- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +12
-- `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
+- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, trayEnabled, trayAllowed, removeTrayAutostart, quitTray, followTray +17
+- `tray_other.go` — followTray has nothing to show or hide here. · trayCommand, followTray, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
@@ -802,7 +802,7 @@ Package discovery implements the bounded DNS-SD subset Covey needs.
 ### `internal/features/`
 
 - `features.go` — (no header) · Action, Module, Registry
-- `inventory.go` — Service descriptors and versioned, dependency-checked activation choices for one device. · Descriptor, Inventory, Default, Find, ValidateCatalog
+- `inventory.go` — Service descriptors and versioned, dependency-checked activation choices for one device. · Descriptor, CatalogFor, Inventory, Default, Find, ValidateCatalog
 - `server_parts.go` — The part a Server Agent runs for a device's add-on: which ones exist, and adding or removing them with the services they need. · ServerPart, NeedServer, PartsFor
 - tests: `inventory_test.go`, `server_parts_test.go`
 
@@ -1341,4 +1341,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1148 files indexed, 101 without a descriptive header._
+_1148 files indexed, 100 without a descriptive header._
