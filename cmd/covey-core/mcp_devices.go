@@ -26,7 +26,7 @@ func deviceTools() []mcpTool {
 		{Name: "device_wake", Description: "Wake a sleeping or unreachable device with Covey's silent push (never a sound or vibration), wait up to `wait` seconds for a direct LAN or Tailscale link and report the route. The device tools do this on their own once when a device does not answer. keep_awake_minutes (Android, needs ADB) keeps the screen on and Doze off for testing, then restores the recorded settings; 0 ends the lease now.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg, "reason": "Why (shown in the result and logs).", "wait": "integer: Seconds to wait for a direct link (default 30, max 90).", "keep_awake_minutes": "integer: Hold the device awake this long (1–120; 0 ends the lease).", "package": "string: With keep_awake_minutes: the app under test to exempt from Doze."}, "device"),
 			run:    toolDeviceWake},
-		{Name: "adb_connect", Description: "Connect ADB over Wi-Fi to a paired Android device: wakes it if needed, finds its current Wi-Fi address, runs adb connect to port 5555 and returns the serial and state. Says plainly when wireless debugging is off.",
+		{Name: "adb_connect", Description: "Connect ADB over Wi-Fi to a paired Android device: wakes it if needed, finds its current Wi-Fi address, runs adb connect to port 5555 and returns the serial and state. When the phone asks its owner to allow debugging, it notifies them there and waits up to 45 s; if still unanswered the state is \"waiting for approval on PHONE\" (not a failure: call again once they accept). Says plainly when wireless debugging is off.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg, "port": "integer: ADB port (default 5555)."}, "device"),
 			run:    toolADBConnect},
 	}
@@ -502,17 +502,72 @@ func (e *mcpEnv) adbSerial(ctx context.Context, peer string, port int) (string, 
 	if !tcpOpen(ctx, serial, 2*time.Second) {
 		return "", fmt.Errorf("wireless debugging is off on %s (nothing listens on %s): turn it on over USB with `adb tcpip %d`, or pair it in Developer options → Wireless debugging", e.peerName(peer), serial, port)
 	}
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(cctx, "adb", "connect", serial).CombinedOutput()
-	if err != nil || strings.Contains(string(out), "failed") || strings.Contains(string(out), "unable") {
-		return "", fmt.Errorf("adb connect %s: %s", serial, strings.TrimSpace(string(out)))
-	}
-	state, _ := exec.CommandContext(cctx, "adb", "-s", serial, "get-state").CombinedOutput()
-	if s := strings.TrimSpace(string(state)); s != "device" {
-		return "", fmt.Errorf("adb connected to %s but its state is %q (accept the debugging prompt on the phone)", serial, s)
+	if err := adbConnect(ctx, serial, e.peerName(peer)); err != nil {
+		return "", err
 	}
 	return serial, nil
+}
+
+// adbApproval is adb_connect's error while the phone asks its owner to allow this computer.
+type adbApproval struct{ serial, phone string }
+
+func (a *adbApproval) Error() string {
+	return a.phone + " is asking whether to allow debugging from this computer (" + a.serial + "): accept \"Allow debugging\" on the phone, then call again"
+}
+
+// adbConnect connects adb to serial once; *adbApproval means that the phone waits for its owner.
+func adbConnect(ctx context.Context, serial, phone string) error {
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(cctx, "adb", "connect", serial).CombinedOutput()
+	out := strings.TrimSpace(string(raw))
+	// "failed to authenticate" is what adb says when the phone has the key but no answer yet.
+	if state := adbDeviceState(cctx, serial); state == "device" {
+		return nil
+	} else if state == "unauthorized" || state == "authorizing" || strings.Contains(out, "failed to authenticate") {
+		return &adbApproval{serial, phone}
+	} else if err != nil || strings.Contains(out, "failed") || strings.Contains(out, "unable") || state == "" {
+		return fmt.Errorf("adb connect %s: %s", serial, firstNonEmptyString(out, "no answer"))
+	} else {
+		return fmt.Errorf("adb connected to %s but its state is %q", serial, state)
+	}
+}
+
+// adbDeviceState is serial's state in "adb devices", empty when it is not listed.
+func adbDeviceState(ctx context.Context, serial string) string {
+	devices, _ := adbDevices(ctx)
+	for _, d := range devices {
+		if d.Serial == serial {
+			return d.State
+		}
+	}
+	return ""
+}
+
+// adbApprovalPoll is how often waitADBApproval looks again.
+var adbApprovalPoll = 2 * time.Second
+
+// waitADBApproval waits up to d for the owner to accept the prompt on the phone. An open
+// connection is left alone, because a new one would close the prompt.
+func waitADBApproval(ctx context.Context, a *adbApproval, d time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	for {
+		switch adbDeviceState(ctx, a.serial) {
+		case "device":
+			return true
+		case "unauthorized", "authorizing":
+		default:
+			if adbConnect(ctx, a.serial, a.phone) == nil {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(adbApprovalPoll):
+		}
+	}
 }
 
 func toolADBConnect(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
@@ -526,10 +581,25 @@ func toolADBConnect(ctx context.Context, e *mcpEnv, a map[string]any) (any, erro
 	port := argInt(a, "port", 5555)
 	serial, err := e.adbSerial(ctx, peer, port)
 	var rep *wakeReport
-	if err != nil && !strings.Contains(err.Error(), "not installed") && !strings.Contains(err.Error(), "wireless debugging is off") {
+	var approval *adbApproval
+	if err != nil && !errors.As(err, &approval) && !strings.Contains(err.Error(), "not installed") && !strings.Contains(err.Error(), "wireless debugging is off") {
 		r := e.wakePeer(ctx, peer, "adb_connect", 30*time.Second)
 		rep = &r
 		serial, err = e.adbSerial(ctx, peer, port)
+	}
+	if errors.As(err, &approval) {
+		// The phone shows the prompt; a notification there helps when its screen is off.
+		_, nerr := toolNotify(ctx, e, map[string]any{"device": peer,
+			"message": "Allow debugging from this computer? Accept the prompt on this phone."})
+		if !waitADBApproval(ctx, approval, 45*time.Second) {
+			out := map[string]any{"serial": approval.serial, "state": "waiting for approval on " + approval.phone, "notified": nerr == nil,
+				"hint": "Accept \"Allow debugging\" on the phone, then call adb_connect again. If no prompt shows, unlock the phone and call again."}
+			if rep != nil {
+				out["woke"] = rep
+			}
+			return out, nil
+		}
+		serial, err = approval.serial, nil
 	}
 	if err != nil {
 		if rep != nil {

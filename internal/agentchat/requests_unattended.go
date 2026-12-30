@@ -14,6 +14,7 @@ const autoAnswersMax = 3
 type answeredRequest struct {
 	asked  TrackedRequest // as the agent sent it
 	answer string
+	stamp  string // who and when (answerStamp)
 }
 
 // answerUnattended answers the newly blocked requests in l: each goes back to pending with the
@@ -35,13 +36,14 @@ func (l *RequestList) answerUnattended(blocked []TrackedRequest) (done []answere
 		answer := defaultAnswer(Request{Questions: []Question{q}}, ModeUnattended, 0).Answers["q"][0]
 		r := &l.Items[at]
 		r.AutoAsked = append(slices.Clone(b.AutoAsked), asked)
-		done = append(done, answeredRequest{b, answer})
+		r.recordAnswer(answer, AnsweredByAuto, "", nowMS())
+		done = append(done, answeredRequest{b, answer, r.answerStamp()})
 		if strings.HasPrefix(answer, notApproved) {
 			waiting = append(waiting, *r)
 			continue
 		}
 		r.Status, r.Options = TrackPending, nil
-		r.Note = clipN(strings.TrimSpace("Answer: "+answer+"\n"+b.Note), trackedTextMax)
+		r.Note = clipN(strings.TrimSpace(trackedAnswerNote(b.Note, answer)), trackedTextMax)
 	}
 	return done, waiting
 }
@@ -49,13 +51,24 @@ func (l *RequestList) answerUnattended(blocked []TrackedRequest) (done []answere
 // tellAnswered gives the chat its answers in one message, so an agent that ended its turn to
 // wait for the owner goes on. If the message cannot be delivered the requests are blocked again,
 // which alerts the owner because those questions count as answered.
+//
+// An answer the owner has overtaken meanwhile is not sent.
 func (m *Manager) tellAnswered(scope string, chat Info, answered []answeredRequest) {
+	now := m.TrackedRequests(scope).Items
+	answered = slices.DeleteFunc(answered, func(a answeredRequest) bool {
+		return slices.ContainsFunc(now, func(r TrackedRequest) bool {
+			return r.ID == a.asked.ID && r.AnsweredBy == AnsweredByOwner
+		})
+	})
+	if len(answered) == 0 {
+		return
+	}
 	var b strings.Builder
 	for _, a := range answered {
-		fmt.Fprintf(&b, "About %s: %s\n", trackedRequestMention(a.asked), a.answer)
+		fmt.Fprintf(&b, "About %s: %s %s\n", trackedRequestMention(a.asked), a.stamp, a.answer)
 	}
-	b.WriteString("\nCovey answered because this chat is unattended. Go on with the work. " +
-		"A request that was not approved stays open for the owner, whose answer comes as a message. " +
+	b.WriteString("\nCovey answered because this chat is unattended; the owner has not. Go on with the work. " +
+		"A request that was not approved stays open for the owner, whose answer comes as a message marked [owner, …] and replaces this one. " +
 		"If only the owner can do a step, set that request to blocked again and work on something else.")
 	if err := m.Prompt(chat.ID, b.String()); err == nil {
 		return

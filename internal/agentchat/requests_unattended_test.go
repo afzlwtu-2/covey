@@ -51,8 +51,8 @@ func TestUnattendedBlockedRequestsAreAnswered(t *testing.T) {
 		}
 	}
 	until(t, "the chat was not told", func() bool { return toldTexts(s) != "" })
-	if got := toldTexts(s); strings.Count(got, "---") != 1 || !strings.Contains(got, "request #1 (TV player): All of them") ||
-		!strings.Contains(got, "request #2 (Subtitles): Small") || !strings.Contains(got, "request #3 (Naming)") || !strings.Contains(got, "unattended") {
+	if got := toldTexts(s); strings.Count(got, "---") != 1 || !strings.Contains(got, "request #1 (TV player): [automatic, ") ||
+		!strings.Contains(got, "Z, no owner answer] Small") || !strings.Contains(got, "request #3 (Naming)") || !strings.Contains(got, "unattended") {
 		t.Fatalf("told: %q", got)
 	}
 	if len(alerts) != 0 {
@@ -151,11 +151,120 @@ func TestOnlyTheOwnerPermitsRealDevices(t *testing.T) {
 		t.Fatalf("%+v, %d alerts", it, len(alerts))
 	}
 	until(t, "the chat was not told", func() bool { return toldTexts(s) != "" })
-	if got := toldTexts(s); !strings.Contains(got, "request #1 (TV player): Not approved") || !strings.Contains(got, "Waydroid") {
+	if got := toldTexts(s); !strings.Contains(got, "Z, no owner answer] Not approved") || !strings.Contains(got, "Waydroid") {
 		t.Fatalf("told: %q", got)
 	}
 	if err := m.AlertAnswer(AlertAgent("a", "tracked-1"), "1", ""); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "the owner's yes did not arrive", func() bool { return strings.Contains(toldTexts(s), "request #1 (TV player): Yes") })
+}
+
+// Feedback #9: the owner's answer and Covey's can never be taken for each other, the owner's
+// replaces the automatic one, and one still queued is withdrawn.
+func TestTheOwnersAnswerReplacesTheAutomaticOne(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusWorking, Interaction: ModeUnattended})
+	m.registerChat(s)
+	requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[
+		{"title":"TV player","status":"blocked","note":"Install it on your TV?","options":["Yes","No"]},
+		{"title":"Font","status":"blocked","note":"Which font?","options":["Large","Small"]}]}`, "")
+	until(t, "the chat was not told", func() bool { return toldTexts(s) != "" })
+	scope := requestScope(s.Info())
+	r := m.TrackedRequests(scope).Items[0]
+	if r.AnsweredBy != AnsweredByAuto || !strings.HasPrefix(r.Answer, "Not approved") || r.AnsweredAt == 0 {
+		t.Fatalf("%+v", r)
+	}
+	// Both automatic answers still wait in the chat's queue when the owner answers the first.
+	item := "auto"
+	text := strings.TrimSuffix(toldTexts(s), "\n---\n")
+	s.upsert(Item{ID: item, Kind: KindUser, Text: text, Queued: true})
+	s.mu.Lock()
+	s.queue = []queuedMsg{{text: text, item: item}, {text: "my own words about request #1", item: "own"}}
+	s.mu.Unlock()
+	_, l, _ := requestsCall(t, m, "POST", "/sessions/a/requests", `{"items":[{"id":1,"status":"pending","note":"Answer: Yes\nInstall it on your TV?"}]}`, "")
+	if r := l.Items[0]; r.Answer != "Yes" || r.AnsweredBy != AnsweredByOwner || r.AnsweredFrom != fromPanel || r.ReplacedAt == 0 || r.Status != TrackPending {
+		t.Fatalf("%+v", r)
+	}
+	queue := func() []queuedMsg {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append([]queuedMsg(nil), s.queue...)
+	}
+	if q := queue(); len(q) != 2 || strings.Contains(q[0].text, "TV player") || !strings.Contains(q[0].text, "request #2 (Font): [automatic, ") {
+		t.Fatalf("queue: %+v", q)
+	}
+	if it, _ := s.item(item); strings.Contains(it.Text, "TV player") {
+		t.Fatalf("shown: %q", it.Text)
+	}
+	m.dropAutoAnswers([]*Session{s}, []int{2})
+	if q := queue(); len(q) != 1 || q[0].item != "own" {
+		t.Fatalf("queue: %+v", q)
+	}
+	// The agent's copy of the owner's message says whose it is, when, and what it replaces.
+	for _, notes := range []bool{true, false} {
+		m.OperatorNotes = func() bool { return notes }
+		note := m.requestNote(s, "About request #1 (TV player): Yes")
+		if !strings.Contains(note, "[owner, ") || !strings.Contains(note, "Z, from the panel]") || !strings.Contains(note, "replaces the automatic answer of ") {
+			t.Fatalf("notes %v: %q", notes, note)
+		}
+		if note := m.requestNote(s, "Yes, and what about request #1?"); strings.Contains(note, "[owner, ") {
+			t.Fatalf("not an answer: %q", note)
+		}
+	}
+	// One that was not sent yet is not sent any more.
+	before := toldTexts(s)
+	m.tellAnswered(scope, s.Info(), []answeredRequest{{asked: r, answer: "Not approved", stamp: r.answerStamp()}})
+	if got := toldTexts(s); got != before {
+		t.Fatalf("told after the owner answered: %q", got)
+	}
+	// A new question starts without an answer from before.
+	m.interactionAttended(t, s)
+	_, l, _ = requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[{"id":1,"status":"blocked","note":"On both TVs?","options":["Yes","No"]}]}`, "")
+	if r := l.Items[0]; r.Status != TrackBlocked || r.AnsweredBy != "" || r.Answer != "" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func (m *Manager) interactionAttended(t *testing.T, s *Session) {
+	t.Helper()
+	s.update(func(i *Info) { i.Interaction = ModeAttended })
+	if got := m.interaction(s.Info()); got != ModeAttended {
+		t.Fatal(got)
+	}
+}
+
+// Feedback #10: a finished request that is opened again is marked, and the agent can tell
+// whether the owner's panel has loaded it.
+func TestReopenedRequestsAreMarkedAndThePanelReports(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "a", Provider: "claude", Cwd: t.TempDir(), Status: StatusSleeping})
+	m.registerChat(s)
+	save := func(items string) TrackedRequest {
+		t.Helper()
+		_, l, body := requestsCall(t, m, "POST", "/sessions/a/requests", `{"agent":true,"items":[`+items+`]}`, "")
+		if len(l.Items) == 0 {
+			t.Fatal(body)
+		}
+		return l.Items[0]
+	}
+	if r := save(`{"title":"One"}`); r.Reopened != 0 {
+		t.Fatalf("a new request is not a reopened one: %+v", r)
+	}
+	save(`{"id":1,"status":"done"}`)
+	if r := save(`{"id":1,"status":"pending"}`); r.Reopened == 0 || r.Status != TrackPending {
+		t.Fatalf("%+v", r)
+	}
+	if r := save(`{"id":1,"status":"in_progress"}`); r.Reopened == 0 {
+		t.Fatalf("the mark stays while it is open: %+v", r)
+	}
+	if _, l, _ := requestsCall(t, m, "GET", "/sessions/a/requests", "", ""); l.PanelAt != 0 {
+		t.Fatal("the agent's own read counts as the owner's panel")
+	}
+	if _, l, _ := requestsCall(t, m, "GET", "/sessions/a/requests?panel=1", "", ""); l.PanelAt < l.Items[0].Updated {
+		t.Fatalf("%+v", l)
+	}
+	if r := save(`{"id":1,"status":"done"}`); r.Reopened != 0 {
+		t.Fatalf("%+v", r)
+	}
 }

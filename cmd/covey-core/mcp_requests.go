@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"covey/internal/agentchat"
 )
@@ -18,7 +19,9 @@ func requestsTool() mcpTool {
 		"Add every separate thing the owner asks for as its own item (one message often holds several; also those sent while you work on something else), " +
 		"with a short plain title they recognize. Set in_progress when you start an item, done only when it is finished and checked (put the result in note), " +
 		"blocked when it needs the owner (Covey alerts them immediately with your question and options, and they can answer from the notification or panel; if you must pause mid-turn, use ask_user with tracked_request_id set to this item's number so the answer clears the blocker; in unattended mode Covey answers at once with the recommended (first) option and tells this chat, so go on with the work; real devices, installs, releases, deploys and pushes stay with the owner, so use Waydroid, an emulator or the web meanwhile): make note one plain question that says what you need and why, without commit IDs or jargon, and offer the likely answers in options. A panel or notification answer comes as a message about that request. Use dropped when they no longer want it. " +
-		"When they report a finished item is still wrong, set that item back to in_progress. The reply is the current list.",
+		"Each answer is marked: the message says [owner, TIME, from …] or [automatic, TIME, no owner answer], and the item has answer, answered_by (owner or automatic) and answered_at. An automatic answer is not the owner's permission, and their own answer replaces it. " +
+		"When they report a finished item is still wrong, set that item back to in_progress: it returns to the top of its section, marked Reopened. " +
+		"The panel shows each item's number. The reply is the current list; owner_panel says whether the owner's panel has loaded it.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"list", "save"}, "description": "list: the open items (all=true: finished ones too). save: add and change items."},
 			"items": map[string]any{"type": "array", "description": "save: items with an id are changed (only the fields given), items without one are added.",
@@ -66,12 +69,42 @@ func requestRows(l agentchat.RequestList, all bool) []map[string]any {
 		if len(r.Options) > 0 {
 			row["options"] = r.Options
 		}
+		if r.AnsweredBy != "" {
+			row["answer"], row["answered_by"] = r.Answer, r.AnsweredBy
+			row["answered_at"] = utcSecond(r.AnsweredAt)
+			if r.AnsweredFrom != "" {
+				row["answered_from"] = r.AnsweredFrom
+			}
+		}
+		if r.Reopened != 0 {
+			row["reopened_at"] = utcSecond(r.Reopened)
+		}
+		if l.PanelAt != 0 && r.Updated > l.PanelAt {
+			row["not_in_panel_yet"] = true
+		}
 		if r.ChatTitle != "" {
 			row["chat"] = r.ChatTitle
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }
+
+// panelState tells the agent whether the owner's panel has loaded this version of the list; that
+// it loaded does not mean they read it.
+func panelState(l agentchat.RequestList) string {
+	if l.PanelAt == 0 {
+		return "not known: the owner's panel has not reported loading this list"
+	}
+	at := utcSecond(l.PanelAt)
+	for _, r := range l.Items {
+		if r.Updated > l.PanelAt {
+			return "last loaded " + at + ", before the newest changes (items marked not_in_panel_yet); it loads them when the owner opens the chat"
+		}
+	}
+	return "loaded " + at + " with every item as listed"
 }
 
 // openRequests is session_start's list (empty when there is none or no agent answers).
@@ -126,7 +159,7 @@ func toolRequests(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 		return nil, fmt.Errorf("unknown action %q: list or save", action)
 	}
 	rows := requestRows(l, argBool(a, "all"))
-	res := map[string]any{"items": rows, "finished": len(l.Items) - len(requestRows(l, false))}
+	res := map[string]any{"items": rows, "finished": len(l.Items) - len(requestRows(l, false)), "owner_panel": panelState(l)}
 	if argString(a, "action") == "save" {
 		if folder, ferr := resolveProjectFolder(ctx, e, argString(a, "folder")); ferr == nil {
 			if claimed := e.ensureNewProjectLock(ctx, folder); claimed != nil {

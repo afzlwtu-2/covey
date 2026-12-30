@@ -14,6 +14,17 @@ import (
 	"covey/internal/agentchat"
 )
 
+func TestPanelState(t *testing.T) {
+	l := agentchat.RequestList{PanelAt: 2000, Items: []agentchat.TrackedRequest{{ID: 1, Status: agentchat.TrackPending, Updated: 1000}}}
+	if s := panelState(l); !strings.HasPrefix(s, "loaded 1970-01-01T00:00:02Z") || requestRows(l, false)[0]["not_in_panel_yet"] != nil {
+		t.Fatal(s)
+	}
+	l.Items[0].Updated = 3000
+	if s := panelState(l); !strings.HasPrefix(s, "last loaded ") || requestRows(l, false)[0]["not_in_panel_yet"] != true {
+		t.Fatal(s)
+	}
+}
+
 func TestRequestsTool(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -41,7 +52,7 @@ func TestRequestsTool(t *testing.T) {
 		b, _ := json.Marshal(res)
 		return string(b), err
 	}
-	if out, err := call(`{"action":"list"}`); err != nil || out != `{"finished":0,"items":[]}` {
+	if out, err := call(`{"action":"list"}`); err != nil || !strings.HasPrefix(out, `{"finished":0,"items":[],"owner_panel":"not known`) {
 		t.Fatalf("empty: %s %v", out, err)
 	}
 	out, err := call(`{"action":"save","items":[{"title":"Show the timer","detail":"attended only"},{"title":"Fix updates","status":"in_progress"}]}`)
@@ -56,6 +67,22 @@ func TestRequestsTool(t *testing.T) {
 	}
 	if out, err = call(`{"action":"save","items":[{"id":2,"status":"blocked","note":"May I publish it?","options":["Yes","Not now"]}]}`); err != nil || !strings.Contains(out, `"options":["Yes","Not now"]`) {
 		t.Fatalf("options: %s %v", out, err)
+	}
+	// The owner answers in the panel, and the agent sees whose answer it is.
+	scope := "dir:" + proj
+	pending, note := agentchat.TrackPending, "Answer: Yes\nMay I publish it?"
+	if _, err := m.ChangeRequests(scope, nil, []agentchat.RequestChange{{ID: 2, Status: &pending, Note: &note}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = call(`{"action":"list"}`); err != nil || !strings.Contains(out, `"answer":"Yes","answered_at":"20`) ||
+		!strings.Contains(out, `"answered_by":"owner","answered_from":"from the panel"`) {
+		t.Fatalf("answer: %s %v", out, err)
+	}
+	if out, err = call(`{"action":"save","items":[{"id":1,"status":"pending"}]}`); err != nil || !strings.Contains(out, `"reopened_at":"20`) {
+		t.Fatalf("reopened: %s %v", out, err)
+	}
+	if out, err = call(`{"action":"save","items":[{"id":1,"status":"done"}]}`); err != nil {
+		t.Fatalf("done again: %s %v", out, err)
 	}
 	for _, bad := range []string{`{"action":"save"}`, `{"action":"save","items":["x"]}`, `{"action":"save","items":[{"id":1,"status":"maybe"}]}`, `{"action":"burn"}`} {
 		if out, err := call(bad); err == nil {

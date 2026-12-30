@@ -306,6 +306,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a reopened request comes first, with its number', (
+    tester,
+  ) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts};
+    client.list = [
+      ...client.list,
+      {
+        'id': 33,
+        'title': 'Recommend the context size',
+        'status': 'pending',
+        'reopened': 9,
+      },
+    ];
+    await _pump(tester, client, width: 1300);
+    expect(client.queries['GET /sessions/c1/requests'], {'panel': '1'});
+    expect(find.text('Reopened'), findsOneWidget);
+    // Agents name a request by its number, so every row shows it.
+    for (final n in ['#2', '#3', '#4', '#33']) {
+      expect(find.text(n), findsOneWidget);
+    }
+    expect(
+      tester.getTopLeft(find.text('#33')).dy,
+      lessThan(tester.getTopLeft(find.text('#4')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failed read is tried again', (tester) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': fakeRequestCounts}
+      ..failReads = 2;
+    client.list = [
+      {'id': 5, 'title': 'Added while offline', 'status': 'pending'},
+    ];
+    await _pump(tester, client, width: 1300);
+    expect(find.textContaining('Could not read the requests'), findsOneWidget);
+    expect(find.text('Added while offline'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    expect(find.text('Added while offline'), findsOneWidget);
+    expect(find.textContaining('Could not read'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a request that needs me is answered in the panel', (
     tester,
   ) async {

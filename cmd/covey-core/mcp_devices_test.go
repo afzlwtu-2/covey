@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,68 @@ func TestRestoreScriptUndoesOnlyTheLease(t *testing.T) {
 	// Doze that was off before the lease stays off.
 	if s := restoreScript(awakeLease{ScreenOff: "60000", StayOn: "3"}); strings.Contains(s, "deviceidle enable") {
 		t.Fatalf("doze enabled although it was off: %s", s)
+	}
+}
+
+// A phone that waits for "Allow debugging" is not a failure: adb_connect says so and goes on by
+// itself once the owner accepts.
+func TestADBConnectWaitsForApproval(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	script := `#!/bin/sh
+st=$(cat "` + state + `")
+case "$1" in
+  connect) echo "$*" >> "` + dir + `/connects"
+    case "$st" in
+      unauthorized|gone) echo "failed to authenticate to $2" ;;
+      refused) echo "failed to connect to $2: Connection refused" ;;
+      *) echo "connected to $2" ;;
+    esac ;;
+  devices) echo "List of devices attached"; case "$st" in gone|refused) ;; *) printf '%s\t%s\n' 10.0.0.9:5555 "$st" ;; esac ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "adb"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := adbApprovalPoll
+	adbApprovalPoll = 20 * time.Millisecond
+	t.Cleanup(func() { adbApprovalPoll = old })
+	set := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(state+".new", []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(state+".new", state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	var approval *adbApproval
+	for _, s := range []string{"unauthorized", "gone"} {
+		set(s)
+		if err := adbConnect(ctx, "10.0.0.9:5555", "POCO"); !errors.As(err, &approval) || !strings.Contains(err.Error(), "POCO is asking") {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	set("refused")
+	if err := adbConnect(ctx, "10.0.0.9:5555", "POCO"); err == nil || errors.As(err, new(*adbApproval)) || !strings.Contains(err.Error(), "refused") {
+		t.Fatal(err)
+	}
+	set("unauthorized")
+	_ = os.Remove(filepath.Join(dir, "connects"))
+	if waitADBApproval(ctx, approval, 200*time.Millisecond) {
+		t.Fatal("approved without an answer")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "connects")); len(b) != 0 {
+		t.Fatalf("connecting again closes the prompt: %s", b)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { set("device") })
+	if !waitADBApproval(ctx, approval, 20*time.Second) {
+		t.Fatal("the approval was not seen")
+	}
+	if err := adbConnect(ctx, "10.0.0.9:5555", "POCO"); err != nil {
+		t.Fatal(err)
 	}
 }
 

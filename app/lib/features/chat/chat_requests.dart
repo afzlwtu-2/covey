@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -128,6 +129,10 @@ class _RequestsPanelState extends State<RequestsPanel> {
   int? _sending;
   int _asked = 0;
 
+  /// Reads the list again after a failed read, so a change made meanwhile still shows.
+  Timer? _retry;
+  int _failures = 0;
+
   String get _key => '${widget.host}|${widget.id}';
 
   @override
@@ -154,6 +159,7 @@ class _RequestsPanelState extends State<RequestsPanel> {
 
   @override
   void dispose() {
+    _retry?.cancel();
     for (final c in _answers.values) {
       c.dispose();
     }
@@ -206,10 +212,17 @@ class _RequestsPanelState extends State<RequestsPanel> {
     }
   }
 
-  Future<void> _load() => _run(
-    () => widget.client.requests(widget.host, widget.id),
-    'Could not read the requests. Check the connection.',
-  );
+  Future<void> _load() async {
+    _retry?.cancel();
+    await _run(
+      () => widget.client.requests(widget.host, widget.id),
+      'Could not read the requests. Check the connection.',
+      onFailed: () => _retry = Timer(
+        Duration(seconds: math.min(30, 2 << math.min(_failures++, 4))),
+        () => unawaited(_load()),
+      ),
+    );
+  }
 
   Future<void> _change(Map<String, dynamic> change) => _run(
     () => widget.client.changeRequest(widget.host, widget.id, change),
@@ -219,14 +232,16 @@ class _RequestsPanelState extends State<RequestsPanel> {
   /// Only the newest answer counts: a slow older one would bring back an old list.
   Future<void> _run(
     Future<List<Map<String, dynamic>>> Function() call,
-    String failed,
-  ) async {
+    String failed, {
+    VoidCallback? onFailed,
+  }) async {
     final n = ++_asked;
     final key = _key;
     try {
       final items = await call();
       if (n != _asked || key != _key) return;
       RequestsPanel._cache[key] = items;
+      _failures = 0;
       if (mounted) {
         setState(() {
           _items = items;
@@ -234,7 +249,10 @@ class _RequestsPanelState extends State<RequestsPanel> {
         });
       }
     } catch (_) {
-      if (mounted && n == _asked) setState(() => _error = failed);
+      if (mounted && n == _asked) {
+        setState(() => _error = failed);
+        onFailed?.call();
+      }
     }
   }
 
@@ -265,10 +283,20 @@ class _RequestsPanelState extends State<RequestsPanel> {
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final items = _items ?? const <Map<String, dynamic>>[];
-    List<Map<String, dynamic>> of(Set<String> s) => [
-      for (final r in items)
-        if (s.contains(r['status'])) r,
-    ];
+    int reopened(Map r) => (r['reopened'] as num?)?.toInt() ?? 0;
+    // One that was finished and is open again comes first: the owner looks for it.
+    List<Map<String, dynamic>> of(Set<String> s) {
+      final rows = [
+        for (final r in items)
+          if (s.contains(r['status'])) r,
+      ];
+      return [
+        ...rows.where((r) => reopened(r) > 0).toList()
+          ..sort((a, b) => reopened(b).compareTo(reopened(a))),
+        ...rows.where((r) => reopened(r) == 0),
+      ];
+    }
+
     final active = of(const {'in_progress'});
     final blocked = of(const {'blocked'});
     final pending = of(const {'pending'});
@@ -482,19 +510,44 @@ class _RequestsPanelState extends State<RequestsPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${r['title']}',
-                        maxLines: expanded ? null : 2,
-                        overflow: expanded ? null : TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.3,
-                          color: closed ? p.muted : p.foreground,
-                          decoration: status == 'dropped'
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${r['title']}',
+                              maxLines: expanded ? null : 2,
+                              overflow: expanded ? null : TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.3,
+                                color: closed ? p.muted : p.foreground,
+                                decoration: status == 'dropped'
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          // Agents name a request by its number.
+                          Text(
+                            '#$id',
+                            style: TextStyle(fontSize: 12, color: p.tertiary),
+                          ),
+                        ],
                       ),
+                      if (((r['reopened'] as num?) ?? 0) > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'Reopened',
+                            style: small.copyWith(
+                              color: p.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       if (note.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
@@ -519,16 +572,14 @@ class _RequestsPanelState extends State<RequestsPanel> {
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(detail, style: small),
                           ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            [
-                              '#$id',
-                              if (from.isNotEmpty) 'from "$from"',
-                            ].join(' · '),
-                            style: small.copyWith(color: p.tertiary),
+                        if (from.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'From "$from"',
+                              style: small.copyWith(color: p.tertiary),
+                            ),
                           ),
-                        ),
                         Row(
                           children: [
                             Flexible(

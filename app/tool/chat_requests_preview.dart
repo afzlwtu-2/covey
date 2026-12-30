@@ -172,6 +172,13 @@ class _Scenes extends StatelessWidget {
               onTap: () => open(
                 FakeRequestsClient()
                   ..extra = {'requests': fakeRequestCounts}
+                  ..list.add({
+                    'id': 133,
+                    'title': 'Recommend the context size for automatic compaction in long chats',
+                    'status': 'pending',
+                    'reopened': 9,
+                    'note': '200,000 tokens. Tell me when it is set and I tick this off.',
+                  })
                   ..items = [
                     {'id': 'u1', 'kind': 'user', 'text': 'Fix all of these.'},
                     {'id': 't1', 'kind': 'text', 'text': 'On it.'},

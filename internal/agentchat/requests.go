@@ -59,6 +59,16 @@ type TrackedRequest struct {
 	BlockRevision int64 `json:"block_revision,omitempty"`
 	Created       int64 `json:"created"` // Unix ms
 	Updated       int64 `json:"updated"`
+	// Reopened is when a finished request was opened again; the panel lists it first and says so.
+	Reopened int64 `json:"reopened,omitempty"`
+
+	// Answer is the last answer to its question, by the owner (AnsweredFrom: where) or by Covey
+	// for an unattended one; ReplacedAt is when the automatic answer it replaces was given.
+	Answer       string `json:"answer,omitempty"`
+	AnsweredBy   string `json:"answered_by,omitempty"`
+	AnsweredFrom string `json:"answered_from,omitempty"`
+	AnsweredAt   int64  `json:"answered_at,omitempty"`
+	ReplacedAt   int64  `json:"replaced_at,omitempty"`
 }
 
 func (r TrackedRequest) open() bool { return r.Status != TrackDone && r.Status != TrackDropped }
@@ -69,6 +79,8 @@ type RequestList struct {
 	Rev   int64            `json:"rev"`
 	Next  int              `json:"next"`
 	Items []TrackedRequest `json:"items"`
+	// PanelAt is when the owner's Requests panel last loaded the list.
+	PanelAt int64 `json:"panel_at,omitempty"`
 }
 
 // RequestCounts is the list in a chat's description; Rev changes with the list.
@@ -94,6 +106,7 @@ type RequestChange struct {
 
 	// A chat answer must only clear the same blocker that was shown to the owner.
 	expectedBlockRevision *int64
+	from                  string // where the owner answered; the panel when empty
 }
 
 type trackedQuestion struct {
@@ -174,6 +187,7 @@ func (m *Manager) clearTrackedQuestion(s *Session, req *Request, answer string) 
 		ID:                    tracked.id,
 		Status:                &pending,
 		Note:                  &note,
+		from:                  fromChat,
 		expectedBlockRevision: &tracked.revision,
 	}}, true)
 	if errors.Is(err, errTrackedQuestionChanged) {
@@ -242,12 +256,13 @@ func (m *Manager) answerBlockedFromPrompt(s *Session, text string) {
 		ID:                    match.ID,
 		Status:                &pending,
 		Note:                  &note,
+		from:                  fromChat,
 		expectedBlockRevision: &rev,
 	}}, true)
 }
 
 func trackedAnswerNote(question, answer string) string {
-	note := "Answer: " + answer
+	note := answerLead + " " + answer
 	if question = strings.TrimSpace(question); question != "" {
 		note += "\n" + question
 	}
@@ -460,6 +475,17 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 			}
 		}
 	}
+	if owner {
+		var ids []int
+		for _, r := range next.Items {
+			if r.AnsweredBy == AnsweredByOwner && r.AnsweredAt != oldByID[r.ID].AnsweredAt {
+				ids = append(ids, r.ID)
+			}
+		}
+		if len(ids) > 0 {
+			m.dropAutoAnswers(sessions, ids)
+		}
+	}
 	if len(answered) > 0 {
 		go m.tellAnswered(scope, *chat, answered)
 	}
@@ -591,6 +617,7 @@ func (m *Manager) answerTrackedAlert(s *Session, idStr, option, text string) err
 		ID:     reqID,
 		Status: &pending,
 		Note:   &nextNote,
+		from:   fromNotification,
 	}}, true); err != nil {
 		return err
 	}
@@ -674,7 +701,7 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 			// A late panel/notification answer arriving after the agent already started or
 			// finished the request keeps its newer status instead of regressing to pending.
 			lateAnswer := owner && *c.Status == TrackPending &&
-				c.Note != nil && strings.HasPrefix(strings.TrimSpace(*c.Note), "Answer:")
+				c.Note != nil && strings.HasPrefix(strings.TrimSpace(*c.Note), answerLead)
 			if lateAnswer && (before.Status == TrackInProgress || before.Status == TrackDone || before.Status == TrackDropped) {
 				r.Status = before.Status
 			} else {
@@ -683,6 +710,16 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 		}
 		if c.Note != nil {
 			r.Note = clipN(strings.TrimSpace(*c.Note), trackedTextMax)
+		}
+		if owner && r.Status != TrackBlocked && c.Status != nil && c.Note != nil {
+			if said, ok := answeredFrom(*c.Note, before.Note); ok {
+				r.recordAnswer(said, AnsweredByOwner, firstNonEmpty(c.from, fromPanel), now)
+			}
+		}
+		if !r.open() {
+			r.Reopened = 0
+		} else if !before.open() {
+			r.Reopened = now
 		}
 		if c.Options != nil {
 			r.Options = nil
@@ -701,6 +738,7 @@ func (l *RequestList) apply(chat *Info, changes []RequestChange, owner bool) err
 			}
 			if before.Status != TrackBlocked || before.Note != r.Note || !slices.Equal(before.Options, r.Options) {
 				r.BlockRevision = l.Rev + 1
+				r.forgetAnswer() // a new question
 			}
 		}
 		if owner {
@@ -753,7 +791,14 @@ var mentionedRequest = regexp.MustCompile(`(?i)\brequest\s+#(\d{1,6})\b`)
 // requestNote is what the agent's copy of an owner's message says about their requests: how to
 // record new ones, the open ones when it may not know them, and those the message mentions.
 func (m *Manager) requestNote(s *Session, text string) string {
-	if _, _, slash := slashCommand(text); slash || s.quiet || s.Info().Parent != "" || m.State == "" || !m.operatorNotesOn() {
+	if _, _, slash := slashCommand(text); slash {
+		return ""
+	}
+	answer := m.ownerAnswerNote(s, text)
+	if s.quiet || s.Info().Parent != "" || m.State == "" || !m.operatorNotesOn() {
+		if answer != "" {
+			return "\n\n(Covey: " + answer + " This note is from Covey, not the owner.)"
+		}
 		return ""
 	}
 	list := m.TrackedRequests(requestScope(s.Info()))
@@ -776,6 +821,9 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	}
 	var b strings.Builder
 	b.WriteString("\n\n(Covey: ")
+	if answer != "" {
+		b.WriteString(answer + " ")
+	}
 	if told {
 		fmt.Fprintf(&b, "record any new request above with the covey MCP tool `requests` and keep each status current; %d open.", n)
 	} else {
@@ -826,7 +874,11 @@ func (m *Manager) requestRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
-		send(w, m.TrackedRequests(requestScope(s.Info())))
+		scope := requestScope(s.Info())
+		if r.URL.Query().Get("panel") == "1" {
+			m.panelLoaded(scope)
+		}
+		send(w, m.TrackedRequests(scope))
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var req put

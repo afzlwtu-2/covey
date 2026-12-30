@@ -17,6 +17,10 @@ class FakeRequestsClient extends ChatClient {
   Completer<dynamic>? nextEvents;
   int profileTokens = 0;
   bool offline = false;
+
+  /// How many reads of the requests fail before one works.
+  int failReads = 0;
+  final queries = <String, Map<String, String>?>{};
   List<Map<String, dynamic>> feedbackReports = [];
   List<Map<String, dynamic>> background = [];
   List<Map<String, dynamic>> list = [
@@ -71,6 +75,7 @@ class FakeRequestsClient extends ChatClient {
     final key = '$method $path';
     calls.add(key);
     bodies[key] = body;
+    queries[key] = query;
     switch (key) {
       case 'GET /sessions/c1/events':
         if (query?['after'] == '0') {
@@ -99,6 +104,10 @@ class FakeRequestsClient extends ChatClient {
           ],
         };
       case 'GET /sessions/c1/requests':
+        if (failReads > 0) {
+          failReads--;
+          throw StateError('offline');
+        }
         return {'items': list};
       case 'POST /sessions/c1/requests':
         final c = ((body as Map)['items'] as List).single as Map;

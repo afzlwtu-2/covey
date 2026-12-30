@@ -666,9 +666,17 @@ class ChatClient {
       if (i is Map) Map<String, dynamic>.from(i),
   ];
 
-  /// The owner's requests in the chat's project (chat_requests.dart).
+  /// The owner's requests in the chat's project (chat_requests.dart), read for the panel. While
+  /// the app is on screen the agent is told the panel has them (`owner_panel` of its tool).
   Future<List<Map<String, dynamic>>> requests(String? host, String id) async =>
-      _requestItems(await request('GET', host, '/sessions/$id/requests'));
+      _requestItems(
+        await request(
+          'GET',
+          host,
+          '/sessions/$id/requests',
+          query: {if (ChatPresence.shown) 'panel': '1'},
+        ),
+      );
 
   /// Changes one request (`id`, `status`, `remove`…); returns the whole list.
   Future<List<Map<String, dynamic>>> changeRequest(

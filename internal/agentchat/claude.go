@@ -417,15 +417,22 @@ func (d *claudeDriver) answer(ctx context.Context, a Answer) error {
 					"destination": "session", "rules": []map[string]string{{"toolName": req.tool}}}}
 			}
 		default:
-			msg := "The user declined this action."
-			if a.Text != "" {
-				msg = "The user declined: " + a.Text
-			}
-			resp = map[string]any{"behavior": "deny", "message": msg}
+			resp = map[string]any{"behavior": "deny", "message": declinedMessage(a)}
 		}
 	}
 	return d.write(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": req.requestID, "response": resp}})
+}
+
+// declinedMessage tells the agent why an action was refused, and by whom.
+func declinedMessage(a Answer) string {
+	switch {
+	case a.automatic && a.Text != "":
+		return a.Text // says itself that Covey refused
+	case a.Text != "":
+		return "The user declined: " + a.Text
+	}
+	return "The user declined this action."
 }
 
 func (d *claudeDriver) stop() {

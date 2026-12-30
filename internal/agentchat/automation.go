@@ -1364,7 +1364,7 @@ func (m *Manager) permitNow(s *Session, it Item, why string) bool {
 			continue
 		}
 		go func() {
-			if err := m.Answer(s.Info().ID, Answer{Request: it.ID, Choice: c.ID, Text: refused}); err != nil {
+			if err := m.Answer(s.Info().ID, Answer{Request: it.ID, Choice: c.ID, Text: refused, automatic: true}); err != nil {
 				return
 			}
 			if allow {

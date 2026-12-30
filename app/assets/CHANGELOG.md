@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- The **Requests** panel shows every item's number (agents name them as "#33"), and a finished request that an agent opens again comes back at the top of its section, marked **Reopened**. When the list could not be read, the panel tries again by itself.
+- Your answers and Covey's automatic ones can no longer be mixed up: agents see who answered, when and from where. Your answer replaces an automatic one, and an automatic answer still waiting to be sent is dropped once you have answered.
+- The guard against dangerous deletes follows variables that the same command sets, so a clean-up like `J=/path/to/job; rm -f $J/*.test` is no longer refused. When it cannot tell what a variable is, it says so, and a refusal by Covey no longer reads as if you had declined.
+- Connecting to a phone over ADB now waits while the phone asks **Allow debugging**, sends a notification to that phone, and tells the agent it is waiting instead of reporting a failure.
+- In a narrow list, a folder with working chats no longer pushes its buttons out of the tile or hides the folder's name: the count shows as a number and **Secrets & env files** is in the `⋮` menu.
+
 ## 0.3.24
 
 - Agents can work with another agent in a **background chat** (for example Claude asking Codex for a review). Such chats stay out of your chat list: a button in the chat's top bar shows how many there are and whether one works or waits for you, and lists them to open, **Keep as normal chat** or **Delete**. They never get wider permissions than the chat that started them, their questions come to you with that chat's name, and unused ones go after 7 days.
