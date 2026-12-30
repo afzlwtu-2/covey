@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Interactive New chat setup, folder browser/search, paired device switcher, accounts & limits, and link opener for the covey agents terminal UI.
 package main
 

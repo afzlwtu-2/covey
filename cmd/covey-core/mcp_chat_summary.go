@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Reads the last user requests and agent replies of a chat from Covey journals and Claude, Codex, Qwen and Antigravity transcripts (chat_summary), and finds non-project resume folders (sessions_find), so agents never parse JSONL themselves.
 package main
 

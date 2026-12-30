@@ -1,26 +1,20 @@
+//go:build !slim || agents
+
 // Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification.
 package server
 
 import (
 	"bytes"
-	"covey/internal/client"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"strings"
 
 	"covey/internal/agentwatch"
 )
-
-// AgentWatch is this device's side of the chat alerts of paired devices.
-type AgentWatch struct {
-	State string
-}
 
 // agentsCaller admits a paired device that may open a terminal here: watching and answering
 // agents is terminal access. request marks a refused device's request for the owner.
@@ -44,26 +38,6 @@ func (s *Server) agentsCaller(w http.ResponseWriter, r *http.Request, request bo
 		return "", false
 	}
 	return peer, true
-}
-
-// EndpointHeader carries a caller's own agent endpoint, so alerts and later dials can reach
-// it directly without waiting for LAN discovery.
-const EndpointHeader = client.EndpointHeader
-
-// noteCallerEndpoint caches the caller's agent endpoint when its address is the one this
-// connection came from (a direct route; relayed requests never match).
-func (s *Server) noteCallerEndpoint(r *http.Request, peer string) {
-	ep := r.Header.Get(EndpointHeader)
-	host, port, err := net.SplitHostPort(ep)
-	remote, _, rerr := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || rerr != nil || port == "" || port == "0" {
-		return
-	}
-	a, aerr := netip.ParseAddr(host)
-	b, berr := netip.ParseAddr(remote)
-	if aerr == nil && berr == nil && a.Unmap() == b.Unmap() {
-		_ = s.Store.CacheEndpoint(peer, "agents", net.JoinHostPort(a.Unmap().String(), port))
-	}
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {

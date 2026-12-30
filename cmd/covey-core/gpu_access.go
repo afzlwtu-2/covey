@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"covey/internal/addonpack"
+	"covey/internal/selfexe"
 	"covey/internal/storage"
 	"covey/internal/sysstats"
 )
@@ -67,18 +69,21 @@ func gpuAccessCommand(state string, args []string) error {
 
 func gpuHelperPath(state string) string { return filepath.Join(state, "bin", sysstats.I915Helper) }
 
-// gpuHelperSource finds the helper this build ships: beside the running covey-core, or in the
-// installed Linux bundle (state/app). The installed copy itself is never its own source.
+// gpuHelperSource finds the helper this build ships: an installed package, beside the
+// running covey-core, or in the installed Linux bundle (state/app). The installed copy itself is never its own source.
 func gpuHelperSource(state string) string {
 	target := gpuHelperPath(state)
 	var dirs []string
-	if exe, err := os.Executable(); err == nil {
+	if exe, err := selfexe.Path(); err == nil {
 		if real, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = real
 		}
 		dirs = append(dirs, filepath.Dir(exe))
 	}
 	dirs = append(dirs, filepath.Join(state, "app"))
+	if p, err := packageStore(state).Resolve(addonpack.Local(addonpack.KindGPU)); err == nil {
+		return p
+	}
 	for _, d := range dirs {
 		p := filepath.Join(d, sysstats.I915Helper)
 		if p == target {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	gwsocket "covey/internal/netgw/socket"
+	"covey/internal/selfexe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,7 +190,7 @@ func coveyCLIForSSH(state string) string {
 	if st, err := os.Stat(stable); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
 		return stable
 	}
-	if self, err := os.Executable(); err == nil {
+	if self, err := selfexe.Path(); err == nil {
 		return self
 	}
 	return stable

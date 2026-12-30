@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	gwsocket "covey/internal/netgw/socket"
+	"covey/internal/selfexe"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -75,7 +76,7 @@ func appUpdateCommand(state string, args []string) error {
 		return err
 	}
 	if *dir == "" {
-		exe, err := os.Executable()
+		exe, err := selfexe.Path()
 		if err != nil {
 			return err
 		}

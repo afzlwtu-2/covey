@@ -1,3 +1,5 @@
+//go:build !slim || developer
+
 // Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 package server
 
@@ -61,4 +63,12 @@ func (s *Server) developer(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Covey-Version", "1")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out)
+}
+
+func init() {
+	programParts["developer"] = programPart{
+		routes: func(s *Server, mux *http.ServeMux) {
+			mux.HandleFunc("POST "+devmode.Path, s.developer)
+		},
+	}
 }

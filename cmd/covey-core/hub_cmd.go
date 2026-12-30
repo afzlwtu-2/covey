@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey).
 package main
 

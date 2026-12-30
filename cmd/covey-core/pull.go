@@ -1,3 +1,5 @@
+//go:build !slim || files
+
 package main
 
 import (

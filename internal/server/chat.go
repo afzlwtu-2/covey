@@ -1,19 +1,19 @@
+//go:build !slim || agents
+
 // Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and the other way round.
 package server
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
 
+	"covey/internal/agentwatch"
+	"covey/internal/alerts"
+	"covey/internal/features"
 	"covey/internal/storage"
 )
-
-// ChatFeature tells paired devices that this one serves agent chats.
-const ChatFeature = "agent-chat-v1"
-
-// chatPrefix is agentchat.Prefix; kept here so the server does not import the chat runtime.
-const chatPrefix = "/v1/chat"
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if !s.paired(r) {
@@ -76,34 +76,8 @@ type chatStreamWriter struct {
 
 func (w chatStreamWriter) Write(p []byte) (int, error) { return w.output.Write(p) }
 
-func projectReturn(path string) bool {
-	return strings.HasPrefix(path, chatPrefix+"/projects/loan/") && strings.HasSuffix(path, "/return")
-}
-
 func projectArchive(path string) bool {
 	return strings.HasPrefix(path, chatPrefix+"/projects/loan/") && strings.HasSuffix(path, "/archive")
-}
-
-// chatMaxAttachment is agentchat's limit for one attached file (64 MiB).
-const chatMaxAttachment = 64 << 20
-
-// chatBodyLimit caps a POST to the chat API: an attached file, or a JSON request.
-func chatBodyLimit(path string) int64 {
-	if projectReturn(path) {
-		return (4 << 30) + (64 << 20)
-	}
-	if strings.HasSuffix(path, "/attachments") {
-		return chatMaxAttachment + 1
-	}
-	if strings.HasPrefix(path, chatPrefix+"/seat-hub/sync/") {
-		return 8 << 20
-	}
-	return 1 << 20
-}
-
-type readCloser struct {
-	io.Reader
-	io.Closer
 }
 
 // chatPeerHeader is agentchat.PeerHeader.
@@ -157,4 +131,33 @@ func hubLevelName(need string) string {
 		return "read"
 	}
 	return "manage"
+}
+
+func init() {
+	programParts["agents"] = programPart{
+		routes: func(s *Server, mux *http.ServeMux) {
+			mux.HandleFunc("POST "+alerts.Path, s.receiveAlert)
+			mux.HandleFunc("GET "+agentwatch.ListPath, s.listAgents)
+			mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
+			mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
+			mux.HandleFunc("GET /v1/operate", s.operateInfo)
+			mux.HandleFunc("POST /v1/operate/tunnel", s.operateTunnel)
+			mux.HandleFunc("POST /v1/operate/expose", s.operateExpose)
+			mux.HandleFunc(chatPrefix, s.chat)
+			mux.HandleFunc(chatPrefix+"/", s.chat)
+		},
+		features: func(_ context.Context, s *Server, on features.Inventory) []string {
+			var out []string
+			if on.Has("agents") && s.Alerts != nil {
+				out = append(out, alerts.Feature)
+			}
+			if on.Has("agents.host") && s.Agents != nil {
+				out = append(out, agentwatch.Feature)
+			}
+			if on.Has("agents.host") && s.Chat != nil {
+				out = append(out, ChatFeature)
+			}
+			return out
+		},
+	}
 }

@@ -17,6 +17,7 @@ import (
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
 	"covey/protocol"
+
 	"github.com/cespare/xxhash/v2"
 )
 

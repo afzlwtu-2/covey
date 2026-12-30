@@ -70,15 +70,29 @@ type Store struct {
 	mu   sync.Mutex
 	list []Grant
 	now  func() time.Time
+	// read is the file as last read or written: the add-ons' programs share it.
+	read os.FileInfo
 }
 
 // Open loads the grants under state (a missing file is an empty store).
 func Open(state string) *Store {
 	s := &Store{path: filepath.Join(state, "operator-grants.json"), now: time.Now}
-	if b, err := os.ReadFile(s.path); err == nil {
-		_ = json.Unmarshal(b, &s.list)
-	}
+	s.refreshLocked()
 	return s
+}
+
+// refreshLocked reads grants another program of this device saved since.
+func (s *Store) refreshLocked() {
+	st, err := os.Stat(s.path)
+	if err != nil || s.read != nil && os.SameFile(st, s.read) && st.ModTime().Equal(s.read.ModTime()) {
+		return
+	}
+	if b, err := os.ReadFile(s.path); err == nil {
+		var list []Grant
+		if json.Unmarshal(b, &list) == nil {
+			s.list, s.read = list, st
+		}
+	}
 }
 
 func hashToken(token string) string {
@@ -123,6 +137,7 @@ func (s *Store) Check(token, peer, scope string) (Grant, error) {
 	h := hashToken(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refreshLocked()
 	now := s.now().UnixMilli()
 	for _, g := range s.list {
 		if subtle.ConstantTimeCompare([]byte(g.Hash), []byte(h)) != 1 {
@@ -144,6 +159,7 @@ func (s *Store) Check(token, peer, scope string) (Grant, error) {
 func (s *Store) Limit(allowed []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refreshLocked()
 	changed := false
 	for i, g := range s.list {
 		var keep []string
@@ -165,6 +181,7 @@ func (s *Store) Limit(allowed []string) {
 func (s *Store) Revoke(peer string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refreshLocked()
 	var keep []Grant
 	for _, g := range s.list {
 		if peer != "" && g.Peer != peer {
@@ -183,7 +200,9 @@ func (s *Store) List() []Grant {
 	return slices.Clone(s.list)
 }
 
+// pruneLocked starts every change and listing, on the newest saved grants.
 func (s *Store) pruneLocked() {
+	s.refreshLocked()
 	now := s.now().UnixMilli()
 	s.list = slices.DeleteFunc(s.list, func(g Grant) bool { return g.Expires <= now })
 }
@@ -200,7 +219,11 @@ func (s *Store) saveLocked() error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	s.read, _ = os.Stat(s.path)
+	return nil
 }
 
 // trimOldest drops the oldest grants matching match until at most keep remain (the list is in

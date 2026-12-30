@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock with a /peer/<id>/ proxy to paired devices, and `covey chat`.
 package main
 
@@ -42,9 +44,6 @@ chat use AGENT [NAME]            the sign-in new terminals use for claude, codex
 chat import-aisw                 copy aisw's profiles into Covey's sign-ins
 chat loop-done [REASON]          from an agent in a looping chat: nothing is left, stop and call the owner
 PATH may start with /peer/<device>/ to reach a paired device`
-
-// chatSocket is the app's private socket to the agent's chats.
-func chatSocket(state string) string { return filepath.Join(state, "chat.sock") }
 
 // newChatManager creates the agent's chat manager.
 func newChatManager(state string) *agentchat.Manager {

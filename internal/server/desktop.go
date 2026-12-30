@@ -1,7 +1,10 @@
+//go:build !slim || desktop
+
 package server
 
 import (
 	"context"
+	"covey/internal/features"
 	"covey/internal/remotedesk"
 	"covey/internal/storage"
 	"io"
@@ -13,8 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 )
-
-const desktopEndpoint = "/v1/desktop"
 
 var (
 	desktopBusy  atomic.Bool
@@ -55,6 +56,28 @@ func desktopAvailable() (ok bool, reason string) {
 	}
 	desktopAvail.at = time.Now()
 	return desktopAvail.ok, desktopAvail.reason
+}
+
+// DesktopFeatures are the capabilities of this device's screen now, and why it cannot be shown.
+func DesktopFeatures() []string {
+	ok, reason := desktopAvailable()
+	var out []string
+	if ok {
+		out = append(out, remotedesk.Feature)
+	} else if runtime.GOOS == "android" {
+		out = append(out, remotedesk.OffFeature)
+	}
+	if reason != "" {
+		out = append(out, desktopReasonPrefix+reason)
+	}
+	return out
+}
+
+func desktopReasons() []string {
+	if _, reason := desktopAvailable(); reason != "" {
+		return []string{desktopReasonPrefix + reason}
+	}
+	return nil
 }
 
 func desktopRank(level string) int {
@@ -149,4 +172,18 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 		Backend: backend,
 		Control: level == storage.DesktopControl,
 	})
+}
+
+func init() {
+	programParts["desktop"] = programPart{
+		routes: func(s *Server, mux *http.ServeMux) {
+			mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
+		},
+		features: func(_ context.Context, _ *Server, on features.Inventory) []string {
+			if !on.Has("desktop") {
+				return desktopReasons()
+			}
+			return DesktopFeatures()
+		},
+	}
 }

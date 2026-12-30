@@ -1,4 +1,4 @@
-//go:build !linux || android
+//go:build (!linux || android) && (!slim || actions || agents)
 
 // Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt).
 package main

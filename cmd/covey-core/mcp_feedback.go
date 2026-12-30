@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The Covey MCP's device-wide developer feedback inbox for agents working in any project.
 package main
 

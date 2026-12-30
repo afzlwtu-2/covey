@@ -1,3 +1,5 @@
+//go:build !slim || backup
+
 package main
 
 import (
@@ -17,14 +19,11 @@ import (
 	"strings"
 
 	"covey/internal/appbackup"
-	"covey/internal/bootstrap"
 	"covey/protocol"
+
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
 )
-
-// agentUnit is the Linux user service that runs `covey-core agent`.
-const agentUnit = bootstrap.AgentUnit
 
 // appBackupCommand backs up and restores the app's own data (identity,
 // pairings, settings, vaults, shares, sync and network state). The
@@ -158,10 +157,6 @@ func linuxMachineID() string {
 		return ""
 	}
 	return strings.TrimSpace(string(raw))
-}
-
-func unitActive() bool {
-	return exec.Command("systemctl", "--user", "is-active", "--quiet", agentUnit).Run() == nil
 }
 
 // stateInUse names a process that still uses the state: the agent recorded

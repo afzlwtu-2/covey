@@ -1,9 +1,10 @@
+//go:build !slim || terminal || setup
+
 package main
 
 import (
 	"context"
 	"covey/internal/bootstrap"
-	"covey/internal/netgw"
 	"covey/internal/storage"
 	"encoding/json"
 	"errors"
@@ -96,10 +97,6 @@ func classifySSHInterfaceKind(iface string, addr netip.Addr) string {
 	default:
 		return "lan"
 	}
-}
-
-func networkAllowsTransport(policy map[string]bool, transportName string) bool {
-	return netgw.AllowsTransport(policy, transportName)
 }
 
 func sshOptions(ctx context.Context, s *storage.Store, opts bootstrap.TailnetOptions) (bootstrap.TailnetOptions, error) {

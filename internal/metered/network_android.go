@@ -1,7 +1,7 @@
 //go:build android
 
 // Reads the default network the app publishes (STATE/metered.json, NetworkState.kt): Android's own metered flag.
-package toolupdate
+package metered
 
 import (
 	"encoding/json"

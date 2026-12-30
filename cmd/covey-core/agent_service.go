@@ -1,7 +1,9 @@
+// The agent's systemd user service: its state, and starting it when the app opens.
 package main
 
 import (
 	"context"
+	"covey/internal/agentunit"
 	"errors"
 	"os"
 	"os/exec"
@@ -11,6 +13,13 @@ import (
 	"strings"
 	"time"
 )
+
+// agentUnit is the Linux user service that runs `covey-core agent`.
+const agentUnit = agentunit.Name
+
+func unitActive() bool {
+	return exec.Command("systemctl", "--user", "is-active", "--quiet", agentUnit).Run() == nil
+}
 
 // agentServiceCommand: agent-service status|ensure. The daemon (the user service) is the
 // part of Covey that serves other devices; the app and tray are only windows onto it. "ensure"

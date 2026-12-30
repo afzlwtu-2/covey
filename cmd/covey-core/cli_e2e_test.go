@@ -38,6 +38,8 @@ func cliTestRole(role string) int {
 	case "statusline":
 		fmt.Println(renderStatusline(state, "claude", os.Stdin))
 		return 0
+	case "program":
+		return programTestRole(state)
 	case "mcp":
 		e := &mcpEnv{state: state}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

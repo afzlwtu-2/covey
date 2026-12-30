@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Two-process add-on checks on loopback: bare and full devices, an earlier Covey, upgrade and downgrade, recovery, signed packages and idle use.
 
+With --slim FOLDER, NEW is the bare Covey and every add-on comes as a signed package from FOLDER
+(scripts/build_addons.sh), served on this computer.
+
 Every device is a temporary identity with its own HOME. sudo, systemctl and other tools that
 could change this computer are replaced by commands that fail.
 """
@@ -21,10 +24,11 @@ import uuid
 
 BLOCKED = "sudo pkexec doas systemctl loginctl ufw nft iptables firewall-cmd adb ssh tailscale notify-send".split()
 ACCESS = "files:read,share:text"
+PROGRAMS = set("agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer".split())
 
 
 class Device:
-    def __init__(self, work, stubs, name, core, bare=None):
+    def __init__(self, work, stubs, name, core, bare=None, source=None):
         self.dir = work / name
         self.state = self.dir / "state"
         (self.dir / "home").mkdir(parents=True)
@@ -36,6 +40,11 @@ class Device:
                     "XDG_RUNTIME_DIR": str(self.dir), "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
         if bare:
             self.run("modules", "bootstrap")
+        if source:
+            self.run("packages", "source", "any-server", "on", source)
+            if not bare:  # what an update to the bare Covey downloads in the background
+                for kind in {i.split(".")[0] for i in self.enabled()} & PROGRAMS | {"syncthing"}:
+                    self.run("packages", "ensure", kind)
         self.id = self.run("init", name)["id"]
         self.folder = self.dir / "home" / "shared"
         self.folder.mkdir()
@@ -205,11 +214,16 @@ def upgrade(make, args):
     a.stop()
     a.core = args.new
     a.run("modules", "bootstrap")
+    if args.source:
+        a.run("packages", "source", "any-server", "on", args.source)
     assert a.run("identity")["id"] == a.id
     assert [(p["id"], p["status"]) for p in a.run("peers")] == [(p["id"], p["status"]) for p in before]
     on = a.enabled()
     assert {"files", "files.host", "sync", "vaults", "agents", "terminal"} <= on and "monitor" not in on, on
     a.start()
+    if args.source:  # the programs arrive in the background
+        eventually(lambda: "remote-files-v1" in b.features(a), "the add-ons' programs are downloaded", 40)
+        eventually(lambda: a.run("roots", b.id, peer=b) is not None, "Files is there", 40)
     b.run("pull", a.id, "shared", "hello.txt", str(b.dir / "after"), peer=a)
     a.run("pull", b.id, "shared", "hello.txt", str(a.dir / "from-old"), peer=b)
     a.run("modules", "disable", "files.host")
@@ -271,7 +285,7 @@ def server(make, _):
     everything = {"files", "files.host", "files.receive", "monitor", "monitor.host"}
     follows(everything, "Files and Monitoring reach the server")
     a.run("pull", host.id, "shared", "hello.txt", str(a.dir / "got"), peer=host)
-    assert a.run("monitor-peer", host.id, peer=host)
+    eventually(lambda: a.run("monitor-peer", host.id, peer=host), "its program arrives", 20)
     b.run("modules", "enable", "files", "agents")
     follows(everything | {"agents", "agents.host"}, "Agents of the second device")
     eventually(lambda: "agent-chat-v1" in b.features(host), "the sign-in service is offered")
@@ -352,6 +366,73 @@ def sync_engine(make, args):
     return f"engine {status['version']} came from the package"
 
 
+def child_pids(d):
+    # Each thread lists only the processes it started itself.
+    return [pid for f in Path(f"/proc/{d.agent.pid}/task").glob("*/children") for pid in f.read_text().split()]
+
+
+def children(d, program=None):
+    """The agent's separate programs: {add-on: pid}."""
+    out = {}
+    for pid in child_pids(d):
+        try:
+            line = Path(f"/proc/{pid}/cmdline").read_text().split("\0")
+        except FileNotFoundError:
+            continue
+        if "agent-program" in line:
+            out[line[line.index("agent-program") + 1]] = int(pid)
+    return out if program is None else out.get(program)
+
+
+def shell(d, peer, command):
+    return json.dumps(d.run("agent-ssh-run", "-", data=json.dumps({"peer_id": peer.id, "command": command}), peer=peer))
+
+
+def programs(make, args):
+    """Separate programs: downloaded with the add-on, started for a request, restarted, stopped, deleted."""
+    if not args.source:
+        return "skipped (no --slim)"
+    a, b = make("client", bare=True), make("host", bare=True)
+    assert "not installed" in a.refused("vault", "list")
+    a.run("packages", "source", "any-server", "off")
+    a.refused("install", "vaults")
+    assert a.enabled() == set(), "an add-on that could not be downloaded is off"
+    a.run("packages", "source", "any-server", "on", args.source)
+    a.run("install", "vaults", "terminal", "agents")
+    a.run("vault", "list")
+    b.run("install", "files.host", "terminal", "sync", "Device actions", "desktop", "agents.host")
+    connect(a, b)
+    assert not children(b).keys() - {"agents"}, children(b)
+    b.run("access", a.id, "set", ACCESS + ",ssh,sync")
+    caps = a.features(b)
+    assert {"remote-files-v1", "agent-ssh-v1", "agent-chat-v1", "device-ring-v1"} <= caps, caps
+    out = shell(a, b, "echo $HOME")
+    assert str(b.dir / "home") in out, out
+    pid = children(b, "terminal")
+    assert pid, children(b)
+    os.kill(pid, 9)
+    eventually(lambda: str(b.dir) in shell(a, b, "echo $HOME"), "a killed program starts again")
+    assert children(b, "terminal") not in (None, pid)
+    eventually(lambda: a.run("chat", "get", f"/peer/{b.id}/v1/chat") is not None, "chats of the other device", 15)
+    agents = children(b, "agents")
+    os.kill(agents, 9)
+    eventually(lambda: children(b, "agents") not in (None, agents), "chats run again after a crash", 10)
+    a.run("pull", b.id, "shared", "hello.txt", str(a.dir / "nothing"), peer=b) if "files" in a.enabled() else a.refused("roots", b.id, peer=b)
+    b.run("remove", "terminal")
+    a.refused("agent-ssh-run", "-", data=json.dumps({"peer_id": b.id, "command": "true"}), peer=b)
+    assert "agent-ssh-v1" not in a.features(b)
+    left = {i.split("-", 2)[2] for i in b.run("packages", "list")["packages"]}
+    assert "terminal" not in left and {"files", "sync", "syncthing", "actions", "agents"} <= left, left
+    eventually(lambda: children(b, "terminal") is None, "a removed program ends", 90)
+    b.run("install", "terminal")
+    assert str(b.dir) in shell(a, b, "echo $HOME"), "back without a restart"
+    kids = children(b)
+    b.stop()
+    time.sleep(.5)
+    assert not [p for p in kids.values() if Path(f"/proc/{p}").exists()], "programs end with the agent"
+    return "download, on-demand start, restart after a crash, removal and return"
+
+
 def idle(make, _):
     """CPU time, memory and children of a bare and a full agent over the same 20 s."""
     out = []
@@ -359,14 +440,20 @@ def idle(make, _):
     time.sleep(8)
 
     def cpu(d):
-        f = Path(f"/proc/{d.agent.pid}/stat").read_text().rsplit(")", 1)[1].split()
-        return (int(f[11]) + int(f[12])) / os.sysconf("SC_CLK_TCK")
+        total = 0
+        for pid in [d.agent.pid, *child_pids(d)]:
+            f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            total += int(f[11]) + int(f[12])
+        return total / os.sysconf("SC_CLK_TCK")
+
+    def memory(pid):
+        status = Path(f"/proc/{pid}/status").read_text()
+        return next(int(line.split()[1]) for line in status.splitlines() if line.startswith("VmRSS"))
     before = [cpu(d) for d in devices]
     time.sleep(20)
     for d, start in zip(devices, before):
-        status = Path(f"/proc/{d.agent.pid}/status").read_text()
-        rss = next(int(l.split()[1]) for l in status.splitlines() if l.startswith("VmRSS"))
-        kids = Path(f"/proc/{d.agent.pid}/task/{d.agent.pid}/children").read_text().split()
+        kids = child_pids(d)
+        rss = sum(memory(pid) for pid in [d.agent.pid, *kids])
         used = cpu(d) - start
         assert used < 1, f"{d.name} used {used:.2f} s of CPU while idle"
         out.append(f"{d.name}: {used:.2f} s CPU in 20 s, {rss // 1024} MiB, {len(kids)} child processes")
@@ -379,14 +466,20 @@ def main():
     p.add_argument("old", type=Path, help="covey-core of the previous release")
     p.add_argument("--package", type=Path, help="a .coveypack signed with the key NEW trusts")
     p.add_argument("--sync-package", type=Path, help="the same for this computer's folder sync engine")
+    p.add_argument("--slim", type=Path, help="NEW is the bare Covey; its packages are in this folder")
     p.add_argument("--only", nargs="*", default=[])
     args = p.parse_args()
-    for name in ("new", "old", "package", "sync_package"):
+    for name in ("new", "old", "package", "sync_package", "slim"):
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve(strict=True))
-    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, idle]
+    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, idle]
     cases = [c for c in cases if not args.only or c.__name__ in args.only]
     failed = 0
+    args.source, web = None, None
+    if args.slim:
+        web = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve_addons.py")), "--port", "0", str(args.slim)],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        args.source = web.stdout.readline().split()[-1]
     with tempfile.TemporaryDirectory(prefix="covey-addons-") as tmp:
         stubs = Path(tmp) / "stubs"
         stubs.mkdir()
@@ -400,7 +493,7 @@ def main():
             folder.mkdir()
 
             def make(name, core=None, bare=None):
-                d = Device(folder, stubs, name, core or args.new, bare)
+                d = Device(folder, stubs, name, core or args.new, bare, args.source if core is None else None)
                 made.append(d)
                 return d
             try:
@@ -416,6 +509,8 @@ def main():
             for case, (result, note) in zip(cases, pool.map(work, cases)):
                 failed += result == "FAIL"
                 print(f"{result} {case.__name__}: {note}", flush=True)
+    if web:
+        web.terminate()
     sys.exit(1 if failed else 0)
 
 

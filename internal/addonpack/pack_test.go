@@ -24,7 +24,7 @@ func TestLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Sign("android-aarch64-sync", "1", "", raw, priv); err == nil {
+	if _, err := Sign("android-aarch64-syncthing", "1", "", raw, priv); err == nil {
 		t.Fatal("wrong architecture")
 	}
 	if _, err := Sign("../bad", "1", "", raw, priv); err == nil {
@@ -98,7 +98,7 @@ func TestUnusablePackageKeepsTheWorkingOne(t *testing.T) {
 		t.Skip("Linux x64 executable fixture")
 	}
 	store, priv := testKeys(t)
-	id := Local("sync")
+	id := Local("syncthing")
 	install := func(version, minCore, program string) error {
 		raw, err := os.ReadFile(program)
 		if err != nil {

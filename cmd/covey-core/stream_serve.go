@@ -1,3 +1,5 @@
+//go:build !slim || media
+
 // stream-serve: a loopback HTTP server that streams one paired device's files to this device's players with Range requests and a bounded read-ahead cache.
 package main
 

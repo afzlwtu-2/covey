@@ -1,3 +1,5 @@
+//go:build !slim || public
+
 package main
 
 import (
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"covey/internal/publicshare"
+
 	"golang.org/x/sys/unix"
 )
 

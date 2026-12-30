@@ -47,7 +47,8 @@ var announce atomic.Value // string
 // SetAnnounce sets the agent endpoint this process sends with every request ("" for none).
 func SetAnnounce(endpoint string) { announce.Store(endpoint) }
 
-func announced() string {
+// Announced is the endpoint set with SetAnnounce.
+func Announced() string {
 	v, _ := announce.Load().(string)
 	return v
 }
@@ -165,7 +166,7 @@ func (c *Client) doRequest(httpClient *http.Client, ctx context.Context, method,
 		return nil, err
 	}
 	req.Header.Set("X-Covey-Version", "1")
-	if ep := announced(); ep != "" {
+	if ep := Announced(); ep != "" {
 		req.Header.Set(EndpointHeader, ep)
 	}
 	if body != nil {

@@ -165,7 +165,7 @@ func TestFreeNetwork(t *testing.T) {
 		{Network{Online: true, Metered: false, Device: "enp0s20f0u6"}, office, false}, // wired/tether
 		{Network{Online: true, WiFi: true, Metered: false}, office, true},             // Android: no name, its flag
 	} {
-		if got := c.n.Free(c.s); got != c.want {
+		if got := c.n.Free(c.s.FreeWiFi); got != c.want {
 			t.Errorf("%+v %+v: %v", c.n, c.s, got)
 		}
 	}

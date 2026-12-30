@@ -8,6 +8,7 @@ import (
 	netprocess "covey/internal/netgw/process"
 	"covey/internal/platform"
 	"covey/internal/pty"
+	"covey/internal/selfexe"
 	"covey/internal/sshserver"
 	"encoding/json"
 	"errors"
@@ -1181,7 +1182,7 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 		if !termuxBasePresent(prefix) {
 			return "/system/bin/sh", nil, home, []string{"HOME=" + home, "PATH=/system/bin", "TERM=xterm-256color"}, nil
 		}
-		cliBin, _ := os.Executable()
+		cliBin, _ := selfexe.Path()
 		if cliBin == "" {
 			cliBin = filepath.Join(stateDir, "hotbin", "cli.bin")
 		}
@@ -1266,7 +1267,7 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 	_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
 	_ = os.MkdirAll(tmpDir, 0o755)
 
-	if exePath, exeErr := os.Executable(); exeErr == nil && exePath != "" {
+	if exePath, exeErr := selfexe.Path(); exeErr == nil && exePath != "" {
 		sshCfgPath := filepath.Join(home, ".ssh", "config")
 		realUserSSH := ""
 		if realHome, hErr := os.UserHomeDir(); hErr == nil && realHome != "" && realHome != home {
@@ -1410,7 +1411,7 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 	}) >= 0 {
 		return "", nil, errors.New("invalid paired device identity")
 	}
-	cli, err := os.Executable()
+	cli, err := selfexe.Path()
 	if err != nil {
 		return "", nil, err
 	}

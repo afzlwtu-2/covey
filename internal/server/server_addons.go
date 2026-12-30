@@ -50,8 +50,8 @@ func (s *Server) serverAddons(w http.ResponseWriter, r *http.Request) {
 		failMessage(w, http.StatusInternalServerError, "server_addons_failed", err.Error())
 		return
 	}
-	if r.Method == http.MethodPost && !inv.Has("sync") && s.Sync != nil {
-		_, _ = s.Sync.StopOwnedJobs("") // the same as turning Folder sync off on the server itself
+	if r.Method == http.MethodPost && !inv.Has("sync") && s.StopSync != nil {
+		s.StopSync() // the same as turning Folder sync off on the server itself
 	}
 	out := protocol.ServerAddons{Addons: []protocol.ServerAddon{}}
 	for _, p := range features.ServerParts {

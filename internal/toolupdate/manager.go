@@ -4,6 +4,7 @@ package toolupdate
 import (
 	"context"
 	"covey/internal/fileutil"
+	"covey/internal/metered"
 	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
@@ -166,15 +167,9 @@ func (m *Manager) Settings() Settings {
 
 // CleanFreeWiFi trims, validates (1-64 chars), and deduplicates Wi-Fi SSID names.
 func CleanFreeWiFi(list []string) ([]string, error) {
-	var out []string
-	for _, raw := range list {
-		n := strings.TrimSpace(raw)
-		if n == "" || len(n) > 64 {
-			return nil, fmt.Errorf("%w: a Wi-Fi name must be 1–64 characters", ErrBadRequest)
-		}
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
+	out, err := metered.CleanFreeWiFi(list)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrBadRequest, err)
 	}
 	return out, nil
 }
@@ -252,7 +247,7 @@ func (m *Manager) network() Network {
 	if m.Network != nil {
 		return m.Network()
 	}
-	return networkFromState(m.State)
+	return CurrentNetwork(m.State)
 }
 
 // Status returns the current status with a fresh look at the network.
@@ -266,7 +261,7 @@ func (m *Manager) Status() Status {
 	s.Events = append([]Event(nil), s.Events...)
 	s.Sigs = nil
 	s.Network, s.Settings = n, m.Settings()
-	s.Free, s.Why = n.Free(s.Settings), n.Why(s.Settings)
+	s.Free, s.Why = n.Free(s.Settings.FreeWiFi), n.Why(s.Settings.FreeWiFi)
 	s.Running = m.running
 	s.Plan = plan(s)
 	return s
@@ -690,7 +685,7 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 	}
 	m.setState(id, "updating", "")
 	n := m.network()
-	m.addEvent(Event{Tool: id, Kind: "started", Text: "Covey started updating " + t.Name + " (" + n.Why(m.Settings()) + ")", Metered: n.Online && !n.Free(m.Settings())})
+	m.addEvent(Event{Tool: id, Kind: "started", Text: "Covey started updating " + t.Name + " (" + n.Why(m.Settings().FreeWiFi) + ")", Metered: n.Online && !n.Free(m.Settings().FreeWiFi)})
 	var err error
 	copied := fromPeers && ts.PeerID != ""
 	if copied {
@@ -707,7 +702,7 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 				}
 			}
 			m.mu.Unlock()
-			if n.Free(m.Settings()) && ts.Installed != "" {
+			if n.Free(m.Settings().FreeWiFi) && ts.Installed != "" {
 				copied = false
 				if derr := m.install(ctx, t, ts); derr != nil {
 					err = fmt.Errorf("%w; download: %w", err, derr)

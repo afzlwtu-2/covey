@@ -129,7 +129,7 @@ func TestControllerCoordinatesDirectSyncWithoutRelaying(t *testing.T) {
 		cl := client.New(phoneID, phone, transportProvider, transport.Candidate{DeviceID: id.ID, Endpoint: listener.Addr().String()})
 		t.Cleanup(cl.Close)
 		cl.HTTP.Transport = syncCountingTransport{cl.HTTP.Transport, &controlBytes}
-		return endpoint{store, id, cl, listener.Addr().String(), filepath.Join(folder, "folder"), server.Sync}
+		return endpoint{store, id, cl, listener.Addr().String(), filepath.Join(folder, "folder"), server.Sync.(*synccontrol.Manager)}
 	}
 	source, target := makeEndpoint("source"), makeEndpoint("target")
 	target.manager.SocketAdapter = true

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localhost ports here (port_expose) over agent SSH until the grant ends.
 package main
 

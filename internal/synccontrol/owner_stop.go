@@ -88,3 +88,18 @@ func (m *Manager) watchApproval(ctx context.Context, cancel context.CancelFunc, 
 		}
 	}
 }
+
+// Working reports whether a sync started through this manager still runs.
+func (m *Manager) Working() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.workerActive) > 0 {
+		return true
+	}
+	for _, job := range m.jobs {
+		if job.State == "running" {
+			return true
+		}
+	}
+	return false
+}

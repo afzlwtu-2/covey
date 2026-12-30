@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Draws the terminal chat screen: the title, the timeline (or a menu over it), the request dock, queued messages, the working and status lines, the settings line, slash completions, the message box with its cursor and the help line, all fitted to the terminal from 40 columns up.
 package main
 

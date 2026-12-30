@@ -7,7 +7,7 @@
 package linuxtray
 
 import (
-	_ "embed"
+	"covey/internal/appicon"
 	"errors"
 	"fmt"
 	"image"
@@ -33,8 +33,7 @@ const (
 	StatusAttend  = "NeedsAttention"
 )
 
-//go:embed covey.png
-var iconPNG []byte
+var iconPNG = appicon.PNG
 
 // Item is one menu entry. A nil OnClick on an entry without children makes
 // it a disabled label.
@@ -526,6 +525,3 @@ func toPixmap(img *image.NRGBA) pixmap {
 	}
 	return pixmap{W: int32(size), H: int32(size), Data: data}
 }
-
-// IconPNG is the Covey icon (192×192) the tray shows.
-func IconPNG() []byte { return iconPNG }

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The Covey MCP browser tool: one `browser` tool with an action argument in place of the nineteen browser_* tools, which stay callable (unlisted) for one release.
 package main
 

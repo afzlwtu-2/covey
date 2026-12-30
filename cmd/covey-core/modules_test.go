@@ -5,11 +5,10 @@ import (
 	"context"
 	"covey/internal/features"
 	"covey/internal/storage"
-	"os"
+	"iter"
+	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -105,18 +104,16 @@ func TestSupervisedServiceFollowsChoicesFromAnotherProcess(t *testing.T) {
 }
 
 func TestEveryGatedCommandNamesAnAddOn(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	for _, line := range regexp.MustCompile(`(?m)^\tcase (".*"):`).FindAllStringSubmatch(strings.ReplaceAll(string(src), ",\n\t\t", ", "), -1) {
-		for _, op := range strings.Split(line[1], ", ") {
-			seen[strings.Trim(op, `"`)] = true
+	seen := registeredCommands()
+	for op := range programCommands {
+		if !seen[op] {
+			t.Errorf("%s belongs to an add-on's program but is no command", op)
 		}
 	}
-	for _, m := range regexp.MustCompile(`a\[0\] == "([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
-		seen[m[1]] = true
+	for op := range seen {
+		if programCommands[op] == "" && op != "action-revoke" { // taking access back works everywhere
+			t.Errorf("the bare Covey does not know which program has %s", op)
+		}
 	}
 	for op := range moduleCommands {
 		if !seen[op] {
@@ -137,4 +134,15 @@ func TestEveryGatedCommandNamesAnAddOn(t *testing.T) {
 	if !slices.Contains([]string{"files"}, moduleCommands["media-serve"]) {
 		t.Error("vaults and local previews need the loopback media server without Media streaming")
 	}
+}
+
+// registeredCommands are the commands of the add-ons in this build.
+func registeredCommands() map[string]bool {
+	seen := map[string]bool{}
+	for _, names := range []iter.Seq[string]{maps.Keys(earlyCommands), maps.Keys(storeCommands), maps.Keys(peerCommands), maps.Keys(remoteCommands)} {
+		for op := range names {
+			seen[op] = true
+		}
+	}
+	return seen
 }

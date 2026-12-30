@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // MCP tools for project chat history and flock-guarded project session locks, replacing manual lock files and transcript searches.
 package main
 

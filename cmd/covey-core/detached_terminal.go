@@ -1,3 +1,5 @@
+//go:build !slim || terminal
+
 package main
 
 import (
@@ -9,6 +11,7 @@ import (
 	"syscall"
 
 	"covey/internal/bootstrap"
+	"covey/internal/selfexe"
 )
 
 func detachedTerminalCommand(state string, args []string) error {
@@ -25,7 +28,7 @@ func detachedTerminalCommand(state string, args []string) error {
 		return err
 	}
 	if args[0] == "launch" {
-		executable, err := os.Executable()
+		executable, err := selfexe.Path()
 		if err != nil {
 			return err
 		}

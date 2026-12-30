@@ -399,25 +399,31 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `cmd/covey-core/`
 
+Command of the Remote desktop add-on.
+
+- `access_commands.go` — Access changes that must work without the add-on they belong to, so an owner can always take a permission back.
 - `acl.go` — accessCommand reads or sets what one paired device may use on this device: access PEER the explicit grant (if any) and what is allowed now access PEER set a,b,c\|none rep… · aclSnapshot, buildACLSnapshot, aclCommand, peerTagsCommand, accessCommand, desktopAccessCommand
 - `actions.go` — (no header) · localAction, remoteAction
+- `agent_chats.go` — The Agents add-on in the background agent: the chat manager and its private socket while the add-on is on, alerts to and from paired devices, and what a chat's agent may… · activeChats, agentsService, pairedIDs
+- `agent_env.go` — What the background agent and an add-on's separate program have in common: the agent's flags, its store and identity, and the services each built-in add-on starts and se… · agentFlags, parseAgentFlags, directAgent, agentEnv, newAgentEnv, agentService, defaultExports, openProviders
+- `agent_exec.go` — Commands and terminals on a paired device over its agent SSH stream. · runAgentSSHCommand, runAgentTerminalSession
 - `agent_main.go` — agentMain runs the background agent (`covey agent …`). · resolveInterfaceCIDR, runAgent, agentMain
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
-- `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
-- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, rawPeerDial +11
+- `agent_service.go` — The agent's systemd user service: its state, and starting it when the app opens. · unitActive, agentServiceCommand
+- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, rawPeerDial +9
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
-- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatAlertDestinations, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice +12
-- `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
+- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · newChatManager, chatAlert, chatAlertDestinations, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +11
+- `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · agentsCommand, removeAlertHooks
 - `agents_list.go` — The full-screen `covey agents` list as a pure model: chats grouped by folder under an Active section, type-to-search, folding, a menu, a selection kept in view, and line… · entKind, chatGroup, listEntry, menuItem, listMenu, listCmd, tkey, hintSpan, agentList, newAgentList +13
 - `agents_new_tui.go` — Interactive New chat setup, folder browser/search, paired device switcher, accounts & limits, and link opener for the covey agents terminal UI. · newChatDraft, initNewChatDraft, quotaSummaryFor, chatLink, extractChatLinks
 - `agents_screen.go` — Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, Covey cha… · screenNext, isDirLocal, newChatRequest
 - `agents_tui.go` — The home screen of `covey agents` (and `covey ai`): Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list, gathered and opened on Covey… · aiRow, agentShort, openProblem, agentsOpensPicker
 - `ai_cmd.go` — `covey ai`: a picker sized for a phone's tmux pane (40 columns or fewer) that starts Claude Code, Codex, Antigravity, Qwen and other agents' own CLIs under any Covey sig… · aiOverview, aiUI, aiCommand, aiRun, terminalAgents, findAgent, signIn, signIns, agentFamily, oneLine +1
-- `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopNotif, stopDesktopChime, handleDesktopNotifSignal, desktopConn, openCoveyPage, chatPage, needsOwner, refreshTray, desktopAlert, desktopChimeOnce +4
+- `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopNotif, stopDesktopChime, handleDesktopNotifSignal, desktopConn, openCoveyPage, chatPage, needsOwner, refreshTray, desktopAlert, desktopChimeOnce +5
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing, desktopChimeOnce
-- `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertPeerDialer, newAlertDialer, newPeerDialer, routedPeerDialer, newRoutedPeerDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox +5
+- `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, agentWatch, receiveAlert, trimInbox, shortID
 - `android_agent_route.go` — Receives the Android app's approved LAN selection without restarting agent chats. · androidAgentRoute, readAndroidAgentRoute
-- `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
+- `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved, fileXXH64
 - `app_cache.go` — `covey-core app-cache`: what the app last showed (identity, devices and their routes, status), kept by the agent in STATE/cache/app-cache.json so a freshly started app s… · appCachePath, appCacheEntry, readAppCache, appCacheCommand
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
@@ -432,6 +438,7 @@ first comment does not describe it yet; adding one improves this map.
 - `cli_session.go` — Finds the agent CLI (Claude Code, Codex, Qwen, Antigravity, Gemini, opencode) that a Covey MCP server or statusline runs under outside a Covey chat, and registers it wit… · cliProc, cliAgentOfArgv, procArgv, findCLIAgent, cliPrintMode, cliPermissions, cliRegistration, ancestorAgent
 - `desktop.go` — desktopDialArgs carries the global connection flags. · desktopDialArgs, desktopCommand, atoiOr, desktopView, splitArgs
 - `desktop_attach.go` — frameRenderer decodes video in this process (Linux desktop viewer), so only small frame notifications reach the app. · frameRenderer, attachLine, attachStatus, desktopAttach
+- `desktop_bus_linux.go` — The desktop app's and the tray's names on the session bus, for commands that show or refresh them. · nameOwned
 - `desktop_render_linux.go` — (no header) · newFrameRenderer
 - `desktop_render_other.go` — (no header) · newFrameRenderer
 - `detached_terminal.go` — (no header) · detachedTerminalCommand
@@ -443,6 +450,7 @@ first comment does not describe it yet; adding one improves this map.
 - `gpu_access.go` — Linux Intel GPU access: installs covey-gpu-pmu in state/bin and grants it CAP_PERFMON so the agent can read i915 busy time. · gpuAccess, gpuAccessCommand, gpuHelperPath, gpuHelperSource, gpuAccessStatus, gpuAccessOn, installIfDifferent, grantResult, grantPerfmon, followGPUAccess +1
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
+- `gui.go` — The desktop app: finding it (beside Covey, in the app folder, or installed with `covey install gui`) and opening it. · guiPath, isPackagedGUI, guiCommand, followGUI
 - `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
 - `hub_lint.go` — `covey hub lint`: checks the Agent Hub's shared rules, guides and memories for rules said twice, broken paths, unknown Covey MCP tool names, guides nothing links to and… · hubIssue, hubDoc, readHubDocs, sentences, overlap, hubLint, lintToken, lintLinks, mcpToolNames
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
@@ -450,12 +458,12 @@ first comment does not describe it yet; adding one improves this map.
 - `lan_port.go` — The agent's LAN port: one well-known port (8731) on every network, so a paired device that moved to a new network can reach it at a guessed address (the gateway, a known… · lanListenPorts, listenLAN
 - `lan_rediscover.go` — Right after the agent starts or moves to another LAN, looks for every paired device on the new network at once and tells each one this agent's endpoint, so neither side… · rediscoverPeers
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
-- `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and, with the Tray icon add-on, its login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
+- `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and, with the Tray icon add-on, its login entry. · linuxIntegrateCommand, dataHome, removeLauncher, writeLauncher, writeCLIWrapper
 - `live_lan.go` — Live LAN: the agent publishes its current interface and address so commands started earlier (terminal reconnects, transfers) follow a network change. · liveLAN, onLANChange, writeLiveLAN, lanChanged, readLiveLAN, addressHere, currentLAN
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
 - `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, routeHit, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP +2
 - `mcp_background_chat.go` — The Covey MCP's background_chat tool: an agent starts chats with other agents from its own chat, reads their results and stops them; the owner sees them behind a button… · backgroundChatTool, toolBackgroundChat
-- `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, shellQuote, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts +1
+- `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts, pipeBoth
 - `mcp_browser_tool.go` — The Covey MCP browser tool: one `browser` tool with an action argument in place of the nineteen browser_* tools, which stay callable (unlisted) for one release. · browserTool, toolBrowser, legacyBrowserTools
 - `mcp_chat_summary.go` — Reads the last user requests and agent replies of a chat from Covey journals and Claude, Codex, Qwen and Antigravity transcripts (chat_summary), and finds non-project re… · chatTurn, transcriptEntry, chatSummaryTools, clipText, readTailLines, userRequest, parseTime, textBlocks, parseTranscriptLine, transcriptTurns +8
 - `mcp_context.go` — What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent… · clientAgent, rulesLinked, hubResourceURI, toolAgentRules
@@ -482,11 +490,31 @@ first comment does not describe it yet; adding one improves this map.
 - `operator_cmd.go` — `covey operator`: for an agent in a Covey chat, the device the owner operates the chat from, and opening a page in that device's chat browser or ringing it. · operatorCommand
 - `packages.go` — The `packages` commands: signed offline packages from a file or a paired device, their rollback and export, and the ones SSH setup uses. · packageStore, packagesCommand, packageReply, setupPackages, peerPackages
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
+- `peer_api.go` — Requests to paired devices over any allowed route, and the running agent's address, shared by Covey and its add-ons. · peerAPIError, peerJSON, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest, alertPeerDialer, newAlertDialer +4
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `peer_os.go` — Remembers each paired device's operating system (from its /v1/device) for a while, so a chat can say which kind of device operates it. · peerOSCache
 - `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, peerStatusMode, peerContactReading, readPeerStatus, verifyAdvertisedLAN
 - `port_forward.go` — `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a l… · portForwardDial, portForwarder, portForwardCommand
+- `program_actions.go` — Commands of the Device actions add-on.
+- `program_agents.go` — Commands of the Agents add-on: chats, the MCP server, credentials and terminal hooks.
+- `program_backup.go` — Commands of the Backup and restore add-on.
+- `program_desktop.go` — (no header)
+- `program_developer.go` — (no header)
+- `program_files.go` — Commands of the Files add-on: this device's files, received files, and browsing and sending on a paired device.
+- `program_host.go` — The background agent's side of separately installed add-on programs: starts each one on demand or while its add-on is on, passes it Covey's network and key messages, and… · programMessage, programHost, programFeatures, newProgramHost, missingProgram, programProc, programConn, programCommand, runInProgram, stopSyncJobs
+- `program_install.go` — Downloads the packages an add-on needs when it is turned on and deletes its program when it is turned off (`modules enable\|disable`, `covey install\|remove`), and keeps t… · neededPackage, neededPackages, downloadProgress, packageName, ensurePackages, downloadPackages, dropPackages, stderrProgress, followPackages, reportPackages +4
+- `program_media.go` — (no header)
+- `program_monitor.go` — Commands of the Monitoring add-on.
+- `program_public.go` — (no header)
+- `program_run.go` — Inside an add-on's separate program: `agent-program ID …` runs the add-on's part of the background agent for the Covey that started it and serves its peer routes on the… · programSession, agentProgram, programFeaturesCommand
+- `program_setup.go` — Commands of the Set up over SSH add-on: find, install, maintain and remove Covey on a Linux computer.
+- `program_share.go` — Commands of the Text Share add-on.
+- `program_sync.go` — Commands of the Folder sync add-on.
+- `program_terminal.go` — Commands of the Remote terminal add-on: shells, SSH and port forwards between devices, saved SSH accounts and local terminal tabs.
+- `program_tray.go` — (no header)
+- `program_vaults.go` — Commands of the Vaults add-on.
+- `programs.go` — Add-on programs: which add-ons this build contains, the commands they registered, and handing a command over to the separately installed program that owns it. · cliFlags, addEarly, addLocal, addPeer, addRemote, programPath, addonName, notInstalled, runProgram
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
 - `pull.go` — (no header) · pullRoutes
@@ -500,14 +528,16 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_serve.go` — `covey-core relay-serve`: runs a Covey relay inside covey-core with the Rust covey-relay's flags, state files and wire protocol, so a Server Agent can relay without a se… · relayServeMain
 - `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
 - `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · stopDesktopRingByNotif, desktopRing, speakDesktop
-- `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
+- `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners, networkAllowsTransport
 - `secret.go` — `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed… · secretClient, apiError, newChatClient, isCode, explainLocked, secretCommand, lastPart, parseEnvFile, sshPassword, runChild
+- `self_install.go` — `covey-core self-install`: puts the slim Covey on this Linux computer for the current user (program, identity, agent service and the covey command); `covey install gui`… · defaultState, selfInstallCommand, installCore
 - `server_addons.go` — Keeps the owner's Server Agents in step with this device's add-ons: turning one on or off here adds or removes its server part, also after the server was offline. · notePeerKind, followServerAddons, sendServerAddons, serverAddonsList, serverAddonsCommand
 - `server_cmd.go` — `covey-core server`: makes a headless Linux install a Server Agent (a full Covey agent without a UI, run by covey-agent.service, with 5-hour warm-ups off until chosen pe… · serverStatus, serverCmd, serverState, serverSetup, stringFlags, fileExists, systemdQuote, relayUnit, serverAgentUnit, pushGatewayUnit +8
+- `server_role.go` — The Server Agent role as Covey itself reads it (agentchat keeps it with the chat settings). · isServerRole, chatSocket, agentJSON
 - `share_folder.go` — (no header) · sendSharedFolder
-- `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
+- `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser, shellQuote
 - `ssh_hostkeys.go` — Pins each paired device's SSH host key, learned over its mTLS identity, in Covey's known_hosts under the alias every route uses (db.ID), so ssh never asks and never warn… · sshHostAlias, recordPeerSSHHostKey, knownHostsHas, pinKnownHost, namesHost
-- `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
+- `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +13
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
 - `statusline_cmd.go` — `covey statusline`: the status line Claude Code, Qwen Code, Antigravity and Codex show under their prompt when they run in a terminal, from Covey (sign-in, model, effort… · statuslineAgent, statuslineAgents, statuslineState, statuslineStatePath, loadStatuslineState, saveStatuslineState, statuslineCommand, statuslineCmd, isCoveyStatusline, installStatusline +19
@@ -524,13 +554,15 @@ first comment does not describe it yet; adding one improves this map.
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta… · tmuxSessions
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, applyLANCoveyArtifact, copyFileAtomic, lanPeers
-- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, trayEnabled, trayAllowed, removeTrayAutostart, quitTray, followTray +17
-- `tray_other.go` — followTray has nothing to show or hide here. · trayCommand, followTray, linuxIntegrateCommand
-- `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
+- `tray_autostart_linux.go` — The tray icon's login entry and switch, which Covey itself manages: turning the add-on off must leave neither a process nor a login entry, also when its program is gone. · trayEnabled, removeTrayAutostart, followTray, trayArguments, trayExec, trayAutostartPath, desktopQuote, writeTrayAutostart
+- `tray_autostart_other.go` — The Linux desktop integration that other systems do not have. · followTray, removeLauncher, linuxIntegrateCommand
+- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, trayAllowed, quitTray, trayStatus, trayAutostartEnabled, trayControl +10
+- `tray_other.go` — (no header) · trayCommand
+- `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, readVaults, findVault, registerVault, editVaults, within +1
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
-- `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `agents_list_test.go`, `agents_new_tui_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_helpers_test.go`, `chat_reconnect_test.go`, `chat_screen_test.go`, `chat_snapshot_test.go`, `chat_view_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `hub_lint_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_background_chat_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_feedback_test.go`, `mcp_project_session_test.go`, `mcp_requests_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `modules_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `overlay_dial_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `server_cmd_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `stuck_hook_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged, writeFileAtomic
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `agents_list_test.go`, `agents_new_tui_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_helpers_test.go`, `chat_reconnect_test.go`, `chat_screen_test.go`, `chat_snapshot_test.go`, `chat_view_test.go`, `cli_e2e_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `hub_lint_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_background_chat_test.go`, `mcp_credentials_index_test.go`, `mcp_devices_test.go`, `mcp_env_check_test.go`, `mcp_feedback_test.go`, `mcp_project_session_test.go`, `mcp_requests_test.go`, `mcp_schema_test.go`, `mcp_server_test.go`, `mcp_session_start_test.go`, `media_serve_test.go`, `modules_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `overlay_dial_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `program_host_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `self_install_test.go`, `server_cmd_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `statusline_cmd_test.go`, `statusline_codex_test.go`, `stuck_hook_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `cmd/covey-gpu-pmu/`
 
@@ -538,7 +570,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `cmd/covey-pack/`
 
-- `main.go` — Builds signed Covey offline packages (ID.coveypack in the current folder) with the publisher key from COVEY_ADDON_SEED, and prints the public key builds must trust.
+- `main.go` — Builds signed Covey packages (ID.coveypack in the current folder) and their signed list for a download server with the publisher key from COVEY_ADDON_SEED, and prints th… · pack, list
 
 ### `docs/`
 
@@ -573,10 +605,12 @@ Package actions implements finite, typed diagnostics for an approved peer.
 
 ### `internal/addonpack/`
 
-Package addonpack authenticates bounded, single-payload offline packages before atomic activation.
+Package addonpack authenticates signed packages (programs, engines and the desktop app) from a file, a paired device or a download server before atomic activation.
 
-- `pack.go` — Local is the package ID of kind ("core" or "sync") for the device this runs on. · Manifest, Local, Older, Sign, Verify, Entry, Store
-- tests: `pack_test.go`
+- `catalog.go` — The signed list of downloadable packages, where to get it, and bounded downloads from there. · Offer, Catalog, SignCatalog, ReadCatalog, Source, DefaultURL
+- `pack.go` — Split returns the target ("linux-x86_64") and kind of a package ID Covey knows how to use. · Manifest, Split, IsProgram, Local, Older, Sign, ReadManifest, Verify, Entry, Store
+- `tree.go` — Folder packages: the desktop app's files as one tar, unpacked beside the other packages without links, escapes or replaced files. · PackTree
+- tests: `catalog_test.go`, `pack_test.go`
 
 ### `internal/agentchat/`
 
@@ -672,6 +706,12 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `token_watch_other.go` — (no header)
 - tests: `accounts_more_seats_test.go`, `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agykeyring_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `background_chats_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_notices_test.go`, `cli_sessions_test.go`, `compact_test.go`, `compactlimit_test.go`, `detached_jobs_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `journal_retry_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `list_rows_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `model_switch_test.go`, `operator_test.go`, `permit_test.go`, `processes_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_secrets_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_agy_test.go`, `quota_live_test.go`, `quota_share_test.go`, `quotawait_test.go`, `requests_test.go`, `requests_unattended_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_delete_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seat_profiles_wifi_test.go`, `seats_test.go`, `secrets_test.go`, `server_sync_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_helpers_test.go`, `stop_linux_test.go`, `stuck_cli_test.go`, `stuck_replay_test.go`, `stuck_test.go`, `system_test.go`, `terminal_cmd_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
 
+### `internal/agentunit/`
+
+Package agentunit describes the Linux user service that runs the Covey agent.
+
+- `agentunit.go` — File returns the user-level systemd unit that runs `covey-core agent`. · File
+
 ### `internal/agentwatch/`
 
 Package agentwatch keeps which paired devices subscribe to this device's chat alerts (and which this device follows or started chats on), and the answers those devices s…
@@ -697,6 +737,12 @@ Package appbackup writes and restores an encrypted copy of the app's own data: d
 - `seal.go` — sealWriter encrypts a stream in authenticated chunks. · deriveKey, sealWriter, newSealWriter, openReader, newOpenReader
 - tests: `appbackup_test.go`
 
+### `internal/appicon/`
+
+Package appicon holds the Covey icon that Linux launchers and the tray show.
+
+- `appicon.go` — PNG is the icon at 192×192.
+
 ### `internal/archive/`
 
 Package archive creates and extracts ZIP and tar archives for the file manager.
@@ -720,7 +766,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `guest.go` — (no header) · GuestCredentials, GuestOpenRequest, GuestRequest, GuestReceipt, OpenGuest, ListGuest, PullGuest
 - `local_terminal.go` — androidAppDataDir returns the app's data folder for an Android state directory (<data>/files/covey). · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
 - `maintain.go` — Maintain upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, with no saved SSH lo… · MaintainRequest, MaintainResult, Maintain, AgentRestarted
-- `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +2
+- `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +1
 - `ssh_privileged.go` — Elevation only prepares systemd's persistent user manager. · validServiceAccount, commandAsSSHAccount, enableSSHAgentUserManager, sshPairRoute
 - `ssh_session.go` — OpenSSHSession authenticates SSH independently of the optional SFTP subsystem. · OpenSSHSession
 - `ssh_tab.go` — Send credentials once over a private socket. · RunSSHTab
@@ -778,7 +824,7 @@ Command gen writes Covey's alert chime into the Android app's raw resources (run
 
 Package client uses an injected byte-stream transport, never feature-specific sockets.
 
-- `client.go` — SetAnnounce sets the agent endpoint this process sends with every request ("" for none). · Client, SetAnnounce, New, NewGateway, SpeedTestResult
+- `client.go` — SetAnnounce sets the agent endpoint this process sends with every request ("" for none). · Client, SetAnnounce, Announced, New, NewGateway, SpeedTestResult
 - `download.go` — openDownload uses an idle timeout rather than a total request timeout so that large transfers can run as long as the stream continues to deliver bytes. · downloadBody, watchDownload
 - `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialOperateTunnel, DialDesktop
 - `sync.go` — (no header)
@@ -834,6 +880,13 @@ Package firewall opens (and closes) Covey's agent port in the Linux firewall.
 - `firewall_linux.sh` — Covey firewall helper.
 - tests: `firewall_test.go`
 
+### `internal/hostkeys/`
+
+Package hostkeys keeps this device's one SSH host key, which every Covey SSH server presents and paired devices check.
+
+- `hostkeys.go` — AppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · AppFilesDir, Path, LoadOrCreate
+- tests: `hostkeys_test.go`
+
 ### `internal/httputil/`
 
 Package httputil provides shared JSON request decoding and response/error writers for Covey's HTTP handlers.
@@ -873,7 +926,7 @@ Package linkctl inspects wireless/USB capabilities and orchestrates wired USB AD
 Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Plasma, COSMIC and GNOME with the AppIndicator extension) with a com.canonical.dbusmenu men…
 
 - `symbolic.go` — installSymbolicIcons writes the symbolic icons under the user's icon folder and returns that folder for IconThemePath ("" when it cannot). · symbolicSVG, installSymbolicIcons, onStroke, inMark, symbolicImage
-- `tray.go` — Item is one menu entry. · Item, Separator, Tray, Watcher, New, IconPNG
+- `tray.go` — Item is one menu entry. · Item, Separator, Tray, Watcher, New
 - tests: `tray_test.go`
 
 ### `internal/mcpreg/`
@@ -895,6 +948,15 @@ Package mediastream lets this device's players stream a paired device's files ov
 - `server.go` — Loopback HTTP server for streamed peer files: token-checked URLs, standard Range responses, status, keep and forget. · Options, Server, NewToken, New, RemoteError, PrepareCacheDir
 - `source.go` — Source backed by an authenticated Covey peer client: stat, XXH64-checked ranges and the peer's own whole-file XXH64. · PeerSource
 - tests: `mediastream_test.go`
+
+### `internal/metered/`
+
+Package metered tells whether this device's internet is unmetered: the owner's list of free Wi-Fi networks when set, else the system's own metered flag (NetworkManager o…
+
+- `metered.go` — Network is this device's default network as far as downloads care. · Network, Current, FreeWiFi, FreeWiFiUpdated, CleanFreeWiFi, WithFreeWiFi, SaveFreeWiFi, Now
+- `network_android.go` — Reads the default network the app publishes (STATE/metered.json, NetworkState.kt): Android's own metered flag. · networkFromState
+- `network_linux.go` — Reads the default network from NetworkManager over D-Bus: its metered flag and, for Wi-Fi, the network's name. · currentNetwork, networkFromState
+- `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
 
 ### `internal/migrate/`
 
@@ -1043,19 +1105,29 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `ring.go` — Request is what the sender posts. · Request, Event, ValidMode, InboxDir, Receive
 - tests: `ring_test.go`
 
+### `internal/selfexe/`
+
+Package selfexe finds the Covey program that commands and saved settings must start: Covey itself, also from inside an add-on's separate program.
+
+- `selfexe.go` — Path is Covey's own executable. · Path, Environ
+
 ### `internal/server/`
 
 - `actions.go` — (no header) · agentActions
-- `agents.go` — Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification. · AgentWatch
+- `agents.go` — Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification.
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
-- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatStreamWriter, projectReturn, projectArchive, chatBodyLimit, readCloser, hubPath, updateSharePath, hubNeed, hubLevelName
-- `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
+- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatStreamWriter, projectArchive, hubPath, updateSharePath, hubNeed, hubLevelName
+- `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · DesktopFeatures
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
+- `files.go` — Serves this device's allowed folders to paired devices: roots, listings, ranges, manifests, tar and media streams. · remoteFiles
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
 - `modules.go` — Apply live per-device service policy to matched routes, including older peers that skip discovery. · routeModule, featureModule
-- `operate.go` — Operator grants on the operating device (`/v1/operate…`): a device running a chat that this device operates presents the token it was given, and may then reach this devi… · ExposedPort, OperateHooks
+- `monitor.go` — Serves this device's CPU, memory and GPU readings to paired devices the owner allows.
+- `operate.go` — Operator grants on the operating device (`/v1/operate…`): a device running a chat that this device operates presents the token it was given, and may then reach this devi…
 - `packages.go` — Hands signed offline packages installed here to paired devices, which check the signature themselves.
+- `program_proxy.go` — The reverse proxy from the peer server to an add-on's program: streams, upgrades and errors unchanged. · newProgramProxy
+- `programs.go` — Add-on programs behind the peer server: each built-in one registers its routes and features; requests for one that is installed separately are handed to its program, whi… · Programs, AgentWatch, ExposedPort, OperateHooks
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `ring.go` — Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
@@ -1063,20 +1135,22 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · SetOnSessionEnded, LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
 - `share_text.go` — (no header) · shareText
-- `ssh.go` — sshHostKey is this device's SSH host key in authorized_keys form, read once (every Covey SSH server presents it); empty when no state directory holds one. · hijackedSSHConn
-- `stream_deadline.go` — Renew a stream's I/O budget while bytes move, without updating the socket's timer on every small read or write. · streamDeadline, streamReader, beginStreamUpload, streamWriter, beginStreamDownload
+- `ssh.go` — (no header)
+- `ssh_access.go` — What Covey itself needs to know about SSH: whether the owner allows it and this device's host key. · runsAsLinuxRoot
+- `stream_deadline.go` — Renew a stream's I/O budget while bytes move, without updating the socket's timer on every small read or write. · streamDeadline, streamReader, beginStreamUpload, streamWriter, beginStreamDownload, readCloser, hijackedSSHConn
 - `sync.go` — (no header) · folderSync
+- `sync_manager.go` — The folder sync controller as the peer server sees it. · SyncManager
 - `tailnet_pair.go` — TailnetTagSource is attached only to a listener whose ingress is authenticated by Tailscale. · TailnetTagSource
 - `terminal_files.go` — (no header)
 - `termux_files.go` — Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant. · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `module_policy_test.go`, `modules_test.go`, `operate_test.go`, `ring_test.go`, `server_addons_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `module_policy_test.go`, `modules_test.go`, `operate_test.go`, `programs_test.go`, `ring_test.go`, `server_addons_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
-- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, DeviceHostKeyPath, LoadOrCreateHostKeys, AllowEnvKey, WithNetworkState, WithPeer, ServeSessionChannel, HandleMTLSConn
+- `sshserver.go` — ResolveShell picks the interactive shell and starting directory for varRoot/stateDir. · ResolveShell, AllowEnvKey, WithNetworkState, WithPeer, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
 - tests: `activity_test.go`, `sshserver_test.go`, `workspace_test.go`
 
@@ -1175,10 +1249,7 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 - `hold.go` — Stops coding-agent CLIs updating themselves: keys in their own settings files (edited in place, other keys and their order kept) and environment variables exported for s… · HoldResult, HoldEnv, HoldStampsBefore
 - `lan_sync.go` — Automatic LAN peer-to-peer sync of universal models (STT/TTS/LLMs) and architecture-matched Covey core/APK releases, with XXH64 verification and zero-prompt upgrades bet… · OfferModel, OfferArtifact
 - `manager.go` — The updater: finds each tool's installed and newest version, keeps the CLIs from updating themselves, installs updates only on unmetered networks (or when the owner says… · Settings, ToolStatus, Status, Manager, New, CleanFreeWiFi
-- `network.go` — Whether this device's internet is unmetered: the owner's list of free Wi-Fi networks when set, else the system's own metered flag (NetworkManager on Linux, Android's def… · Network, CurrentNetwork, NetworkPolicy, MeteredNow
-- `network_android.go` — Reads the default network the app publishes (STATE/metered.json, NetworkState.kt): Android's own metered flag. · networkFromState
-- `network_linux.go` — Reads the default network from NetworkManager over D-Bus: its metered flag and, for Wi-Fi, the network's name. · currentNetwork, networkFromState
-- `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
+- `network.go` — The device's network as updates see it, from the shared metered check. · Network, CurrentNetwork, NetworkPolicy
 - `registry.go` — Tool is one entry of the versioned registry of updatable tools. · Tool, Setting
 - `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
 - `watch.go` — Notices a CLI that updated itself outside Covey (its program changed while Covey ran no update), records it with Covey's own update steps in a short activity list, and r… · Event
@@ -1288,9 +1359,10 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `android_saf_e2e.py` — App-scoped export test after android_ui_e2e.py.
 - `android_target.sh` — Shared ABI mapping for Android package and executable builds.
 - `android_ui_e2e.py` — Explicitly authorized physical Covey UI test; no ADB/system changes.
-- `build_addons.sh` — Signs the payloads a slim app leaves out as offline packages in artifacts/addons, from the binaries already in artifacts/.
+- `build_addons.sh` — Signs everything a slim Covey downloads on demand as packages in artifacts/addons, with the signed list a download server needs: each add-on's program, the sync, Tailsca…
 - `build_android_core.sh` — NDK-built app-private executable.
 - `build_apps.sh` — (no header)
+- `build_core.sh` — Builds the bare Covey and the separate program of every add-on for one target.
 - `build_syncthing.sh` — Build a pinned external engine for Covey's app UID, never Termux/root.
 - `build_tsnet.sh` — Isolated Go toolchain/dependencies; never replaces installed Go or Tailscale.
 - `build_wg.sh` — (no header)
@@ -1311,6 +1383,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `prepare_bundled_bins.sh` — (no header)
 - `process_gateway_e2e.py` — Exercise Linux systemd session accounting and nftables filtering against a local server.
 - `release_local.sh` — Builds, verifies and installs a signed local Covey release: laptop (with rollback and an agent restart that waits until no chat is working) and every phone on ADB.
+- `serve_addons.py` — Serves the signed packages in artifacts/addons on this computer, for Covey's developer option.
 - `verify_release_apks.py` — Validate signed APKs and the files required by each release build.
 - `waydroid_gateway_e2e.py` — Check outbound rules over direct LAN between two disposable Waydroid profiles.
 - `waydroid_process_gateway_e2e.py` — Verify Android process traffic and isolation in a disposable Waydroid instance.
@@ -1341,4 +1414,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1148 files indexed, 100 without a descriptive header._
+_1198 files indexed, 107 without a descriptive header._

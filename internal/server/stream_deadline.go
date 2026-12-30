@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bufio"
 	"io"
+	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -74,4 +77,32 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 		p = p[n:]
 	}
 	return total, nil
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+type hijackedSSHConn struct {
+	net.Conn
+	r  *bufio.Reader
+	rx *atomic.Int64
+	tx *atomic.Int64
+}
+
+func (c *hijackedSSHConn) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 && c.rx != nil {
+		c.rx.Add(int64(n))
+	}
+	return n, err
+}
+
+func (c *hijackedSSHConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if n > 0 && c.tx != nil {
+		c.tx.Add(int64(n))
+	}
+	return n, err
 }

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Uses named Agent Hub credentials from MCP without returning their values.
 package main
 

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Finds the agent CLI (Claude Code, Codex, Qwen, Antigravity, Gemini, opencode) that a Covey MCP server or statusline runs under outside a Covey chat, and registers it with the Covey agent as a CLI session.
 package main
 

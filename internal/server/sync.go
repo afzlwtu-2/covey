@@ -1,3 +1,5 @@
+//go:build !slim || sync
+
 package server
 
 import (
@@ -46,4 +48,15 @@ func (m *folderSync) control(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, http.StatusOK, result)
+}
+
+func init() {
+	programParts["sync"] = programPart{
+		modules: func(s *Server) []features.Module {
+			if s.Sync == nil {
+				return nil
+			}
+			return []features.Module{&folderSync{s: s}}
+		},
+	}
 }

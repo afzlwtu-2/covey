@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build linux && !android && (!slim || tray)
 
 package main
 
@@ -25,20 +25,13 @@ import (
 	"unicode/utf8"
 
 	"covey/internal/linuxtray"
-	"covey/internal/storage"
+	"covey/internal/selfexe"
 	"covey/protocol"
 
 	"github.com/godbus/dbus/v5"
 )
 
-// The desktop app's GApplication ID and the D-Bus name of the running tray.
-const (
-	appBusName  = "com.afzaltahir.covey"
-	appBusPath  = "/com/afzaltahir/covey"
-	trayBusName = "com.afzaltahir.covey.Tray"
-	trayBusPath = "/com/afzaltahir/covey/Tray"
-	trayAutorun = "covey-tray.desktop"
-)
+func init() { quitBuiltInTray = quitTray }
 
 type trayPeer struct {
 	ID     string `json:"id"`
@@ -95,12 +88,12 @@ func trayCommand(state string, args []string) error {
 	if len(words) > 0 {
 		sub, words = words[0], words[1:]
 	}
-	self, err := os.Executable()
+	self, err := selfexe.Path()
 	if err != nil {
 		return err
 	}
 	if *appPath == "" {
-		*appPath = filepath.Join(filepath.Dir(self), "covey")
+		*appPath, _, _ = guiPath(state)
 	}
 	switch sub {
 	case "run":
@@ -140,29 +133,12 @@ func trayCommand(state string, args []string) error {
 	return errors.New("tray [run|status|quit|autostart on|off|status] [--app PATH]")
 }
 
-// trayEnabled reports whether the owner added the tray icon (the "tray" add-on).
-func trayEnabled(state string) (bool, error) {
-	s, err := storage.Open(state)
-	if err != nil {
-		return false, err
-	}
-	defer s.Close()
-	return s.ModuleEnabled("tray"), nil
-}
-
 func trayAllowed(state string) error {
 	on, err := trayEnabled(state)
 	if err == nil && !on {
 		err = errors.New("turn on Tray icon in Settings → Add-ons first")
 	}
 	return err
-}
-
-func removeTrayAutostart() error {
-	if err := os.Remove(trayAutostartPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
 }
 
 func quitTray() error {
@@ -175,39 +151,6 @@ func quitTray() error {
 		return nil
 	}
 	return conn.Object(trayBusName, trayBusPath).Call(trayBusName+".Quit", 0).Err
-}
-
-// followTray applies the add-on's switch: on shows the icon now and at login, off leaves neither
-// a process nor a login entry. A device without the desktop app gets no icon.
-func followTray(state string, on bool) error {
-	if !on {
-		err := removeTrayAutostart()
-		if quitErr := quitTray(); err == nil && os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
-			err = quitErr
-		}
-		return err
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	for _, app := range []string{filepath.Join(filepath.Dir(self), "covey"), filepath.Join(state, "app", "covey")} {
-		if st, err := os.Stat(app); err != nil || !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
-			continue
-		}
-		if err := writeTrayAutostart(self, state, app); err != nil {
-			return err
-		}
-		cmd := exec.Command(self, "--state", state, "tray", "--app", app)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		return cmd.Start()
-	}
-	return nil
-}
-
-func nameOwned(conn *dbus.Conn, name string) bool {
-	var owned bool
-	return conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, name).Store(&owned) == nil && owned
 }
 
 // trayStatus tells the app whether an indicator host is present, whether the
@@ -232,59 +175,9 @@ func trayStatus() map[string]any {
 	return out
 }
 
-func trayAutostartPath() string {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".config")
-	}
-	return filepath.Join(dir, "autostart", trayAutorun)
-}
-
 func trayAutostartEnabled() bool {
 	data, err := os.ReadFile(trayAutostartPath())
 	return err == nil && !bytes.Contains(data, []byte("\nHidden=true"))
-}
-
-// desktopQuote quotes an Exec argument per the Desktop Entry specification.
-func desktopQuote(s string) string {
-	r := strings.NewReplacer(`\`, `\\\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%")
-	return `"` + r.Replace(s) + `"`
-}
-
-func writeTrayAutostart(self, state, app string) error {
-	path := trayAutostartPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	entry := strings.Join([]string{
-		"[Desktop Entry]",
-		"Type=Application",
-		"Name=Covey tray",
-		"Comment=Quick actions for your Covey devices",
-		"Exec=" + strings.Join([]string{desktopQuote(self), "--state", desktopQuote(state), "tray", "--app", desktopQuote(app)}, " "),
-		"Icon=covey",
-		"Terminal=false",
-		"NoDisplay=true",
-		"X-GNOME-Autostart-enabled=true",
-		"X-KDE-autostart-after=panel",
-		"",
-	}, "\n")
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".covey-tray-")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.WriteString(entry)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return err
 }
 
 type trayControl struct{ app *trayApp }
@@ -628,6 +521,9 @@ func (t *trayApp) openApp(page string) {
 		args = append(args, "--page="+page)
 	}
 	cmd := exec.Command(t.app, args...)
+	if t.app == "" || isPackagedGUI(t.state, t.app) {
+		cmd = exec.Command(t.self, append([]string{"--state", t.state, "gui"}, args...)...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		t.notify("Covey could not start", err.Error())

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent Hub's Markdown as MCP resources, and agent_rules for a project's rules files, so a newly installed terminal agent has the same knowledge as one Covey runs.
 package main
 

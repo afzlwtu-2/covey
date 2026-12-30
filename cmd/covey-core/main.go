@@ -2,11 +2,8 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"covey/internal/actions"
 	"covey/internal/auth"
-	"covey/internal/bootstrap"
 	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/features"
@@ -17,10 +14,8 @@ import (
 	"covey/internal/netstats"
 	"covey/internal/peerlink"
 	"covey/internal/platform"
-	"covey/internal/remotedesk"
 	"covey/internal/server"
 	"covey/internal/storage"
-	"covey/internal/sysstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transfer"
 	"covey/internal/transport"
@@ -30,15 +25,12 @@ import (
 	"covey/internal/transport/tailscaled"
 	"covey/internal/transport/wireguard"
 	"covey/protocol"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/cespare/xxhash/v2"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -49,6 +41,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/cespare/xxhash/v2"
 )
 
 type command struct {
@@ -414,6 +408,9 @@ func run() error {
 	requirePullPolicy := flag.Bool("require-pull-network-policy", false, "require live Android policy for a download")
 	flag.Parse()
 	a := flag.Args()
+	g := &cliFlags{state: state, iface: iface, cidr: cidr, endpoint: endpoint, transportID: transportID, controlSocket: controlSocket,
+		tailnetMode: tailnetMode, wgBackend: wgBackend, wgTunnelOnly: wgTunnelOnly, syncApproved: syncApproved,
+		followDirect: followDirect, manualLANContext: manualLANContext, requirePullPolicy: requirePullPolicy}
 	if len(a) > 0 && a[0] == "version" {
 		return output(map[string]any{
 			"name":     "covey-core",
@@ -424,8 +421,14 @@ func run() error {
 			"software": protocol.LocalSoftware(),
 		})
 	}
+	if len(a) > 0 && a[0] == "self-install" {
+		return selfInstallCommand(*state, a[1:])
+	}
 	if *state == "" || len(a) == 0 {
 		return errors.New("usage: covey-core --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")
+	}
+	if err := runProgram(*state, a); err != errBuiltIn {
+		return err
 	}
 	if a[0] != "agent" {
 		// A command started before a network change (a terminal's reconnect, a resumed
@@ -533,89 +536,6 @@ func run() error {
 		return nil
 	}
 
-	if a[0] == "ensure-termux-ssh" {
-		exe, _ := os.Executable()
-		var enableSSHD *bool
-		for _, arg := range a[1:] {
-			switch arg {
-			case "--openssh=true":
-				v := true
-				enableSSHD = &v
-			case "--openssh=false":
-				v := false
-				enableSSHD = &v
-			}
-		}
-		if err := bootstrap.EnsureTermuxSSHWithMode(*state, exe, enableSSHD, *iface, *cidr); err != nil {
-			return err
-		}
-		return output(map[string]bool{"ok": true})
-	}
-
-	if a[0] == "termux-setup" {
-		setup := flag.NewFlagSet("termux-setup", flag.ContinueOnError)
-		mode := setup.String("mode", "base", "base, tools, ssh-client, openssh, or adb")
-		archive := setup.String("archive", "", "verified upstream release archive")
-		digest := setup.String("release-sha256", "", "published upstream archive digest")
-		if err := setup.Parse(a[1:]); err != nil {
-			return err
-		}
-		if setup.NArg() != 0 {
-			return errors.New("unexpected Termux setup argument")
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
-		defer cancel()
-		exe, _ := os.Executable()
-		return bootstrap.SetupTermuxEnvironment(ctx, *state, exe, *mode, *archive, *digest, func(line string) {
-			fmt.Println(line)
-		})
-	}
-
-	if len(a) >= 2 && a[0] == "termux-backup" {
-		switch a[1] {
-		case "list":
-			fs := flag.NewFlagSet("termux-backup list", flag.ContinueOnError)
-			subpath := fs.String("path", "", "relative path inside Termux Home")
-			if err := fs.Parse(a[2:]); err != nil {
-				return err
-			}
-			entries, err := bootstrap.ListTermuxBackupEntries(*state, *subpath)
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"entries":          entries,
-				"default_excludes": bootstrap.DefaultTermuxBackupExcludes,
-			})
-		case "create":
-			fs := flag.NewFlagSet("termux-backup create", flag.ContinueOnError)
-			specJSON := fs.String("spec", "", "optional JSON TermuxBackupOptions")
-			if err := fs.Parse(a[2:]); err != nil {
-				return err
-			}
-			var opts bootstrap.TermuxBackupOptions
-			if strings.TrimSpace(*specJSON) != "" {
-				if err := json.Unmarshal([]byte(*specJSON), &opts); err != nil {
-					return fmt.Errorf("invalid backup spec: %w", err)
-				}
-			}
-			report, err := bootstrap.WriteTermuxBackupWithOptions(*state, os.Stdout, opts)
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stderr).Encode(report)
-		case "restore":
-			info, err := bootstrap.RestoreTermuxBackup(*state, os.Stdin)
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stdout).Encode(info)
-		}
-		return errors.New("termux-backup list|create|restore")
-	}
-
 	if a[0] == "tsnet-match" {
 		if len(a) != 2 {
 			return errors.New("tsnet-match HOST")
@@ -642,9 +562,6 @@ func run() error {
 		os.Exit(1)
 	}
 
-	if a[0] == "local-terminal-detached" {
-		return detachedTerminalCommand(*state, a[1:])
-	}
 	if a[0] == "network-process" {
 		return networkProcessCommand(*state, a[1:])
 	}
@@ -652,43 +569,24 @@ func run() error {
 	if a[0] == "app-update" {
 		return appUpdateCommand(*state, a)
 	}
-	if a[0] == "tray" {
-		return trayCommand(*state, a[1:])
-	}
+
 	if a[0] == "agent-service" {
 		return agentServiceCommand(a[1:])
 	}
 	if a[0] == "linux-integrate" {
 		return linuxIntegrateCommand(*state, a[1:])
 	}
+	if a[0] == "gui" {
+		return guiCommand(*state, a[1:])
+	}
+	if a[0] == "gpu-access" {
+		return gpuAccessCommand(*state, a[1:])
+	}
+	if a[0] == "program-features" {
+		return programFeaturesCommand(*state)
+	}
 	if a[0] == "app-cache" {
 		return appCacheCommand(*state, a[1:], os.Stdin)
-	}
-	if a[0] == "terminal-open" {
-		// terminal-open - : {"remote": {...}, "emulator": "alacritty -e"} on stdin.
-		var request bootstrap.ExternalTerminalRequest
-		if len(a) != 2 || a[1] != "-" {
-			return errors.New("terminal-open - (reads a JSON request from stdin)")
-		}
-		if err := json.NewDecoder(io.LimitReader(os.Stdin, 64<<10)).Decode(&request); err != nil {
-			return errors.New("invalid terminal-open request")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		result, err := bootstrap.OpenExternalTerminal(ctx, *state, request)
-		if err != nil {
-			return err
-		}
-		return output(result)
-	}
-	if runtime.GOOS == "android" && (len(a) == 3 || len(a) == 4) && a[0] == "terminal-workspace" && a[1] == "open" {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		client := ""
-		if len(a) == 4 {
-			client = a[3]
-		}
-		return bootstrap.OpenAndroidTerminalDirectory(ctx, *state, a[2], client)
 	}
 
 	if a[0] == "netstats" {
@@ -697,48 +595,11 @@ func run() error {
 	if a[0] == "metered" {
 		return meteredCommand(*state, a[1:])
 	}
-	if a[0] == "chat" {
-		// Talks to the running agent over its private socket; no store access.
-		return chatCommand(*state, a, os.Stdin)
-	}
-	if a[0] == "operator" {
-		// Run by an agent in a Covey chat: the device operating the chat.
-		return operatorCommand(*state, a[1:], os.Stdin)
-	}
-	if a[0] == "agents" && agentsOpensPicker(a[1:]) {
-		// On a terminal, `covey agents` is the chat list that opens agents' own CLIs.
-		return aiCommand(*state, a[1:])
-	}
-	if a[0] == "stuck" {
-		// Run by Claude Code as a hook in a terminal, or by the owner for the report.
-		return stuckCommand(*state, a[1:], os.Stdin, os.Stdout)
-	}
-	if a[0] == "statusline" {
-		// Run by Claude Code, Qwen Code and Antigravity in a terminal for their status line.
-		return statuslineCommand(*state, a[1:])
-	}
-	if a[0] == "ai" {
-		// Starts an agent's own CLI on this terminal, through the running agent.
-		return aiCommand(*state, a[1:])
-	}
-	if a[0] == "hub" {
-		// The Agent Hub migration (~/.afzl-covey) and the agents' rules links on this device.
-		return hubCommand(a[1:])
-	}
-	if a[0] == "browser-endpoint" || a[0] == "browser-stop" || a[0] == "browser-profiles" || a[0] == "browser-sync" {
-		// The browser an agent drives on this device (`covey mcp` reaches it over agent SSH).
-		return browserCommand(*state, a)
-	}
-	if a[0] == "mcp" && len(a) > 1 && a[1] == "config" {
-		return mcpConfigCommand()
-	}
-	if a[0] == "mode" {
-		// The agents' interaction mode on this device (replaces ~/.agent-mode).
-		return modeCommand(*state, a[1:])
-	}
-	if a[0] == "secret" {
-		// The Agent Hub's credentials, through the running agent; no store access.
-		return secretCommand(*state, a[1:], os.Stdin)
+
+	if run := earlyCommands[a[0]]; run != nil {
+		if err := run(g, a); err != errNotEarly {
+			return err
+		}
 	}
 	netstats.SetDefaultService(cliTrafficService(a[0]))
 	netstats.SetTerminalCommand(cliTerminalCommand(a[0]))
@@ -752,15 +613,6 @@ func run() error {
 		// `shudo`: no store access; the Covey app runs the command.
 		os.Exit(shellUserCommand(*state, a[1:]))
 	}
-	if a[0] == "notify" {
-		// Hooks run this on every agent turn; it only touches files under STATE/alerts.
-		return notifyCommand(*state, a)
-	}
-	if a[0] == "app-backup" {
-		// Runs before the store opens, so a restore never replaces a
-		// database this process holds.
-		return appBackupCommand(*state, a)
-	}
 
 	s, err := storage.Open(*state)
 	if err != nil {
@@ -772,6 +624,9 @@ func run() error {
 	}
 	if a[0] == "modules" {
 		return moduleCommand(*state, s, a[1:])
+	}
+	if a[0] == "install" || a[0] == "remove" {
+		return installCommand(*state, s, a)
 	}
 	if required := moduleCommands[a[0]]; required != "" && !s.ModuleEnabled(required) {
 		d, _ := features.Find(required)
@@ -802,17 +657,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if run := storeCommands[a[0]]; run != nil {
+		return run(g, s, id, a)
+	}
 	switch a[0] {
-	case "mcp":
-		// An MCP server on stdio for the coding agent that started it.
-		return mcpMain(s, *state, id, func() (string, string) {
-			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
-				return savedIface, savedCIDR
-			}
-			return agentLANContext(*state)
-		})
-	case "monitor":
-		return output(sysstats.New(*state).Get(context.Background(), sysstats.All))
 	case "server-addons":
 		if len(a) == 1 || len(a) == 2 && a[1] == "retry" {
 			return serverAddonsList(*state, s, len(a) == 2)
@@ -858,36 +706,6 @@ func run() error {
 			return nil
 		}
 		os.Exit(1)
-	case "dev":
-		return devCommand(s, *state, a, os.Stdin, func() alertPeerDialer {
-			if savedIface, savedCIDR := savedLANContext(*state); !explicitRouteFlag("interface") && savedIface != "" {
-				*iface, *cidr = savedIface, savedCIDR
-			}
-			transport := ""
-			if explicitRouteFlag("transport") {
-				transport = *transportID
-			}
-			return newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint)
-		})
-	case "agents", "ring":
-		if !explicitRouteFlag("interface") && !explicitRouteFlag("lan-cidr") {
-			// From a notification button nobody passes the link: use the app's saved one, else
-			// the one the running agent listens on.
-			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
-				*iface, *cidr = savedIface, savedCIDR
-			} else if agentIface, agentCIDR := agentLANContext(*state); agentIface != "" {
-				*iface, *cidr = agentIface, agentCIDR
-			}
-		}
-		transport := ""
-		if explicitRouteFlag("transport") {
-			transport = *transportID
-		}
-		dial := newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint)
-		if a[0] == "ring" {
-			return ringCommand(s, *state, a, dial)
-		}
-		return agentsCommand(s, *state, a, os.Stdin, dial)
 	case "peer-status":
 		if len(a) != 3 || (a[2] != "local" && a[2] != "check" && a[2] != "refresh" && a[2] != "seen") {
 			return errors.New("peer-status PEER local|check|refresh|seen")
@@ -928,169 +746,6 @@ func run() error {
 			return err
 		}
 		return output(reading)
-	case "peer-maintain":
-		if len(a) != 3 || a[2] != "-" {
-			return errors.New("peer-maintain PEER - (reads a JSON request from stdin)")
-		}
-		// Like agent-ssh-proxy: without route flags, race every allowed route.
-		explicit := map[string]bool{}
-		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-		if !explicit["transport"] {
-			*transportID = ""
-		}
-		if !explicit["interface"] && !explicit["lan-cidr"] {
-			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
-				*iface, *cidr = savedIface, savedCIDR
-			}
-		}
-		return peerMaintainCommand(s, id, a[1], os.Stdin, func(ctx context.Context, peerID string) (net.Conn, string, error) {
-			return dialAgentSSHStream(ctx, s, id, peerID, *state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly, *transportID, *endpoint)
-		})
-	case "agent-ssh-proxy":
-		if len(a) != 2 {
-			return errors.New("agent-ssh-proxy PEER")
-		}
-		peer, ok := matchAgentSSHPeer(s, a[1])
-		if !ok {
-			if p2, pErr := s.Peer(a[1]); pErr == nil && p2.Status == "paired" {
-				peer = p2
-				ok = true
-			}
-		}
-		if !ok {
-			return errors.New("paired peer not found for Covey agent SSH")
-		}
-		// From ssh_config (ssh NAME) no route flags are passed: race every allowed route
-		// (direct LAN on the current network, then covey-relay) instead of the CLI's LAN default.
-		explicit := map[string]bool{}
-		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-		if !explicit["transport"] {
-			*transportID = ""
-		}
-		if !explicit["interface"] && !explicit["lan-cidr"] {
-			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
-				*iface, *cidr = savedIface, savedCIDR
-			}
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		conn, ep, err := dialAgentSSHStream(
-			ctx, s, id, peer.ID,
-			*state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly,
-			*transportID, *endpoint,
-		)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		if ep == relay.EndpointHost && *followDirect {
-			// A tmux workspace survives a reconnect: once a direct route answers, end the
-			// relay stream so the terminal's reconnect loop comes back over it.
-			lanIface, lanCIDR := *iface, *cidr
-			go func() {
-				if waitForDirect(ctx, s, id, peer.ID, *state, func() (string, string) {
-					return currentLAN(*state, lanIface, lanCIDR)
-				}, nil) {
-					fmt.Fprint(os.Stderr, "\r\nCovey: a direct link is available. Moving off the relay...\r\n")
-					_ = conn.Close()
-				}
-			}()
-		}
-		done := make(chan struct{})
-		go func() {
-			_, _ = io.Copy(conn, os.Stdin)
-			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
-				_ = cw.CloseWrite()
-			}
-			close(done)
-		}()
-		_, _ = io.Copy(os.Stdout, conn)
-		_ = conn.Close()
-		// ssh learns the stream ended from our stdout, not from its next keepalive.
-		_ = os.Stdout.Close()
-		<-done
-		return nil
-	case "port-forward":
-		if len(a) != 3 {
-			return errors.New("port-forward PEER PORT")
-		}
-		peer, ok := matchAgentSSHPeer(s, a[1])
-		if !ok {
-			if p2, pErr := s.Peer(a[1]); pErr == nil && p2.Status == "paired" {
-				peer = p2
-				ok = true
-			}
-		}
-		if !ok {
-			return errors.New("paired peer not found for port forwarding")
-		}
-		// Race every allowed route, as agent-ssh-proxy does.
-		explicit := map[string]bool{}
-		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-		if !explicit["transport"] {
-			*transportID = ""
-		}
-		if !explicit["interface"] && !explicit["lan-cidr"] {
-			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
-				*iface, *cidr = savedIface, savedCIDR
-			}
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return portForwardCommand(ctx, func(ctx context.Context) (net.Conn, error) {
-			conn, _, err := dialAgentSSHStream(ctx, s, id, peer.ID, *state, *iface, *cidr, *controlSocket,
-				*tailnetMode, *wgBackend, *wgTunnelOnly, *transportID, *endpoint)
-			return conn, err
-		}, a[2], os.Stdin, os.Stdout)
-	case "agent-terminal":
-		if len(a) != 2 || a[1] != "-" {
-			return errors.New("agent-terminal - (reads JSON session request followed by terminal frames)")
-		}
-		frames := bufio.NewScanner(os.Stdin)
-		frames.Buffer(make([]byte, 4096), 64<<10)
-		var req agentTerminalRequest
-		if !frames.Scan() || json.Unmarshal(frames.Bytes(), &req) != nil {
-			return errors.New("invalid agent terminal session request")
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return runAgentTerminalSession(
-			ctx, s, id,
-			*state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly,
-			req, frames,
-		)
-	case "agent-ssh-run":
-		if len(a) != 2 || a[1] != "-" {
-			return errors.New("agent-ssh-run - (reads JSON request from stdin)")
-		}
-		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-		if re != nil {
-			return re
-		}
-		var req agentSSHRunRequest
-		if re = json.Unmarshal(rawReq, &req); re != nil {
-			return re
-		}
-		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		res, ce := runAgentSSHCommand(
-			sigCtx, s, id,
-			*state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly,
-			req, func(stream, chunk string) {
-				evt, _ := json.Marshal(map[string]any{
-					"ssh_output": true,
-					"stream":     stream,
-					"chunk":      chunk,
-				})
-				fmt.Fprintln(os.Stderr, string(evt))
-			},
-		)
-		if ce != nil {
-			return ce
-		}
-		return output(res)
-	case "public-share":
-		return publicShareCommand(*state, a)
 	case "update-offers":
 		// Newer app versions that paired devices offered to this device.
 		if len(a) == 3 && a[1] == "dismiss" {
@@ -1099,18 +754,6 @@ func run() error {
 			}), true)
 		}
 		return output(server.ReadUpdateOffers(*state))
-	case "vault":
-		return vaultCommand(*state, a)
-	case "media-serve":
-		return mediaServeCommand(*state)
-	case "archive":
-		return archiveCommand(a)
-	case "fs":
-		return fsCommand(a)
-	case "local-files":
-		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-		return localFiles(ctx, *state, a)
 	case "link":
 		if len(a) != 2 {
 			return errors.New("link PEER")
@@ -1340,8 +983,6 @@ func run() error {
 		}
 	case "firewall":
 		return firewallCommand(s, a[1:])
-	case "gpu-access":
-		return gpuAccessCommand(*state, a[1:])
 	case "terminal-usage":
 		ctx := context.Background()
 		switch len(a) {
@@ -1405,67 +1046,6 @@ func run() error {
 			summaries = append(summaries, summary)
 		}
 		return output(summaries)
-	case "share-inbox":
-		inbox, e := s.TextInbox()
-		if e != nil {
-			return e
-		}
-		return output(inbox)
-	case "share-files":
-		inbox, e := transfer.ListSharedFileInbox(*state)
-		if e != nil {
-			return e
-		}
-		return output(inbox)
-	case "syncthing":
-		return runSyncthing(a[1:], *state, *iface, *cidr, *syncApproved)
-	case "project":
-		return runProject(a[1:], *state, s, id, *iface, *cidr, *endpoint, *syncApproved)
-	case "sync-local":
-		return localSyncControl(*state, s, a, *syncApproved)
-	case "sync-worker":
-		return delegatedSyncControl(*state, s, a)
-	case "sync-owner-stop":
-		return stopOwnedSync(*state, s, a)
-	case "sync-pairs":
-		return localSyncPairs(s, a)
-	case "action-inbox", "action-approve", "action-revoke":
-		return localAction(s, a)
-	case "terminal-workspace":
-		if runtime.GOOS != "android" || len(a) != 2 || (a[1] != "running" && a[1] != "stop") {
-			return errors.New("terminal-workspace running|stop")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		return bootstrap.ManageAndroidTerminalWorkspace(ctx, *state, a[1] == "stop")
-	case "ssh-tab":
-		if len(a) != 2 {
-			return errors.New("ssh-tab SOCKET")
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		opts, err := sshOptions(ctx, s, bootstrap.TailnetOptions{StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode})
-		if err != nil {
-			return err
-		}
-		return bootstrap.RunSSHTab(ctx, opts, s, a[1])
-	case "guest-open", "guest-list", "guest-pull", "guest-close", "guest-terminal",
-		"guest-terminal-approve", "guest-terminal-revoke", "local-terminal":
-		policy, pe := s.NetworkPolicy(context.Background(), nil)
-		if pe != nil {
-			return pe
-		}
-		return guestCommand(s, bootstrap.TailnetOptions{
-			StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode, NetworkPolicy: policy,
-		}, a)
-	case "share-forget-text":
-		if len(a) != 3 {
-			return errors.New("share-forget-text SENDER_ID MESSAGE_ID")
-		}
-		if err = s.ForgetText(a[1], a[2]); err != nil {
-			return err
-		}
-		return output(map[string]string{"status": "removed"})
 	case "share-text-access", "share-file-access", "sync-control-access", "sync-remote-access", "termux-files-access":
 		if len(a) < 2 || len(a) > 3 {
 			return fmt.Errorf("%s PEER [allow|deny]", a[0])
@@ -1646,8 +1226,6 @@ func run() error {
 			return err
 		}
 		return output(policy)
-	case "ssh-hosts":
-		return sshHostsCommand(s, bootstrap.TailnetOptions{StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode}, a)
 	case "acl":
 		return aclCommand(s, a)
 	case "server":
@@ -1664,281 +1242,6 @@ func run() error {
 		return groupCommand(s, a)
 	case "desktop-access":
 		return desktopAccessCommand(s, a)
-	case "desktop":
-		return desktopCommand(s, id, desktopDialArgs{
-			state: *state, iface: *iface, cidr: *cidr, controlSocket: *controlSocket, tailnetMode: *tailnetMode,
-			wgBackend: *wgBackend, wgTunnelOnly: *wgTunnelOnly, transport: *transportID, endpoint: *endpoint,
-		}, a)
-	case "ssh-probe":
-		var pos []string
-		probeTransport := ""
-		for i := 1; i < len(a); i++ {
-			switch a[i] {
-			case "--transport":
-				if i+1 >= len(a) {
-					return errors.New("missing value for --transport")
-				}
-				i++
-				probeTransport = a[i]
-			case "--remote-approved": // ignored; older apps pass it
-			default:
-				pos = append(pos, a[i])
-			}
-		}
-		if len(pos) < 1 || len(pos) > 2 {
-			return errors.New("ssh-probe HOST [PORT]")
-		}
-		port := 22
-		if len(pos) == 2 {
-			_, _ = fmt.Sscan(pos[1], &port)
-		}
-		opts, pe := sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:  probeTransport,
-			StateDir:      *state,
-			ControlSocket: *controlSocket,
-			Mode:          *tailnetMode,
-		})
-		if pe != nil {
-			return pe
-		}
-		probe, pe := bootstrap.InspectHostWithOptions(context.Background(), pos[0], port, opts)
-		if pe != nil {
-			return pe
-		}
-		return output(probe)
-	case "ssh-bootstrap":
-		if len(a) != 2 || a[1] != "-" {
-			return errors.New("ssh-bootstrap - (reads JSON request from stdin)")
-		}
-		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-		if re != nil {
-			return re
-		}
-		var req bootstrap.Request
-		if re = json.Unmarshal(rawReq, &req); re != nil {
-			return re
-		}
-		if req.Packages, re = setupPackages(*state); re != nil {
-			return re
-		}
-		if req.Port == 0 {
-			req.Port = 22
-		}
-		var upgrade *storage.SSHHost
-		if req.SSHHostID != "" {
-			host, err := s.SSHHost(context.Background(), req.SSHHostID)
-			if err != nil {
-				return err
-			}
-			if (!req.AutoPair && !req.Reinstall) || req.Host != host.Host || req.User != host.User || req.Port != host.Port || req.ExpectedHostKey != host.Fingerprint {
-				return errors.New("SSH agent maintenance requires the verified saved account")
-			}
-			if req.Reinstall {
-				req.ServiceUser = host.ServiceUser
-				req.Transport = host.Transport
-			}
-			upgrade = &host
-		} else if req.Reinstall {
-			return errors.New("save and verify the SSH account before reinstalling Covey")
-		}
-		if req.PreferredRoute == "" && req.Transport == "tailnet" {
-			req.PreferredRoute = "tailnet"
-		}
-		req.LocalIface = *iface
-		req.LocalCIDR = *cidr
-		req.Tailnet, re = sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:  req.Transport,
-			StateDir:      *state,
-			ControlSocket: *controlSocket,
-			Mode:          *tailnetMode,
-		})
-		if re != nil {
-			return re
-		}
-		if len(req.Relays) > 0 {
-			// Relays are opt-in per install: only the ones the user picked.
-			ownerRelay, _ := s.RelaySettings(context.Background())
-			if !ownerRelay.Enabled || !ownerRelay.IsOwner(id.ID) {
-				return errors.New("set up covey-relay on this device before choosing relays for a new device")
-			}
-			switch req.RelayClass {
-			case "":
-				req.RelayClass = "limited"
-			case "limited", "trusted":
-			default:
-				return errors.New("relay_class must be limited or trusted")
-			}
-			req.RelayJoin = []string{"relay", "join", "--fleet", id.ID}
-			for _, name := range req.Relays {
-				found := false
-				for _, r := range ownerRelay.Relays {
-					if r.Name == name {
-						target := r.URL
-						if r.Fallback != "" {
-							target += "," + r.Fallback
-						}
-						req.RelayJoin = append(req.RelayJoin, "--relay", r.Name+"="+target)
-						found = true
-					}
-				}
-				if !found {
-					return fmt.Errorf("unknown relay %q", name)
-				}
-			}
-		}
-		for i, tag := range req.Tags {
-			norm, terr := storage.NormalizeACLTag(tag)
-			if terr != nil {
-				return terr
-			}
-			req.Tags[i] = norm
-		}
-		setupCtx, cancelSetup := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancelSetup()
-		res, be := bootstrap.Bootstrap(setupCtx, s, id, req)
-		if be != nil {
-			if !res.AgentInstalled {
-				return be
-			}
-			res.SetupError = be.Error()
-		}
-		if res.PairedPeerID != "" {
-			if req.Server && res.ServerError == "" {
-				notePeerKind(s, *state, res.PairedPeerID, protocol.DeviceKindServer)
-			}
-			if err := recordBootstrapSSHAccount(context.Background(), s, req, res, upgrade); err != nil {
-				res.AssociationError = err.Error()
-			}
-			if len(req.Tags) > 0 {
-				if _, err := s.SetPeerTags(context.Background(), res.PairedPeerID, req.Tags); err != nil {
-					res.TagsError = err.Error()
-				}
-			}
-			if req.Group != "" {
-				if err := s.SetPeerGroup(context.Background(), res.PairedPeerID, req.Group); err != nil {
-					res.GroupError = err.Error()
-				}
-			}
-			if res.RelayJoined {
-				// The user chose relays and their access for this device during setup.
-				if cfg, err := s.RelaySettings(context.Background()); err == nil {
-					if cfg.Peers[res.PairedPeerID] != req.RelayClass {
-						cfg.Peers[res.PairedPeerID] = req.RelayClass
-						if _, err = s.SaveRelaySettings(context.Background(), cfg); err == nil {
-							pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
-							if _, perr := pushRelayPolicy(pctx, s, id); perr != nil {
-								res.RelayError = "policy push: " + perr.Error()
-							}
-							pcancel()
-						}
-					}
-				}
-			}
-		}
-		if res.RelayHost != "" {
-			// The new Server Agent relays for this device's devices: add it to this device's
-			// relays (the relay may take a moment to start) and push the policy.
-			var addErr error
-			for i := 0; i < 10; i++ {
-				actx, acancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_, _, addErr = addRelayHost(actx, s, id, res.RelayHost, id.ID)
-				acancel()
-				if addErr == nil {
-					res.Steps = append(res.Steps, "Added relay "+req.RelayName+" to this device's relays")
-					break
-				}
-				time.Sleep(time.Second)
-			}
-			if addErr != nil {
-				res.RelayError = "add the new relay: " + addErr.Error()
-			}
-		}
-		return output(res)
-	case "ssh-uninstall", "ssh-uninstall-host":
-		if len(a) != 3 || a[2] != "-" {
-			return errors.New("ssh-uninstall DEVICE_ID - or ssh-uninstall-host SSH_HOST_ID - (reads JSON credentials from stdin)")
-		}
-		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-		if re != nil {
-			return re
-		}
-		var req bootstrap.UninstallRequest
-		if re = json.Unmarshal(rawReq, &req); re != nil {
-			return re
-		}
-		fromSSH := a[0] == "ssh-uninstall-host"
-		if fromSSH {
-			host, err := s.SSHHost(context.Background(), a[1])
-			if err != nil {
-				return err
-			}
-			req.Host, req.Port, req.User, req.ExpectedHostKey = host.Host, host.Port, host.User, host.Fingerprint
-			req.ServiceUser = host.ServiceUser
-			req.Transport = host.Transport
-		} else if _, err := s.Peer(a[1]); err != nil {
-			return err
-		}
-		req.Tailnet, re = sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:  req.Transport,
-			StateDir:      *state,
-			ControlSocket: *controlSocket,
-			Mode:          *tailnetMode,
-		})
-		if re != nil {
-			return re
-		}
-		uctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
-		defer cancel()
-		peerID := a[1]
-		if fromSSH {
-			var err error
-			peerID, err = bootstrap.UninstallSSHHost(uctx, req)
-			if err != nil {
-				return err
-			}
-			if _, err := s.Peer(peerID); errors.Is(err, sql.ErrNoRows) || peerID == "" {
-				return output(map[string]string{"status": "uninstalled"})
-			} else if err != nil {
-				return fmt.Errorf("agent uninstalled, but checking local pairing failed: %w", err)
-			}
-		} else if err := bootstrap.Uninstall(uctx, peerID, req); err != nil {
-			return err
-		}
-		if err := s.RemovePeer(peerID); err != nil {
-			return fmt.Errorf("laptop agent was uninstalled, but local removal failed: %w", err)
-		}
-		return output(map[string]string{"status": "uninstalled"})
-	case "ssh-run":
-		if len(a) != 2 || a[1] != "-" {
-			return errors.New("ssh-run - (reads JSON request from stdin)")
-		}
-		rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-		if re != nil {
-			return re
-		}
-		var req bootstrap.ExecRequest
-		if re = json.Unmarshal(rawReq, &req); re != nil {
-			return re
-		}
-		req.Tailnet = bootstrap.TailnetOptions{
-			StateDir:      *state,
-			ControlSocket: *controlSocket,
-			Mode:          *tailnetMode,
-		}
-		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		res, ce := bootstrap.RunCommandStreaming(sigCtx, req, func(stream, chunk string) {
-			evt, _ := json.Marshal(map[string]any{
-				"ssh_output": true,
-				"stream":     stream,
-				"chunk":      chunk,
-			})
-			fmt.Fprintln(os.Stderr, string(evt))
-		})
-		if ce != nil {
-			return ce
-		}
-		return output(res)
 	case "adb-devices":
 		return output(discoverADBDevices(context.Background()))
 	case "adb-forward-peer":
@@ -2081,31 +1384,6 @@ func run() error {
 			_, _ = s.ChangeLinkLease(context.Background(), "local", lease.ID, "restored", 0)
 		}
 		return output(res)
-	case "discover-ssh":
-		var req bootstrap.DiscoverRequest
-		if len(a) >= 2 && a[1] == "-" {
-			rawReq, re := io.ReadAll(io.LimitReader(os.Stdin, 65536))
-			if re != nil {
-				return re
-			}
-			if len(rawReq) > 0 {
-				if re = json.Unmarshal(rawReq, &req); re != nil {
-					return re
-				}
-			}
-		}
-		req.Tailnet = bootstrap.TailnetOptions{
-			StateDir:      *state,
-			ControlSocket: *controlSocket,
-			Mode:          *tailnetMode,
-		}
-		dctx, dcancel := context.WithTimeout(context.Background(), 12*time.Second)
-		defer dcancel()
-		found, de := bootstrap.DiscoverSSH(dctx, s, req)
-		if de != nil {
-			return de
-		}
-		return output(found)
 	case "peer-actions":
 		if len(a) < 2 || len(a) > 3 {
 			return errors.New("peer-actions PEER_ID [-]")
@@ -2453,21 +1731,9 @@ func run() error {
 			}
 		}
 	}
-	if a[0] == "pull" || a[0] == "pull-tar" {
-		c.wakeFallback = true
-		snapshot := os.Getenv("COVEY_PULL_LAN")
-		if *requirePullPolicy && snapshot == "" {
-			return errors.New("Android download network policy is unavailable")
-		}
-		return c.runPull(a, peer.ID, pullRoutes{
-			stateDir: *state, iface: *iface, cidr: *cidr, controlSocket: *controlSocket,
-			tailnetMode: *tailnetMode, wgBackend: *wgBackend,
-			manualLAN: *manualLANContext || isManualLAN(*iface), wgTunnelOnly: *wgTunnelOnly,
-			policy: pullPolicy{snapshot: snapshot},
-		})
-	}
-	if a[0] == "stream-serve" {
-		return c.runStreamServe(ctx, *state, peer.ID, a)
+
+	if run := peerCommands[a[0]]; run != nil {
+		return run(ctx, g, c, peer.ID, a)
 	}
 	if a[0] == "finish" {
 		conn, err := s.Connection(peer.ID, nil)
@@ -2517,6 +1783,9 @@ func run() error {
 		return err
 	}
 	defer cl.Close()
+	if run := remoteCommands[a[0]]; run != nil {
+		return run(ctx, c, cl, candidate, a)
+	}
 	switch a[0] {
 	case "resolve":
 		handshake := time.Now().UTC()
@@ -2577,125 +1846,8 @@ func run() error {
 			return errors.New("relays are offered only by their owner, to a device approved for them that supports offers")
 		}
 		return output(map[string]string{"status": status, "id": peer.ID})
-	case "file-push", "file-remove":
-		if c.selectedTransport != "lan" || !candidate.Direct {
-			return errors.New("Termux file management needs a local network connection")
-		}
-		if !slices.Contains(c.verifiedDevice.Features, protocol.TermuxFilesFeature) {
-			return errors.New("update the Termux companion to enable copying and moving files")
-		}
-		if a[0] == "file-push" {
-			return pushTermuxFiles(ctx, cl, a)
-		}
-		return removeTermuxFiles(ctx, cl, a)
-
-	case "sync-control":
-		if len(a) != 3 || a[2] != "-" {
-			return errors.New("invalid sync control request")
-		}
-		if !slices.Contains(c.verifiedDevice.Features, protocol.SyncControlFeature) {
-			return errors.New("update Covey on this endpoint to enable GUI folder sync")
-		}
-		request, e := readSyncControl()
-		if e != nil {
-			return e
-		}
-		result, e := cl.SyncControl(ctx, request)
-		if e != nil {
-			return e
-		}
-		return output(result)
-	case "agent-actions", "action":
-		if !slices.Contains(c.verifiedDevice.Features, actions.Feature) {
-			return errors.New("the peer does not offer approved agent actions")
-		}
-		return remoteAction(ctx, cl, a)
 	case "server-addons":
 		return serverAddonsCommand(ctx, cl, a)
-	case "monitor-peer":
-		var stats sysstats.Stats
-		if err := cl.JSON(ctx, "/v1/monitor", nil, &stats); err != nil {
-			return err
-		}
-		return output(stats)
-	case "send-text":
-		if len(a) != 3 || a[2] != "-" {
-			return errors.New("send-text PEER - (reads JSON containing a message ID and text from stdin)")
-		}
-		if !slices.Contains(c.verifiedDevice.Features, protocol.TextShareFeature) {
-			return errors.New("the selected device does not support sharing text")
-		}
-		var req protocol.TextShareRequest
-		dec := json.NewDecoder(io.LimitReader(os.Stdin, 6*protocol.MaxSharedTextBytes+256))
-		if err = dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF {
-			return errors.New("invalid shared text")
-		}
-		var receipt struct {
-			ID string `json:"id"`
-		}
-		if err = cl.PostJSON(ctx, "/v1/share/text", req, &receipt); err != nil {
-			return err
-		}
-		if receipt.ID != strings.ToLower(req.ID) {
-			return errors.New("the peer returned a different message ID")
-		}
-		return output(receipt)
-	case "send-file":
-		if len(a) != 3 {
-			return errors.New("send-file PEER LOCAL_FILE")
-		}
-		if !slices.Contains(c.verifiedDevice.Features, "quick-share-file-v1") {
-			return errors.New("the selected device does not support receiving files")
-		}
-		source, err := os.Open(a[2])
-		if err != nil {
-			return err
-		}
-		defer source.Close()
-		info, err := source.Stat()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() || info.Size() > transfer.MaxSharedFileBytes {
-			return errors.New("send a single regular file up to 64 MiB")
-		}
-		hash := xxhash.New()
-		if n, err := io.Copy(hash, io.LimitReader(source, info.Size()+1)); err != nil {
-			return err
-		} else if n != info.Size() {
-			return errors.New("source changed while hashing")
-		}
-		if _, err := source.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		want := transfer.SharedFile{Name: info.Name(), Size: info.Size(), XXH64: fmt.Sprintf("%016x", hash.Sum64())}
-		var receipt transfer.SharedFile
-		sendCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		defer cancel()
-		progress := &fileSendProgress{source: source, total: want.Size}
-		if err := cl.SendSharedFile(sendCtx, want.Name, want.XXH64, want.Size, progress, &receipt); err != nil {
-			return err
-		}
-		if receipt != want {
-			return errors.New("the peer returned unexpected file verification")
-		}
-		return output(receipt)
-	case "send-folder":
-		if len(a) < 3 || len(a) > 4 {
-			return errors.New("send-folder PEER LOCAL_FOLDER [none|gzip]")
-		}
-		if !slices.Contains(c.verifiedDevice.Features, transfer.SharedFolderFeature) {
-			return errors.New("the selected device does not support receiving folders")
-		}
-		codec := "gzip"
-		if len(a) == 4 {
-			codec = a[3]
-		}
-		receipt, err := sendSharedFolder(ctx, cl, a[2], codec)
-		if err != nil {
-			return err
-		}
-		return output(receipt)
 	case "commit-link":
 		if len(a) != 3 {
 			return errors.New("commit-link PEER OPERATION_ID")
@@ -2780,69 +1932,6 @@ func run() error {
 			"transport":      candidate.Transport,
 			"endpoint":       candidate.Endpoint,
 		})
-	case "roots":
-		var roots []protocol.Root
-		if err = cl.JSON(ctx, "/v1/files/roots", nil, &roots); err != nil {
-			return err
-		}
-		return output(roots)
-	case "terminal-files":
-		if !slices.Contains(c.verifiedDevice.Features, protocol.TerminalFilesFeature) {
-			return errors.New("the peer must support tmux folder access with Agent SSH enabled")
-		}
-		switch len(a) {
-		case 2:
-			var folders protocol.TerminalFolders
-			if err = cl.JSON(ctx, protocol.TerminalFilesPath, nil, &folders); err != nil {
-				return err
-			}
-			return output(folders)
-		case 4:
-			var result map[string]bool
-			if err = cl.PostJSON(ctx, protocol.TerminalFilesPath, protocol.TerminalFolder{Root: a[2], Path: a[3]}, &result); err != nil {
-				return err
-			}
-			return output(result)
-		default:
-			return errors.New("terminal-files PEER [ROOT PATH]")
-		}
-	case "preview":
-		if len(a) != 4 {
-			return errors.New("preview PEER ROOT PATH")
-		}
-		var meta protocol.Entry
-		if err = cl.JSON(ctx, "/v1/files/stat", url.Values{"root": {a[2]}, "path": {a[3]}}, &meta); err != nil {
-			return err
-		}
-		if meta.Kind != "file" {
-			return errors.New("select a regular file")
-		}
-		data, e := cl.ReadRange(ctx, a[2], a[3], 0, min(meta.Size, textPreviewLimit))
-		if e != nil {
-			return e
-		}
-		text := strings.ToValidUTF8(string(trimPartialRune(data, meta.Size > textPreviewLimit)), "�")
-		if strings.ContainsRune(text, 0) {
-			text = "Binary file. Download to open with another application."
-		}
-		return output(map[string]any{"name": meta.Name, "text": text, "truncated": meta.Size > textPreviewLimit, "limit": textPreviewLimit})
-	case "list", "stat":
-		if len(a) < 3 || len(a) > 5 {
-			return errors.New("list|stat PEER ROOT [RELATIVE_PATH] [PAGE]")
-		}
-		rel := "."
-		if len(a) > 3 {
-			rel = a[3]
-		}
-		q := url.Values{"root": {a[2]}, "path": {rel}}
-		if len(a) > 4 {
-			q.Set("page", a[4])
-		}
-		var v any
-		if err = cl.JSON(ctx, "/v1/files/"+a[0], q, &v); err != nil {
-			return err
-		}
-		return output(v)
 	default:
 		return errors.New("unknown command")
 	}
@@ -2949,18 +2038,30 @@ func tailnetHostMatches(st tailnetipc.Response, target string) bool {
 	return tailnetResolveIP(st, target) != ""
 }
 
+// privilegedHelper runs the Remote desktop add-on's helper roles; nil without it.
+var privilegedHelper func(args []string) (bool, error)
+
 func main() {
 	// Privileged helpers (started by the agent itself through sudo) run
 	// before flag parsing and never start the agent.
-	if handled, err := remotedesk.HelperMain(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if privilegedHelper != nil {
+		if handled, err := privilegedHelper(os.Args[1:]); handled {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		}
-		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		agentMain(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "agent-program" {
+		if err := agentProgram(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "push-gateway" {

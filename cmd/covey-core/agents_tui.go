@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The home screen of `covey agents` (and `covey ai`): Covey's chats, agent CLIs running in other terminals and saved CLI sessions in one list, gathered and opened on Covey's chat screen or in the agent's own CLI with Covey's sign-in, YOLO choice and credentials; this file also has the numbered line-by-line list used where no full screen can be drawn.
 package main
 

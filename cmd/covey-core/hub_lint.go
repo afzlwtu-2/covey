@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey hub lint`: checks the Agent Hub's shared rules, guides and memories for rules said twice, broken paths, unknown Covey MCP tool names, guides nothing links to and files over their size budget.
 package main
 

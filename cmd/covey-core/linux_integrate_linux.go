@@ -4,13 +4,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"covey/internal/linuxtray"
+	"covey/internal/appicon"
+	"covey/internal/selfexe"
 )
 
 // linuxIntegrateCommand keeps the desktop integration current: the Covey
@@ -21,10 +23,11 @@ import (
 func linuxIntegrateCommand(state string, args []string) error {
 	fs := flag.NewFlagSet("linux-integrate", flag.ContinueOnError)
 	appPath := fs.String("app", "", "Covey desktop app executable (default: next to covey-core)")
+	quiet := fs.Bool("quiet", false, "print nothing")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	self, err := os.Executable()
+	self, err := selfexe.Path()
 	if err != nil {
 		return err
 	}
@@ -33,12 +36,16 @@ func linuxIntegrateCommand(state string, args []string) error {
 	}
 	report := map[string]any{}
 	var problems []string
-	if changed, err := writeLauncher(*appPath); err != nil {
+	launch := desktopQuote(*appPath)
+	if isPackagedGUI(state, *appPath) {
+		launch = desktopQuote(self) + " --state " + desktopQuote(state) + " gui"
+	}
+	if changed, err := writeLauncher(launch); err != nil {
 		problems = append(problems, "launcher: "+err.Error())
 	} else {
 		report["launcher_updated"] = changed
 	}
-	if changed, err := writeCLIWrapper(state, *appPath); err != nil {
+	if changed, err := writeCLIWrapper(state); err != nil {
 		problems = append(problems, "covey command: "+err.Error())
 	} else {
 		report["cli_updated"] = changed
@@ -48,7 +55,7 @@ func linuxIntegrateCommand(state string, args []string) error {
 			problems = append(problems, "tray autostart: "+err.Error())
 		}
 	} else if data, err := os.ReadFile(trayAutostartPath()); err == nil {
-		want := "Exec=" + strings.Join([]string{desktopQuote(self), "--state", desktopQuote(state), "tray", "--app", desktopQuote(*appPath)}, " ")
+		want := trayExec(self, state, *appPath)
 		if !bytes.Contains(data, []byte(want+"\n")) || !bytes.Contains(data, []byte("\nIcon=covey\n")) {
 			if err := writeTrayAutostart(self, state, *appPath); err != nil {
 				problems = append(problems, "tray autostart: "+err.Error())
@@ -59,6 +66,12 @@ func linuxIntegrateCommand(state string, args []string) error {
 	}
 	if len(problems) > 0 {
 		report["problems"] = problems
+	}
+	if *quiet {
+		if len(problems) > 0 {
+			return errors.New(strings.Join(problems, "; "))
+		}
+		return nil
 	}
 	return output(report)
 }
@@ -71,12 +84,21 @@ func dataHome() string {
 	return filepath.Join(home, ".local", "share")
 }
 
-// writeLauncher installs covey.desktop and its icon.
-func writeLauncher(app string) (bool, error) {
+// removeLauncher deletes the app's launcher; its icon stays for the tray.
+func removeLauncher(string) error {
+	path := filepath.Join(dataHome(), "applications", "covey.desktop")
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// writeLauncher installs covey.desktop, which runs the given command, and its icon.
+func writeLauncher(command string) (bool, error) {
 	data := dataHome()
 	changed := false
 	icon := filepath.Join(data, "icons", "hicolor", "192x192", "apps", "covey.png")
-	if ok, err := writeIfChanged(icon, linuxtray.IconPNG(), 0o644); err != nil {
+	if ok, err := writeIfChanged(icon, appicon.PNG, 0o644); err != nil {
 		return changed, err
 	} else if ok {
 		changed = true
@@ -87,7 +109,7 @@ func writeLauncher(app string) (bool, error) {
 		"Name=Covey",
 		"GenericName=Device sharing",
 		"Comment=Private file transfer, remote desktop and terminal across your devices",
-		"Exec=" + desktopQuote(app),
+		"Exec=" + command,
 		"Icon=covey",
 		"Terminal=false",
 		"Categories=Network;FileTransfer;Utility;",
@@ -112,7 +134,7 @@ const cliWrapperMarker = "# covey-cli-wrapper (managed by Covey)"
 // writeCLIWrapper installs ~/.local/bin/covey: with no arguments it opens the app, otherwise
 // it runs the agent's covey-core on this state (for example `covey ssh NAME`). A covey command
 // that Covey did not write is left alone.
-func writeCLIWrapper(state, app string) (bool, error) {
+func writeCLIWrapper(state string) (bool, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false, err
@@ -123,12 +145,12 @@ func writeCLIWrapper(state, app string) (bool, error) {
 	}
 	cli := filepath.Join(state, "bin", "covey-core")
 	if st, err := os.Stat(cli); err != nil || st.Mode()&0o111 == 0 {
-		if self, err := os.Executable(); err == nil {
+		if self, err := selfexe.Path(); err == nil {
 			cli = self
 		}
 	}
 	script := "#!/bin/sh\n" + cliWrapperMarker + "\n" +
-		"[ \"$#\" -eq 0 ] && exec " + shellWord(app) + "\n" +
+		"[ \"$#\" -eq 0 ] && set -- gui\n" +
 		"exec " + shellWord(cli) + " --state " + shellWord(state) + " \"$@\"\n"
 	return writeIfChanged(path, []byte(script), 0o755)
 }

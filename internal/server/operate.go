@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Operator grants on the operating device (`/v1/operate…`): a device running a chat that this device operates presents the token it was given, and may then reach this device's browser over CDP, its localhost ports, and expose its own ports here, within the scopes the owner allows.
 package server
 
@@ -20,32 +22,6 @@ import (
 // TunnelHeader names what a tunnel reaches: "browser" or "port:N".
 const TunnelHeader = "X-Covey-Tunnel"
 
-// ExposedPort is a port of a chat device served on this device's localhost.
-type ExposedPort struct {
-	Peer       string `json:"peer"`
-	Port       int    `json:"port"`        // on this device
-	RemotePort int    `json:"remote_port"` // on the peer
-	Until      int64  `json:"until"`       // Unix ms
-}
-
-// OperateHooks connect the operate routes to the agent.
-type OperateHooks struct {
-	Grants *opgrant.Store
-	// Browser is the address of this device's browser CDP endpoint, starting one when needed;
-	// opts is the tunnel target's query (accounts, visible, browser, profile).
-	Browser func(ctx context.Context, opts url.Values) (string, error)
-	// Profiles lists the signed-in browser profiles here (for the accounts scope).
-	Profiles func() any
-	// BrowserDone runs when a browser tunnel with these options ends (Firefox write-back).
-	BrowserDone func(opts url.Values)
-	// Expose serves peer's 127.0.0.1:remotePort on this device's 127.0.0.1:port (another free
-	// port when that one is taken) until the time given, and returns the port used.
-	Expose func(ctx context.Context, peer string, port, remotePort int, until time.Time) (int, error)
-	// Exposed lists peer's ports served here; Unexpose stops one (0: all of them).
-	Exposed  func(peer string) []ExposedPort
-	Unexpose func(peer string, port int) error
-}
-
 func (s *Server) operateGrant(w http.ResponseWriter, r *http.Request, scope string) (opgrant.Grant, bool) {
 	if !s.paired(r) {
 		fail(w, http.StatusForbidden, "unpaired_device")
@@ -66,15 +42,6 @@ func (s *Server) operateGrant(w http.ResponseWriter, r *http.Request, scope stri
 		return g, false
 	}
 	return g, true
-}
-
-// operatorAllows reports whether the request carries a live operator grant with scope.
-func (s *Server) operatorAllows(r *http.Request, scope string) bool {
-	if s.Operate == nil || s.Operate.Grants == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-		return false
-	}
-	_, err := s.Operate.Grants.Check(r.Header.Get(opgrant.Header), peerID(r), scope)
-	return err == nil
 }
 
 // operateInfo reports the grant and the ports exposed here.

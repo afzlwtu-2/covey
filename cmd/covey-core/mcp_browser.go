@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port forwards an agent opens, all closed when the MCP server exits.
 package main
 
@@ -173,8 +175,6 @@ func browserFlags(o browserhost.Options) string {
 	}
 	return s
 }
-
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // closeBrowser drops the session; stop also ends the browser Covey started on this device.
 // Cookies a signed-in Firefox session refreshed go back to Firefox first.

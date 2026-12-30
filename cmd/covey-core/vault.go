@@ -1,3 +1,5 @@
+//go:build !slim || vaults
+
 package main
 
 import (
@@ -17,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"covey/internal/vault"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -308,13 +311,6 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func outputOr(err error, v any) error {
-	if err != nil {
-		return err
-	}
-	return output(v)
-}
-
 func readVaults(state string) ([]vaultRecord, error) {
 	raw, err := os.ReadFile(filepath.Join(state, vaultRegistryFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -406,22 +402,6 @@ func editVaults(state string, edit func([]vaultRecord) ([]vaultRecord, error), p
 		return output(true)
 	}
 	return nil
-}
-
-func writeFileAtomic(path string, raw []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // within reports whether path is dir or inside it, after resolving links.

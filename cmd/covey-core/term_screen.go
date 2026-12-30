@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The full-screen terminal machinery `covey agents` and its chat screen share: raw mode with the alternate screen, mouse, touch and paste reports, reading keys, taps, wheel turns and pastes, painting styled lines that fit, the menu lines, and the window-size and hang-up signals.
 package main
 

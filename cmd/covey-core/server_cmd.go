@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"covey/internal/agentchat"
-	"covey/internal/bootstrap"
+	"covey/internal/agentunit"
 	"covey/internal/relayserver"
+	"covey/internal/selfexe"
 	"covey/internal/storage"
 )
 
@@ -77,9 +77,9 @@ func serverCmd(state string, s *storage.Store, args []string) error {
 }
 
 func serverState(state string) serverStatus {
-	st := serverStatus{Role: "device", Agent: unitState(bootstrap.AgentUnit), Warmups: "on by default for each account",
+	st := serverStatus{Role: "device", Agent: unitState(agentUnit), Warmups: "on by default for each account",
 		Relay: unitState(relayUnitName), PushGateway: unitState(pushGatewayUnitName)}
-	if role, _ := agentRole(state); (agentchat.Settings{Role: role}).ServerAgent() {
+	if role, _ := agentRole(state); isServerRole(role) {
 		st.Role = "server agent"
 		st.Warmups = "off until turned on for an account"
 	}
@@ -121,7 +121,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 	}
 	var steps []string
 	bare := false
-	if role, _ := agentRole(state); s != nil && !(agentchat.Settings{Role: role}).ServerAgent() {
+	if role, _ := agentRole(state); s != nil && !isServerRole(role) {
 		// A new server only connects (and relays when asked). A server or paired device from
 		// before keeps its services.
 		var err error
@@ -129,7 +129,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 			return err
 		}
 	}
-	if err := setAgentRole(state, agentchat.RoleServer); err != nil {
+	if err := setAgentRole(state, serverRole); err != nil {
 		return err
 	}
 	if bare {
@@ -138,7 +138,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 	} else {
 		steps = append(steps, "Server Agent: keeps the services it has; add-ons on your devices add what they need")
 	}
-	bin, err := os.Executable()
+	bin, err := selfexe.Path()
 	if err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 			steps = append(steps, "Push gateway for waking dozing phones ("+pushGatewayUnitName+")")
 		}
 	}
-	if relay != nil || !unitInstalled(bootstrap.AgentUnit) {
+	if relay != nil || !unitInstalled(agentUnit) {
 		if relay != nil && unitInstalled(relayUnitName) && !*noStart {
 			// The relay moves into the agent: stop the separate service first (same port) and
 			// keep its unit beside as covey-relay.service.pre-embedded-<UTC> for a rollback.
@@ -177,10 +177,10 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 			}
 			steps = append(steps, "Stopped the separate relay service (kept as "+filepath.Base(backup)+")")
 		}
-		if err := writeUserUnit(bootstrap.AgentUnit, serverAgentUnit(bin, state, relay)); err != nil {
+		if err := writeUserUnit(agentUnit, serverAgentUnit(bin, state, relay)); err != nil {
 			return err
 		}
-		steps = append(steps, "Agent service "+bootstrap.AgentUnit+" on port "+fmt.Sprint(serverAgentPort))
+		steps = append(steps, "Agent service "+agentUnit+" on port "+fmt.Sprint(serverAgentPort))
 		if relay != nil {
 			steps = append(steps, fmt.Sprintf("Relay %s on %s inside the agent", relay.name, relay.listen))
 		}
@@ -193,11 +193,11 @@ func serverSetup(state string, s *storage.Store, args []string) error {
 					return fmt.Errorf("start %s: %v (%s)", pushGatewayUnitName, err, out)
 				}
 			}
-			if out, err := systemctlUser("enable", bootstrap.AgentUnit); err != nil {
-				return fmt.Errorf("enable %s: %v (%s)", bootstrap.AgentUnit, err, out)
+			if out, err := systemctlUser("enable", agentUnit); err != nil {
+				return fmt.Errorf("enable %s: %v (%s)", agentUnit, err, out)
 			}
-			if out, err := systemctlUser("restart", bootstrap.AgentUnit); err != nil {
-				return fmt.Errorf("start %s: %v (%s)", bootstrap.AgentUnit, err, out)
+			if out, err := systemctlUser("restart", agentUnit); err != nil {
+				return fmt.Errorf("start %s: %v (%s)", agentUnit, err, out)
 			}
 			steps = append(steps, "Started the agent; pair it from your laptop or phone")
 		}
@@ -258,7 +258,7 @@ WantedBy=default.target
 // writes, on every interface and the system Tailscale address when there is one. With a relay
 // the same process also serves it (relay_embed.go), so one service is the whole server.
 func serverAgentUnit(bin, state string, relay *embeddedRelay) string {
-	unit := bootstrap.SystemdUnit(systemdQuote(bin), systemdQuote(state), "auto", "auto", serverAgentPort, true)
+	unit := agentunit.File(systemdQuote(bin), systemdQuote(state), "auto", "auto", serverAgentPort, true)
 	if relay == nil {
 		return unit
 	}
@@ -354,9 +354,8 @@ func agentRole(state string) (string, error) {
 // setAgentRole sets the agent-chat role through the running agent, or in its settings file
 // when the agent is not running yet (a new install).
 func setAgentRole(state, role string) error {
-	c := newChatClient(state, 0)
 	var cur map[string]any
-	if err := c.call("", "GET", "/v1/chat/settings", nil, &cur); err == nil {
+	if err := agentJSON(state, "GET", "/v1/chat/settings", nil, &cur); err == nil {
 		if cur == nil {
 			cur = map[string]any{}
 		}
@@ -365,7 +364,7 @@ func setAgentRole(state, role string) error {
 		} else {
 			cur["role"] = role
 		}
-		return c.call("", "POST", "/v1/chat/settings", cur, nil)
+		return agentJSON(state, "POST", "/v1/chat/settings", cur, nil)
 	}
 	cur = map[string]any{}
 	if b, err := os.ReadFile(settingsPath(state)); err == nil {

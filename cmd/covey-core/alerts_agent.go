@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here.
 package main
 
@@ -33,32 +35,6 @@ const (
 	alertFirstRetry = 20 * time.Second
 	alertMaxRetry   = 5 * time.Minute
 )
-
-type alertPeerDialer func(ctx context.Context, peerID string) (net.Conn, error)
-
-// newAlertDialer opens an mTLS stream to a paired device over its best route.
-func newAlertDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string)) alertPeerDialer {
-	return newPeerDialer(s, id, stateDir, route, "", "")
-}
-
-// newPeerDialer is newAlertDialer with an optional fixed transport and endpoint (CLI flags).
-func newPeerDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string), transportID, endpoint string) alertPeerDialer {
-	routed := newRoutedPeerDialer(s, id, stateDir, route, transportID, endpoint)
-	return func(ctx context.Context, peerID string) (net.Conn, error) {
-		conn, _, err := routed(ctx, peerID)
-		return conn, err
-	}
-}
-
-// routedPeerDialer also returns the endpoint the stream won (relay.EndpointHost for the relay).
-type routedPeerDialer func(ctx context.Context, peerID string) (net.Conn, string, error)
-
-func newRoutedPeerDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string), transportID, endpoint string) routedPeerDialer {
-	return func(ctx context.Context, peerID string) (net.Conn, string, error) {
-		iface, cidr := route()
-		return dialAgentStream(ctx, mtlsPeerDial, s, id, peerID, stateDir, iface, cidr, "", "auto", "auto", false, transportID, endpoint)
-	}
-}
 
 // alertResult is what one delivery attempt to one device came to.
 type alertResult string
@@ -352,14 +328,6 @@ func trimInbox(state string) {
 	for _, n := range names {
 		_ = os.Remove(filepath.Join(alerts.InboxDir(state), n))
 	}
-}
-
-func alertText(a alerts.Alert) (string, string) {
-	title := a.Title
-	if a.From != "" {
-		title += " · " + a.From
-	}
-	return title, a.Body
 }
 
 func shortID(id string) string {

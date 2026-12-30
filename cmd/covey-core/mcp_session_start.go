@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // session_start: one MCP call that begins an agent's session — session status, the project lock (claimed when free), recent chats, detached jobs, PROGRESS.md, rules files, shared memories, UTC time, metered network and credential state.
 package main
 

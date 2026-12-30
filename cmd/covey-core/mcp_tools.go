@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey CLI and the Agent Hub.
 package main
 

@@ -1,3 +1,5 @@
+//go:build !slim || files
+
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"syscall"
 
 	"covey/internal/archive"
+
 	"golang.org/x/sys/unix"
 )
 

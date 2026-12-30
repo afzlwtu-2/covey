@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"covey/internal/selfexe"
 	"covey/protocol"
 	"encoding/json"
 	"errors"
@@ -57,7 +58,7 @@ func stateWorker(state string) (*workerIdentity, error) {
 		}
 		credential.Groups = append(credential.Groups, uint32(id))
 	}
-	executable, err := os.Executable()
+	executable, err := selfexe.Path()
 	if err != nil {
 		return nil, err
 	}

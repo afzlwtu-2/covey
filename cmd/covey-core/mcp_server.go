@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey mcp`: an MCP server (stdio, JSON-RPC 2.0) that gives coding agents Covey's tools — their chat and its operating device, the interaction mode, paired devices, the operator's browser, ports, files, commands, Developer Mode, notifications and questions to the owner, and the Agent Hub. See docs/COVEY_MCP.md.
 package main
 
@@ -6,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	gwsocket "covey/internal/netgw/socket"
+	"covey/internal/selfexe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -615,7 +618,7 @@ func schema(props map[string]string, required ...string) map[string]any {
 
 // mcpMain serves MCP on stdin/stdout until the agent closes it.
 func mcpMain(s *storage.Store, state string, id *auth.Identity, route func() (string, string)) error {
-	exe, err := os.Executable()
+	exe, err := selfexe.Path()
 	if err != nil {
 		return err
 	}

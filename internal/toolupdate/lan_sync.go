@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"covey/internal/selfexe"
 	"covey/protocol"
+
 	"github.com/cespare/xxhash/v2"
 )
 
@@ -325,7 +327,7 @@ func (m *Manager) localCoveyArtifact(kind, osName, arch string) (OfferArtifact, 
 		return OfferArtifact{}, "", false
 	}
 	if kind == "core" && osName == runtime.GOOS && arch == runtime.GOARCH && runtime.GOOS == "linux" && protocol.AppVersion != "" {
-		exe, err := os.Executable()
+		exe, err := selfexe.Path()
 		if err != nil {
 			return OfferArtifact{}, "", false
 		}

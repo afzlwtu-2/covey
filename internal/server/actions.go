@@ -1,6 +1,9 @@
+//go:build !slim || actions
+
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +11,7 @@ import (
 
 	"covey/internal/actions"
 	"covey/internal/features"
+	"covey/internal/ring"
 	"covey/internal/storage"
 )
 
@@ -100,4 +104,24 @@ func (m *agentActions) request(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusAccepted
 	}
 	send(w, status, state)
+}
+
+func init() {
+	programParts["actions"] = programPart{
+		modules: func(s *Server) []features.Module {
+			if s.ActionState == "" {
+				return nil
+			}
+			return []features.Module{&agentActions{s: s}}
+		},
+		routes: func(s *Server, mux *http.ServeMux) {
+			mux.HandleFunc("POST "+ring.Path, s.receiveRing)
+		},
+		features: func(_ context.Context, s *Server, on features.Inventory) []string {
+			if on.Has("actions") && s.Ring != nil {
+				return []string{ring.Feature}
+			}
+			return nil
+		},
+	}
 }

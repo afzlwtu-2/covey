@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The Covey MCP's background_chat tool: an agent starts chats with other agents from its own chat, reads their results and stops them; the owner sees them behind a button in that chat (internal/agentchat/background_chats.go).
 package main
 

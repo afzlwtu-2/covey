@@ -1,29 +1,58 @@
 #!/usr/bin/env bash
-# Signs the payloads a slim app leaves out as offline packages in artifacts/addons, from the
-# binaries already in artifacts/. The seed comes from COVEY_ADDON_SEED (tests) or the Agent Hub.
+# Signs everything a slim Covey downloads on demand as packages in artifacts/addons, with the
+# signed list a download server needs: each add-on's program, the sync, Tailscale, WireGuard and
+# GPU helpers, the bare Covey for other computers and the desktop app. Uses the binaries already
+# in artifacts/ (scripts/build_core.sh, build_syncthing.sh, build_tsnet.sh, build_wg.sh) and the
+# app bundle made by `flutter build linux --release`.
+#
+# Usage: scripts/build_addons.sh [TARGET…]   (default: every target with built programs)
+# The seed comes from COVEY_ADDON_SEED (tests) or the encrypted Agent Hub (asks for its PIN).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
 out=${COVEY_ADDONS_DIR:-$root/artifacts/addons}
+targets=("$@")
+(( ${#targets[@]} )) || targets=(linux-x86_64 linux-aarch64 android-aarch64 android-x86_64)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 args=()
-add() { [[ ! -f "$2" ]] || args+=("$1=$root/$2"); }
-add linux-x86_64-core artifacts/linux/covey-core
-add linux-x86_64-sync artifacts/linux/covey-sync
-add linux-aarch64-core artifacts/linux-arm64/covey-core
-add linux-aarch64-sync artifacts/linux-arm64/covey-sync
-add android-aarch64-sync artifacts/android-arm64/libcovey_sync.so
-add android-x86_64-sync artifacts/android-amd64/libcovey_sync.so
-(( ${#args[@]} )) || { echo "no built payloads in artifacts/" >&2; exit 1; }
+add() { [[ ! -e "$2" ]] || args+=("$1=$(realpath "$2")"); }
+for target in "${targets[@]}"; do
+  prefix=covey- suffix=
+  case "$target" in
+    linux-x86_64) dir=artifacts/linux ;;
+    linux-aarch64) dir=artifacts/linux-arm64 ;;
+    android-aarch64) dir=artifacts/android-arm64 prefix=libcovey_ suffix=.so ;;
+    android-x86_64) dir=artifacts/android-amd64 prefix=libcovey_ suffix=.so ;;
+    *) echo "unknown target $target" >&2; exit 2 ;;
+  esac
+  for program in "$dir"/programs/*; do
+    [[ ! -f "$program" ]] || add "$target-$(basename "$program")" "$program"
+  done
+  add "$target-syncthing" "$dir/${prefix}sync$suffix"
+  add "$target-tailnet" "$dir/${prefix}tailnet$suffix"
+  add "$target-wireguard" "$dir/${prefix}wg$suffix"
+  [[ "$target" != linux-* ]] || add "$target-core" "$dir/covey-core"
+  [[ "$target" != linux-x86_64 ]] || add "$target-gpu" "$dir/covey-gpu-pmu"
+done
+bundle=app/build/linux/x64/release/bundle
+if [[ " ${targets[*]} " == *" linux-x86_64 "* && -x "$bundle/covey" ]]; then
+  # The app alone: Covey and its helpers are already there or are packages of their own.
+  mkdir "$tmp/gui"
+  cp -a "$bundle/." "$tmp/gui/"
+  rm -f "$tmp/gui"/covey-*
+  add linux-x86_64-gui "$tmp/gui"
+fi
+(( ${#args[@]} )) || { echo "no built programs in artifacts/ (scripts/build_core.sh)" >&2; exit 1; }
 mkdir -p "$out"
-rm -f "$out"/*.coveypack
-go build -o "$out/.covey-pack" ./cmd/covey-pack
-trap 'rm -f "$out/.covey-pack"' EXIT
+rm -f "$out"/*.coveypack "$out/covey-packages.list"
+go build -o "$tmp/covey-pack" ./cmd/covey-pack
 cd "$out"
 if [[ -n "${COVEY_ADDON_SEED:-}" ]]; then
-  public=$(./.covey-pack "$version" "${args[@]}")
+  public=$("$tmp/covey-pack" "$version" "${args[@]}")
 else
-  public=$(covey secret env covey-addon-publisher -- ./.covey-pack "$version" "${args[@]}")
+  public=$(covey secret env covey-addon-publisher -- "$tmp/covey-pack" "$version" "${args[@]}")
 fi
 trusted=$(bash "$root/scripts/addon_key.sh" public)
 [[ "$public" == "$trusted" ]] || { echo "signed with a key this build does not trust" >&2; exit 1; }

@@ -75,7 +75,7 @@ func (p Profile) engineBinary() (string, error) {
 	if addonpack.Publisher != "" {
 		// An engine the owner installed as a package goes before the one in the app.
 		packs := addonpack.Store{State: filepath.Dir(p.dir), Publisher: addonpack.Publisher}
-		if path, err := packs.Resolve(addonpack.Local("sync")); !errors.Is(err, os.ErrNotExist) {
+		if path, err := packs.Resolve(addonpack.Local(addonpack.KindSyncthing)); !errors.Is(err, os.ErrNotExist) {
 			return path, err
 		}
 	}

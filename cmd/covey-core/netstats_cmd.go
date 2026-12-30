@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"covey/internal/metered"
 	netprocess "covey/internal/netgw/process"
 	"covey/internal/netstats"
 	"covey/internal/storage"
-	"covey/internal/toolupdate"
 )
 
 // cliTrafficService names the service a CLI command's connections count under
@@ -182,7 +182,7 @@ func enrichGatewaySnapshot(state string, snap *netstats.Snapshot, hasUID bool) {
 
 // meteredNow asks the system whether the network is metered (NetworkManager over D-Bus on
 // Linux, the app's STATE/metered.json on Android). Tests replace it.
-var meteredNow = toolupdate.MeteredNow
+var meteredNow = metered.Now
 
 // meteredFresh is how long the netstats command trusts its last answer: Home reads the
 // counters every few seconds and need not ask D-Bus each time.
@@ -239,7 +239,7 @@ func startTrafficHistory(ctx context.Context, state string) {
 					continue
 				}
 				if m.Key != nil || m.KeyFail != nil {
-					takeDeviceKey(m.Key, m.KeyFail)
+					forwardDeviceKey(lines.Bytes())
 					continue
 				}
 				if m.Rx == nil || m.Tx == nil || *m.Rx < 0 || *m.Tx < 0 {

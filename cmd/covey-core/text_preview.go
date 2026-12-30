@@ -1,3 +1,5 @@
+//go:build !slim || files || vaults
+
 // The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8.
 package main
 

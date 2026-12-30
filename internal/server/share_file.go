@@ -1,3 +1,5 @@
+//go:build !slim || files
+
 package server
 
 import (
@@ -8,9 +10,6 @@ import (
 	"net/http"
 	"time"
 )
-
-const fileShareEndpoint = "/v1/share/file"
-const folderShareEndpoint = "/v1/share/folder"
 
 type shareFile struct{ s *Server }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"covey/internal/netgw"
 	"covey/internal/server"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport/tailscaled"
@@ -173,4 +174,8 @@ func (r *overlayListeners) close() {
 		}
 		delete(r.bindings, address)
 	}
+}
+
+func networkAllowsTransport(policy map[string]bool, transportName string) bool {
+	return netgw.AllowsTransport(policy, transportName)
 }

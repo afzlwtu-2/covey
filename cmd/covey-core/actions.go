@@ -1,3 +1,5 @@
+//go:build !slim || actions
+
 package main
 
 import (
@@ -30,26 +32,19 @@ func localAction(s *storage.Store, args []string) error {
 		return output(inbox)
 	}
 	if len(args) < 4 || len(args) > 5 || !actions.Known(args[2]) {
-		return errors.New("action-approve PEER_ID PRESET REQUEST_ID [TTL] | action-revoke PEER_ID PRESET REQUEST_ID")
+		return errors.New("action-approve PEER_ID PRESET REQUEST_ID [TTL]")
 	}
 	peer, preset, id := args[1], args[2], args[3]
 	var request storage.ActionRequest
 	var err error
-	if args[0] == "action-approve" {
-		ttl := 2 * time.Minute
-		if len(args) == 5 {
-			ttl, err = time.ParseDuration(args[4])
-			if err != nil {
-				return err
-			}
+	ttl := 2 * time.Minute
+	if len(args) == 5 {
+		ttl, err = time.ParseDuration(args[4])
+		if err != nil {
+			return err
 		}
-		request, err = s.ApproveAction(ctx, peer, preset, id, ttl)
-	} else {
-		if len(args) != 4 {
-			return errors.New("action-revoke PEER_ID PRESET REQUEST_ID")
-		}
-		request, err = s.RevokeAction(ctx, peer, preset, id)
 	}
+	request, err = s.ApproveAction(ctx, peer, preset, id, ttl)
 	if err != nil {
 		return err
 	}

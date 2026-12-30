@@ -3,6 +3,7 @@ package process
 
 import (
 	"context"
+	"covey/internal/selfexe"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -37,7 +38,7 @@ func ProcessCommand(state, path string, args []string) (string, []string, error)
 	if err != nil {
 		return "", nil, errors.New("Linux process monitoring needs a running systemd user manager")
 	}
-	core, err := os.Executable()
+	core, err := selfexe.Path()
 	if err != nil {
 		return "", nil, err
 	}

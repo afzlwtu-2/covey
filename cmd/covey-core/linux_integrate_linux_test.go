@@ -32,7 +32,7 @@ func TestLinuxIntegrateWritesLauncher(t *testing.T) {
 	}
 
 	app := filepath.Join(root, "bundle", "covey")
-	if changed, err := writeLauncher(app); err != nil || !changed {
+	if changed, err := writeLauncher(desktopQuote(app)); err != nil || !changed {
 		t.Fatalf("launcher: %v %v", changed, err)
 	}
 	entry, _ := os.ReadFile(filepath.Join(data, "applications", "covey.desktop"))
@@ -42,7 +42,7 @@ func TestLinuxIntegrateWritesLauncher(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Fatal("an unrelated launcher was touched")
 	}
-	if changed, err := writeLauncher(app); err != nil || changed {
+	if changed, err := writeLauncher(desktopQuote(app)); err != nil || changed {
 		t.Fatalf("second run should change nothing: %v %v", changed, err)
 	}
 }

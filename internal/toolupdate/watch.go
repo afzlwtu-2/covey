@@ -108,7 +108,7 @@ func (m *Manager) watchSelfUpdates(ctx context.Context) {
 		return
 	}
 	n := m.network()
-	metered := n.Online && !n.Free(m.Settings())
+	metered := n.Online && !n.Free(m.Settings().FreeWiFi)
 	m.Check(ctx) // reads the new versions and re-baselines
 	after := map[string]ToolStatus{}
 	for _, t := range m.Status().Tools {
@@ -123,7 +123,7 @@ func (m *Manager) watchSelfUpdates(ctx context.Context) {
 			text += " (its program changed)"
 		}
 		if metered {
-			text += " on " + n.Why(m.Settings())
+			text += " on " + n.Why(m.Settings().FreeWiFi)
 		}
 		m.addEvent(Event{Tool: t.ID, Kind: "self_updated", Text: text, Metered: metered, Alert: metered})
 	}

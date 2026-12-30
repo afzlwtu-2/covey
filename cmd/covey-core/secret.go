@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed, across paired devices, with use leases for rotating tokens and RAM-only file leases.
 package main
 

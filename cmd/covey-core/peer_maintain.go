@@ -1,3 +1,5 @@
+//go:build !slim || setup
+
 // peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or relay, with no saved SSH login.
 package main
 

@@ -1,3 +1,5 @@
+//go:build !slim || files
+
 package main
 
 import (
@@ -18,6 +20,7 @@ import (
 	"covey/internal/files"
 	"covey/internal/filesproviders"
 	"covey/internal/transfer"
+
 	"golang.org/x/sys/unix"
 )
 

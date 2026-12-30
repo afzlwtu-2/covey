@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey stuck`: the repeated-failure check for agent CLIs in a terminal. `hook` is the Claude Code hook (PostToolUse and PostToolUseFailure) that reports each finished tool call to the running agent and, once the same failure comes back, tells Claude to stop retrying it; `install`/`uninstall` add or remove that hook in ~/.claude/settings.json; plain `covey stuck` prints which models got stuck.
 package main
 

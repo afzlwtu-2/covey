@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // The Covey MCP's requests tool: agents record what the owner asked for in a project and keep each item's status current, which the owner follows in the chat's Requests panel (internal/agentchat/requests.go).
 package main
 

@@ -11,12 +11,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"covey/internal/metered"
 	gwsocket "covey/internal/netgw/socket"
-	"covey/internal/toolupdate"
 )
 
 // meteredReport is the JSON output of `covey-core metered --json` and `add|remove|set`.
@@ -33,14 +34,13 @@ type meteredReport struct {
 	FreeWiFiUpdated int64    `json:"free_wifi_updated,omitempty"`
 }
 
-func buildMeteredReport(state string, probe func(string) toolupdate.Network) meteredReport {
+func buildMeteredReport(state string, probe func(string) metered.Network) meteredReport {
 	if probe == nil {
-		probe = toolupdate.CurrentNetwork
+		probe = metered.Current
 	}
 	n := probe(state)
-	s := (&toolupdate.Manager{State: state}).Settings()
-	free := n.Free(s)
-	list := slices.Clone(s.FreeWiFi)
+	list, updated := metered.FreeWiFi(state), metered.FreeWiFiUpdated(state)
+	free := n.Free(list)
 	if list == nil {
 		list = []string{}
 	}
@@ -52,9 +52,9 @@ func buildMeteredReport(state string, probe func(string) toolupdate.Network) met
 		SSID:            n.SSID,
 		Device:          n.Device,
 		Source:          n.Source,
-		Detail:          n.Why(s),
+		Detail:          n.Why(list),
 		FreeWiFi:        list,
-		FreeWiFiUpdated: s.FreeWiFiUpdated,
+		FreeWiFiUpdated: updated,
 	}
 }
 
@@ -84,8 +84,7 @@ func meteredCommand(state string, args []string) error {
 		return nil
 	}
 
-	m := &toolupdate.Manager{State: state}
-	s := m.Settings()
+	names := metered.FreeWiFi(state)
 	switch rest[0] {
 	case "add":
 		if len(rest) < 2 {
@@ -95,38 +94,35 @@ func meteredCommand(state string, args []string) error {
 		if name == "" {
 			return errors.New("SSID is required")
 		}
-		if !slices.Contains(s.FreeWiFi, name) {
-			s.FreeWiFi = append(s.FreeWiFi, name)
+		if !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	case "remove", "rm", "del":
 		if len(rest) < 2 {
 			return errors.New("usage: metered remove SSID")
 		}
 		name := strings.TrimSpace(strings.Join(rest[1:], " "))
-		s.FreeWiFi = slices.DeleteFunc(slices.Clone(s.FreeWiFi), func(w string) bool { return w == name })
+		names = slices.DeleteFunc(names, func(w string) bool { return w == name })
 	case "set":
-		s.FreeWiFi = rest[1:]
+		names = rest[1:]
 	default:
 		return fmt.Errorf("usage: metered [--json] | metered add SSID | metered remove SSID | metered set [SSID...]")
 	}
-	clean, err := toolupdate.CleanFreeWiFi(s.FreeWiFi)
+	names, err := metered.CleanFreeWiFi(names)
 	if err != nil {
 		return err
 	}
-	s.FreeWiFi = clean
-	s.FreeWiFiUpdated = time.Now().UnixMilli()
-
 	// Prefer updating via the running agent so Hub sync and live status update immediately.
-	if err := putToolUpdateSettings(state, s); err != nil {
-		if serr := m.SaveSettings(s); serr != nil {
+	if err := putToolUpdateSettings(state, metered.WithFreeWiFi(state, names, time.Now())); err != nil {
+		if serr := metered.SaveFreeWiFi(state, names, time.Now()); serr != nil {
 			return serr
 		}
 	}
 	return output(buildMeteredReport(state, nil))
 }
 
-func putToolUpdateSettings(state string, s toolupdate.Settings) error {
-	sock := chatSocket(state)
+func putToolUpdateSettings(state string, s map[string]any) error {
+	sock := filepath.Join(state, "chat.sock")
 	if _, err := os.Stat(sock); err != nil {
 		return err
 	}
@@ -136,7 +132,7 @@ func putToolUpdateSettings(state string, s toolupdate.Settings) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://unix"+toolupdate.Prefix+"/settings", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://unix/v1/chat/updates/settings", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

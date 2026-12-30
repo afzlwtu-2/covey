@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
 package server
 

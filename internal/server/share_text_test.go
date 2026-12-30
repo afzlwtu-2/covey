@@ -14,7 +14,6 @@ import (
 	"covey/protocol"
 	"crypto/rand"
 	"fmt"
-	"github.com/cespare/xxhash/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,6 +21,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cespare/xxhash/v2"
 )
 
 func TestPairedTextDeliveryPermissionAndIdempotency(t *testing.T) {

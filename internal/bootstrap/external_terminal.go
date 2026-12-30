@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	netprocess "covey/internal/netgw/process"
+	"covey/internal/selfexe"
 	"errors"
 	"fmt"
 	"os"
@@ -208,7 +209,7 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 			}
 			command = []string{shell, "-l"}
 		}
-		core, exeErr := os.Executable()
+		core, exeErr := selfexe.Path()
 		if exeErr != nil {
 			cleanup()
 			return result, exeErr

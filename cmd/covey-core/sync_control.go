@@ -1,3 +1,5 @@
+//go:build !slim || sync
+
 package main
 
 import (
@@ -99,6 +101,13 @@ func delegatedSyncControl(state string, store *storage.Store, args []string) err
 		return output(job)
 	}
 	return nil
+}
+
+func init() {
+	stopBuiltInSync = func(state string, s *storage.Store) error {
+		_, err := synccontrol.New(context.Background(), state, s, &filesproviders.Registry{}).StopOwnedJobs("")
+		return err
+	}
 }
 
 func stopOwnedSync(state string, store *storage.Store, args []string) error {

@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // `covey statusline`: the status line Claude Code, Qwen Code, Antigravity and Codex show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what is left of the limits that apply to the model, interaction mode, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it (Codex through its experimental status line provider) and still runs their previous status line command.
 package main
 
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"covey/internal/agentchat"
+	"covey/internal/selfexe"
 )
 
 const statuslineUsage = `statusline [--agent AGENT]       print the line (the agent runs it with its session JSON on stdin)
@@ -182,7 +185,7 @@ func statuslineCmd(state, agent string) string {
 	if p, err := exec.LookPath("covey"); err == nil {
 		return shellQuote(p) + " statusline --agent " + agent
 	}
-	exe, _ := os.Executable()
+	exe, _ := selfexe.Path()
 	return shellQuote(exe) + " --state " + shellQuote(state) + " statusline --agent " + agent
 }
 

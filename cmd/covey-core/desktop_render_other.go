@@ -1,4 +1,4 @@
-//go:build !linux || android
+//go:build (!linux || android) && (!slim || desktop)
 
 package main
 

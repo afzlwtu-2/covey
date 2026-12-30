@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 package main
 
 import (

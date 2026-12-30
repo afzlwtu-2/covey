@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	gwsocket "covey/internal/netgw/socket"
+	"covey/internal/selfexe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,7 +59,7 @@ func waitSavedTerminal(ctx context.Context, delivered <-chan error) error {
 // prepareSavedTerminal starts the one-shot credential socket and returns the ssh-tab command
 // that reads it. The socket closes after one delivery or 15 seconds.
 func prepareSavedTerminal(state string, target RemoteTerminalTarget) (string, []string, <-chan error, func(), error) {
-	cli, err := os.Executable()
+	cli, err := selfexe.Path()
 	if err != nil {
 		return "", nil, nil, nil, err
 	}

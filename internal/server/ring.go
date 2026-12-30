@@ -1,3 +1,5 @@
+//go:build !slim || actions
+
 // Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 package server
 

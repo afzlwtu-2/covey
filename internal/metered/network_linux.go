@@ -1,7 +1,7 @@
 //go:build linux && !android
 
 // Reads the default network from NetworkManager over D-Bus: its metered flag and, for Wi-Fi, the network's name.
-package toolupdate
+package metered
 
 import (
 	"github.com/godbus/dbus/v5"

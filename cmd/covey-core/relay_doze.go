@@ -163,11 +163,17 @@ func (a *relayActivity) noteActivity(path string) {
 	}
 }
 
+// working reports whether an agent chat works now.
+func (a *relayActivity) working() bool {
+	fn := a.busyCheck.Load()
+	return fn != nil && (*fn)()
+}
+
 func (a *relayActivity) busyNow() bool {
 	if a.open.Load() > 0 || server.LiveSessions() > 0 {
 		return true
 	}
-	if fn := a.busyCheck.Load(); fn != nil && (*fn)() {
+	if a.working() {
 		// While an agent chat is actively working, keep the trailing post-turn hold fresh too.
 		// No kick: the relay loop calls busyNow when kicked, and a kick here would make it spin
 		// at full CPU for as long as a chat works (seen 2026-12-19: 100-130% on the laptop).

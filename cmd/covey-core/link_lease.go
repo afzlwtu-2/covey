@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"covey/internal/linkctl"
+	"covey/internal/selfexe"
 	"covey/internal/storage"
 	"errors"
-	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -19,7 +19,7 @@ func startLocalLinkLease(ctx context.Context, s *storage.Store, state, id string
 	if _, err := s.ChangeLinkLease(ctx, "local", id, "begin", seconds); err != nil {
 		return err
 	}
-	executable, err := os.Executable()
+	executable, err := selfexe.Path()
 	if err != nil {
 		return err
 	}

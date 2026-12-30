@@ -1,3 +1,5 @@
+//go:build !slim || files
+
 // Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant.
 package server
 
@@ -17,9 +19,6 @@ import (
 	"covey/internal/transfer"
 	"covey/protocol"
 )
-
-const managedUploadEndpoint = "/v1/termux-files/upload"
-const managedRemoveEndpoint = "/v1/termux-files/remove-verified"
 
 type termuxFiles struct{ s *Server }
 

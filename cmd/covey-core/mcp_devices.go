@@ -1,3 +1,5 @@
+//go:build !slim || agents
+
 // Device reachability for the Covey MCP: fresh and stale addresses, the SSH routes that work (Covey's NAME.covey and Tailscale), ADB over Wi-Fi state, adb_connect, and device_wake (a silent push wake, a bounded wait for a direct link, an optional keep-awake lease) that the device tools also run on their own when a device does not answer.
 package main
 

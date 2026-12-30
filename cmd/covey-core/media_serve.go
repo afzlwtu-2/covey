@@ -1,3 +1,5 @@
+//go:build !slim || vaults
+
 package main
 
 import (

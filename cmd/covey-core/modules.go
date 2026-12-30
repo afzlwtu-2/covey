@@ -4,9 +4,7 @@ package main
 import (
 	"context"
 	"covey/internal/features"
-	"covey/internal/filesproviders"
 	"covey/internal/storage"
-	"covey/internal/synccontrol"
 	"covey/protocol"
 	"errors"
 	"fmt"
@@ -22,7 +20,8 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	if len(a) == 0 {
 		a = []string{"list"}
 	}
-	trayBefore := s.ModuleEnabled("tray")
+	old, _ := s.Modules()
+	trayBefore := old.Has("tray")
 	switch a[0] {
 	case "list", "bootstrap":
 		if a[0] == "bootstrap" {
@@ -44,6 +43,12 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 		if (a[0] == "restore") != (len(ids) == 0) {
 			return errors.New("choose one or more services to change")
 		}
+		if a[0] == "enable" {
+			// Its program first: an add-on that is on must work.
+			if err = ensurePackages(context.Background(), state, neededPackages(ids), stderrProgress(os.Stderr, stderrIsTerminal())); err != nil {
+				return err
+			}
+		}
 		inv, err = s.ChangeModules(ids, a[0] == "enable", a[0] == "restore", rev)
 	default:
 		return errors.New("modules list|bootstrap|enable ID...|disable ID...|restore")
@@ -56,13 +61,18 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	}
 	if a[0] != "list" && !inv.Has("sync") {
 		// Folders stay registered; a sync still running on this device ends.
-		if _, err = synccontrol.New(context.Background(), state, s, &filesproviders.Registry{}).StopOwnedJobs(""); err != nil {
+		if err = stopSyncJobs(state, s); err != nil {
 			fmt.Fprintln(os.Stderr, "stop folder sync:", err)
 		}
 	}
 	if on := inv.Has("tray"); a[0] != "list" && a[0] != "bootstrap" && on != trayBefore {
 		if err = followTray(state, on); err != nil {
 			fmt.Fprintln(os.Stderr, "tray icon:", err)
+		}
+	}
+	if a[0] == "disable" {
+		if err = dropPackages(state, old.Enabled, inv.Enabled); err != nil {
+			fmt.Fprintln(os.Stderr, "delete add-on programs:", err)
 		}
 	}
 	theme := ""

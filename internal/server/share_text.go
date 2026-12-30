@@ -1,3 +1,5 @@
+//go:build !slim || share
+
 package server
 
 import (
@@ -44,5 +46,16 @@ func (m *shareText) receive(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusOK, struct {
 			ID string `json:"id"`
 		}{message.ID})
+	}
+}
+
+func init() {
+	programParts["share"] = programPart{
+		modules: func(s *Server) []features.Module {
+			if s.DisableTextShare {
+				return nil
+			}
+			return []features.Module{&shareText{s: s}}
+		},
 	}
 }

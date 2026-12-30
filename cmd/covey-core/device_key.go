@@ -1,8 +1,11 @@
+//go:build !slim || agents
+
 // The Android main agent's credential-store device key: the app unwraps it from the Android Keystore and writes it on the agent's stdin ({"hub_device_key":"<base64>"}), answering the agent's {"hub_device_key":"want"} on stderr.
 package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
@@ -12,6 +15,18 @@ import (
 
 // heldDeviceKey is set in the Android main agent only; elsewhere the key file is used.
 var heldDeviceKey *hubstore.HeldKey
+
+func init() {
+	forwardDeviceKey = func(line []byte) {
+		var m struct {
+			Key     *string `json:"hub_device_key"`
+			KeyFail *string `json:"hub_device_key_error"`
+		}
+		if json.Unmarshal(line, &m) == nil && (m.Key != nil || m.KeyFail != nil) {
+			takeDeviceKey(m.Key, m.KeyFail)
+		}
+	}
+}
 
 // startDeviceKey asks the app for the device key when this is Android's main agent.
 func startDeviceKey() *hubstore.HeldKey {
