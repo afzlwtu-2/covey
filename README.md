@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.25
+
+- The **Requests** panel shows each item's number, and a finished request that is opened again comes back on top, marked **Reopened**.
+- Agents always see whether an answer is yours or an automatic one, and yours replaces the automatic one.
+- The guard against dangerous deletes understands variables set in the same command, and says plainly when Covey, not you, refused.
+- ADB connections wait for **Allow debugging** on the phone instead of failing.
+
 ## What's new in 0.3.24
 
 - Agents can work with another agent in a **background chat** that stays out of your chat list. A button in the chat's top bar lists them, to open, keep as normal chats or delete.

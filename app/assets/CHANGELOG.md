@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.25
 
 - The **Requests** panel shows every item's number (agents name them as "#33"), and a finished request that an agent opens again comes back at the top of its section, marked **Reopened**. When the list could not be read, the panel tries again by itself.
 - Your answers and Covey's automatic ones can no longer be mixed up: agents see who answered, when and from where. Your answer replaces an automatic one, and an automatic answer still waiting to be sent is dropped once you have answered.

@@ -1,6 +1,6 @@
 # Implementation status
 
-**Unreleased · Delete guard, marked answers, reopened requests and ADB approval (2026-12-30).**
+**0.3.25 · Delete guard, marked answers, reopened requests and ADB approval (2026-12-30).**
 
 - **Feedback #8 (`permit.go`, `claude.go`)**: the YOLO delete guard follows plain assignments (`NAME=literal`, `~`, `$HOME`, other known variables, `for … in`) and accepts `${NAME:?}`. A value set after `||`, in a pipe, subshell, block, heredoc or quoted text, or by `read`/`eval`/`$(…)` counts as unknown; the refusal then names the variable. It now also checks deletes after `then`/`do`. Refusals begin "Covey refused", not "The user declined". Verified with `TestDangerousRemoval` (table of commands) and `TestARefusalSaysWhoRefused`; not against a live Claude prompt.
 - **Feedback #9 (`requests_answers.go`, `requests_unattended.go`)**: a tracked request records `answer`, `answered_by`, `answered_from`, `answered_at`; messages carry `[automatic, TIME, no owner answer]` or `[owner, TIME, from the panel]`. Automatic answers still in Covey's queue are withdrawn when the owner answers; one already handed to the agent cannot be, so the owner's message says that it replaces it. Verified with `TestTheOwnersAnswerReplacesTheAutomaticOne`.
