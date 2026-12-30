@@ -185,7 +185,6 @@ func runAgent() error {
 	} else {
 		runMigrations(context.Background(), s, *state)
 	}
-	go ensureGPUAccess(*state)
 	id, err := auth.Load(s, *name)
 	if err != nil {
 		return err
@@ -251,6 +250,9 @@ func runAgent() error {
 	}
 	defer cancel()
 	go watchModuleChanges(ctx, *state, s)
+	if runtime.GOOS == "linux" {
+		go followGPUAccess(ctx, *state, s, installGPUAccess)
+	}
 	defer linkctl.CloseWifiDirect()
 	go func() {
 		if err := netprocess.ServeProcessProxy(ctx, *state); err != nil {

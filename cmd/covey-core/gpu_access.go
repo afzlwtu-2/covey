@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"covey/internal/storage"
 	"covey/internal/sysstats"
 )
 
@@ -240,13 +241,33 @@ func grantPerfmon(ctx context.Context, helper string, prompt bool) grantResult {
 	return grantResult{}
 }
 
-// ensureGPUAccess runs at agent start on Linux: it refreshes the helper after an update and
-// grants the capability when that needs no password. Otherwise the GPU meter stays off until
-// the owner runs `covey-core gpu-access on --prompt`.
-func ensureGPUAccess(state string) {
-	if runtime.GOOS != "linux" {
-		return
+// followGPUAccess keeps the helper only while an add-on that shows GPU use is on (Monitoring or
+// Agents): a bare Covey installs nothing with a capability. It refreshes the helper after an
+// update and grants the capability when that needs no password; otherwise the GPU meter stays off
+// until the owner runs `covey-core gpu-access on --prompt`.
+func followGPUAccess(ctx context.Context, state string, s *storage.Store, install func(string)) {
+	installed := false
+	for ctx.Err() == nil {
+		changed := s.ModulesChanged()
+		if inv, err := s.Modules(); err == nil { // unreadable choices change nothing
+			on := inv.Has("monitor") || inv.Has("agents")
+			if on && !installed {
+				install(state)
+			} else if !on {
+				if err := os.Remove(gpuHelperPath(state)); err != nil && !errors.Is(err, os.ErrNotExist) {
+					fmt.Fprintf(os.Stderr, "{\"gpu_access_error\":%q}\n", err.Error())
+				}
+			}
+			installed = on
+		}
+		select {
+		case <-ctx.Done():
+		case <-changed:
+		}
 	}
+}
+
+func installGPUAccess(state string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	st := gpuAccessOn(ctx, state, false)

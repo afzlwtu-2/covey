@@ -5,8 +5,7 @@
 #
 # Usage: scripts/release_local.sh [build|laptop|phones|phones-idle|all]   (default: all)
 #   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
-#   laptop  install the built bundle in ~/.local/share/covey (rollback kept), grant the GPU
-#           helper CAP_PERFMON; when chats are idle restart the agent and tray and reopen
+#   laptop  install the built bundle in ~/.local/share/covey (rollback kept); when chats are idle restart the agent and tray and reopen
 #           an open Covey window on the new build
 #   phones  adb install -r on every ADB device that has Covey (root not needed), then check the version
 #   phones-idle  wait until active Covey chats are idle, then run phones
@@ -99,8 +98,6 @@ laptop() {
     printf '{"version":"%s","xxh64":"%s"}\n' "$version" "$apk_sum" > "$state/releases/covey-arm64-v8a.apk.json"
   fi
   log "laptop files installed ($version), rollback $rb"
-  # Intel GPU meter: refresh the CAP_PERFMON helper from the new bundle (sudo -n; no prompt).
-  log "GPU access: $("$state/bin/covey-core" --state "$state" gpu-access on 2>&1 | tail -1)"
   local restart="$state/.restart-$version.sh"
   cat > "$restart" <<EOF
 #!/usr/bin/env bash

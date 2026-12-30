@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,4 +46,45 @@ func TestGPUHelperSourceSkipsInstalledCopy(t *testing.T) {
 	if got := gpuHelperSource(state); got == "" {
 		t.Fatal("the bundle's helper must be found")
 	}
+}
+
+// The helper comes with Monitoring or Agents and leaves with the last of them; a restart with one
+// still on keeps it.
+func TestGPUHelperFollowsAddOns(t *testing.T) {
+	s, state := moduleStore(t)
+	if err := s.BootstrapModules(); err != nil {
+		t.Fatal(err)
+	}
+	helper := gpuHelperPath(state)
+	put := func(string) {
+		_ = os.MkdirAll(filepath.Dir(helper), 0o755)
+		_ = os.WriteFile(helper, []byte("x"), 0o755)
+	}
+	there := func() bool { _, err := os.Stat(helper); return err == nil }
+	put(state) // left by an earlier Covey
+	run := func() func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); followGPUAccess(ctx, state, s, put) }()
+		return func() { cancel(); <-done }
+	}
+	set := func(on bool, ids ...string) {
+		t.Helper()
+		if _, err := s.ChangeModules(ids, on, false, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop := run()
+	eventually(t, "removal on a bare device", func() bool { return !there() })
+	set(true, "monitor", "agents")
+	eventually(t, "install", there)
+	set(false, "monitor")
+	stop()
+	if !there() {
+		t.Fatal("removed while Agents is on or by a stop")
+	}
+	stop = run()
+	defer stop()
+	set(false, "agents")
+	eventually(t, "removal with the last add-on", func() bool { return !there() })
 }
