@@ -34,7 +34,8 @@ func TestFeedbackTool(t *testing.T) {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
-	ctx, env := context.Background(), &mcpEnv{state: state}
+	// No agent CLI around the test: run from an agent's terminal, the report would name its project.
+	ctx, env := context.Background(), &mcpEnv{state: state, cliProc: &cliProc{}}
 	report := map[string]any{
 		"action": "report", "kind": "workflow", "title": "Lost selected device",
 		"detail": "Open Projects, pick another device, and reopen the app.",

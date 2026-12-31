@@ -457,7 +457,7 @@ Command of the Remote desktop add-on.
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
 - `gui.go` — The desktop app: finding it (beside Covey, in the app folder, or installed with `covey install gui`) and opening it. · guiPath, isPackagedGUI, guiCommand, followGUI
-- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
+- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links), export and import of its agents, and its MCP registry (mcp list, plan, apply,… · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
 - `hub_lint.go` — `covey hub lint`: checks the Agent Hub's shared rules, guides and memories for rules said twice, broken paths, unknown Covey MCP tool names, guides nothing links to and… · hubIssue, hubDoc, readHubDocs, sentences, overlap, hubLint, lintToken, lintLinks, mcpToolNames
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
 - `lan_candidates.go` — Finds a paired device on this LAN: saved endpoints on this subnet, the same hosts and the default gateway on the well-known port, and mDNS, all tried at once with a shor… · lanPlan, planLAN, containsString, endpointError, raceEndpoints, raceResult, drainLate, isRefused, shortReason, lanFailure +2
@@ -766,7 +766,7 @@ Package appbackup writes and restores an encrypted copy of the app's own data: d
 
 - `appbackup.go` — Manifest describes a backup. · Manifest, Options, Report, Create, RestoreOptions, RestoreReport, Inspect
 - `restore.go` — Restore replaces this installation's app data with a backup. · Restore, AndroidRootPairs, RewriteTextFiles
-- `seal.go` — sealWriter encrypts a stream in authenticated chunks. · deriveKey, sealWriter, newSealWriter, openReader, newOpenReader
+- `seal.go` — sealWriter encrypts a stream in authenticated chunks. · SealBytes, OpenBytes
 - tests: `appbackup_test.go`
 
 ### `internal/appicon/`

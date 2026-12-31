@@ -20,7 +20,8 @@ func TestCLIGuard(t *testing.T) {
 		"repo add https://example.com/public", "repo on x", "repo off x", "repo remove x",
 		"preset apply -", "preset apply --packages /tmp -", "preset make", "preset show Work", "preset save Work -", "preset remove Work",
 		"app-update install --dir /tmp", "server-addons PEER on files", "server-addons PEER off files", "run notes config get", "run notes config set",
-		"self-install", "identity", "pair x", "revoke x",
+		"self-install", "identity", "pair x", "revoke x", "finish x", "relay-pair", "tailnet-pair x", "relay-serve", "push-gateway",
+		"action-approve PEER ring ID", "guest-terminal-approve x",
 	} {
 		if cliGuard(strings.Fields(line)) == nil {
 			t.Errorf("agents may run `covey %s`", line)
@@ -29,7 +30,7 @@ func TestCLIGuard(t *testing.T) {
 	for _, line := range []string{
 		"app-update check", "modules", "modules list", "packages list", "repo", "repo list", "repo look https://example.com/public", "preset list",
 		"store", "store --refresh notes", "links", "server-addons", "server-addons retry", "server-addons PEER", "run notes list",
-		"packages-offered PEER", "vault list", "peers",
+		"packages-offered PEER", "action-inbox PEER", "guest-list", "vault list", "peers",
 	} {
 		if err := cliGuard(strings.Fields(line)); err != nil {
 			t.Errorf("agents cannot run `covey %s`: %v", line, err)
@@ -62,11 +63,6 @@ sync-control-access sync-local sync-owner-stop sync-pairs sync-remote-access syn
 tailnet-pair-match terminal-files terminal-open terminal-usage terminal-workspace termux-backup
 termux-files-access termux-setup theme tray tsnet-match tsnet-proxy update-offer update-offers
 update-pull vault version wireguard
-` + cliOpenUnsure
-
-// Open since before this list, though they pair, approve or serve: the owner has not decided on them.
-const cliOpenUnsure = `
-action-approve finish guest-terminal-approve push-gateway relay-pair relay-serve tailnet-pair
 `
 
 func TestCLIGuardKnowsEveryCommand(t *testing.T) {

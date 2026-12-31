@@ -9,14 +9,16 @@ import (
 )
 
 // cliDenied are commands an agent may not run through covey_cli: they change who this device
-// is or which devices it trusts, start servers, or restore and remove state.
+// is or which devices it trusts, approve what another device asks for, start servers, or restore
+// and remove state.
 var cliDenied = map[string]bool{
 	"agent": true, "mcp": true, "init": true, "identity": true, "migrate": true, "app-backup": true, "export": true,
 	"invite": true, "pair": true, "approve": true, "revoke": true, "rename-peer": true,
 	"ssh-uninstall": true, "ssh-uninstall-host": true, "ssh-bootstrap": true, "firewall": true, "introduce": true,
 	"shell-user": true, "secret": true, "hub": true, "ai": true, "agent-terminal": true, "sync-worker": true,
 	"wifi-join": true, "link-host": true, "hotspot-stop": true, "link-stop": true, "wifi-restore": true,
-	"self-install": true,
+	"self-install": true, "finish": true, "relay-pair": true, "tailnet-pair": true, "relay-serve": true, "push-gateway": true,
+	"action-approve": true, "guest-terminal-approve": true,
 }
 
 // cliReads are the commands that decide which programs run on the owner's devices (add-ons,
