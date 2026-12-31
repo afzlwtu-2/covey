@@ -49,8 +49,10 @@ func decodeInventory(raw string) (features.Inventory, error) {
 func (s *Store) BootstrapModules() error {
 	minimal, _ := json.Marshal(features.Default(false))
 	full, _ := json.Marshal(features.Default(true))
-	_, err := s.DB.Exec("INSERT OR IGNORE INTO preferences(key,value) SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM identity) THEN ? ELSE ? END", inventoryKey, string(full), string(minimal))
-	return err
+	if _, err := s.DB.Exec("INSERT OR IGNORE INTO preferences(key,value) SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM identity) THEN ? ELSE ? END", inventoryKey, string(full), string(minimal)); err != nil {
+		return err
+	}
+	return s.AdoptModules()
 }
 func (s *Store) Modules() (features.Inventory, error) {
 	raw, ok, err := s.Preference(inventoryKey)
@@ -131,6 +133,29 @@ func (s *Store) ChangeModules(ids []string, enable, restore bool, revision uint6
 	}
 	s.NotifyModules()
 	return v, nil
+}
+
+const adoptedKey = "modules.adopted.v1"
+
+// AdoptModules turns on, once, an add-on that was split off one this device already uses: the
+// Covey MCP, which was part of Agents. The owner's later choice is kept.
+func (s *Store) AdoptModules() error {
+	if _, done, err := s.Preference(adoptedKey); done || err != nil {
+		return err
+	}
+	_, saved, err := s.Preference(inventoryKey)
+	if err != nil {
+		return err
+	}
+	if v, err := s.Modules(); err != nil {
+		return err
+	} else if saved && v.Has("agents") && !v.Has("mcp") {
+		if _, err = s.ChangeModules([]string{"mcp"}, true, false, 0); err != nil {
+			return err
+		}
+	}
+	_, err = s.DB.Exec("INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)", adoptedKey, `["mcp"]`)
+	return err
 }
 
 const monitorPermissionPrefix = "monitor.allow.v1."

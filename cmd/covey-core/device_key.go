@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The Android main agent's credential-store device key: the app unwraps it from the Android Keystore and writes it on the agent's stdin ({"hub_device_key":"<base64>"}), answering the agent's {"hub_device_key":"want"} on stderr.
 package main

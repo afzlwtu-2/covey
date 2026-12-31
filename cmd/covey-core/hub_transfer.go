@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // `covey hub export` and `covey hub import`: this device's agent seats, profiles and credentials in one encrypted file, through the running Covey agent.
 package main

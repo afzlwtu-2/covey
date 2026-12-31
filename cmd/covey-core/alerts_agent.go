@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here.
 package main

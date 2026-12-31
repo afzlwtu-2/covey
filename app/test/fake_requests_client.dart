@@ -54,6 +54,9 @@ class FakeRequestsClient extends ChatClient {
   List<Map<String, dynamic>> answers = [];
   bool failAnswer = false;
 
+  /// The MCP servers the project always has ready.
+  final projectServers = {'flutter', 'waydroid'};
+
   Map<String, dynamic> get _lists => {
     'items': list,
     'answers': [
@@ -147,6 +150,45 @@ class FakeRequestsClient extends ChatClient {
             if (a['id'] != (body as Map)['id']) a,
         ];
         return _lists;
+      case 'GET /sessions/c1/mcp':
+        return {
+          'can_toggle': true,
+          'note': 'Changes apply to this folder\'s Claude Code settings.',
+          'servers': [
+            {
+              'name': 'covey',
+              'status': 'connected',
+              'enabled': true,
+              'transport': 'stdio',
+              'scope': 'user',
+              'tools': ['session_start', 'requests', 'mcp', 'ask_user'],
+            },
+          ],
+        };
+      case 'GET /sessions/c1/mcp/project' || 'POST /sessions/c1/mcp/project':
+        if (body is Map) {
+          body['on'] == true
+              ? projectServers.add('${body['name']}')
+              : projectServers.remove('${body['name']}');
+        }
+        return {
+          'folder': '/home/u/proj',
+          'connectors': projectServers.contains('claude.ai'),
+          'servers': [
+            for (final (name, about, tools) in [
+              ('firebase', 'Firebase projects, messages and rules', 29),
+              ('flutter', 'Run, inspect and test Flutter apps', 24),
+              ('rea', 'Reverse engineering of apps and binaries', 160),
+              ('waydroid', 'Android test devices on this laptop', 11),
+            ])
+              {
+                'name': name,
+                'about': about,
+                'tools': tools,
+                'on': projectServers.contains(name),
+              },
+          ],
+        };
       case 'GET /sessions/c1/files':
         return {
           'files': [

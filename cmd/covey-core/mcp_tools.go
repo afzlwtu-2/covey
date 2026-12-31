@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey CLI and the Agent Hub.
 package main
@@ -41,21 +41,22 @@ func mcpTools() []mcpTool {
 	tools := []mcpTool{
 		// --- session ---
 		sessionStartTool(),
+		gateTool(),
 		{Name: "session_status", Description: "The interaction mode (attended: ask and wait; unattended: decide and record it), this device, the device operating this chat and what it lets this chat use (browser, ports, Developer Mode). session_start includes it; call this to recheck.",
 			Schema: schema(nil), run: toolSessionStatus},
 		{Name: "stuck_report", Description: "Repeated failures: how often each agent and model got stuck retrying the same failing tool call (the same tool and error " +
 			"three times), the latest cases, and this chat's own if it is stuck now. Covey records these by itself; session_status also shows " +
 			"`stuck` when this chat repeats a failure. When you are stuck, stop retrying the same way: find the root cause, change the approach, or tell the owner what blocks you.",
 			Schema: schema(nil), run: toolStuckReport},
-		{Name: "ask_user", Description: "Ask the owner a question on the device they operate this chat from (a notification with the options as buttons, and the chat's question card). If this is a blocked Requests panel item, set tracked_request_id so the owner's chat answer clears its Needs you status. In unattended mode Covey answers at once with the recommended (first) option, but never approves real devices, installs, releases, deploys or pushes. Waits up to `wait` seconds (default 45, max 55); if still pending, call ask_result with the returned request id. State answered always carries the answer; dismissed means the owner closed the question without one, which is not consent (message holds what they wrote instead, if anything).",
+		{Name: "ask_user", Description: "Ask the owner on the device they operate this chat from (notification with buttons, and a card in the chat). Unattended: Covey answers at once with the first option, which never approves real devices, installs, releases, deploys or pushes. Waits up to 55 s; if still pending, ask_result. dismissed is no answer and no consent.",
 			Schema: map[string]any{"type": "object", "required": []string{"question"}, "properties": map[string]any{
 				"question": map[string]any{"type": "string", "description": "The question, standing on its own."},
 				"header":   map[string]any{"type": "string", "description": "A short label (max 12 chars)."},
-				"options": map[string]any{"type": "array", "description": "2–12 choices, recommended first. Strings or {label, description}. The owner can always type another answer.",
+				"options": map[string]any{"type": "array", "description": "2–12 choices, recommended first.",
 					"items": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "object", "properties": map[string]any{"label": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"}}, "required": []string{"label"}}}}},
 				"multi":              map[string]any{"type": "boolean", "description": "Allow several options."},
 				"wait":               map[string]any{"type": "integer", "description": "Seconds to wait for the answer (0–55)."},
-				"tracked_request_id": map[string]any{"type": "integer", "description": "Number of the already blocked Requests panel item that this question answers. Use only for that same decision."},
+				"tracked_request_id": map[string]any{"type": "integer", "description": "The blocked item in requests this same question is about."},
 			}}, run: toolAsk},
 		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45). Same states as ask_user: dismissed is no answer and no consent.",
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
@@ -104,7 +105,7 @@ func mcpTools() []mcpTool {
 				"device": map[string]any{"type": "string", "description": deviceArg},
 				"args":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The dev command and its arguments, e.g. [\"tap\", \"Settings\"] or [\"logs\", \"-n\", \"80\"]."},
 			}}, run: toolDev},
-		{Name: "covey_cli", Description: "Run any other covey command on this device and return its JSON (vaults: [\"vault\", …]; Syncthing: [\"syncthing\", …]; SSH hosts and Tailscale devices: [\"ssh-hosts\", …], [\"tailnet\", …]; access, relay, link, connection, operator, secret status …). What is installed here can be read: [\"modules\"] (add-ons that are on), [\"store\"], [\"repo\", \"list\"], [\"packages\", \"list\"], [\"preset\", \"list\"]. When a command says an add-on is not installed, ask the owner to add it: installing, removing, turning add-ons on or off, repositories, applying presets and plugin settings are theirs, as are pairing, approvals, identity, removal and backup commands.",
+		{Name: "covey_cli", Description: "Run any other covey command here and return its JSON: [\"modules\"], [\"store\"], [\"packages\", \"list\"], [\"vault\", …], [\"syncthing\", …], [\"ssh-hosts\", …], [\"link\", …], [\"secret\", \"status\"]… Installing, removing and switching add-ons, repositories, pairing, approvals, identity and backups are the owner's: ask them.",
 			Schema: map[string]any{"type": "object", "required": []string{"args"}, "properties": map[string]any{
 				"args":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments after `covey`."},
 				"stdin": map[string]any{"type": "string", "description": "Text for the command's standard input."},

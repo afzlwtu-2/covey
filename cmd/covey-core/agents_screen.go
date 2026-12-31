@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Runs the full-screen `covey agents` list in a real terminal: raw keys, taps and wheel turns, a refresh in the background, menus for new chats and rare actions, Covey chats opened on Covey's own chat screen, and leaving the screen while an agent's own CLI runs in it.
 package main

@@ -119,6 +119,7 @@ IconData addonIcon(String id) => switch (id) {
   'share.receive' => Icons.move_to_inbox_outlined,
   'agents' => Icons.psychology_outlined,
   'agents.host' => Icons.smart_toy_outlined,
+  'mcp' => Icons.electrical_services_outlined,
   'monitor' => Icons.monitor_heart_outlined,
   'monitor.host' => Icons.sensors,
   'terminal' => Icons.terminal,

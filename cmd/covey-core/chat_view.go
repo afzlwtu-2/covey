@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The terminal chat screen as a pure model: the chat's items with live events and deltas applied, a timeline of wrapped messages, Markdown replies, collapsed thoughts and one-line tool steps that expand, scrolling that holds still above the bottom, the request dock, queued messages, the working and status lines, the composer with slash completion, menus, and every key and tap.
 package main

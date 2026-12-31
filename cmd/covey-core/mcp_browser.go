@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port forwards an agent opens, all closed when the MCP server exits.
 package main

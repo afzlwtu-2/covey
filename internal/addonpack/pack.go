@@ -92,7 +92,7 @@ const (
 
 // Programs are the add-ons that have their own program, by add-on ID.
 var Programs = []string{"relay", "tailnet", "wireguard", "agents", "files", "sync", "vaults", "media", "public", "share", "monitor", "terminal",
-	"desktop", "actions", "tray", "setup", "backup", "developer"}
+	"desktop", "actions", "tray", "setup", "backup", "developer", "mcp"}
 
 var arches = map[string]elf.Machine{"x86_64": elf.EM_X86_64, "aarch64": elf.EM_AARCH64}
 

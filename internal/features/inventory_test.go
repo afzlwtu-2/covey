@@ -70,3 +70,18 @@ func TestTrayExistsOnLinuxOnly(t *testing.T) {
 		t.Fatal("a bare device has no tray, an upgraded one keeps it")
 	}
 }
+
+func TestRecommendedComesAlongOnce(t *testing.T) {
+	v := Default(false)
+	if got := v.WithRecommended([]string{"claude"}); !slices.Equal(got, []string{"claude", "mcp"}) {
+		t.Fatalf("first time: %v", got)
+	}
+	v, _ = v.Change([]string{"agents"}, true)
+	if v.Has("mcp") {
+		t.Fatal("a server's own change brought it along")
+	}
+	// The owner turned it off: another extra of Agents does not bring it back.
+	if got := v.WithRecommended([]string{"claude"}); len(got) != 1 {
+		t.Fatalf("again: %v", got)
+	}
+}

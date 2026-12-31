@@ -3,9 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.28
 
 - **Answers**: when you only ask something, the agent's full answer goes under your requests in the side panel (on a phone: the chip under the chat's title), and the chat gets the short version. Answers are shared by the project's chats, and you can mention one again with **Mention in chat** or @.
+- **Agents start lighter**: only Covey's own MCP server is loaded when a chat starts. Your other MCP servers start when an agent uses one, which saves over a gigabyte of memory for each chat and many tokens. In a chat, **Context → MCP & tools** shows them all; switch on the ones the project always needs. The connectors of your Claude account are off there too until you switch them on. Agent configs from before are kept in the Agent Hub's rollback folder.
+- **Covey MCP** is an add-on of its own: coding agents in VS Code, Cursor or a terminal can use your devices, browser and files through Covey, also without the Agents add-on. Its page has the entry to copy, and keys for agents that connect by address.
+- Covey's instructions to agents are much shorter, and what a chat reads at its start no longer lists old jobs.
 - **Plugin updates** stand first in Settings → Add-ons under **Updates**, with the old and new version and **Update all**. Settings says how many there are.
 - **Plugin data**: export what a plugin saved to a file and import it here or on another device (the plugin's page → ⋮). Removing a plugin asks whether its data goes too; otherwise it is used again when you install it.
 - A package installed from a file or a paired device is live at once instead of after up to a minute. Only that add-on's program restarts, and chats that work finish first.

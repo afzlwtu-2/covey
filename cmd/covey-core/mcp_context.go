@@ -1,6 +1,6 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
-// What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent Hub's Markdown as MCP resources, and agent_rules for a project's rules files, so a newly installed terminal agent has the same knowledge as one Covey runs.
+// What `covey mcp` tells an agent that knows nothing about Covey: to read the shared rules first unless its own rules file already links them, the Agent Hub's Markdown as MCP resources, and agent_rules for a project's rules files, so a newly installed terminal agent has the same knowledge as one Covey runs.
 package main
 
 import (
@@ -17,9 +17,6 @@ import (
 
 	"covey/internal/agentchat"
 )
-
-// mcpRulesMax caps the shared rules quoted in the instructions.
-const mcpRulesMax = 48 << 10
 
 // clientAgent maps an MCP client's name to the agent id the hub links rules for.
 func clientAgent(name string) string {
@@ -102,34 +99,29 @@ func (e *mcpEnv) instructionsFor(client string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	var b strings.Builder
-	b.WriteString(mcpInstructions)
+	if e.store == nil || e.store.ModuleEnabled("agents") {
+		b.WriteString(mcpInstructions)
+	} else {
+		b.WriteString(mcpDeviceInstructions)
+	}
 	hub, _ := e.hubOverview(ctx)
 	if len(hub.Rules) == 0 {
 		return b.String()
 	}
 	rules := hub.Rules[0].Path
 	agent := clientAgent(client)
-	if agent == "" {
+	if agent == "" && !e.byKey {
 		agent = ancestorAgent(os.Getpid())
 	}
 	if agent == "agy" || agent == "gemini" {
 		// These agents tend to run long chains of tools without a word, so the owner (in a
 		// Covey chat or the terminal) sees only commands.
-		b.WriteString("\n\nKeep the owner informed like other coding agents do: before each batch of tool calls, write one short plain sentence of visible text saying what you are about to do and why, and end each turn with a short summary of what changed. Thoughts are not shown to the owner as messages.")
+		b.WriteString("\n\nBefore each batch of tool calls write one short sentence saying what you do and why, and end each turn with a short summary: the owner does not see your thoughts.")
 	}
-	if rulesLinked(hub, agent) {
-		fmt.Fprintf(&b, "\n\nThe owner's shared agent rules (%s) are already part of your instructions through your own rules file. agent_rules shows them with a project's rules; the hub_* tools and the resources list the memories and guides.", rules)
-		return b.String()
+	// The rules themselves would be cut here (mcpTextMax), so an agent without them reads them.
+	if e.rulesKnown = rulesLinked(hub, agent); !e.rulesKnown {
+		fmt.Fprintf(&b, "\n\nYour instructions lack the owner's rules, which bind every agent here. Call agent_rules with your folder before anything else (they are in %s).", rules)
 	}
-	text, err := e.hubText(ctx, rules)
-	if err != nil || strings.TrimSpace(text) == "" {
-		fmt.Fprintf(&b, "\n\nRead the owner's shared agent rules before acting: call agent_rules (or read %s).", rules)
-		return b.String()
-	}
-	if len(text) > mcpRulesMax {
-		text = text[:mcpRulesMax] + "\n…(cut; agent_rules returns all of it)"
-	}
-	fmt.Fprintf(&b, "\n\nYour own rules file does not include the owner's shared agent rules, so here they are. Follow them like your own instructions (they bind every agent on the owner's devices). Paths starting with ~/.afzl-covey are the Agent Hub: read them with hub_read or as MCP resources. Call agent_rules with your working folder for the project's own AGENTS.md/CLAUDE.md as well.\n\n<shared-rules path=%q>\n%s\n</shared-rules>", rules, strings.TrimSpace(text))
 	return b.String()
 }
 

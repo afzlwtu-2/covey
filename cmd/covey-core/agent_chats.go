@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The Agents add-on in the background agent: the chat manager and its private socket while the add-on is on, alerts to and from paired devices, and what a chat's agent may do on the device that operates it.
 package main
@@ -12,9 +12,11 @@ import (
 	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/internal/toolupdate"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 )
@@ -30,9 +32,10 @@ type agentsService struct {
 	exposed *exposer
 }
 
-func init() {
+// newAgentsService is the add-on's part of the background agent (program_agents.go registers it).
+func newAgentsService() agentService {
 	a := &agentsService{exposed: newExposer()}
-	agentServices["agents"] = agentService{serve: a.serve, start: a.start}
+	return agentService{serve: a.serve, start: a.start}
 }
 
 func (a *agentsService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +128,13 @@ func (a *agentsService) run(ctx context.Context, e *agentEnv, mgr *agentchat.Man
 		defer a.active.Store(nil)
 		defer agentActivity.setBusyCheck(nil)
 		var services sync.WaitGroup
+		services.Go(func() {
+			if s.ModuleEnabled("mcp") {
+				if err := mgr.ServersOnDemand(ctx); err != nil {
+					fmt.Fprintln(os.Stderr, "MCP servers on demand:", err)
+				}
+			}
+		})
 		services.Go(func() {
 			runChatSocket(ctx, state, handler, s, newRoutedPeerDialer(s, id, state, e.route, "", ""), upgrade, operatorGrantFor(e.grants(), mgr))
 		})

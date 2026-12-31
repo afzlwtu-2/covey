@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Which Covey commands agents may run through the MCP's covey_cli: pairing, identity and what this device has installed stay with the owner; lists stay readable.
 package main

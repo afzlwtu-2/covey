@@ -1,4 +1,4 @@
-//go:build !slim || terminal || agents
+//go:build !slim || terminal || agents || mcp
 
 // Commands and terminals on a paired device over its agent SSH stream.
 package main

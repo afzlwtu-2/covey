@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Runs a Covey chat on the terminal through the running agent's chat API (STATE/chat.sock, or /peer/<id>/ for another device's chat), as the app's chat screen does: it starts or opens the chat, follows the live events long poll, loads earlier pages, sends messages, answers, settings and stops, and goes back to the list or on to the agent's own CLI.
 package main

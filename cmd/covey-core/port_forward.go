@@ -1,4 +1,4 @@
-//go:build !slim || terminal || agents
+//go:build !slim || terminal || agents || mcp
 
 // `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a link like http://localhost:8080 in a remote chat opens in this device's browser.
 package main

@@ -1,4 +1,4 @@
-//go:build !slim || developer || agents
+//go:build !slim || developer || agents || mcp
 
 // `covey dev`: Developer Mode from the command line — switch it, read the app's logs and errors, inspect and drive its screens and take screenshots, on this device or on a paired one (--peer).
 package main

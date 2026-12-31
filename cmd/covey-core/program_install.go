@@ -47,7 +47,7 @@ func neededPackagesOn(target string, ids []string, inside map[string]bool) []nee
 	for _, id := range ids {
 		for d, ok := features.Find(id); ok; d, ok = features.Find(d.Parent) {
 			program, _, _ := strings.Cut(d.ID, ".")
-			if !addonpack.IsProgram(program) || inside[program] {
+			if !addonpack.IsProgram(program) || inside[program] || slices.Contains(ids, containedIn[program]) {
 				continue
 			}
 			add(neededPackage{id: target + "-" + program})

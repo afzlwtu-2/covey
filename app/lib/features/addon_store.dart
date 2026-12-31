@@ -8,6 +8,7 @@ import '../core/bridge.dart';
 import '../core/ui_helpers.dart';
 import 'addons.dart';
 import 'linux_tray_settings.dart';
+import 'mcp_connect.dart';
 import 'packages.dart';
 import 'repositories.dart';
 import 'server_addons.dart';
@@ -862,6 +863,7 @@ class StoreItemScreen extends StatelessWidget {
                       if (on) _PluginSettings(core: core, id: id),
                     ],
                     if (on && !plugin) ..._extras(context, addons, id),
+                    if (on && id == 'mcp') McpConnect(core: core),
                   ],
                 ),
               ),

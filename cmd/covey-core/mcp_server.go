@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // `covey mcp`: an MCP server (stdio, JSON-RPC 2.0) that gives coding agents Covey's tools — their chat and its operating device, the interaction mode, paired devices, the operator's browser, ports, files, commands, Developer Mode, notifications and questions to the owner, and the Agent Hub. See docs/COVEY_MCP.md.
 package main
@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ import (
 	"covey/internal/agentchat"
 	"covey/internal/auth"
 	"covey/internal/browserhost"
+	"covey/internal/mcpgate"
 	"covey/internal/netgw"
 	"covey/internal/storage"
 	"covey/protocol"
@@ -33,14 +36,21 @@ import (
 // mcpProtocols are the MCP versions this server speaks, newest first.
 var mcpProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-const mcpInstructions = `Covey connects this device with the owner's other devices (phones, laptops). Use these tools instead of guessing:
-- session_start first, once per session, with your folder and task: session and interaction mode, the project lock (claimed when free), recent chats with their last request and reply, detached jobs and their states, PROGRESS.md, rules files, memories, UTC time, metered network and credential state. session_status rechecks the mode later.
-- ask_user / notify_user reach the owner on the operating device; ask_result follows up on a question still pending.
-- requests keeps the owner's list of what they asked for in this project: add each new request as a short item (also one that arrives while you work on something else), mark it started when you begin and done once it is checked. The owner watches it in a panel; read it after a handoff or compaction so nothing is forgotten.
-- browser (action=open, snapshot, click…) drives a device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically. port_expose / port_forward share localhost ports between devices.
-- devices_list, device_info, files_*, run_command, dev and covey_cli cover paired devices, files, commands, Developer Mode, vaults and sync.
-- chat_summary reads an earlier chat's last turns; project_lock takes over a stale lock or releases yours; sessions_find lists non-project resume folders when the owner asks to resume one.
-- hub_*, memory_add, tool_installed_add and credential_* use the Agent Hub (shared rules, memories, guides, credentials by name).`
+// mcpInstructions stays short: every session pays for it, and Claude Code cuts it at 2 KB. How a
+// tool works belongs in the tool.
+const mcpInstructions = `Covey connects this device with the owner's other devices and keeps their rules, memories and requests.
+- session_start once, first (folder, task), and again after a compaction. It claims the project lock; release it with project_lock when done and take over only a stale one.
+- requests: add each thing the owner asks for, also while you work, and keep its status current. Plain questions: action=answer.
+- ask_user for decisions that are the owner's (ask_result while it is pending); notify_user for news.
+- credential_run uses a named credential without showing it; credential_check before a long job.
+- browser, run_command, devices_list and covey_cli reach the owner's devices. hub_read opens guides named in the rules.
+- mcp: everything else. Other MCP servers are not loaded; use them when a task needs one: action=tools server=NAME, then action=call.`
+
+// mcpDeviceInstructions are for a device without the Agents add-on.
+const mcpDeviceInstructions = `Covey connects this device with the owner's other devices.
+- devices_list, run_command, browser and covey_cli reach them; notify_user alerts the owner.
+- session_start gives the project's lock, notes and memories, once at the start.
+- mcp: everything else. Other MCP servers are not loaded; use them when a task needs one: action=tools server=NAME, then action=call.`
 
 type mcpEnv struct {
 	state string
@@ -51,6 +61,15 @@ type mcpEnv struct {
 	// client is the MCP client's name from initialize ("claude-code", "codex-mcp-client"…).
 	client string
 	route  func() (string, string)
+	// folder is where an agent connected by key works; it has no process here to tell.
+	folder string
+	byKey  bool
+	// notify sends the client a notification (nil when it cannot hear any).
+	notify func(method string)
+
+	gateMu   sync.Mutex
+	gate     *mcpgate.Gate // the owner's other MCP servers (mcp_gate.go)
+	learning map[string]bool
 
 	browsers *mcpBrowsers
 	ports    *mcpPorts
@@ -59,6 +78,9 @@ type mcpEnv struct {
 	cliMu   sync.Mutex
 	cliProc *cliProc
 	cliCur  agentchat.CLISession
+
+	// rulesKnown: the client's own rules file brings in the owner's shared rules.
+	rulesKnown bool
 
 	// Projects whose lock this MCP process explicitly released, so auto-recheck does not reclaim them.
 	lockMu        sync.Mutex
@@ -96,6 +118,9 @@ type mcpTool struct {
 	Schema      map[string]any `json:"inputSchema"`
 	run         func(ctx context.Context, e *mcpEnv, args map[string]any) (any, error)
 	hidden      bool // callable but not listed (renamed tools kept for a release)
+	// full is the whole input schema when Schema lists only the usual arguments; the `mcp` tool
+	// shows it (action=tools server=covey tool=NAME).
+	full map[string]any
 }
 
 // mcpImage is a tool result that is a picture.
@@ -111,16 +136,61 @@ type rpcMsg struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
-func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
-	tools := mcpTools()
-	byName := map[string]*mcpTool{}
-	var listed []mcpTool
-	for i := range tools {
-		byName[tools[i].Name] = &tools[i]
-		if !tools[i].hidden {
-			listed = append(listed, tools[i])
+// mcpSession answers one client's messages.
+type mcpSession struct {
+	e      *mcpEnv
+	ctx    context.Context
+	write  func(any)
+	tools  []mcpTool
+	calls  map[string]context.CancelFunc
+	callMu sync.Mutex
+	wg     sync.WaitGroup
+}
+
+func newMCPSession(ctx context.Context, e *mcpEnv, write func(any)) *mcpSession {
+	return &mcpSession{e: e, ctx: ctx, write: write, tools: mcpTools(), calls: map[string]context.CancelFunc{}}
+}
+
+func (s *mcpSession) result(id json.RawMessage, v any) {
+	s.write(map[string]any{"jsonrpc": "2.0", "id": id, "result": v})
+}
+
+func (s *mcpSession) fail(id json.RawMessage, code int, msg string) {
+	s.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
+}
+
+// listed are the tools a client sees: Covey's main ones and those of the project's servers.
+func (s *mcpSession) listed() []mcpTool {
+	var out []mcpTool
+	agents := s.e.store == nil || s.e.store.ModuleEnabled("agents")
+	for _, t := range s.tools {
+		if needsAgents[t.Name] && !agents {
+			continue
+		}
+		if coreTools[t.Name] || t.Name == "agent_rules" && !s.e.rulesKnown {
+			out = append(out, t)
 		}
 	}
+	return append(out, s.e.directTools()...)
+}
+
+func (s *mcpSession) find(name string) *mcpTool {
+	for i := range s.tools {
+		if s.tools[i].Name == name {
+			return &s.tools[i]
+		}
+	}
+	if strings.Contains(name, "__") {
+		for _, t := range s.e.directTools() {
+			if t.Name == name {
+				return &t
+			}
+		}
+	}
+	return nil
+}
+
+func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 	var wmu sync.Mutex
 	write := func(v any) {
 		b, _ := json.Marshal(v)
@@ -128,18 +198,11 @@ func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 		defer wmu.Unlock()
 		_, _ = out.Write(append(b, '\n'))
 	}
-	result := func(id json.RawMessage, v any) {
-		write(map[string]any{"jsonrpc": "2.0", "id": id, "result": v})
-	}
-	rpcErr := func(id json.RawMessage, code int, msg string) {
-		write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer e.close()
-	calls := map[string]context.CancelFunc{}
-	var cmu sync.Mutex
-	var wg sync.WaitGroup
+	s := newMCPSession(ctx, e, write)
+	e.notify = func(method string) { write(map[string]any{"jsonrpc": "2.0", "method": method}) }
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
@@ -149,114 +212,138 @@ func mcpCommand(e *mcpEnv, in io.Reader, out io.Writer) error {
 		}
 		var m rpcMsg
 		if err := json.Unmarshal(line, &m); err != nil {
-			rpcErr(json.RawMessage("null"), -32700, "parse error")
+			s.fail(json.RawMessage("null"), -32700, "parse error")
 			continue
 		}
-		switch m.Method {
-		case "initialize":
-			var p struct {
-				ProtocolVersion string `json:"protocolVersion"`
-				ClientInfo      struct {
-					Name string `json:"name"`
-				} `json:"clientInfo"`
-			}
-			_ = json.Unmarshal(m.Params, &p)
-			e.client = p.ClientInfo.Name
-			version := mcpProtocols[0]
-			for _, v := range mcpProtocols {
-				if v == p.ProtocolVersion {
-					version = v
-				}
-			}
-			result(m.ID, map[string]any{"protocolVersion": version,
-				"capabilities": map[string]any{"tools": map[string]any{"listChanged": false}, "resources": map[string]any{"listChanged": false}},
-				"serverInfo":   map[string]any{"name": "covey", "title": "Covey", "version": protocol.AppVersion},
-				"instructions": e.instructionsFor(p.ClientInfo.Name)})
-		case "resources/list":
-			rctx, rcancel := context.WithTimeout(ctx, 10*time.Second)
-			result(m.ID, map[string]any{"resources": e.resources(rctx)})
-			rcancel()
-		case "resources/templates/list":
-			result(m.ID, map[string]any{"resourceTemplates": []any{}})
-		case "resources/read":
-			var p struct {
-				URI string `json:"uri"`
-			}
-			_ = json.Unmarshal(m.Params, &p)
-			rctx, rcancel := context.WithTimeout(ctx, 10*time.Second)
-			res, err := e.readResource(rctx, p.URI)
-			rcancel()
-			if err != nil {
-				rpcErr(m.ID, -32002, err.Error())
-			} else {
-				result(m.ID, res)
-			}
-		case "notifications/initialized", "notifications/roots/list_changed":
-		case "notifications/cancelled":
-			var p struct {
-				RequestID json.RawMessage `json:"requestId"`
-			}
-			if json.Unmarshal(m.Params, &p) == nil {
-				cmu.Lock()
-				if c := calls[string(p.RequestID)]; c != nil {
-					c()
-				}
-				cmu.Unlock()
-			}
-		case "ping":
-			result(m.ID, map[string]any{})
-		case "tools/list":
-			result(m.ID, map[string]any{"tools": listed})
-		case "tools/call":
-			var p struct {
-				Name      string         `json:"name"`
-				Arguments map[string]any `json:"arguments"`
-			}
-			if err := json.Unmarshal(m.Params, &p); err != nil {
-				rpcErr(m.ID, -32602, "invalid params")
-				continue
-			}
-			t := byName[p.Name]
-			if t == nil {
-				rpcErr(m.ID, -32602, "unknown tool "+p.Name)
-				continue
-			}
-			if p.Arguments == nil {
-				p.Arguments = map[string]any{}
-			}
-			cctx, ccancel := context.WithCancel(ctx)
-			key := string(m.ID)
-			cmu.Lock()
-			calls[key] = ccancel
-			cmu.Unlock()
-			wg.Add(1)
-			go func(id json.RawMessage) {
-				defer wg.Done()
-				defer func() {
-					cmu.Lock()
-					delete(calls, key)
-					cmu.Unlock()
-					ccancel()
-				}()
-				v, err := t.run(cctx, e, p.Arguments)
-				result(id, toolResult(v, err))
-			}(m.ID)
-		default:
-			if len(m.ID) > 0 {
-				rpcErr(m.ID, -32601, "method not found: "+m.Method)
-			}
-		}
+		s.handle(m)
 	}
 	cancel()
-	wg.Wait()
+	s.wg.Wait()
 	return sc.Err()
 }
 
-func toolResult(v any, err error) map[string]any {
+// followProjects tells the client when the project's servers were changed in Covey or by another chat.
+func (s *mcpSession) followProjects() {
+	g := s.e.useGate()
+	dir := filepath.Dir(mcpgate.ProjectsFile(mcpgate.Hub(g.Home)))
+	if _, err := os.Stat(dir); err != nil {
+		return
+	}
+	last := mcpgate.ProjectServers(mcpgate.Hub(g.Home), g.Project)
+	for range watchDir(s.ctx, dir) {
+		if now := mcpgate.ProjectServers(mcpgate.Hub(g.Home), g.Project); !slices.Equal(now, last) {
+			last = now
+			s.e.toolsChanged()
+		}
+	}
+}
+
+func (s *mcpSession) handle(m rpcMsg) {
+	e := s.e
+	switch m.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name string `json:"name"`
+			} `json:"clientInfo"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		e.client = p.ClientInfo.Name
+		version := mcpProtocols[0]
+		for _, v := range mcpProtocols {
+			if v == p.ProtocolVersion {
+				version = v
+			}
+		}
+		s.result(m.ID, map[string]any{"protocolVersion": version,
+			"capabilities": map[string]any{"tools": map[string]any{"listChanged": e.notify != nil}, "resources": map[string]any{"listChanged": false}},
+			"serverInfo":   map[string]any{"name": "covey", "title": "Covey", "version": protocol.AppVersion},
+			"instructions": e.instructionsFor(p.ClientInfo.Name)})
+		if e.notify != nil {
+			go s.followProjects()
+		}
+	case "resources/list":
+		rctx, rcancel := context.WithTimeout(s.ctx, 10*time.Second)
+		s.result(m.ID, map[string]any{"resources": e.resources(rctx)})
+		rcancel()
+	case "resources/templates/list":
+		s.result(m.ID, map[string]any{"resourceTemplates": []any{}})
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		rctx, rcancel := context.WithTimeout(s.ctx, 10*time.Second)
+		res, err := e.readResource(rctx, p.URI)
+		rcancel()
+		if err != nil {
+			s.fail(m.ID, -32002, err.Error())
+		} else {
+			s.result(m.ID, res)
+		}
+	case "notifications/initialized", "notifications/roots/list_changed":
+	case "notifications/cancelled":
+		var p struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil {
+			s.callMu.Lock()
+			if c := s.calls[string(p.RequestID)]; c != nil {
+				c()
+			}
+			s.callMu.Unlock()
+		}
+	case "ping":
+		s.result(m.ID, map[string]any{})
+	case "tools/list":
+		s.result(m.ID, map[string]any{"tools": s.listed()})
+	case "tools/call":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(m.Params, &p); err != nil {
+			s.fail(m.ID, -32602, "invalid params")
+			return
+		}
+		t := s.find(p.Name)
+		if t == nil {
+			s.fail(m.ID, -32602, "unknown tool "+p.Name)
+			return
+		}
+		if p.Arguments == nil {
+			p.Arguments = map[string]any{}
+		}
+		cctx, ccancel := context.WithCancel(s.ctx)
+		key := string(m.ID)
+		s.callMu.Lock()
+		s.calls[key] = ccancel
+		s.callMu.Unlock()
+		s.wg.Go(func() {
+			defer func() {
+				s.callMu.Lock()
+				delete(s.calls, key)
+				s.callMu.Unlock()
+				ccancel()
+			}()
+			v, err := t.run(cctx, e, p.Arguments)
+			s.result(m.ID, toolResult(v, err))
+		})
+	default:
+		if len(m.ID) > 0 {
+			s.fail(m.ID, -32601, "method not found: "+m.Method)
+		}
+	}
+}
+
+func toolResult(v any, err error) any {
 	if err != nil {
 		return map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": err.Error()}}}
 	}
 	switch x := v.(type) {
+	case rawResult:
+		return json.RawMessage(x)
 	case mcpImage:
 		content := []any{map[string]any{"type": "image", "mimeType": "image/png", "data": x.PNG}}
 		if x.Note != "" {
@@ -268,11 +355,21 @@ func toolResult(v any, err error) map[string]any {
 	case json.RawMessage:
 		return map[string]any{"content": []any{map[string]any{"type": "text", "text": string(x)}}}
 	}
-	b, _ := json.MarshalIndent(v, "", "  ")
-	return map[string]any{"content": []any{map[string]any{"type": "text", "text": string(b)}}}
+	// Compact and without \u003c escapes: agents pay for every character.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return map[string]any{"content": []any{map[string]any{"type": "text", "text": strings.TrimSpace(b.String())}}}
 }
 
 func (e *mcpEnv) close() {
+	e.gateMu.Lock()
+	gate := e.gate
+	e.gateMu.Unlock()
+	if gate != nil {
+		defer gate.Close()
+	}
 	if e.browsers != nil {
 		// Refreshed Firefox cookies go back before the sessions end.
 		e.browsers.mu.Lock()
@@ -315,6 +412,9 @@ func (e *mcpEnv) chatAPI(ctx context.Context, method, path string, in, out any) 
 	}
 	res, err := hc.Do(req)
 	if err != nil {
+		if e.store != nil && !e.store.ModuleEnabled("agents") {
+			return errors.New("this needs Covey's Agents add-on on this device; the owner can turn it on in Settings → Add-ons")
+		}
 		return fmt.Errorf("the Covey agent is not running on this device (%w)", err)
 	}
 	defer res.Body.Close()

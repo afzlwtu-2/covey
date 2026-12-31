@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Basic Markdown for the terminal chat screen: headings, bullets and numbered lists, quotes, rules, fenced code, bold, italics, inline code and links, wrapped to any width with hanging indents.
 package main

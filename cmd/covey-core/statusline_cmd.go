@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // `covey statusline`: the status line Claude Code, Qwen Code, Antigravity and Codex show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what is left of the limits that apply to the model, interaction mode, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it (Codex through its experimental status line provider) and still runs their previous status line command.
 package main

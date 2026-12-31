@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // session_start: one MCP call that begins an agent's session — session status, the project lock (claimed when free), recent chats, detached jobs, PROGRESS.md, rules files, shared memories, UTC time, metered network and credential state.
 package main
@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,15 +26,15 @@ const (
 	progressBudget      = 3 << 10
 	indexBudget         = 10 << 10
 	memoriesBudget      = 4 << 10
-	sharedRulesBudget   = 6 << 10
-	projectRulesBudget  = 12 << 10
-	combinedRulesBudget = 24 << 10
+	sharedRulesBudget   = 4 << 10
+	projectRulesBudget  = 8 << 10
+	combinedRulesBudget = 16 << 10
 	progressHeadMax     = 60
 	progressHeadByte    = 6 << 10
 )
 
 func sessionStartTool() mcpTool {
-	return mcpTool{Name: "session_start", Description: "Call this first, once per session: everything session_status returns, the project lock (claimed for you when free; never taken over from a live owner), the newest chats in the folder with their last request and reply, the project's detached jobs with their state (running, finished, failed or interrupted), the owner's open requests in the project, the head of PROGRESS.md with size warnings, the rules files that apply, the shared memories, UTC time, whether the network is metered and whether credentials are unlocked.",
+	return mcpTool{Name: "session_start", Description: "Call this first, once per session: mode, project lock (claimed when free), recent chats, running and unfinished jobs, open requests, PROGRESS.md, memories, network and credential state.",
 		Schema: schema(map[string]string{
 			"folder":        "Absolute project folder (default: this chat's folder or cwd).",
 			"task":          "Short summary of the task, stored on the lock claim.",
@@ -212,9 +213,76 @@ func asClaim(v any) *projectLockClaim {
 	return nil
 }
 
+const (
+	jobsMax    = 8
+	jobsRecent = 48 * time.Hour
+)
+
+// currentJobs are the running jobs and the newest others of the last two days; older counts the rest.
+func currentJobs(jobs []agentchat.DetachedJob, now time.Time) (list []map[string]any, older int) {
+	list = []map[string]any{}
+	for _, j := range jobs {
+		at, _ := time.Parse(time.RFC3339, j.UpdatedUTC)
+		if j.State != agentchat.JobRunning && (now.Sub(at) > jobsRecent || len(list) >= jobsMax) {
+			older++
+			continue
+		}
+		row := map[string]any{"name": j.Name, "state": j.State, "updated_utc": j.UpdatedUTC}
+		if j.Unit != "" {
+			row["unit"] = j.Unit
+		}
+		if j.PID != 0 {
+			row["pid"] = j.PID
+		}
+		if j.ExitCode != nil && *j.ExitCode != 0 {
+			row["exit_code"] = *j.ExitCode
+		}
+		var files []string
+		for name, has := range map[string]bool{"brief.md": j.HasBrief, "notes.md": j.HasNotes, "result.md": j.HasResult} {
+			if has {
+				files = append(files, name)
+			}
+		}
+		if len(files) > 0 {
+			sort.Strings(files)
+			row["files"] = strings.Join(files, " ")
+		}
+		list = append(list, row)
+	}
+	return list, older
+}
+
+// briefChats says of each earlier chat what decides whether to read more (chat_summary with its id).
+func briefChats(chats []recentProjectChat, root string) []map[string]any {
+	out := []map[string]any{}
+	for _, c := range chats {
+		row := map[string]any{"id": c.ID, "agent": firstNonEmptyString(c.ProviderName, c.Provider), "title": clipText(c.Title, 80), "updated_utc": c.UpdatedUTC}
+		if filepath.Clean(c.Cwd) != root {
+			row["folder"] = c.Cwd
+		}
+		if c.LastRequest != "" {
+			row["last_request"] = clipText(c.LastRequest, 240)
+		}
+		if c.LastReply != "" {
+			row["last_reply"] = clipText(c.LastReply, 240)
+		}
+		if c.TurnOpen {
+			row["turn_open"] = true
+		}
+		if c.HoldsLock {
+			row["holds_lock"] = true
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	out := map[string]any{"now_utc": time.Now().UTC().Format(time.RFC3339)}
 	if st, err := toolSessionStatus(ctx, e, nil); err == nil {
+		if m, ok := st.(map[string]any); ok {
+			delete(m, "project_lock_claimed") // said once, under lock
+		}
 		out["session"] = st
 	}
 	folder, err := resolveProjectFolder(ctx, e, argString(a, "folder"))
@@ -325,7 +393,7 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 			others = append(others, c)
 		}
 	}
-	out["recent_chats"] = others
+	out["recent_chats"] = briefChats(others, root)
 
 	// PROGRESS.md and the index.
 	if head, size, total, ok := fileHead(filepath.Join(root, "PROGRESS.md"), progressHeadMax, progressHeadByte); ok {
@@ -333,7 +401,7 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 		if total > progressHeadMax {
 			p["note"] = fmt.Sprintf("first %d of %d lines", progressHeadMax, total)
 		}
-		if pending := progressPending(root); len(pending) > 0 {
+		if pending := progressPending(root); len(pending) > 0 && (total > progressHeadMax || int(size) > progressHeadByte) {
 			p["pending"] = pending
 		}
 		proj["progress"] = p
@@ -416,10 +484,14 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if open := e.openRequests(ctx, root); len(open) > 0 {
 		out["open_requests"] = map[string]any{"items": open, "hint": "What the owner asked for in this project and is not finished. Keep it current with the requests tool; do not start another chat's in_progress item unless you take over its work."}
 	}
-	if jobsDir, jobs := agentchat.ListDetachedJobs(ctx, home, folder); jobsDir != "" {
-		dj := map[string]any{"folder": jobsDir, "jobs": jobs}
-		if len(jobs) > 0 {
-			dj["hint"] = "Adopt running jobs (never restart them), reuse finished results, fix failed jobs from log, and resume interrupted ones from notes.md or run.sh."
+	if jobsDir, jobs := agentchat.ListDetachedJobs(ctx, home, folder); len(jobs) > 0 {
+		now, older := currentJobs(jobs, time.Now())
+		dj := map[string]any{"folder": jobsDir, "jobs": now}
+		if older > 0 {
+			dj["older"] = older // in the folder; nobody waits for them
+		}
+		if len(now) > 0 {
+			dj["hint"] = "Adopt running jobs (never restart them) and reuse finished results."
 		}
 		out["detached_jobs"] = dj
 	}
@@ -427,7 +499,6 @@ func toolSessionStart(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if devmode.Enabled(e.state) {
 		out["covey_feedback"] = map[string]any{"reporting_enabled": true, "hint": feedbackHint}
 	}
-	out["credentials"] = e.credentialState(ctx)
 	if len(warnings) > 0 {
 		out["warnings"] = warnings
 	}

@@ -519,6 +519,11 @@ func runAgent() error {
 	} else {
 		go incoming.serve(ctx, *state, s, newSrv())
 	}
+	if !directAgent() {
+		if err := s.AdoptModules(); err != nil {
+			fmt.Fprintln(os.Stderr, "add-ons:", err)
+		}
+	}
 	stopServices := env.startServices(programs)
 	defer func() {
 		cancel()

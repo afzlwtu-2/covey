@@ -534,6 +534,9 @@ func run() error {
 	if a[0] == "install" || a[0] == "remove" {
 		return installCommand(*state, s, a)
 	}
+	if a[0] == "mcp" && !s.ModuleEnabled("mcp") {
+		_ = s.AdoptModules() // an agent may start it after an update, before Covey itself runs
+	}
 	if required := moduleCommands[a[0]]; required != "" && !s.ModuleEnabled(required) {
 		d, _ := features.Find(required)
 		return fmt.Errorf("turn on %s in Settings → Add-ons first", d.Name)

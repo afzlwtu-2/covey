@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The terminal chat screen's message box: multi-line text with a cursor, wrapped to the width, moved and edited with the usual terminal keys, and the slash commands that match what is typed.
 package main

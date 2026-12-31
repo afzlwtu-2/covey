@@ -1637,6 +1637,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Same on Standard, Shizuku and Root.',
                       ),
                       (
+                        'MCP servers',
+                        'A chat starts with Covey\'s own MCP server only. The others in the Agent Hub start when an '
+                            'agent uses them and end with the chat, which saves memory, battery and tokens. Context → '
+                            'MCP & tools lists them: switch on those the project always needs, and the connectors of '
+                            'your Claude account if you use them there. An agent can do the same itself. The add-on '
+                            'Covey MCP also connects agents outside Covey, such as VS Code: its page has the entry '
+                            'to copy and keys. Same on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Auto-compact size',
                         'Tap the usage rings, then Auto-compact, and choose at what context size the conversation is '
                             'summarized: for this chat, or for every chat on its profile on that device (also in the '

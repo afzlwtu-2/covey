@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The full-screen `covey agents` list as a pure model: chats grouped by folder under an Active section, type-to-search, folding, a menu, a selection kept in view, and lines that fit any width from a phone's 40 columns up.
 package main

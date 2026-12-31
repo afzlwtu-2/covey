@@ -44,6 +44,7 @@ var Catalog = []Descriptor{
 	{ID: "gemini", Name: "Gemini CLI", Parent: "agents.host", Role: "provider", About: "Google's Gemini CLI"},
 	{ID: "opencode", Name: "OpenCode", Parent: "agents.host", Role: "provider", About: "OpenCode CLI"},
 	{ID: "acp", Name: "Custom agents", Parent: "agents.host", Role: "provider", About: "Any other CLI that speaks the Agent Client Protocol"},
+	{ID: "mcp", Name: "Covey MCP", Role: "local", About: "Coding agents here (any CLI, VS Code, Cursor) can use your devices, browser, files and your other MCP servers"},
 	{ID: "monitor", Name: "Monitoring", Role: "client", About: "CPU, memory and GPU use of your devices"},
 	{ID: "monitor.host", Name: "Share readings", Parent: "monitor", Role: "host", About: "Devices you allow can see this device's readings"},
 	{ID: "terminal", Name: "Remote terminal", Role: "both", About: "Open a shell on your other devices, and let allowed ones open one here"},
@@ -63,6 +64,24 @@ func link(id, name, about string) Descriptor {
 // CatalogFor lists the add-ons that exist on this operating system.
 func CatalogFor(goos string) []Descriptor {
 	return slices.DeleteFunc(slices.Clone(Catalog), func(d Descriptor) bool { return d.ID == "tray" && goos != "linux" })
+}
+
+// recommends lists what comes along when an add-on is turned on; the owner can turn it off again.
+var recommends = map[string][]string{"agents": {"mcp"}}
+
+// WithRecommended adds to ids what comes along the first time the owner turns them on.
+func (v Inventory) WithRecommended(ids []string) []string {
+	out := slices.Clone(ids)
+	for _, id := range ids {
+		for d, ok := Find(id); ok; d, ok = Find(d.Parent) {
+			for _, r := range recommends[d.ID] {
+				if !v.Has(d.ID) && !v.Has(r) && !slices.Contains(out, r) {
+					out = append(out, r)
+				}
+			}
+		}
+	}
+	return out
 }
 
 type Inventory struct {

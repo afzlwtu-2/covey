@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // Finds the agent CLI (Claude Code, Codex, Qwen, Antigravity, Gemini, opencode) that a Covey MCP server or statusline runs under outside a Covey chat, and registers it with the Covey agent as a CLI session.
 package main
@@ -160,7 +160,7 @@ func cliRegistration(p cliProc) agentchat.CLIRegister {
 // cliSession finds and registers the CLI session this MCP server serves (once; again when
 // the agent restarted and forgot it). ok is false inside a Covey chat or outside any agent.
 func (e *mcpEnv) cliSession(ctx context.Context) (agentchat.CLISession, bool) {
-	if e.chat != "" {
+	if e.chat != "" || e.byKey { // who connects by key is not a process above this one
 		return agentchat.CLISession{}, false
 	}
 	e.cliMu.Lock()

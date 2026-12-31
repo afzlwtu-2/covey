@@ -1318,6 +1318,26 @@ class ChatClient {
     ) as Map,
   );
 
+  /// The other MCP servers this chat's project can use through Covey: `{folder, servers, connectors}`.
+  Future<Map<String, dynamic>> projectMcp(String? host, String id) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/sessions/$id/mcp/project') as Map,
+      );
+
+  Future<Map<String, dynamic>> setProjectMcp(
+    String? host,
+    String id,
+    String name,
+    bool on,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/sessions/$id/mcp/project',
+      body: {'name': name, 'on': on},
+    ) as Map,
+  );
+
   /// The devices told about this chat's questions and finished turns.
   Future<List<Map<String, dynamic>>> chatAlerts(
     String? host,

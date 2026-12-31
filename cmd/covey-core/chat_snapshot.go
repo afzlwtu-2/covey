@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The chat socket's snapshot: the last overview, usage limits and tool updates each device answered, kept in memory and in STATE/cache/chat-snapshot.json, so the app shows chats and limits the moment it opens and refreshes them behind.
 package main

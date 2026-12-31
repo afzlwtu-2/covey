@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // MCP tools for project chat history and flock-guarded project session locks, replacing manual lock files and transcript searches.
 package main
@@ -194,7 +194,7 @@ func (e *mcpEnv) recentChats(ctx context.Context, folder string, limit int, lock
 				primary = journal
 			}
 			if s.NativeID != "" {
-				seenNative[s.Provider+"/"+s.NativeID] = true
+				seenNative[s.NativeID] = true // one conversation, also when its agent is listed under two names
 			}
 			summary := journal
 			if st, err := os.Stat(journal); err != nil || st.Size() == 0 {
@@ -226,7 +226,7 @@ func (e *mcpEnv) recentChats(ctx context.Context, folder string, limit int, lock
 				if !sameOrChildFolder(h.Cwd, folder) {
 					continue
 				}
-				if h.NativeID != "" && seenNative[h.Provider+"/"+h.NativeID] {
+				if h.NativeID != "" && seenNative[h.NativeID] {
 					continue
 				}
 				native := nativeTranscriptPath(h.Provider, h.NativeID)

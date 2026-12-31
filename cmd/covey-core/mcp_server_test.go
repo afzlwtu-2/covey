@@ -55,9 +55,9 @@ func TestMCPProtocol(t *testing.T) {
 	if r["protocolVersion"] != "2025-03-26" || r["serverInfo"].(map[string]any)["name"] != "covey" {
 		t.Fatalf("initialize: %v", r)
 	}
-	// An agent that knows nothing about Covey gets the shared rules in its instructions.
-	if ins := r["instructions"].(string); !strings.Contains(ins, "Always print date -u.") || !strings.Contains(ins, "<shared-rules") {
-		t.Fatalf("instructions lack the shared rules: %s", ins)
+	// An agent that knows nothing about Covey is sent to the shared rules: here they would be cut.
+	if ins := r["instructions"].(string); !strings.Contains(ins, "Call agent_rules") || len(ins) > mcpTextMax {
+		t.Fatalf("instructions (%d bytes): %s", len(ins), ins)
 	}
 	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	send(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
@@ -71,9 +71,35 @@ func TestMCPProtocol(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	for _, want := range []string{"session_start", "session_status", "ask_user", "notify_user", "browser", "port_expose", "hub_write", "memory_add", "chat_summary", "requests", "background_chat"} {
+	for _, want := range []string{"session_start", "agent_rules", "mcp", "ask_user", "notify_user", "browser", "hub_write", "memory_add", "chat_summary", "requests", "background_chat"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %s", want)
+		}
+	}
+	if seen["port_expose"] || seen["session_status"] {
+		t.Fatal("a less used tool is listed for every agent")
+	}
+	call := func(args string) string {
+		t.Helper()
+		send(`{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"mcp","arguments":` + args + `}}`)
+		c := recv()["result"].(map[string]any)["content"].([]any)[0].(map[string]any)
+		return c["text"].(string)
+	}
+	if out := call(`{"action":"list"}`); !strings.Contains(out, "covey: ") || !strings.Contains(out, "port_expose") {
+		t.Fatalf("list: %s", out)
+	}
+	if out := call(`{"action":"tools","server":"covey","query":"localhost port"}`); !strings.Contains(out, "port_expose(port, device?") || strings.Contains(out, "cli_tools") {
+		t.Fatalf("tools: %s", out)
+	}
+	if out := call(`{"action":"tools","server":"covey","tool":"browser"}`); !strings.Contains(out, "ratio") {
+		t.Fatalf("full schema: %s", out)
+	}
+	if out := call(`{"action":"call","server":"covey","tool":"agent_rules","arguments":{"folder":"` + proj + `"}}`); !strings.Contains(out, "Always print date -u.") {
+		t.Fatalf("call: %s", out)
+	}
+	for _, bad := range []string{`{"action":"call","server":"none","tool":"x"}`, `{"action":"tools"}`, `{"action":"call","server":"covey","tool":"none"}`} {
+		if out := call(bad); !strings.Contains(out, "no ") && !strings.Contains(out, "required") {
+			t.Errorf("%s: %s", bad, out)
 		}
 	}
 	// The browser_* tools are merged into browser; their names stay callable but unlisted.
@@ -151,7 +177,7 @@ func TestMCPProtocol(t *testing.T) {
 
 func TestToolResultImage(t *testing.T) {
 	r := toolResult(mcpImage{PNG: []byte{1, 2}, Note: "n"}, nil)
-	c := r["content"].([]any)
+	c := r.(map[string]any)["content"].([]any)
 	if c[0].(map[string]any)["type"] != "image" || c[1].(map[string]any)["text"] != "n" {
 		t.Fatalf("%v", r)
 	}
@@ -201,5 +227,28 @@ func TestClientAgentAndLinks(t *testing.T) {
 		if got := clientAgent(name); got != want {
 			t.Fatalf("%s: %q", name, got)
 		}
+	}
+}
+
+// Every session of every agent pays for these texts, and clients cut long ones.
+func TestMCPTextsStayShort(t *testing.T) {
+	if len(mcpInstructions) > 1200 {
+		t.Errorf("the instructions have %d bytes", len(mcpInstructions))
+	}
+	total := 0
+	for _, tool := range mcpTools() {
+		if len(tool.Description) > mcpTextMax {
+			t.Errorf("%s: description of %d bytes", tool.Name, len(tool.Description))
+		}
+		if coreTools[tool.Name] {
+			b, _ := json.Marshal(tool)
+			total += len(b)
+			if len(tool.Description) > 1000 {
+				t.Errorf("%s is listed for every agent and has %d bytes of description", tool.Name, len(tool.Description))
+			}
+		}
+	}
+	if total > 17<<10 {
+		t.Errorf("the listed tools take %d bytes", total)
 	}
 }

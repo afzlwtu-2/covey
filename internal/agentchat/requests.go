@@ -309,7 +309,11 @@ func requestScope(i Info) string {
 	return requestDirScope(dir)
 }
 
-func requestDirScope(dir string) string {
+func requestDirScope(dir string) string { return "dir:" + ProjectFolder(dir) }
+
+// ProjectFolder is the folder a project's shared settings are kept under: dir, or for a worktree
+// Covey made the project it belongs to.
+func ProjectFolder(dir string) string {
 	dir = filepath.Clean(dir)
 	parts := strings.Split(dir, string(filepath.Separator))
 	for n, p := range parts {
@@ -319,7 +323,7 @@ func requestDirScope(dir string) string {
 			break
 		}
 	}
-	return "dir:" + dir
+	return dir
 }
 
 func (m *Manager) requestsFile(scope string) string {

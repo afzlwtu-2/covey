@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The Covey MCP browser tool: one `browser` tool with an action argument in place of the nineteen browser_* tools, which stay callable (unlisted) for one release.
 package main
@@ -27,8 +27,10 @@ func browserTool() mcpTool {
 	sort.Strings(actions)
 	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	typed := func(t, d string) map[string]any { return map[string]any{"type": t, "description": d} }
-	return mcpTool{Name: "browser",
-		Description: "Drive a device's browser: Covey's built-in browser on Android (the owner turns on ⋮ → Agent control in a browser pane once) or a Chromium-family browser Covey starts on a laptop (headless unless visible). Actions: open url (a localhost URL of this device is exposed on that device first; returns the snapshot); snapshot (text and numbered element refs); click, type value (by ref, selector or text); key; eval expression; screenshot; console; back; wait (text or selector); tabs; tab_new; tab_select, tab_close tab; layout (Android split: mode, tabs, ratio, pane); resize width height; profiles (signed-in laptop profiles for accounts); cookies_sync (refreshed Firefox cookies back to Firefox); close.",
+	t := mcpTool{Name: "browser",
+		Description: "Drive a device's browser: Covey's own on Android (the owner allows it once: ⋮ → Agent control), or a Chromium-family one Covey starts on a laptop. " +
+			"open url (a localhost address of this device is exposed there first) and snapshot return the text and numbered refs; click, type, key and wait act on them; eval, screenshot, console and back do as named. " +
+			"Also tabs, tab_new, tab_select, tab_close, layout, resize, profiles, cookies_sync and close: their arguments are in mcp action=tools server=covey tool=browser.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action":       map[string]any{"type": "string", "enum": actions},
 			"device":       str(deviceArg),
@@ -65,7 +67,20 @@ func browserTool() mcpTool {
 			"stop":         typed("boolean", "close: also quit Covey's browser on this device."),
 		}},
 		run: toolBrowser}
+	t.full = t.Schema
+	usual := map[string]any{}
+	for name, p := range t.full["properties"].(map[string]any) {
+		if usualBrowserArgs[name] {
+			usual[name] = p
+		}
+	}
+	t.Schema = map[string]any{"type": "object", "required": []string{"action"}, "properties": usual}
+	return t
 }
+
+// usualBrowserArgs are the arguments every agent sees; the rest are for rare actions.
+var usualBrowserArgs = map[string]bool{"action": true, "device": true, "tab": true, "url": true, "ref": true, "selector": true, "text": true,
+	"value": true, "submit": true, "key": true, "expression": true, "timeout": true, "accounts": true}
 
 func toolBrowser(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(argString(a, "action")))

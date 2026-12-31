@@ -5,6 +5,7 @@ import (
 	"context"
 	"covey/internal/chatprocs"
 	"covey/internal/hubstore"
+	"covey/internal/mcpgate"
 	"covey/internal/sysstats"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -709,6 +711,12 @@ func (m *Manager) ensureLiveLocked(s *Session) error {
 	}
 	// The agent can reach its own chat: `covey chat loop-done` reads this.
 	ap.Env = withEnv(ap.Env, map[string]string{"COVEY_CHAT_ID": info.ID})
+	if p.Protocol == ProtoClaude {
+		// The claude.ai account's connectors bring hundreds of tools into every chat; a project
+		// that needs them has them on.
+		on := slices.Contains(mcpgate.ProjectServers(m.mcpOptions().Hub, ProjectFolder(info.Cwd)), mcpgate.Connectors)
+		ap.Env["ENABLE_CLAUDEAI_MCP_SERVERS"] = strconv.FormatBool(on)
+	}
 	if secrets := m.projectSecretsEnv(info.Cwd); secrets != "" {
 		ap.Env["COVEY_PROJECT_SECRETS"] = secrets
 	}

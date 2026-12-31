@@ -632,6 +632,9 @@ func (p *programProc) keepRunning() {
 				again = time.After(tunnelLook)
 			}
 		}
+		if p.id == "mcp" { // agents in a terminal start it themselves; a key needs it all the time
+			p.background.Store(mcpKeysExist(h.env.state))
+		}
 		if p.background.Load() && p.wanted() && h.Installed(p.id) {
 			if err := p.ensure(); err == nil {
 				p.released()
@@ -686,6 +689,33 @@ func runInProgram(state, id string, builtin func() error, args ...string) error 
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// mcpKeysExist reports whether an agent connects to Covey's MCP server with a key.
+func mcpKeysExist(state string) bool {
+	st, err := os.Stat(filepath.Join(state, "mcp", "keys.json"))
+	return err == nil && st.Size() > 0
+}
+
+// runAddonSetup runs a command of an add-on's program, which another program may contain.
+func runAddonSetup(state, id string, args ...string) error {
+	self, err := selfexe.Path()
+	if err != nil {
+		return err
+	}
+	if !builtIn[id] {
+		if self, err = commandProgram(state, id); err != nil {
+			return nil // nothing was set up without it
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, append([]string{"--state", state, id}, args...)...)
+	cmd.Env = selfexe.Environ(os.Environ())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

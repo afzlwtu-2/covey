@@ -1,6 +1,6 @@
 //go:build !slim || agents
 
-// Commands of the Agents add-on: chats, the MCP server, credentials and terminal hooks.
+// Commands of the Agents add-on: chats, credentials and terminal hooks.
 package main
 
 import (
@@ -11,15 +11,7 @@ import (
 
 func init() {
 	builtIn["agents"] = true
-	addLocal(func(g *cliFlags, s *storage.Store, id *auth.Identity, a []string) error {
-		// An MCP server on stdio for the coding agent that started it.
-		return mcpMain(s, *g.state, id, func() (string, string) {
-			if savedIface, savedCIDR := savedLANContext(*g.state); savedIface != "" {
-				return savedIface, savedCIDR
-			}
-			return agentLANContext(*g.state)
-		})
-	}, "mcp")
+	agentServices["agents"] = newAgentsService()
 	addEarly(func(g *cliFlags, a []string) error {
 		// Talks to the running agent over its private socket; no store access.
 		return chatCommand(*g.state, a, os.Stdin)
@@ -55,12 +47,6 @@ func init() {
 		// The browser an agent drives on this device (`covey mcp` reaches it over agent SSH).
 		return browserCommand(*g.state, a)
 	}, "browser-endpoint", "browser-stop", "browser-profiles", "browser-sync")
-	addEarly(func(g *cliFlags, a []string) error {
-		if len(a) < 2 || a[1] != "config" {
-			return errNotEarly
-		}
-		return mcpConfigCommand()
-	}, "mcp")
 	addEarly(func(g *cliFlags, a []string) error {
 		// The agents' interaction mode on this device (replaces ~/.agent-mode).
 		return modeCommand(*g.state, a[1:])

@@ -63,3 +63,30 @@ func TestServiceMigration(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestAgentsUsersGetTheCoveyMCPOnce(t *testing.T) {
+	s, err := storage.Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.BootstrapModules(); err != nil || s.ModuleEnabled("mcp") {
+		t.Fatalf("a new device has it: %v", err)
+	}
+	// A device from before: Agents on, never asked about the split.
+	if _, err = s.ChangeModules([]string{"agents"}, true, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec("DELETE FROM preferences WHERE key=?", "modules.adopted.v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AdoptModules(); err != nil || !s.ModuleEnabled("mcp") {
+		t.Fatalf("not taken over: %v", err)
+	}
+	if _, err = s.ChangeModules([]string{"mcp"}, false, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AdoptModules(); err != nil || s.ModuleEnabled("mcp") {
+		t.Fatalf("the owner's choice was undone: %v", err)
+	}
+}

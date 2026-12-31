@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // `covey statusline codex-mcp`: Covey's status line for Codex, served as Codex's experimental status line provider (a stdio MCP server whose statusline resource Codex reads about once a second with the thread's snapshot), showing the same line as Claude Code, Qwen Code and Antigravity.
 package main

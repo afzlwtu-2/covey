@@ -78,7 +78,7 @@ class McpState {
         'kind': '${s['url'] ?? ''}'.isNotEmpty ? 'http' : 'stdio',
         'agents': s['removed'] == true
             ? ['Removed at next apply']
-            : (on.isEmpty ? ['Off for every agent'] : on),
+            : (on.isEmpty ? ['Starts when used'] : on),
         'target': [
           if (where(s).isNotEmpty) where(s),
           if (waiting > 0) '$waiting to apply',
@@ -382,7 +382,18 @@ class _HubMcpDetailState extends State<HubMcpDetail> {
             color: p.danger,
           ),
         const SizedBox(height: 14),
-        Text('Agents', style: TextStyle(fontSize: 12, color: p.muted)),
+        if ('${s['about'] ?? ''}'.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text('${s['about']}'),
+          ),
+        Text(
+          widget.name == 'covey'
+              ? 'Agents'
+              : 'Covey starts it when an agent uses it. Load it at every '
+                    'start only in:',
+          style: TextStyle(fontSize: 12, color: p.muted),
+        ),
         for (final t in st.targets)
           Builder(
             builder: (context) {
@@ -523,6 +534,7 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
         .join('\n'),
   );
   late final _url = TextEditingController(text: '${_old['url'] ?? ''}');
+  late final _about = TextEditingController(text: '${_old['about'] ?? ''}');
   late final _secret = TextEditingController(
     text: '${_old['secret_env'] ?? ''}',
   );
@@ -530,8 +542,7 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
   late final Map<String, bool> _agents = {
     for (final t in widget.state.targets)
       '${t['id']}':
-          ((_old['agents'] as Map?) ?? const {})['${t['id']}'] == true ||
-          (widget.name == null && '${t['id']}' == 'claude'),
+          ((_old['agents'] as Map?) ?? const {})['${t['id']}'] == true,
   };
   bool _shared = false;
   bool _saving = false;
@@ -539,7 +550,7 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
 
   @override
   void dispose() {
-    for (final c in [_name, _command, _args, _url, _secret]) {
+    for (final c in [_name, _command, _args, _url, _secret, _about]) {
       c.dispose();
     }
     super.dispose();
@@ -572,6 +583,7 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
         'name': _name.text.trim(),
         'def': def,
         'agents': _agents,
+        'about': _about.text.trim(),
         'shared': _shared,
       });
       widget.onState(st);
@@ -626,6 +638,15 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
                 ),
                 const SizedBox(height: 10),
               ],
+              TextField(
+                key: const ValueKey('hub-mcp-about'),
+                controller: _about,
+                decoration: deco(
+                  'What it is for',
+                  hint: 'One line; agents choose by it',
+                ),
+              ),
+              const SizedBox(height: 10),
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: false, label: Text('Program')),
@@ -675,7 +696,10 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
                 ),
               ],
               const SizedBox(height: 12),
-              Text('Agents', style: TextStyle(fontSize: 12, color: p.muted)),
+              Text(
+                'Load at every start in',
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"covey/internal/agentchat"
 	"covey/internal/toolupdate"
@@ -133,7 +134,7 @@ func TestSessionStartClaimsAndReportsOwners(t *testing.T) {
 	if l := out["lock"].(map[string]any); l["state"] != "busy" || asClaim(l["lock"]).ChatSessionID != "s-1" {
 		t.Fatalf("busy owner: %+v", l)
 	}
-	if chats := out["recent_chats"].([]recentProjectChat); len(chats) != 1 || !chats[0].HoldsLock {
+	if chats := out["recent_chats"].([]map[string]any); len(chats) != 1 || chats[0]["holds_lock"] != true {
 		t.Fatalf("recent chats should mark the lock holder: %+v", chats)
 	}
 
@@ -343,7 +344,7 @@ func TestSessionStartListsDetachedJobs(t *testing.T) {
 	if dj["hint"] == nil {
 		t.Fatalf("expected hint when detached jobs exist: %+v", dj)
 	}
-	jobs, ok := dj["jobs"].([]agentchat.DetachedJob)
+	jobs, ok := dj["jobs"].([]map[string]any)
 	if !ok || len(jobs) != 4 {
 		t.Fatalf("jobs = %+v", dj["jobs"])
 	}
@@ -357,21 +358,30 @@ func TestSessionStartListsDetachedJobs(t *testing.T) {
 		{"done-bench", agentchat.JobFinished},
 	}
 	for i, w := range wantOrder {
-		if jobs[i].Name != w.name || jobs[i].State != w.state {
+		if jobs[i]["name"] != w.name || jobs[i]["state"] != w.state {
 			t.Fatalf("job[%d] = %+v, want %s/%s", i, jobs[i], w.name, w.state)
 		}
 	}
-	if jobs[0].PID != cmd.Process.Pid || !jobs[0].HasBrief {
+	if jobs[0]["pid"] != cmd.Process.Pid || !strings.Contains(jobs[0]["files"].(string), "brief.md") {
 		t.Fatalf("running job metadata: %+v", jobs[0])
 	}
-	if jobs[2].ExitCode == nil || *jobs[2].ExitCode != 2 {
+	if jobs[2]["exit_code"] != 2 {
 		t.Fatalf("failed job exit_code: %+v", jobs[2])
 	}
-	if !jobs[3].HasResult || jobs[3].ExitCode == nil || *jobs[3].ExitCode != 0 {
+	if !strings.Contains(jobs[3]["files"].(string), "result.md") || jobs[3]["exit_code"] != nil {
 		t.Fatalf("finished job metadata: %+v", jobs[3])
 	}
 
-	// A clean project still returns the detached jobs folder with an empty list.
+	// Old jobs and those past the first few are only counted.
+	old := []agentchat.DetachedJob{{Name: "running", State: agentchat.JobRunning, UpdatedUTC: "2020-01-01T00:00:00Z"}}
+	for i := range 20 {
+		old = append(old, agentchat.DetachedJob{Name: "new", State: agentchat.JobFailed, UpdatedUTC: time.Now().Add(-time.Duration(i) * time.Hour).UTC().Format(time.RFC3339)},
+			agentchat.DetachedJob{Name: "old", State: agentchat.JobFinished, UpdatedUTC: "2020-01-01T00:00:00Z"})
+	}
+	if list, older := currentJobs(old, time.Now()); len(list) != jobsMax || list[0]["name"] != "running" || older != len(old)-jobsMax {
+		t.Fatalf("%d jobs, %d older: %+v", len(list), older, list)
+	}
+	// A project without jobs says nothing about them.
 	cleanProj := filepath.Join(home, "@Projects", "empty-proj")
 	if err := os.MkdirAll(filepath.Join(cleanProj, ".git"), 0o700); err != nil {
 		t.Fatal(err)
@@ -380,15 +390,8 @@ func TestSessionStartListsDetachedJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	djClean := res.(map[string]any)["detached_jobs"].(map[string]any)
-	if djClean["folder"] != filepath.Join(home, ".local", "state", "agent-jobs", "empty-proj") {
-		t.Fatalf("clean folder = %v", djClean["folder"])
-	}
-	if list := djClean["jobs"].([]agentchat.DetachedJob); len(list) != 0 {
-		t.Fatalf("clean jobs = %+v", list)
-	}
-	if djClean["hint"] != nil {
-		t.Fatalf("unexpected hint for empty detached jobs: %+v", djClean)
+	if dj := res.(map[string]any)["detached_jobs"]; dj != nil {
+		t.Fatalf("jobs of an empty project: %+v", dj)
 	}
 }
 

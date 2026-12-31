@@ -83,7 +83,8 @@ var programCommands = func() map[string]string {
 		"wireguard": "wireguard",
 		"files":     "share-files",
 		"agents": "chat operator stuck statusline ai hub browser-endpoint browser-stop browser-profiles browser-sync " +
-			"mcp mode secret notify",
+			"mode secret notify",
+		"mcp":    "mcp",
 		"vaults": "media-serve",
 		"sync":   "sync-owner-stop project",
 		"tray":   "tray",
@@ -131,16 +132,30 @@ func notInstalled(id string) error {
 	return fmt.Errorf("%s is not installed: add it in Settings → Add-ons or run covey install %s", addonName(id), id)
 }
 
+// containedIn names a program that has another add-on inside.
+var containedIn = map[string]string{"mcp": "agents"}
+
+// commandProgram is the program with an add-on's commands: its own, or one that contains it.
+func commandProgram(state, id string) (string, error) {
+	path, err := programPath(state, id)
+	if other := containedIn[id]; err != nil && other != "" {
+		if path, otherErr := programPath(state, other); otherErr == nil {
+			return path, nil
+		}
+	}
+	return path, err
+}
+
 // runProgram replaces this process with the add-on's program when the command is not built in.
 func runProgram(state string, a []string) error {
 	id := programCommands[a[0]]
 	if id == "" || builtIn[id] {
 		return errBuiltIn
 	}
-	if selfexe.Program == id {
+	if selfexe.Program == id || selfexe.Program != "" && selfexe.Program == containedIn[id] {
 		return errors.New("this program does not contain its own add-on") // never start itself again
 	}
-	path, err := programPath(state, id)
+	path, err := commandProgram(state, id)
 	if err != nil {
 		if quietWithoutProgram[a[0]] {
 			return nil

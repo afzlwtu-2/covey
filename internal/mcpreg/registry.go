@@ -86,6 +86,21 @@ func kept(m, other map[string]string) map[string]string {
 	return out
 }
 
+// HasKept says whether a definition needs a credential that only an agent's own config holds.
+func HasKept(d Def) bool {
+	for _, m := range []map[string]string{d.Env, d.Headers} {
+		for _, v := range m {
+			if v == KeptValue {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CommandLine is the program and arguments that start a local server.
+func CommandLine(d Def) (string, []string) { return wrapSecret(d) }
+
 // withoutSecrets replaces values that look like credentials with KeptValue.
 func withoutSecrets(d Def) Def {
 	keep := func(m map[string]string, header bool) map[string]string {
@@ -112,6 +127,10 @@ type Server struct {
 	Agents map[string]bool `json:"agents"`
 	// Override keeps an agent's own definition where agents disagreed at import.
 	Override map[string]Def `json:"override,omitempty"`
+	// Before are the agents that loaded it themselves until Covey started servers on demand.
+	Before map[string]bool `json:"before,omitempty"`
+	// About says what it is for, in one line; agents choose by it.
+	About string `json:"about,omitempty"`
 	// Removed: the owner deleted it; the next apply takes it out of every agent, then it goes.
 	Removed bool `json:"removed,omitempty"`
 }

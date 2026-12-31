@@ -1,4 +1,4 @@
-//go:build linux && !android && (!slim || actions || agents)
+//go:build linux && !android && (!slim || actions || agents || mcp)
 
 // Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes.
 package main

@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // `covey hub lint`: checks the Agent Hub's shared rules, guides and memories for rules said twice, broken paths, unknown Covey MCP tool names, guides nothing links to and files over their size budget.
 package main
@@ -13,7 +13,7 @@ import (
 )
 
 // Size budgets for the files every session loads.
-var hubBudgets = map[string]int{"AGENTS.md": 8 << 10, "memories/MEMORIES.md": 4 << 10}
+var hubBudgets = map[string]int{"AGENTS.md": 4 << 10, "memories/MEMORIES.md": 4 << 10}
 
 type hubIssue struct {
 	Kind   string `json:"kind"` // duplicate, broken_path, unknown_tool, unlinked_guide, over_budget

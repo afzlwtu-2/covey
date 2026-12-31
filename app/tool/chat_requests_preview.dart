@@ -216,6 +216,23 @@ class _Scenes extends StatelessWidget {
                 },
               ),
             ListTile(
+              title: const Text('MCP servers'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: const Text('Context')),
+                    body: McpSheet(
+                      client: FakeRequestsClient(),
+                      host: null,
+                      id: 'c1',
+                      embedded: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
               title: const Text('Store with updates'),
               onTap: () => Navigator.push(
                 context,
@@ -428,7 +445,37 @@ class _StoreCore implements CoreBridge {
               'size': 6400000,
               'on': false,
             },
+            {
+              'id': 'mcp',
+              'name': 'Covey MCP',
+              'about': 'Coding agents here (any CLI, VS Code, Cursor) can use your devices, browser, files and your other MCP servers',
+              'type': 'addon',
+              'repo_name': 'Covey',
+              'installed': '0.3.28',
+              'size': 6400000,
+              'on': true,
+            },
             ..._plugins,
+          ],
+        };
+      case 'mcp':
+        const server = {
+          'covey': {
+            'type': 'stdio',
+            'command': '/home/u/.local/bin/covey',
+            'args': ['mcp'],
+          },
+        };
+        if (arguments[1] == 'config') {
+          return {
+            'vscode': {'servers': server},
+            'json': {'mcpServers': server},
+            'toml': '[mcp_servers.covey]\ncommand = "/home/u/.local/bin/covey"\nargs = ["mcp"]',
+          };
+        }
+        return {
+          'keys': [
+            {'name': 'VS Code in a container', 'used': 1798700000},
           ],
         };
       case 'plugin-data':

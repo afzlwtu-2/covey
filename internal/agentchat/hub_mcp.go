@@ -2,15 +2,18 @@
 package agentchat
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"covey/internal/mcpgate"
 	"covey/internal/mcpreg"
 )
 
@@ -41,7 +44,7 @@ func namesOnly(r mcpreg.Registry) mcpreg.Registry {
 		if s.URL != "" {
 			kind = "http"
 		}
-		out.Servers[name] = mcpreg.Server{Def: mcpreg.Def{Type: kind}, Agents: s.Agents, Removed: s.Removed}
+		out.Servers[name] = mcpreg.Server{Def: mcpreg.Def{Type: kind}, Agents: s.Agents, About: s.About, Removed: s.Removed}
 	}
 	return out
 }
@@ -91,6 +94,7 @@ type MCPServerEdit struct {
 	Name   string          `json:"name"`
 	Def    mcpreg.Def      `json:"def"`
 	Agents map[string]bool `json:"agents"`
+	About  *string         `json:"about,omitempty"`
 	// Shared: drop the agents' own definitions so every agent gets Def.
 	Shared bool `json:"shared,omitempty"`
 }
@@ -122,7 +126,10 @@ func (m *Manager) putMCPServer(e MCPServerEdit) error {
 		old, had := r.Servers[e.Name]
 		s := mcpreg.Server{Def: mcpreg.Unmask(e.Def, old.Def), Agents: map[string]bool{}}
 		if had {
-			s.Override, s.Agents = old.Override, old.Agents
+			s.Override, s.Agents, s.About, s.Before = old.Override, old.Agents, old.About, old.Before
+		}
+		if e.About != nil {
+			s.About = strings.Join(strings.Fields(*e.About), " ")
 		}
 		if e.Shared {
 			s.Override = nil
@@ -138,6 +145,7 @@ func (m *Manager) putMCPServer(e MCPServerEdit) error {
 var errNoServer = errors.New("no such MCP server in the registry")
 
 func (m *Manager) hubMCPRoutes(mux *http.ServeMux) {
+	m.projectMCPRoutes(mux)
 	// A paired device needs Agent Hub (manage) for every change (the server checks it).
 	mux.HandleFunc("GET "+Prefix+"/hub/mcp", func(w http.ResponseWriter, r *http.Request) {
 		// Commands, arguments and URLs can carry credentials too: a paired device sees them
@@ -232,6 +240,81 @@ func (m *Manager) hubMCPRoutes(mux *http.ServeMux) {
 		res, err := mcpreg.Apply(m.mcpOptions())
 		mcpRegMu.Unlock()
 		reply(w, res, err)
+	})
+}
+
+// ServersOnDemand makes this device's agents start with Covey's own MCP server only, once
+// (mcpgate.OnDemand).
+func (m *Manager) ServersOnDemand(ctx context.Context) error {
+	mcpRegMu.Lock()
+	defer mcpRegMu.Unlock()
+	moved, _, err := mcpgate.OnDemand(ctx, m.mcpOptions().Home, false)
+	if len(moved) > 0 {
+		m.kickServerSync()
+	}
+	return err
+}
+
+// ProjectMCP is what a project's chats can use through Covey's MCP server.
+type ProjectMCP struct {
+	Folder  string           `json:"folder"`
+	Servers []mcpgate.Server `json:"servers"`
+	// Connectors: the claude.ai account's own connectors load in this project's Claude chats.
+	Connectors bool `json:"connectors"`
+}
+
+func (m *Manager) projectMCP(s *Session) (ProjectMCP, error) {
+	info, home := s.Info(), m.mcpOptions().Home
+	p := ProjectMCP{Folder: ProjectFolder(projectRootOf(info.Cwd, home))}
+	g := &mcpgate.Gate{Home: home, State: m.State, Agent: info.Provider, Project: p.Folder}
+	var err error
+	p.Servers, err = g.Servers()
+	p.Connectors = slices.Contains(mcpgate.ProjectServers(mcpgate.Hub(home), p.Folder), mcpgate.Connectors)
+	return p, err
+}
+
+func projectRootOf(dir, home string) string {
+	root, _ := ProjectRoot(dir, home)
+	return root
+}
+
+func (m *Manager) projectMCPRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/mcp/project", func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Get(r.PathValue("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		p, err := m.projectMCP(s)
+		reply(w, p, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/mcp/project", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+			On   bool   `json:"on"`
+		}
+		s, err := m.Get(r.PathValue("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		p, err := m.projectMCP(s)
+		if err == nil && req.Name != mcpgate.Connectors && !slices.ContainsFunc(p.Servers, func(v mcpgate.Server) bool { return v.Name == req.Name }) {
+			err = fmt.Errorf("%w: there is no MCP server %q", ErrBadRequest, req.Name)
+		}
+		if err == nil {
+			err = mcpgate.SetProject(m.mcpOptions().Hub, p.Folder, req.Name, req.On)
+		}
+		if err == nil {
+			p, err = m.projectMCP(s)
+		}
+		if info := s.Info(); err == nil && req.Name == mcpgate.Connectors && info.Status != StatusWorking && info.Status != StatusWaiting && info.Background == 0 && s.driver() != nil {
+			s.stopDriver() // Claude reads this when it starts, which the next message does
+		}
+		reply(w, p, err)
 	})
 }
 

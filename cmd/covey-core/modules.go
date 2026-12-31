@@ -22,6 +22,7 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	}
 	old, _ := s.Modules()
 	trayBefore := old.Has("tray")
+	mcpBefore := old.Has("mcp")
 	switch a[0] {
 	case "list", "bootstrap":
 		if a[0] == "bootstrap" {
@@ -44,6 +45,7 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 			return errors.New("choose one or more services to change")
 		}
 		if a[0] == "enable" {
+			ids = old.WithRecommended(ids)
 			// Its program first: an add-on that is on must work.
 			if err = ensurePackages(context.Background(), state, neededPackages(ids), stderrProgress(os.Stderr, stderrIsTerminal())); err != nil {
 				return err
@@ -56,9 +58,6 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 	if err != nil {
 		return err
 	}
-	if a[0] != "list" {
-		touchAgentWake(state, agentWakeModules)
-	}
 	if a[0] != "list" && !inv.Has("sync") {
 		// Folders stay registered; a sync still running on this device ends.
 		if err = stopSyncJobs(state, s); err != nil {
@@ -69,6 +68,18 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 		if err = followTray(state, on); err != nil {
 			fmt.Fprintln(os.Stderr, "tray icon:", err)
 		}
+	}
+	if on := inv.Has("mcp"); a[0] != "list" && a[0] != "bootstrap" && on != mcpBefore {
+		// The coding agents on this device get Covey's server, or lose it before its program goes.
+		op := map[bool]string{true: "connect", false: "disconnect"}[on]
+		if err = runAddonSetup(state, "mcp", op); err != nil {
+			fmt.Fprintln(os.Stderr, "coding agents:", err)
+		}
+	}
+	if a[0] != "list" {
+		// Last: the running agent deletes the programs of add-ons that are off, which the steps
+		// above still need.
+		touchAgentWake(state, agentWakeModules)
 	}
 	if a[0] == "disable" {
 		if err = dropPackages(state, old.Enabled, inv.Enabled); err != nil {
@@ -117,6 +128,7 @@ var moduleCommands = func() map[string]string {
 		"monitor":   "monitor monitor-peer",
 		"setup":     "ssh-bootstrap",
 		"agents":    "agents project",
+		"mcp":       "mcp",
 		"terminal":  "agent-terminal",
 		"developer": "dev",
 	} {

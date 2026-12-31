@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // The terminal chat screen's live lines, after the app's WorkingLine: each agent's spinner frames, Claude Code's spinner verbs, the turn's time and tokens, the command the agent runs, and short counts and durations.
 package main

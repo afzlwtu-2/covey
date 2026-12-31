@@ -91,6 +91,30 @@ An agent CLI started in a terminal, whether from `covey agents` or by hand (`cla
   marks a chat a terminal holds **In terminal**. `covey agents --json`, and any run without a
   terminal, prints the alert subscriptions as before.
 
+## What an agent loads
+
+An agent starts with Covey's server only. It lists about 18 tools (`coreTools`, about 15 KB with their schemas; `TestMCPTextsStayShort` keeps the limits) and under 1.2 KB of instructions. Everything else is behind one tool, `mcp`:
+
+| `action` | |
+| --- | --- |
+| `list` | the owner's other MCP servers with what each is for, and the names of Covey's less used tools (`server=covey`) |
+| `tools` | a server's tools, one line each (`query` filters); with `tool`, that tool's full schema |
+| `call` | runs a tool. The server starts at its first call and ends with the session |
+| `on`, `off` | show a server's tools directly (`SERVER__TOOL`) in this project's chats from their start |
+| `stop` | ends a server |
+
+- The servers come from the registry (`~/.afzl-covey/mcp/servers.json`), the choices from `mcp/projects.json` beside it (nearest folder upwards; a worktree counts as its project). What a server offers is remembered in `STATE/mcp/tools/`, so showing it starts nothing.
+- The owner chooses per project in the chat: Context → MCP & tools → **Always ready in this project**. The claude.ai connectors are a choice there too; Covey starts Claude Code with `ENABLE_CLAUDEAI_MCP_SERVERS=false` otherwise.
+- When a device gets this version, its agents' other servers move behind Covey once (`mcpgate.OnDemand`; the old configs are in `~/.afzl-covey/.rollback`). A server stays in the agents when only they can run it: its key sits in their config, it wants a sign-in, or it uses SSE. The owner can load any server at every start again: Agent Hub → MCP servers.
+
+## The add-on, and agents outside Covey
+
+**Covey MCP** (`mcp`) is an add-on of its own. Agents recommends it (it comes along when Agents is turned on) and contains its program; without Agents it is a small program with the device tools: devices, commands, browser, files, ports, project lock and the other MCP servers. Requests, chats, questions and credentials need Agents.
+
+- `covey mcp connect` registers it with Claude Code, Codex, Qwen Code, Gemini CLI and Antigravity (turning the add-on on does that); `disconnect` takes it out and gives them their own servers back.
+- `covey mcp config` prints the entry for VS Code, Cursor and others.
+- `covey mcp key add NAME` makes a key for an agent that needs an address: `http://127.0.0.1:8733/mcp` with `Authorization: Bearer KEY`. It is served only while a key exists, only on this computer, and refuses web pages (`Origin`, `Host`). The key is shown once and kept as a hash; `key list`, `key remove NAME`. Such an agent has the same tools and the same limits as one in a terminal; agents cannot make keys.
+
 ## Tools
 
 | Group | Tools | Notes |

@@ -148,7 +148,7 @@ type agentService struct {
 var agentServices = map[string]agentService{}
 
 // backgroundPrograms keep running while their add-on is on, also when built separately.
-var backgroundPrograms = []string{"relay", "tailnet", "wireguard", "agents", "public"}
+var backgroundPrograms = []string{"relay", "tailnet", "wireguard", "agents", "public", "mcp"}
 
 // server is a peer server with every built-in add-on connected.
 func (e *agentEnv) server() *server.Server {

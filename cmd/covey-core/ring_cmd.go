@@ -1,4 +1,4 @@
-//go:build !slim || actions || agents
+//go:build !slim || actions || agents || mcp
 
 // `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one.
 package main

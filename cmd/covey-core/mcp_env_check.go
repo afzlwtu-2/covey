@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // env_check: the toolchain pins a project declares (Go, Flutter/Dart, Node, JDK, Android SDK, Gradle) against what this device has, and whether offline caches (Go modules, pub, Gradle, npm) are enough to build without network.
 package main

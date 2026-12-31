@@ -6217,7 +6217,104 @@ class _McpSheetState extends State<McpSheet> {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadProject());
     unawaited(_load());
+  }
+
+  /// What the project can use through Covey; null on a device whose Covey does not know it.
+  Map<String, dynamic>? project;
+
+  Future<void> _loadProject() async {
+    try {
+      final v = await widget.client.projectMcp(widget.host, widget.id);
+      if (mounted) setState(() => project = v);
+    } catch (_) {
+      // An older Covey: the agent's own servers are all there is to show.
+    }
+  }
+
+  Future<void> _setProject(String name, bool on) async {
+    setState(() => busy.add('project $name'));
+    try {
+      final v = await widget.client.setProjectMcp(
+        widget.host,
+        widget.id,
+        name,
+        on,
+      );
+      if (mounted) setState(() => project = v);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    } finally {
+      if (mounted) setState(() => busy.remove('project $name'));
+    }
+  }
+
+  List<Widget> _projectServers(AgentsPalette p) {
+    final servers = [
+      for (final s in (project?['servers'] as List?) ?? const [])
+        if (s is Map && s['loaded'] != true) s,
+    ];
+    if (project == null) return const [];
+    final small = TextStyle(fontSize: 12, height: 1.35, color: p.muted);
+    Widget title(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 2),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: p.foreground,
+        ),
+      ),
+    );
+    Widget row(String name, String label, String about, bool on) =>
+        SwitchListTile(
+          key: ValueKey('project-mcp-$name'),
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          title: Text(label),
+          subtitle: about.isEmpty
+              ? null
+              : Text(
+                  about,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: small,
+                ),
+          value: on,
+          onChanged: busy.contains('project $name')
+              ? null
+              : (v) => unawaited(_setProject(name, v)),
+        );
+    return [
+      title('Always ready in this project'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Text(
+          'Agents can use every server here when a task needs it. Switch on '
+          'the ones this project always needs.',
+          style: small,
+        ),
+      ),
+      for (final s in servers)
+        row(
+          '${s['name']}',
+          '${s['name']}',
+          [
+            if ('${s['about'] ?? ''}'.isNotEmpty) '${s['about']}',
+            if (((s['tools'] as num?) ?? 0) > 0) '${s['tools']} tools',
+          ].join(' · '),
+          s['on'] == true,
+        ),
+      row(
+        'claude.ai',
+        'Claude.ai connectors',
+        'Gmail, Calendar and others of your Claude account, for Claude Code',
+        project?['connectors'] == true,
+      ),
+      title('Loaded by the agent'),
+    ];
   }
 
   Future<void> _load() async {
@@ -6255,9 +6352,8 @@ class _McpSheetState extends State<McpSheet> {
       0,
       (n, s) => n + ((s['tools'] as List?)?.length ?? 0),
     );
-    final body = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final body = ListView(
+      shrinkWrap: true,
       children: [
         if (!widget.embedded)
           Padding(
@@ -6267,9 +6363,10 @@ class _McpSheetState extends State<McpSheet> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
+        ..._projectServers(p),
         if (servers.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
             child: Text(
               '${active.length} of ${servers.length} servers on'
               '${toolCount > 0 ? ' · $toolCount tools' : ''}. Tap a server\'s tool count to list them.',
@@ -6295,118 +6392,110 @@ class _McpSheetState extends State<McpSheet> {
               style: TextStyle(color: p.muted),
             ),
           ),
-        Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final s in servers) ...[
-                SwitchListTile(
-                  key: ValueKey('mcp-${s['name']}'),
-                  value: s['enabled'] == true,
-                  onChanged: !canToggle || busy.contains('${s['name']}')
-                      ? null
-                      : (v) => unawaited(_set('${s['name']}', v)),
-                  secondary: Icon(
-                    switch ('${s['status']}') {
-                      'connected' => Icons.check_circle,
-                      'failed' => Icons.error_outline,
-                      'needs-auth' => Icons.key,
-                      'disabled' => Icons.pause_circle_outline,
-                      _ => Icons.circle_outlined,
-                    },
-                    color: switch ('${s['status']}') {
-                      'connected' => p.success,
-                      'failed' => p.danger,
-                      'needs-auth' => p.warning,
-                      _ => p.muted,
-                    },
-                  ),
-                  title: Text('${s['name']}'),
-                  subtitle: Text(
-                    [
-                      '${s['status']}',
-                      if ('${s['transport'] ?? ''}'.isNotEmpty)
-                        '${s['transport']}',
-                      if ('${s['scope'] ?? ''}'.isNotEmpty) '${s['scope']}',
-                      if ((s['tools'] as List?)?.isNotEmpty == true)
-                        '${(s['tools'] as List).length} tools',
-                      if ('${s['error'] ?? ''}'.isNotEmpty) '${s['error']}',
-                    ].join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+        for (final s in servers) ...[
+          SwitchListTile(
+            key: ValueKey('mcp-${s['name']}'),
+            value: s['enabled'] == true,
+            onChanged: !canToggle || busy.contains('${s['name']}')
+                ? null
+                : (v) => unawaited(_set('${s['name']}', v)),
+            secondary: Icon(
+              switch ('${s['status']}') {
+                'connected' => Icons.check_circle,
+                'failed' => Icons.error_outline,
+                'needs-auth' => Icons.key,
+                'disabled' => Icons.pause_circle_outline,
+                _ => Icons.circle_outlined,
+              },
+              color: switch ('${s['status']}') {
+                'connected' => p.success,
+                'failed' => p.danger,
+                'needs-auth' => p.warning,
+                _ => p.muted,
+              },
+            ),
+            title: Text('${s['name']}'),
+            subtitle: Text(
+              [
+                '${s['status']}',
+                if ('${s['transport'] ?? ''}'.isNotEmpty) '${s['transport']}',
+                if ('${s['scope'] ?? ''}'.isNotEmpty) '${s['scope']}',
                 if ((s['tools'] as List?)?.isNotEmpty == true)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(64, 0, 16, 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkWell(
-                          key: ValueKey('mcp-tools-${s['name']}'),
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => setState(() {
-                            final n = '${s['name']}';
-                            if (!open.remove(n)) open.add(n);
-                          }),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  open.contains('${s['name']}')
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  size: 16,
-                                  color: p.primary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${(s['tools'] as List).length} tools',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: p.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
+                  '${(s['tools'] as List).length} tools',
+                if ('${s['error'] ?? ''}'.isNotEmpty) '${s['error']}',
+              ].join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if ((s['tools'] as List?)?.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(64, 0, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    key: ValueKey('mcp-tools-${s['name']}'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => setState(() {
+                      final n = '${s['name']}';
+                      if (!open.remove(n)) open.add(n);
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            open.contains('${s['name']}')
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 16,
+                            color: p.primary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${(s['tools'] as List).length} tools',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.primary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                        if (open.contains('${s['name']}'))
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final tool in s['tools'] as List)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: p.subtle,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    '$tool',
-                                    style: TextStyle(
-                                      fontFamily: kAgentsMono,
-                                      fontSize: 11,
-                                      color: p.foreground,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (open.contains('${s['name']}'))
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tool in s['tools'] as List)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.subtle,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '$tool',
+                              style: TextStyle(
+                                fontFamily: kAgentsMono,
+                                fontSize: 11,
+                                color: p.foreground,
+                              ),
+                            ),
                           ),
                       ],
                     ),
-                  ),
-              ],
-            ],
-          ),
-        ),
+                ],
+              ),
+            ),
+        ],
         if ('${l?['note'] ?? ''}'.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),

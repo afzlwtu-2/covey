@@ -1,4 +1,4 @@
-//go:build !slim || agents
+//go:build !slim || agents || mcp
 
 // MCP tools for borrowing: list the projects under ~/@Projects on any device, borrow one here and return its changes, and borrow or return agent sign-ins between paired devices.
 package main

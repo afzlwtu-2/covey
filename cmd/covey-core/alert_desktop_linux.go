@@ -1,4 +1,4 @@
-//go:build linux && !android && (!slim || actions || agents)
+//go:build linux && !android && (!slim || actions || agents || mcp)
 
 // Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answered elsewhere. Alerts that need the owner play Covey's chime, open the chat when clicked and put the chat on the tray's "needs you" list (STATE/alerts/attention.json) until it is answered.
 package main

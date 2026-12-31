@@ -30,7 +30,7 @@ import uuid
 
 BLOCKED = "sudo pkexec doas systemctl loginctl ufw nft iptables firewall-cmd adb ssh tailscale notify-send".split()
 ACCESS = "files:read,share:text"
-PROGRAMS = set("relay tailnet wireguard agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer".split())
+PROGRAMS = set("relay tailnet wireguard agents files sync vaults media public share monitor terminal desktop actions tray setup backup developer mcp".split())
 
 
 class Device:
@@ -440,6 +440,99 @@ def programs(make, args):
     return "download, on-demand start, restart after a crash, removal and return"
 
 
+def mcp_alone(make, args):
+    """Covey's MCP add-on without Agents: connects the coding agents, starts another server only when used, and serves a key."""
+    if not args.slim:
+        return "skipped (no --slim)"
+    a = make("owner", bare=True)
+    home = Path(a.env["HOME"])
+    log = home / "log"
+    fake = home / "fake.py"
+    fake.write_text("""import json, sys
+open(%r, "a").write("start\\n")
+for line in sys.stdin:
+    m = json.loads(line)
+    r = {"initialize": {"serverInfo": {"name": "fake"}, "instructions": "Says hello."},
+         "tools/list": {"tools": [{"name": "hello", "inputSchema": {"type": "object"}}]},
+         "tools/call": {"content": [{"type": "text", "text": "hello from another server"}]}}.get(m["method"])
+    if r:
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+""" % str(log))
+    config = home / ".claude.json"
+    config.write_text(json.dumps({"theme": "dark", "mcpServers": {"fake": {"command": sys.executable, "args": [str(fake)]}}}))
+    bin_dir = home / "bin"
+    bin_dir.mkdir()
+    wrapper = bin_dir / "covey"
+    wrapper.write_text(f"#!/bin/sh\nexec '{a.core}' --state '{a.state}' \"$@\"\n")
+    wrapper.chmod(0o755)
+    a.env["PATH"] = f"{bin_dir}:{a.env['PATH']}"
+    a.run("install", "mcp")
+    assert "agents" not in a.enabled() and "mcp" in a.enabled(), a.enabled()
+    assert list(json.loads(config.read_text())["mcpServers"]) == ["covey"], config.read_text()
+
+    def client(*messages):
+        # The connection stays open until every answer is there: closing it cancels what runs.
+        p = subprocess.Popen([str(wrapper), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=a.env, cwd=home)
+        got = {}
+        for n, m in enumerate(messages):
+            p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n, **m}) + "\n")
+            p.stdin.flush()
+            while n not in got:
+                r = json.loads(p.stdout.readline())
+                if "id" in r:
+                    got[r["id"]] = r.get("result", r)
+        p.stdin.close()
+        assert p.wait(15) == 0
+        return got
+    hello = {"method": "initialize", "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-code"}}}
+    use = lambda **k: {"method": "tools/call", "params": {"name": "mcp", "arguments": k}}
+    got = client(hello, {"method": "tools/list"}, use(action="list"))
+    names = {t["name"] for t in got[1]["tools"]}
+    assert {"run_command", "browser", "mcp"} <= names and "requests" not in names, names
+    assert "fake" in got[2]["content"][0]["text"] and not log.exists(), "listing started the server"
+    got = client(hello, use(action="call", server="fake", tool="hello"))
+    assert got[1]["content"][0]["text"] == "hello from another server", got
+    client(hello, use(action="on", server="fake"))
+    started = log.read_text().count("start")
+    got = client(hello, {"method": "tools/list"})
+    assert "fake__hello" in {t["name"] for t in got[1]["tools"]} and log.read_text().count("start") == started, "shown without starting it"
+    key = a.run("mcp", "key", "add", "VS Code")
+    # The shared port may be taken on this computer: the test uses its own.
+    keys = a.state / "mcp" / "keys.json"
+    port = free_port()
+    keys.write_text(json.dumps({**json.loads(keys.read_text()), "port": port}))
+    a.start()
+
+    def post(secret):
+        r = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, **hello}).encode(),
+                                   {"Authorization": f"Bearer {secret}", "Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(r, timeout=5).read())["result"]["serverInfo"]["name"]
+
+    def connects():
+        try:
+            return post(key["key"]) == "covey"
+        except urllib.error.HTTPError:
+            raise
+        except urllib.error.URLError:  # it is still starting
+            return False
+    eventually(connects, "an agent with a key connects", 20)
+    try:
+        post("covey_wrong")
+        raise AssertionError("a wrong key was accepted")
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    a.run("remove", "mcp")
+    assert list(json.loads(config.read_text())["mcpServers"]) == ["fake"], config.read_text()
+
+    def closed():
+        try:
+            post(key["key"])
+        except urllib.error.URLError:
+            return True
+    eventually(closed, "removing the add-on ends the key's address", 15)
+    return "connected without Agents, another server started only when used, a key worked, and removing gave the agents their servers back"
+
+
 def one_addon(make, args):
     """A newer Agents package replaces only that program: Covey itself keeps running."""
     if not (args.slim and args.update):
@@ -770,7 +863,7 @@ def main():
     for name in ("new", "old", "package", "sync_package", "slim", "samples", "update"):
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve(strict=True))
-    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, one_addon, plugins, third_party_link, relay, ghost, idle]
+    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, mcp_alone, one_addon, plugins, third_party_link, relay, ghost, idle]
     cases = [c for c in cases if not args.only or c.__name__ in args.only]
     failed = 0
     webs = []

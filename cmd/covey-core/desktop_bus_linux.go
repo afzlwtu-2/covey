@@ -1,4 +1,4 @@
-//go:build linux && !android && (!slim || tray || actions || agents)
+//go:build linux && !android && (!slim || tray || actions || agents || mcp)
 
 // The desktop app's and the tray's names on the session bus, for commands that show or refresh them.
 package main
