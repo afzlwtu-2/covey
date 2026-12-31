@@ -110,8 +110,28 @@ An agent CLI started in a terminal, whether from `covey agents` or by hand (`cla
 | Commands | `run_command`, `dev` | `run_command` over agent SSH (Terminal and commands grant). `dev` is Developer Mode (local, or a paired device with Terminal and commands or the `dev` grant scope): logs, errors, tree, tap, text, screenshot (returned as an image). |
 | Hub lint | `covey hub lint` (also in `covey hub mcp apply`'s output) | Checks `~/.afzl-covey`: `AGENTS.md` over 8 KB or `memories/MEMORIES.md` over 4 KB, `~/` paths that do not exist on this device (lines about other hosts are skipped), backticked Covey MCP tool names that do not exist, guides no rule, guide or memory names, and a sentence repeated across `AGENTS.md`, memories and guides (word overlap ≥ 75 %). Exits non-zero with issues. |
 | Dependencies | `env_check` | The toolchain a project pins (go.mod `go`/`toolchain`, pubspec.yaml `environment`, package.json `engines`/`.nvmrc`, Gradle wrapper, `compileSdk`/`ndkVersion`/`buildToolsVersion`, Java target, Flutter/JDK versions named in AGENTS.md) against this device, listing what is missing or mismatched, and whether the Go module, pub, Gradle and npm caches can build offline. Installs are recorded with `tool_installed_add`. |
-| Covey | `covey_cli` | Other `covey-core` subcommands (vault, syncthing, sync-pairs, tailnet, ssh-hosts, link, access, relay…), JSON output. Pairing, identity, removal, backup, firewall, hotspot and secret commands are refused. |
+| Covey | `covey_cli` | Other `covey-core` subcommands (vault, syncthing, sync-pairs, tailnet, ssh-hosts, link, access, relay…), JSON output. Pairing, identity, removal, backup, firewall, hotspot and secret commands are refused. So is everything that changes what is installed (see [Add-ons](#add-ons)). |
 | Agent Hub | `agent_rules`, `hub_overview`, `hub_read`, `hub_write`, `memory_add`, `tool_installed_add`, `mcp_servers`, `cli_tools` | Shared rules, memories, guides, sessions, installed-tools log, MCP registry, agent CLI versions, credential names only. Writes stay inside the hub folder, Markdown only, with a backup under `.rollback/hub-edit-<UTC ms>/`. |
+
+### Add-ons
+
+The MCP server is part of the **Agents** add-on: it is installed, updated and removed with it, and an
+agent's config keeps pointing at `covey mcp`. All tools are always listed. One that needs an add-on
+this device lacks answers with its name and where to add it.
+
+Agents can read what is installed, and only the owner changes it (`cmd/covey-core/mcp_cli_guard.go`):
+
+| Agents may run through `covey_cli` | Refused: the owner's choice |
+| --- | --- |
+| `modules list`, `packages list`, `store`, `links` | `install`, `remove`, `modules enable/disable/restore`, other `packages` commands, `packages-pull` |
+| `repo list`, `repo look ADDRESS` | `repo add/on/off/remove` |
+| `preset list` (names) | `preset make/show/save/remove/apply`: a preset can hold plugins' secrets and run any Covey command |
+| `server-addons`, `server-addons PEER` | `server-addons PEER on/off` |
+| `run PLUGIN ARGS`, for a plugin the owner installed | `run PLUGIN config …`: settings can hold secrets |
+| `app-update check` | `app-update install`, `self-install` |
+
+This guards against mistakes; it is not a sandbox. An agent with a shell can run `covey` itself.
+`TestCLIGuardKnowsEveryCommand` fails for a new command until somebody decides whether agents may run it.
 
 `ask_user` returns `pending` after at most 55 s (Codex stops MCP calls after about a minute);
 `ask_result` keeps waiting. `answered` always comes with the answer. `dismissed` means the owner

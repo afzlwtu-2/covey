@@ -104,7 +104,7 @@ func mcpTools() []mcpTool {
 				"device": map[string]any{"type": "string", "description": deviceArg},
 				"args":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The dev command and its arguments, e.g. [\"tap\", \"Settings\"] or [\"logs\", \"-n\", \"80\"]."},
 			}}, run: toolDev},
-		{Name: "covey_cli", Description: "Run any other covey command on this device and return its JSON (vaults: [\"vault\", …]; Syncthing: [\"syncthing\", …]; SSH hosts and Tailscale devices: [\"ssh-hosts\", …], [\"tailnet\", …]; access, relay, link, connection, operator, secret status …). Pairing, identity, removal and backup commands are not available here.",
+		{Name: "covey_cli", Description: "Run any other covey command on this device and return its JSON (vaults: [\"vault\", …]; Syncthing: [\"syncthing\", …]; SSH hosts and Tailscale devices: [\"ssh-hosts\", …], [\"tailnet\", …]; access, relay, link, connection, operator, secret status …). What is installed here can be read: [\"modules\"] (add-ons that are on), [\"store\"], [\"repo\", \"list\"], [\"packages\", \"list\"], [\"preset\", \"list\"]. When a command says an add-on is not installed, ask the owner to add it: installing, removing, turning add-ons on or off, repositories, applying presets and plugin settings are theirs, as are pairing, identity, removal and backup commands.",
 			Schema: map[string]any{"type": "object", "required": []string{"args"}, "properties": map[string]any{
 				"args":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments after `covey`."},
 				"stdin": map[string]any{"type": "string", "description": "Text for the command's standard input."},
@@ -1151,16 +1151,6 @@ func toolDev(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	return raw, nil
 }
 
-// cliDenied are commands an agent may not run through covey_cli: they change who this device
-// is or which devices it trusts, start servers, or restore and remove state.
-var cliDenied = map[string]bool{
-	"agent": true, "mcp": true, "init": true, "identity": true, "migrate": true, "app-backup": true, "export": true,
-	"invite": true, "pair": true, "approve": true, "revoke": true, "remove": true, "rename-peer": true,
-	"ssh-uninstall": true, "ssh-uninstall-host": true, "ssh-bootstrap": true, "firewall": true, "introduce": true,
-	"shell-user": true, "secret": true, "hub": true, "ai": true, "agent-terminal": true, "sync-worker": true,
-	"wifi-join": true, "link-host": true, "hotspot-stop": true, "link-stop": true, "wifi-restore": true,
-}
-
 func toolCoveyCLI(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	args := argStrings(a, "args")
 	if len(args) == 0 {
@@ -1169,8 +1159,8 @@ func toolCoveyCLI(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 	if strings.HasPrefix(args[0], "-") {
 		return nil, errors.New("start with the command; global flags are set by Covey")
 	}
-	if cliDenied[args[0]] {
-		return nil, fmt.Errorf("`covey %s` is not available to agents; ask the owner to run it", args[0])
+	if err := cliGuard(args); err != nil {
+		return nil, err
 	}
 	var stdin []byte
 	if s, ok := a["stdin"].(string); ok {

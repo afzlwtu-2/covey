@@ -17,3 +17,7 @@ Rules for the work
 - An installation that used a link before the change must keep it: the update installs that link's plugin (needed packages), and says so when it cannot.
 - A plugin from another repository runs with Covey's rights. The app says that once, when the repository is added and at install. Nothing pretends to be a sandbox.
 - Secrets in presets travel only on standard input over the SSH connection, and never land in arguments, logs or the package store.
+
+## Later: a replaceable command line and TUI (owner, 2026-12-31)
+
+A plugin will be able to replace Covey's own terminal interface (`covey agents`) and its command-line front, so anyone can make their own TUI. The built-in commands (`covey install`, `covey repo` and the rest) stay in the base and keep their names and behaviour, whichever plugin is chosen. Not designed or started.
