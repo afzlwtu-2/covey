@@ -40,6 +40,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix, m.apiOverview)
 	m.feedbackRoutes(mux)
 	m.projectNewRoutes(mux)
+	m.transferRoutes(mux)
 	mux.HandleFunc("PUT "+Prefix+"/workspaces", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Workspaces []string `json:"workspaces"`

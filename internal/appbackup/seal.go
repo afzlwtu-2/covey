@@ -201,3 +201,28 @@ func (o *openReader) Read(p []byte) (int, error) {
 	}
 	return o.buf.Read(p)
 }
+
+// SealBytes encrypts a small export (such as agent sign-ins) under the owner's passphrase.
+func SealBytes(plain []byte, passphrase string) ([]byte, error) {
+	var out bytes.Buffer
+	w, err := newSealWriter(&out, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = w.Write(plain); err != nil {
+		return nil, err
+	}
+	if err = w.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// OpenBytes decrypts what SealBytes made.
+func OpenBytes(sealed []byte, passphrase string) ([]byte, error) {
+	r, err := newOpenReader(bytes.NewReader(sealed), passphrase)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r)
+}

@@ -1858,6 +1858,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'links on Standard, Shizuku and Root; no tier changes them.',
                       ),
                       (
+                        'Export and import agents',
+                        'Agents → ⋮ → Export agents writes this device\'s profiles, seats and groups to one file, '
+                            'encrypted with a passphrase you choose; with the credentials PIN it can hold the Agent '
+                            'Hub\'s credentials too. Import agents adds them on another device or after a reinstall, '
+                            'and also reads the data folder of an old Covey. It never replaces a seat or credential '
+                            'that is already there. Seats lent to another device and signed-out ones are left out and '
+                            'named. Use an imported seat on one device only, because two copies sign each other out. '
+                            'Without a screen: covey hub export FOLDER --credentials and covey hub import FILE. The '
+                            'same on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Server Agent and relay',
                         'A Server Agent is Covey with no screen on an always-on machine: Add device → '
                             'install over SSH → Ghost mode → Server Agent. A new one only connects. When you turn on an '

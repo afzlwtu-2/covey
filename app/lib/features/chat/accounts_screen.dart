@@ -6,10 +6,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/bridge.dart' show CoreBridge;
 import '../../core/debug_trace.dart';
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
 import 'agent_tiles.dart' show isTargetLentOut;
 import 'agents_style.dart';
+import 'agents_transfer.dart';
 import 'compact_size.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
@@ -44,6 +46,7 @@ class AccountsScreen extends StatefulWidget {
     this.embedded = false,
     this.header = const [],
     this.hub,
+    this.core,
   });
 
   final ChatClient client;
@@ -67,6 +70,9 @@ class AccountsScreen extends StatefulWidget {
   /// The seat Hub this device borrows from: its seats are listed with this device's own, each
   /// borrowed with one tap (null: this device owns the seats, or there is no Hub).
   final HubRef? hub;
+
+  /// This device's own core, to pick files for Export and Import agents (null: neither shows).
+  final CoreBridge? core;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -1320,6 +1326,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
           );
           if (mounted) await _load();
+        } else if (v == 'export') {
+          await exportAgents(context, widget.client, widget.core!);
+        } else if (v == 'import') {
+          final added = await importAgents(
+            context,
+            widget.client,
+            widget.core!,
+          );
+          if (added && mounted) await _load();
         }
       },
       itemBuilder: (_) => [
@@ -1334,6 +1349,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
           value: 'settings',
           child: Text('Agent settings'),
         ),
+        if (widget.core != null && widget.host == null) ...const [
+          PopupMenuItem(
+            key: ValueKey('agents-export'),
+            value: 'export',
+            child: Text('Export agents…'),
+          ),
+          PopupMenuItem(
+            key: ValueKey('agents-import'),
+            value: 'import',
+            child: Text('Import agents…'),
+          ),
+        ],
       ],
     );
   }

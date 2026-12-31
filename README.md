@@ -14,6 +14,8 @@
 ![Core](https://img.shields.io/badge/core-Go%20%2B%20Flutter%20%2B%20Kotlin-1f2937?style=flat)
 ![Security](https://img.shields.io/badge/security-TLS%201.3%20mTLS%20%2B%20Ed25519%20%2B%20XXH64-10b981?style=flat)
 
+**[Install on Ubuntu, Arch or Android](#installation--quick-start)** · [Newest release](https://github.com/afzlwtu-2/covey/releases/latest)
+
 </div>
 
 Covey turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, give CLI agents in Termux a browser they can drive, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**. When devices are on different networks, an optional **self-hosted covey-relay** reaches them over mobile data.
@@ -83,6 +85,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 - **One app for everything you do across devices:** files, folder sync, remote desktop, terminal and SSH, encrypted vaults, sharing with unpaired devices, and moving between installs.
 
 ---
+
+## What's new in 0.3.26
+
+- **Covey is now small, and you add what you use.** A new Covey only connects your devices; Files, Agents, Monitoring, remote terminal and desktop, vaults and more are add-ons in **Settings → Add-ons**. Devices that already have Covey keep everything.
+- **Repositories and plugins**: add any repository by address and install from it, or write your own plugin in any language.
+- **Connections are add-ons too**: direct LAN is built in; Tailscale, WireGuard and Covey relay are installed when you want them.
+- **Export and import agents**: profiles, seats, groups and credentials in one encrypted file, or straight from an old Covey's folder.
+- **Covey without a window** for servers: `covey-core self-install`. The [install guide](#installation--quick-start) covers Ubuntu, Arch and Android.
 
 ## What's new in 0.3.25
 
@@ -921,21 +931,135 @@ Deep-dive documentation:
 
 ## Installation & Quick Start
 
-### Prebuilt Releases (Recommended)
-Download the latest multi-architecture release from the [**GitHub Releases**](https://github.com/afzlwtu-2/covey/releases) page:
-- **Android APKs:** `covey-android-arm64-v8a.apk`, `covey-android-armeabi-v7a.apk`, `covey-android-x86_64.apk`, or `covey-android-universal.apk`
-- **Linux Desktop:** `covey-linux-x86_64.tar.gz` or `covey-linux-arm64.tar.gz`
+- [Ubuntu, Debian, Mint, Pop!_OS](#ubuntu-debian-mint-pop_os)
+- [Arch Linux, CachyOS, Manjaro, EndeavourOS](#arch-linux-cachyos-manjaro-endeavouros)
+- [Android](#android)
+- [Build from source](#build-from-source)
 
-Verify downloads using the release's `CHECKSUMS.xxh64`:
+Covey installs for your user only, into `~/.local/share/covey`, and runs as a systemd user service.
+The install itself needs no `sudo`; only the system packages in step 1 do. It works on **x86_64** and
+**arm64** computers with systemd and glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later, and any current Arch).
+
+### Ubuntu, Debian, Mint, Pop!_OS
+
+**1. Install what Covey uses**
+
 ```bash
-xxhsum -H1 --check CHECKSUMS.xxh64
+sudo apt update
+sudo apt install -y curl xxhash openssh-client libgtk-3-0
 ```
 
-The Android release build checks GitHub at launch. Settings
-shows the installed version and offers **Check for updates**. After you approve,
-Covey downloads the matching APK and verifies its XXH64 and signing key.
-With Root mode enabled and verified, Covey installs the update directly.
-Standard and Shizuku use Android's package installer.
+On a server without a screen, leave out `libgtk-3-0`.
+
+**2. Download, check and install Covey** (the same on every distribution: [steps below](#install-covey))
+
+### Arch Linux, CachyOS, Manjaro, EndeavourOS
+
+**1. Install what Covey uses**
+
+```bash
+sudo pacman -Syu --needed curl xxhash openssh gtk3
+```
+
+On a server without a screen, leave out `gtk3`.
+
+**2. Download, check and install Covey** (the same on every distribution: [steps below](#install-covey))
+
+### Install Covey
+
+Run these in **bash** or **zsh**, as your normal user, not as root:
+
+```bash
+# Download the newest release for this computer and check it
+case "$(uname -m)" in aarch64) arch=arm64 ;; *) arch=x86_64 ;; esac
+file="covey-linux-$arch-slim.tar.gz"
+mkdir -p ~/covey-install && cd ~/covey-install
+curl -fLO "https://github.com/afzlwtu-2/covey/releases/latest/download/$file"
+curl -fLO "https://github.com/afzlwtu-2/covey/releases/latest/download/CHECKSUMS.xxh64"
+grep " $file\$" CHECKSUMS.xxh64 | xxhsum -H1 --check      # must say OK
+
+# Install it, then add the app window
+tar -xzf "$file"
+./covey/covey-core self-install
+~/.local/bin/covey install gui
+```
+
+Open **Covey** from your applications menu, or run `covey`. If the terminal says `command not found`,
+`~/.local/bin` is not on your `PATH` yet: log out and in once, or add it yourself:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc   # bash
+fish_add_path ~/.local/bin                                                     # fish
+```
+
+**Add what you want to use.** A new Covey only connects your devices. Everything else is an add-on,
+installed in **Settings → Add-ons** or from a terminal:
+
+```bash
+covey store                         # what there is
+covey install files agents          # Files and Agents, for example
+covey remove agents                 # take one away again
+```
+
+**Connect your phone.** Install Covey on it ([Android](#android)), keep both on the same Wi-Fi, choose
+**Add device** on one of them and scan or type the code on the other. Compare the fingerprint before you accept.
+Without a window, `covey invite` prints an invitation.
+
+**If the devices do not find each other,** a firewall is usually in the way. Covey listens on TCP port 8731.
+Home in the app offers **Open port**; in a terminal it is `covey firewall open`, or by hand:
+
+```bash
+sudo ufw allow 8731/tcp                                                          # ufw
+sudo firewall-cmd --permanent --add-port=8731/tcp && sudo firewall-cmd --reload  # firewalld
+```
+
+**On a server,** skip `covey install gui` and keep Covey running while nobody is logged in:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+**Look at the service**
+
+```bash
+systemctl --user status covey-agent
+journalctl --user -u covey-agent -n 50
+```
+
+**Update.** Repeat the block under [Install Covey](#install-covey). Your devices, settings and add-ons
+stay. Then run `covey install` with the add-ons you use, such as `covey install files agents`, to bring them up to date.
+
+**Uninstall**
+
+```bash
+covey remove gui
+systemctl --user disable --now covey-agent
+rm ~/.local/bin/covey ~/.config/systemd/user/covey-agent.service
+```
+
+Your data is still in `~/.local/share/covey`: this computer's identity, pairings, settings and add-ons.
+Delete that folder too if you do not want to come back; the devices you paired will then need pairing again.
+
+There is also a portable archive with the app window inside, `covey-linux-x86_64.tar.gz` or
+`covey-linux-arm64.tar.gz`: unpack it and start `covey/covey`.
+
+### Android
+
+Download the APK from the [**newest release**](https://github.com/afzlwtu-2/covey/releases/latest), open it and allow the installation:
+
+| Your device | File |
+| --- | --- |
+| Most phones since 2017 | `covey-android-arm64-v8a.apk` |
+| Older 32-bit phones and TVs | `covey-android-armeabi-v7a.apk` |
+| Emulators, Waydroid | `covey-android-x86_64.apk` |
+| Not sure | `covey-android-universal.apk` (larger, fits all) |
+
+Covey replaces the official Termux app, so uninstall Termux first (back up its files if you need them;
+[why](docs/WHY_COM_TERMUX.md)). Covey checks GitHub for updates when it starts and in
+**Settings → Check for updates**. After you approve, it downloads the matching APK and verifies its
+XXH64 and signing key. With Root mode it installs directly; Standard and Shizuku use Android's installer.
+
+### Making a release
 
 For a release, set `version` in `app/pubspec.yaml` and use the matching
 `vMAJOR.MINOR.PATCH` tag. Covey is in beta (0.x). The Android build number

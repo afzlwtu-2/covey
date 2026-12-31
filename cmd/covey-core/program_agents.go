@@ -49,7 +49,7 @@ func init() {
 	}, "ai")
 	addEarly(func(g *cliFlags, a []string) error {
 		// The Agent Hub migration (~/.afzl-covey) and the agents' rules links on this device.
-		return hubCommand(a[1:])
+		return hubCommand(*g.state, a[1:])
 	}, "hub")
 	addEarly(func(g *cliFlags, a []string) error {
 		// The browser an agent drives on this device (`covey mcp` reaches it over agent SSH).

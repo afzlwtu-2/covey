@@ -1,6 +1,6 @@
 //go:build !slim || agents
 
-// `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey).
+// `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links), export and import of its agents, and its MCP registry (mcp list, plan, apply, import, add-covey).
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 	"covey/internal/mcpreg"
 )
 
-const hubUsage = "hub status|scan|migrate|repair|lint|mcp list|plan|apply|import|add-covey"
+const hubUsage = "hub status|scan|migrate|repair|lint|export FOLDER [--credentials]|import FILE|OLD_COVEY_FOLDER|mcp list|plan|apply|import|add-covey"
 
 // hubMCPCommand reads and writes the MCP registry; credentials stay masked in its output.
 func hubMCPCommand(home string, args []string) error {
@@ -80,7 +80,7 @@ func hubMCPCommand(home string, args []string) error {
 	return errors.New(hubUsage)
 }
 
-func hubCommand(args []string) error {
+func hubCommand(state string, args []string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -92,6 +92,8 @@ func hubCommand(args []string) error {
 	switch args[0] {
 	case "mcp":
 		return hubMCPCommand(home, args[1:])
+	case "export", "import":
+		return hubTransfer(state, args[0], args[1:], os.Stdin)
 	case "status":
 		return output(hubmigrate.Status(o))
 	case "lint":

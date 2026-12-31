@@ -146,6 +146,7 @@ class _AgentsTabState extends State<AgentsTab> {
       hostName: 'This device',
       peers: _hosts,
       hub: hub,
+      core: widget.core,
       embedded: true,
       header: [
         LayoutBuilder(
