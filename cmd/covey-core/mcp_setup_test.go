@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,5 +147,14 @@ func TestConnectAndDisconnectAgents(t *testing.T) {
 		if s := servers(); len(s) != 1 || s["tool"] == nil {
 			t.Fatalf("disconnected: %v", s)
 		}
+	}
+}
+
+func TestAgentsProgramBringsTheCoveyMCP(t *testing.T) {
+	has := func(ids ...string) bool {
+		return slices.ContainsFunc(neededPackagesOn("linux-aarch64", ids, nil), func(p neededPackage) bool { return p.id == "linux-aarch64-mcp" })
+	}
+	if !has("mcp") || !has("mcp", "files") || has("mcp", "agents") || has("claude", "mcp") {
+		t.Fatal("the Covey MCP's own program is needed exactly when Agents is not there")
 	}
 }
