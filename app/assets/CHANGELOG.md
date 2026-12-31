@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 0.3.26
+## 0.3.27
 
 - **Add-ons**: a new Covey now only connects your devices (and has the terminal on Android). Turn on what you use in **Settings → Add-ons**: Files, Agents, Text Share, Monitoring, remote terminal and desktop, voice, backup and more. Each main add-on gets its own tab, and its extras (folder sync, vaults, agent CLIs…) live inside it. Devices that already have Covey keep everything they had.
 - Turning an add-on off stops it at once for other devices, and keeps its data and permissions for later.

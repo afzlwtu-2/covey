@@ -86,7 +86,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
-## What's new in 0.3.26
+## What's new in 0.3.27
 
 - **Covey is now small, and you add what you use.** A new Covey only connects your devices; Files, Agents, Monitoring, remote terminal and desktop, vaults and more are add-ons in **Settings → Add-ons**. Devices that already have Covey keep everything.
 - **Repositories and plugins**: add any repository by address and install from it, or write your own plugin in any language.

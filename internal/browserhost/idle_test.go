@@ -12,29 +12,40 @@ import (
 	"time"
 )
 
+// fakeCmd is a started process that is reaped as soon as it ends, as launch does.
+type fakeCmd struct {
+	*exec.Cmd
+	done chan struct{}
+}
+
 // fakeBrowser starts a sleeping process whose command line looks like a browser of dir.
-func fakeBrowser(t *testing.T, dir string, flags ...string) *exec.Cmd {
+func fakeBrowser(t *testing.T, dir string, flags ...string) fakeCmd {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// "; :" keeps sh in place: a lone command is exec-replaced, and its command line with it.
 	args := append([]string{"-c", "sleep 60; :", "sh"}, flags...)
-	cmd := exec.Command("sh", args...)
+	cmd := fakeCmd{exec.Command("sh", args...), make(chan struct{})}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	go func() { _ = cmd.Wait(); close(cmd.done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-cmd.done })
+	// The command line shows a moment after the start.
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if b, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline"); strings.Contains(string(b), "--user-data-dir=") {
+			break
+		}
+	}
 	_ = os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	return cmd
 }
 
-func exited(cmd *exec.Cmd) bool {
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+func exited(cmd fakeCmd) bool {
 	select {
-	case <-done:
+	case <-cmd.done:
 		return true
 	case <-time.After(3 * time.Second):
 		return false
@@ -77,7 +88,7 @@ func TestStopIdleKeepsVisibleAndForeignProcesses(t *testing.T) {
 	if got := StopIdle(state, IdleAfter, late); len(got) != 0 {
 		t.Fatalf("stopped a foreign process: %v", got)
 	}
-	for _, c := range []*exec.Cmd{visible, foreign} {
+	for _, c := range []fakeCmd{visible, foreign} {
 		if err := c.Process.Signal(syscall.Signal(0)); err != nil {
 			t.Fatalf("process %d was signalled: %v", c.Process.Pid, err)
 		}
