@@ -981,8 +981,11 @@ grep " $file\$" CHECKSUMS.xxh64 | xxhsum -H1 --check      # must say OK
 # Install it, then add the app window
 tar -xzf "$file"
 ./covey/covey-core self-install
-~/.local/bin/covey install gui
+~/.local/bin/covey install gui                             # x86_64 only, see below
 ```
+
+On an **arm64** computer the window comes in the portable archive instead: download
+`covey-linux-arm64.tar.gz` from the same release, unpack it and start `covey/covey`.
 
 Open **Covey** from your applications menu, or run `covey`. If the terminal says `command not found`,
 `~/.local/bin` is not on your `PATH` yet: log out and in once, or add it yourself:
@@ -1040,8 +1043,7 @@ rm ~/.local/bin/covey ~/.config/systemd/user/covey-agent.service
 Your data is still in `~/.local/share/covey`: this computer's identity, pairings, settings and add-ons.
 Delete that folder too if you do not want to come back; the devices you paired will then need pairing again.
 
-There is also a portable archive with the app window inside, `covey-linux-x86_64.tar.gz` or
-`covey-linux-arm64.tar.gz`: unpack it and start `covey/covey`.
+The portable archive for x86_64, with the window inside, is `covey-linux-x86_64.tar.gz`.
 
 ### Android
 

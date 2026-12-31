@@ -158,6 +158,8 @@ func Stop(state string) error {
 	return nil
 }
 
+// stopDir ends the browser of dir and waits until its processes are gone: they still write to the
+// profile while they stop, and the next start needs it free.
 func stopDir(dir string) {
 	b, err := os.ReadFile(filepath.Join(dir, "pid"))
 	if err != nil {
@@ -167,9 +169,25 @@ func stopDir(dir string) {
 	if pid > 0 {
 		_ = syscall.Kill(-pid, syscall.SIGTERM)
 		_ = syscall.Kill(pid, syscall.SIGTERM)
+		if !groupEnded(pid, 5*time.Second) {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			groupEnded(pid, time.Second)
+		}
 	}
 	_ = os.Remove(filepath.Join(dir, "pid"))
 	_ = os.Remove(filepath.Join(dir, "profile", "DevToolsActivePort"))
+}
+
+// groupEnded waits up to limit for the last process of the group.
+func groupEnded(pgid int, limit time.Duration) bool {
+	for end := time.Now().Add(limit); ; time.Sleep(20 * time.Millisecond) {
+		if syscall.Kill(-pgid, 0) != nil { // no such group, or no longer ours
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
 }
 
 func alive(ctx context.Context, addr string) bool {
