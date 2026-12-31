@@ -46,7 +46,9 @@ func packagesCommand(state string, a []string) error {
 		}
 		return output(map[string]string{"path": path})
 	case len(a) == 2 && a[0] != "list":
-		entries, err = packs.Change(a[0], a[1])
+		if entries, err = packs.Change(a[0], a[1]); err == nil {
+			touchAgentWake(state, agentWakeModules) // the running program is replaced now, not at the next look
+		}
 	default:
 		return errors.New("packages list|install PATH|export ID ABSOLUTE_DIR|rollback ID|remove ID|ensure KIND")
 	}
@@ -136,5 +138,6 @@ func peerPackages(ctx context.Context, cl *client.Client, state string, a []stri
 	if err != nil {
 		return err
 	}
+	touchAgentWake(state, agentWakeModules)
 	return output(packageReply(entries))
 }

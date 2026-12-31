@@ -1598,21 +1598,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return [...open, ...done].take(4).toList();
   }
 
-  /// The requests an @ offers: by number or words of the title, open ones first.
+  /// The requests and saved answers an @ offers: by number or words, open requests first.
   Future<List<Map<String, dynamic>>> _requestHits(String query) async {
-    if (chatRequestCounts(t.info) == null) return const [];
-    var all = RequestsPanel.cached(t.host, t.id);
-    if (all.isEmpty) {
+    final counts = chatRequestCounts(t.info);
+    if (counts == null) return const [];
+    var lists = RequestsPanel.cached(t.host, t.id);
+    if (lists == null || lists.rev < counts.rev) {
       try {
-        all = await RequestsPanel.load(client, t.host, t.id);
+        lists = await RequestsPanel.load(client, t.host, t.id);
       } catch (_) {
         return const [];
       }
     }
     final q = query.toLowerCase();
     final hits = [
-      for (final r in all)
-        if ('#${r['id']} ${r['title']}'.toLowerCase().contains(q))
+      for (final r in lists.items)
+        if ('request #${r['id']} ${r['title']}'.toLowerCase().contains(q))
           {'request': r},
     ];
     int rank(Map h) => switch ((h['request'] as Map)['status']) {
@@ -1620,7 +1621,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       _ => 0,
     };
     final open = hits.where((h) => rank(h) == 0);
-    return [...open, ...hits.where((h) => rank(h) == 1)].take(4).toList();
+    final answers = [
+      for (final a in lists.answers.reversed)
+        if ('answer #${a['id']} ${a['question']}'.toLowerCase().contains(q))
+          {'answer': a},
+    ];
+    return [
+      ...[...open, ...hits.where((h) => rank(h) == 1)].take(4),
+      ...answers.take(3),
+    ];
   }
 
   /// Puts the picked path after the @; a folder stays open for its files.
@@ -1632,6 +1641,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final end = v.selection.isValid ? v.selection.baseOffset : v.text.length;
     final insert = hit['request'] is Map
         ? requestMention(hit['request'] as Map)
+        : hit['answer'] is Map
+        ? answerMention(hit['answer'] as Map)
         : hit['feedback'] is Map
         ? feedbackMention(hit['feedback'] as Map)
         : path.contains(' ')
@@ -2454,7 +2465,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   Icons.vpn_key_outlined,
                   'Project secrets & env…',
                 ),
-              if (chatRequestCounts(info)?.open == 0)
+              if (chatRequestCounts(info) case final c?
+                  when c.open == 0 && c.answers == 0)
                 _menuItem(p, 'requests', Icons.checklist, 'Finished requests'),
               if (addonOn(widget.core, 'voice'))
                 _menuItem(
@@ -2690,14 +2702,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
-  /// Opens the owner's requests; nothing while none is open (More has them then).
+  /// Something the panel shows by itself: an open request or a saved answer.
+  static bool _hasRequests(
+    ({int open, int answers, int rev, int active, int blocked, int total})? c,
+  ) => c != null && c.open + c.answers > 0;
+
+  /// Opens the owner's requests and answers; nothing while there is neither (More has the
+  /// finished ones then).
   Widget? _requestsChip() {
     final c = chatRequestCounts(t.info);
-    if (c == null || c.open == 0) return null;
+    if (!_hasRequests(c)) return null;
     return RequestsChip(
       key: const ValueKey('chat-requests'),
-      open: c.open,
+      open: c!.open,
       blocked: c.blocked,
+      answers: c.answers,
       selected: _requestsShown,
       onTap: () => unawaited(_toggleRequests()),
     );
@@ -2709,7 +2728,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   bool get _requestsShown {
     if (!_sideBySide || _steps.isNotEmpty) return false;
     final c = chatRequestCounts(t.info);
-    return _requestsForced || chatRequestsPanel.value && (c?.open ?? 0) > 0;
+    return _requestsForced || chatRequestsPanel.value && _hasRequests(c);
   }
 
   Future<void> _toggleRequests() async {
@@ -2719,7 +2738,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         _requestsForced = on;
         if (on) _steps.clear();
       });
-      if ((chatRequestCounts(t.info)?.open ?? 0) > 0) {
+      if (_hasRequests(chatRequestCounts(t.info))) {
         await _saveRequestsPanel(widget.core, on);
       }
       if (mounted) setState(() {});
@@ -2741,9 +2760,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               child: ListenableBuilder(
                 listenable: t,
                 builder: (_, _) => _requestsPanel(
-                  onMention: (r) {
+                  onMention: (mention) {
                     Navigator.pop(sheet);
-                    _mentionRequest(r);
+                    _insertMention(mention);
                   },
                 ),
               ),
@@ -2756,24 +2775,27 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Widget _requestsPanel({
     VoidCallback? onClose,
-    void Function(Map)? onMention,
+    void Function(String)? onMention,
   }) => RequestsPanel(
     client: client,
     host: t.host,
     id: t.id,
     rev: chatRequestCounts(t.info)?.rev ?? 0,
-    onMention: onMention ?? _mentionRequest,
+    onMention: onMention ?? _insertMention,
     onClose: onClose,
+    onLink: _openLink,
+    onPath: _openPath,
   );
 
-  /// Puts "request #3 (title)" where the owner is writing; the agent gets its details.
-  void _mentionRequest(Map r) {
+  /// Puts "request #3 (title)" or "answer #3 (question)" where the owner is writing; the agent
+  /// gets its details.
+  void _insertMention(String mention) {
     final v = _input.value;
     final at = v.selection.isValid ? v.selection.baseOffset : v.text.length;
     final before = v.text.substring(0, at);
     final insert =
         '${before.isEmpty || before.endsWith(' ') || before.endsWith('\n') ? '' : ' '}'
-        '${requestMention(r)}';
+        '$mention';
     _input.value = TextEditingValue(
       text: before + insert + v.text.substring(at),
       selection: TextSelection.collapsed(offset: at + insert.length),

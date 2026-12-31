@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Answers**: when you only ask something, the agent's full answer goes under your requests in the side panel (on a phone: the chip under the chat's title), and the chat gets the short version. Answers are shared by the project's chats, and you can mention one again with **Mention in chat** or @.
+- **Plugin updates** stand first in Settings → Add-ons under **Updates**, with the old and new version and **Update all**. Settings says how many there are.
+- **Plugin data**: export what a plugin saved to a file and import it here or on another device (the plugin's page → ⋮). Removing a plugin asks whether its data goes too; otherwise it is used again when you install it.
+- A package installed from a file or a paired device is live at once instead of after up to a minute. Only that add-on's program restarts, and chats that work finish first.
+- @ in a chat offers requests that were added since the panel was last open.
+
 ## 0.3.27
 
 - **Add-ons**: a new Covey now only connects your devices (and has the terminal on Android). Turn on what you use in **Settings → Add-ons**: Files, Agents, Text Share, Monitoring, remote terminal and desktop, voice, backup and more. Each main add-on gets its own tab, and its extras (folder sync, vaults, agent CLIs…) live inside it. Devices that already have Covey keep everything they had.

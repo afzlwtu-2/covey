@@ -6,6 +6,7 @@ import 'package:covey/features/chat/answer_timer.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/chat_controls.dart';
+import 'package:covey/features/chat/chat_requests.dart';
 import 'package:covey/features/chat/compact_size.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +22,7 @@ Future<ChatThread> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   chatRequestsPanel.value = true;
+  RequestsPanel.forget();
   final t = ChatThread(client, null, 'c1');
   await tester.pumpWidget(
     MaterialApp(
@@ -462,6 +464,140 @@ void main() {
           'About request #3 (Fix the update prompt): Only after the tests pass',
     });
     expect(tester.takeException(), isNull);
+  });
+
+  Map<String, dynamic> counts({int open = 3, int answers = 2, int rev = 1}) => {
+    ...fakeRequestCounts,
+    'open': open,
+    'answers': answers,
+    'rev': rev,
+  };
+
+  testWidgets('answers stand below the requests and open in full', (
+    tester,
+  ) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': counts()}
+      ..answers = fakeAnswers();
+    await _pump(tester, client, width: 1300);
+    final heading = find.byKey(const ValueKey('answers-heading'));
+    expect(
+      tester.getTopLeft(heading).dy,
+      greaterThan(
+        tester.getTopLeft(find.byKey(const ValueKey('requests-finished'))).dy,
+      ),
+    );
+    // The newest first, each with its number and the beginning of its answer.
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('answer-2'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('answer-1'))).dy),
+    );
+    expect(find.text('No. Covey restarts itself.'), findsOneWidget);
+    expect(find.textContaining('No. Only the Agents program'), findsOneWidget);
+    // Offline, it says so and closes, so that a tap tries again.
+    client.failAnswer = true;
+    final row = find.textContaining('Must Covey be rebuilt');
+    await tester.ensureVisible(row);
+    await tester.pump();
+    await tester.tap(row);
+    await _settle(tester);
+    expect(find.textContaining('Could not read the answer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('answer-mention-2')), findsNothing);
+    client.failAnswer = false;
+    await tester.ensureVisible(row);
+    await tester.pump();
+    await tester.tap(row);
+    await _settle(tester);
+    expect(find.textContaining('Could not read the answer'), findsNothing);
+    expect(
+      find.textContaining('keeps running', findRichText: true),
+      findsOneWidget,
+    );
+    final mention = find.byKey(const ValueKey('answer-mention-2'));
+    await tester.ensureVisible(mention);
+    await tester.pump();
+    await tester.tap(mention);
+    await _settle(tester);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      endsWith(
+        'answer #2 (Must Covey be rebuilt when only the Agents add-on changes?) ',
+      ),
+    );
+    final remove = find.byKey(const ValueKey('answer-remove-2'));
+    await tester.ensureVisible(remove);
+    await tester.pump();
+    await tester.tap(remove);
+    await _settle(tester);
+    expect(find.text('Remove this answer?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await _settle(tester);
+    expect(client.bodies['POST /sessions/c1/answers'], {
+      'id': 2,
+      'remove': true,
+    });
+    expect(find.byKey(const ValueKey('answer-2')), findsNothing);
+    expect(find.byKey(const ValueKey('answer-1')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new answer opens by itself in the panel', (tester) async {
+    final events = Completer<dynamic>();
+    final client = FakeRequestsClient()
+      ..extra = {'requests': counts(answers: 1)}
+      ..answers = [fakeAnswers().first]
+      ..nextEvents = events;
+    await _pump(tester, client, width: 1300);
+    expect(find.byKey(const ValueKey('answer-mention-1')), findsNothing);
+    client.answers = fakeAnswers();
+    events.complete({
+      'seq': 6,
+      'info': {...client.info, 'requests': counts(rev: 2)},
+      'items': <Map<String, dynamic>>[],
+    });
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('answer-mention-2')), findsOneWidget);
+    expect(
+      find.textContaining('keeps running', findRichText: true),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone: answers alone have their chip and sheet', (tester) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': counts(open: 0)}
+      ..list = []
+      ..answers = fakeAnswers();
+    await _pump(tester, client);
+    expect(find.text('2 answers'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat-requests')));
+    await _settle(tester);
+    await tester.tap(find.textContaining('Does the laptop need a restart'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('answer-mention-1')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('requests-panel')), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      endsWith('answer #1 (Does the laptop need a restart after an update?) '),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('@ offers saved answers', (tester) async {
+    final client = FakeRequestsClient()
+      ..extra = {'requests': counts()}
+      ..answers = fakeAnswers();
+    await _pump(tester, client);
+    await tester.enterText(find.byType(TextField).first, 'see @rebuilt');
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('mention-answer-2')));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      contains('see answer #2 (Must Covey'),
+    );
   });
 
   testWidgets('@ offers requests before files', (tester) async {

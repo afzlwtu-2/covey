@@ -1,5 +1,6 @@
 // Shows the question box, the requests panel and the compact size on a device without an agent: flutter run -t tool/chat_requests_preview.dart (each row opens a chat).
 import 'package:covey/core/bridge.dart';
+import 'package:covey/features/addon_store.dart';
 import 'package:covey/features/chat/accounts_screen.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
@@ -185,6 +186,44 @@ class _Scenes extends StatelessWidget {
                   ],
               ),
             ),
+            for (final only in [false, true])
+              ListTile(
+                title: Text(only ? 'Answers alone' : 'Requests and answers'),
+                onTap: () {
+                  final client = FakeRequestsClient()
+                    ..answers = fakeAnswers()
+                    ..extra = {
+                      'requests': {
+                        ...fakeRequestCounts,
+                        if (only) 'open': 0,
+                        'answers': 2,
+                      },
+                    }
+                    ..items = [
+                      {
+                        'id': 'u1',
+                        'kind': 'user',
+                        'text': 'Must Covey be rebuilt for a new add-on?',
+                      },
+                      {
+                        'id': 't1',
+                        'kind': 'text',
+                        'text': 'No, only the add-on. See answer #2.',
+                      },
+                    ];
+                  if (only) client.list = [];
+                  open(client);
+                },
+              ),
+            ListTile(
+              title: const Text('Store with updates'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => StoreScreen(core: _StoreCore()),
+                ),
+              ),
+            ),
             ListTile(
               title: const Text('Covey feedback'),
               onTap: () => Navigator.push(
@@ -331,3 +370,96 @@ List<Map<String, dynamic>> _previewFeedback() => [
     'resolution': 'Late ask_user answers now survive clean turn ends and auto-resume idle chats in 0.3.22.',
   },
 ];
+
+/// A device with two plugins, both with a newer version, one with saved data.
+class _StoreCore implements CoreBridge {
+  final _plugins = [
+    for (final (id, name, about, data) in [
+      ('hello', 'Hello', 'Greets you in a terminal and on a page', 2300),
+      (
+        'tcplink',
+        'TCP link over your own port',
+        'Connects your devices over a port you choose, without a relay',
+        0,
+      ),
+    ])
+      <String, dynamic>{
+        'id': id,
+        'name': name,
+        'about': about,
+        'type': 'plugin',
+        'repo': 'https://plugins.example',
+        'repo_name': 'Samples',
+        'key': 'aa',
+        'version': '1.1.0',
+        'installed': '1.0.0',
+        'update': true,
+        'on': true,
+        'size': 2100000,
+        'data': data,
+        'page': true,
+        'command': true,
+      },
+  ];
+
+  Map<String, dynamic> _plugin(String id) =>
+      _plugins.firstWhere((p) => p['id'] == id.split('/').last);
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    switch (arguments.first) {
+      case 'store':
+        return {
+          'repos': [
+            {
+              'url': 'https://plugins.example',
+              'name': 'Samples',
+              'enabled': true,
+            },
+          ],
+          'items': [
+            {
+              'id': 'files',
+              'name': 'Files',
+              'about': 'Browse and copy files between your devices',
+              'type': 'addon',
+              'repo_name': 'Covey',
+              'version': '0.3.27',
+              'size': 6400000,
+              'on': false,
+            },
+            ..._plugins,
+          ],
+        };
+      case 'plugin-data':
+        if (arguments[1] == 'delete') _plugin(arguments[2])['data'] = 0;
+        return {'path': '/sdcard/Download/hello.coveydata'};
+      case 'install' || 'remove':
+        final p = _plugin(arguments[1]);
+        p['on'] = arguments.first == 'install';
+        p['installed'] = p['on'] == true ? p['version'] : '';
+        p['update'] = false;
+        return const {};
+      case 'modules':
+        return {
+          'version': 1,
+          'revision': 1,
+          'enabled': const <String>[],
+          'catalog': [
+            {'id': 'files', 'name': 'Files', 'role': 'client'},
+          ],
+        };
+    }
+    throw StateError('not in the preview');
+  }
+
+  @override
+  Future<dynamic> runDownload(
+    List<String> arguments,
+    TransferProgressCallback onProgress,
+  ) => run(arguments);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName}');
+}

@@ -269,6 +269,15 @@ class ModuleCore extends FakeCore {
         jsonDecode(input!);
         pluginSettings[arguments[1]] = input;
         return {'saved': arguments[1]};
+      case 'plugin-data':
+        final plugin = plugins.firstWhere((p) => p['id'] == arguments[2]);
+        switch (arguments[1]) {
+          case 'delete':
+            plugin.remove('data');
+          case 'export':
+            return {'path': '${arguments[3]}/hello.coveydata', 'files': 1};
+        }
+        return {'files': 1};
       case 'preset':
         switch (arguments[1]) {
           case 'make':
@@ -791,6 +800,103 @@ void main() {
       find.text('Cannot be installed: it needs Covey 9.0 or newer.'),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Updates stand first, are counted and installed together', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore();
+    core.repos.add({'url': 'https://one', 'name': 'One', 'enabled': true});
+    for (final id in ['hello', 'zebra']) {
+      core.plugins.add({
+        ..._plugin('https://one', 'One', 'aa'),
+        'id': id,
+        'name': id,
+        'on': true,
+        'installed': '0.9.0',
+        'update': true,
+      });
+    }
+    await Addons.of(core).load();
+    final store = AddonStore.of(core);
+    await store.check();
+    expect(store.updates, hasLength(2));
+    await tester.pumpWidget(MaterialApp(home: StoreScreen(core: core)));
+    await tester.pumpAndSettle();
+    expect(find.text('Updates · 2'), findsOneWidget);
+    expect(find.text('0.9.0 → 1.0.0 · One'), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('item-zebra'))).dy,
+      lessThan(tester.getTopLeft(find.text('Everything else')).dy),
+    );
+    await tester.tap(find.byKey(const ValueKey('update-all')));
+    await tester.pumpAndSettle();
+    expect(core.plugins.map((p) => p['installed']), ['1.0.0', '1.0.0']);
+    expect(find.byKey(const ValueKey('store-updates')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A plugin is removed with its data only when asked', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final core = ModuleCore();
+    core.repos.add({'url': 'https://one', 'name': 'One', 'enabled': true});
+    final plugin = {
+      ..._plugin('https://one', 'One', 'aa'),
+      'on': true,
+      'installed': '1.0.0',
+      'data': 2300,
+    };
+    core.plugins.add(plugin);
+    await Addons.of(core).load();
+    final store = AddonStore.of(core);
+    await store.open();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreItemScreen(core: core, itemKey: AddonStore.keyOf(plugin)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('3 KB'), findsOneWidget);
+    final menu = find.byKey(const ValueKey('plugin-data-menu'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Export data…'), findsOneWidget);
+    expect(find.text('Import data…'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 700));
+    await tester.pumpAndSettle();
+    expect(
+      await store.exportData(plugin, '/tmp/out'),
+      '/tmp/out/hello.coveydata',
+    );
+    expect(await store.importData(plugin, '/tmp/x.coveydata'), isTrue);
+    Future<void> remove({required bool data}) async {
+      await tester.tap(find.byKey(const ValueKey('remove-hello')));
+      await tester.pumpAndSettle();
+      if (data) {
+        await tester.tap(find.byKey(const ValueKey('remove-data')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('cannot be brought back'), findsOneWidget);
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+    }
+
+    await remove(data: false);
+    expect(plugin['data'], 2300);
+    expect(find.textContaining('used again when you install'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('install-hello')));
+    await tester.pumpAndSettle();
+    await remove(data: true);
+    expect(core.asked.last, isNot(contains('delete')));
+    expect(core.asked, contains(equals(['plugin-data', 'delete', 'hello'])));
+    expect(plugin['data'], isNull);
+    expect(menu, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

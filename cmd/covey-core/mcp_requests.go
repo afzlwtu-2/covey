@@ -23,9 +23,10 @@ func requestsTool() mcpTool {
 		"blocked when it needs the owner (Covey alerts them immediately with your question and options, and they can answer from the notification or panel; if you must pause mid-turn, use ask_user with tracked_request_id set to this item's number so the answer clears the blocker; in unattended mode Covey answers at once with the recommended (first) option and tells this chat, so go on with the work; real devices, installs, releases, deploys and pushes stay with the owner, so use Waydroid, an emulator or the web meanwhile): make note one plain question that says what you need and why, without commit IDs or jargon, and offer the likely answers in options. A panel or notification answer comes as a message about that request. Use dropped when they no longer want it. " +
 		"Each answer is marked: the message says [owner, TIME, from …] or [automatic, TIME, no owner answer], and the item has answer, answered_by (owner or automatic) and answered_at. An automatic answer is not the owner's permission, and their own answer replaces it. " +
 		"When they report a finished item is still wrong, set that item back to in_progress: it returns to the top of its section, marked Reopened. " +
+		"A plain question of the owner is no item: save its complete answer with action=answer (question; answer in Markdown), which the panel shows in Answers under the requests, and in the chat give only the conclusion and its number (\"answer #3\"). The owner can mention it again that way. " +
 		"The panel shows each item's number. The reply is the current list; owner_panel says whether the owner's panel has loaded it.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
-			"action": map[string]any{"type": "string", "enum": []string{"list", "save"}, "description": "list: the open items (all=true: finished ones too). save: add and change items."},
+			"action": map[string]any{"type": "string", "enum": []string{"list", "save", "answer"}, "description": "list: the open items (all=true: finished ones too) and the saved answers' questions. save: add and change items. answer: save the answer to a plain question; with only id, read a saved one in full."},
 			"items": map[string]any{"type": "array", "description": "save: items with an id are changed (only the fields given), items without one are added.",
 				"items": map[string]any{"type": "object", "properties": map[string]any{
 					"id":     map[string]any{"type": "integer", "description": "The item's number. Omit to add one."},
@@ -36,22 +37,27 @@ func requestsTool() mcpTool {
 					"options": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 						"description": "blocked: 2 to 4 short answers the owner can tap, recommended first, such as \"Yes, push it\" and \"Not now\". They can always type their own."},
 				}}},
-			"all":    map[string]any{"type": "boolean", "description": "list: include done and dropped items."},
-			"folder": text("Outside a Covey chat: the project's absolute folder (default: this server's working folder)."),
+			"question": text("answer: the owner's question, short and in plain words. The same question again replaces its answer."),
+			"answer":   text("answer: the complete answer in Markdown, for a narrow panel: the conclusion first, short paragraphs or lists, no wide tables."),
+			"id":       map[string]any{"type": "integer", "description": "answer: the saved answer to change or read."},
+			"all":      map[string]any{"type": "boolean", "description": "list: include done and dropped items."},
+			"folder":   text("Outside a Covey chat: the project's absolute folder (default: this server's working folder)."),
 		}}, run: toolRequests}
 }
 
 // requestsPath is the API path of the list this agent works with: its chat's, or its project
 // folder's for an agent CLI in a terminal.
-func (e *mcpEnv) requestsPath(folder string) string {
+func (e *mcpEnv) requestsPath(folder string) string { return e.requestsAPI(folder, "/requests") }
+
+func (e *mcpEnv) requestsAPI(folder, path string) string {
 	if e.chat != "" {
-		return agentchat.Prefix + "/sessions/" + e.chat + "/requests"
+		return agentchat.Prefix + "/sessions/" + e.chat + path
 	}
 	if folder == "" {
 		folder, _ = os.Getwd()
 	}
 	root, _ := projectRoot(folder)
-	return agentchat.Prefix + "/requests?dir=" + url.QueryEscape(root)
+	return agentchat.Prefix + path + "?dir=" + url.QueryEscape(root)
 }
 
 func requestRows(l agentchat.RequestList, all bool) []map[string]any {
@@ -157,11 +163,20 @@ func toolRequests(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 		if err := e.chatAPI(ctx, http.MethodPost, path, map[string]any{"items": changes, "agent": true}, &l); err != nil {
 			return nil, err
 		}
+	case "answer":
+		return toolSaveAnswer(ctx, e, a)
 	default:
-		return nil, fmt.Errorf("unknown action %q: list or save", action)
+		return nil, fmt.Errorf("unknown action %q: list, save or answer", action)
 	}
 	rows := requestRows(l, argBool(a, "all"))
 	res := map[string]any{"items": rows, "finished": len(l.Items) - len(requestRows(l, false)), "owner_panel": panelState(l)}
+	if argString(a, "action") == "list" && len(l.Answers) > 0 {
+		answers := []map[string]any{}
+		for _, s := range l.Answers {
+			answers = append(answers, map[string]any{"id": s.ID, "question": s.Question})
+		}
+		res["answers"] = answers
+	}
 	if argString(a, "action") == "save" {
 		if folder, ferr := resolveProjectFolder(ctx, e, argString(a, "folder")); ferr == nil {
 			if claimed := e.ensureNewProjectLock(ctx, folder); claimed != nil {
@@ -170,4 +185,27 @@ func toolRequests(ctx context.Context, e *mcpEnv, a map[string]any) (any, error)
 		}
 	}
 	return res, nil
+}
+
+// toolSaveAnswer saves the answer to a plain question of the owner, or reads a saved one.
+func toolSaveAnswer(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	folder, id := argString(a, "folder"), argInt(a, "id", 0)
+	question, answer := argString(a, "question"), argString(a, "answer")
+	if answer == "" && question == "" && id > 0 {
+		var saved agentchat.SavedAnswer
+		if err := e.chatAPI(ctx, http.MethodGet, e.requestsAPI(folder, fmt.Sprintf("/answers/%d", id)), nil, &saved); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": saved.ID, "question": saved.Question, "answer": saved.Answer, "saved_at": utcSecond(saved.Updated)}, nil
+	}
+	var res agentchat.SavedAnswerReply
+	if err := e.chatAPI(ctx, http.MethodPost, e.requestsAPI(folder, "/answers"),
+		map[string]any{"id": id, "question": question, "answer": answer, "agent": true}, &res); err != nil {
+		return nil, err
+	}
+	if res.Saved == nil {
+		return nil, errors.New("Covey did not save the answer")
+	}
+	return map[string]any{"saved": fmt.Sprintf("answer #%d", res.Saved.ID), "question": res.Saved.Question,
+		"next": "In the chat give only the conclusion in a sentence or two and name this number."}, nil
 }

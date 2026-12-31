@@ -24,7 +24,7 @@ Environment:
 | --- | --- |
 | `COVEY_PLUGIN_API` | version of this contract, now `1` |
 | `COVEY_PLUGIN_ID` | the plugin's id |
-| `COVEY_PLUGIN_DATA` | its own private folder. It stays when the plugin is removed |
+| `COVEY_PLUGIN_DATA` | its own private folder. It stays when the plugin is removed, unless the owner also deletes the data |
 | `COVEY_CORE`, `COVEY_STATE` | run `$COVEY_CORE --state $COVEY_STATE COMMAND…` to use Covey itself (`peers`, `send-text`, …) |
 | `COVEY_LINK_INCOMING` | for links, see below |
 
@@ -87,7 +87,19 @@ go run ./cmd/covey-pack repo repo.json my.key public/    # signs everything into
 
 Put `public/` on any web server. Owners add its address in **Settings → Add-ons → Repositories** or with `covey repo add https://example.com/public`. The id has 2 to 31 small letters, digits and `_`, starts with a letter and is not one Covey uses itself.
 
-Covey remembers the repository's key when it is added and accepts nothing signed with another one, so a lost key means a new repository. Plain `http` works for this computer and private networks; on the internet it needs the key in the address (`http://HOST/PATH#KEY`). Plugins are updated when the owner says so, never by themselves.
+Covey remembers the repository's key when it is added and accepts nothing signed with another one, so a lost key means a new repository. Plain `http` works for this computer and private networks; on the internet it needs the key in the address (`http://HOST/PATH#KEY`). Plugins are updated when the owner says so, never by themselves: the store lists them first under **Updates**, and Settings → Add-ons says how many there are (Covey asks the repositories when the owner opens the store or Settings, at most every 12 hours for the latter). An update replaces only the plugin's program; Covey keeps running, and a plugin that is working (`stay`) is replaced once it is done.
+
+## Its data
+
+Everything a plugin keeps belongs in `COVEY_PLUGIN_DATA`: Covey can then move it without knowing what it is. The plugin's page in the store has **Export data** and **Import data**, and Remove can delete it too. In a terminal:
+
+```sh
+covey plugin-data export hello ~/Documents   # hello-DATE-TIME.coveydata, readable only by you
+covey plugin-data import hello FILE          # replaces what is there
+covey plugin-data delete hello
+```
+
+Covey stops the plugin meanwhile and starts it again. An import is unpacked and checked before anything is replaced. It is refused when the file is damaged, belongs to another plugin (also one with the same id and another key), or comes from a newer version than the installed one, so a plugin must read the data of its own earlier versions. Links and sockets in the folder are left out. The file is not encrypted.
 
 ## Presets
 

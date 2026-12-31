@@ -1632,6 +1632,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'under the chat\'s title opens it. One that needs you shows the agent\'s question: tap an answer or type your own, '
                             'and it goes to the agent. Tick, reopen or drop a request, or mention it in a '
                             'message (Mention in chat, or @ and its number or words) to have it checked again. '
+                            'Below them, Answers keeps what agents replied to your plain questions, so it does not get '
+                            'lost in the chat: tap one to read it, mention it as "answer #3" or remove it. '
                             'Same on Standard, Shizuku and Root.',
                       ),
                       (

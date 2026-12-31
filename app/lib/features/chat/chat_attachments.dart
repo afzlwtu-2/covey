@@ -390,6 +390,28 @@ class MentionList extends StatelessWidget {
         onTap: () => onPick(h),
       );
     }
+    if (h['answer'] case final Map a) {
+      return ListTile(
+        key: ValueKey('mention-answer-${a['id']}'),
+        dense: true,
+        selected: i == selected,
+        selectedTileColor: p.subtle,
+        visualDensity: VisualDensity.compact,
+        leading: Icon(Icons.question_answer_outlined, size: 18, color: p.muted),
+        minLeadingWidth: 20,
+        title: Text(
+          '${a['question']}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: p.foreground),
+        ),
+        subtitle: Text(
+          'Answer #${a['id']}',
+          style: TextStyle(fontSize: 11.5, color: p.muted),
+        ),
+        onTap: () => onPick(h),
+      );
+    }
     if (h['feedback'] case final Map f) {
       final done = f['done'] == true;
       final kind = switch (f['kind']) {

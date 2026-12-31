@@ -10,6 +10,7 @@ could change this computer are replaced by commands that fail.
 import argparse
 import concurrent.futures
 import getpass
+import io
 import ipaddress
 import json
 import os
@@ -20,6 +21,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -438,6 +440,43 @@ def programs(make, args):
     return "download, on-demand start, restart after a crash, removal and return"
 
 
+def one_addon(make, args):
+    """A newer Agents package replaces only that program: Covey itself keeps running."""
+    if not (args.slim and args.update):
+        return "skipped (no --slim and --update)"
+    a = make("owner", bare=True)
+    a.run("install", "agents")
+    a.start()
+
+    def program():
+        for pid in child_pids(a):
+            try:
+                if b"agent-program\0agents" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    return pid, os.readlink(f"/proc/{pid}/exe")
+            except OSError:
+                pass
+    eventually(program, "the Agents program starts")
+    core, before, start = a.agent.pid, program(), time.time()
+    a.run("packages", "install", args.update)
+    eventually(lambda: (program() or before) != before, "the new program runs", 15)
+    took = time.time() - start
+    assert a.agent.poll() is None and a.agent.pid == core
+    return f"live after {took:.1f} s, Covey was not restarted"
+
+
+def foreign(path):
+    """The same export, but said to be another plugin's."""
+    out = Path(str(path) + ".other")
+    with tarfile.open(path) as src, tarfile.open(out, "w:gz") as dst:
+        for m in src:
+            data = src.extractfile(m).read() if m.isfile() else b""
+            if m.name == "covey-plugin-data.json":
+                data = json.dumps({**json.loads(data), "id": "other", "name": "Other"}).encode()
+                m.size = len(data)
+            dst.addfile(m, io.BytesIO(data))
+    return out
+
+
 def plugins(make, args):
     """Repositories like apt: add one, see everything in it, install, use, configure, remove."""
     if not args.samples:
@@ -482,7 +521,25 @@ def plugins(make, args):
     a.run("repo", "add", args.samples)
     a.run("install", "hello")
     assert hi() == "Salam, world!", "its settings stayed"
-    return "looked at, added, installed, used in a terminal and a browser, configured, removed and back"
+    # Its data goes into a file and comes back, while Covey and the plugin run.
+    assert "Salam from a plugin" in page()
+    saved = a.run("plugin-data", "export", "hello", a.dir)
+    assert saved["files"] >= 1 and Path(saved["path"]).stat().st_mode & 0o77 == 0, saved
+    eventually(lambda: "Salam from a plugin" in page(), "the plugin runs again after the export")
+    a.run("run", "hello", "config", "set", data='{"greeting":"Hola"}')
+    assert "not of" in a.refused("plugin-data", "import", "hello", foreign(saved["path"]))
+    assert hi() == "Hola, world!", "a refused import changes nothing"
+    a.run("plugin-data", "import", "hello", saved["path"])
+    assert hi() == "Salam, world!"
+    eventually(lambda: "Salam from a plugin" in page(), "the running plugin has the imported data")
+    a.run("remove", "hello")
+    a.refused("plugin-data", "import", "hello", saved["path"])
+    assert {i["id"]: i for i in a.run("store")["items"]}["hello"]["data"] > 0, "kept after removing"
+    a.run("plugin-data", "delete", "hello")
+    assert not {i["id"]: i for i in a.run("store")["items"]}["hello"].get("data")
+    a.run("install", "hello")
+    assert hi() == "Hello, world!", "it starts fresh after its data was deleted"
+    return "looked at, added, installed, used in a terminal and a browser, configured, removed and back; its data exported, imported and deleted"
 
 
 def free_port():
@@ -706,13 +763,14 @@ def main():
     p.add_argument("--package", type=Path, help="a .coveypack signed with the key NEW trusts")
     p.add_argument("--sync-package", type=Path, help="the same for this computer's folder sync engine")
     p.add_argument("--slim", type=Path, help="NEW is the bare Covey; its packages are in this folder")
+    p.add_argument("--update", type=Path, help="with --slim: a newer package of the Agents add-on")
     p.add_argument("--samples", type=Path, help="the sample repository (examples/plugins/build.sh)")
     p.add_argument("--only", nargs="*", default=[])
     args = p.parse_args()
-    for name in ("new", "old", "package", "sync_package", "slim", "samples"):
+    for name in ("new", "old", "package", "sync_package", "slim", "samples", "update"):
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve(strict=True))
-    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, plugins, third_party_link, relay, ghost, idle]
+    cases = [bare_bare, bare_full, share_only, monitoring, upgrade, recovery, server, packages, sync_engine, programs, one_addon, plugins, third_party_link, relay, ghost, idle]
     cases = [c for c in cases if not args.only or c.__name__ in args.only]
     failed = 0
     webs = []

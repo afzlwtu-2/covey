@@ -20,7 +20,8 @@ import (
 	"time"
 )
 
-// pluginData is the plugin's own folder. It stays when the plugin is removed.
+// pluginData is the plugin's own folder. It stays when the plugin is removed, until the owner
+// deletes it (plugin_data.go).
 func pluginData(state, id string) string { return filepath.Join(state, "plugin-data", id) }
 
 // pluginProcess prepares PROGRAM ARGS… in the plugin's folder. Covey's internal settings do not
@@ -176,6 +177,8 @@ type doorRequest struct {
 	Page  string `json:"page,omitempty"`
 	// Restart lets a plugin read its new settings.
 	Restart string `json:"restart,omitempty"`
+	// Hold keeps a plugin stopped while the connection stays open.
+	Hold string `json:"hold,omitempty"`
 }
 
 type doorReply struct {
@@ -248,6 +251,12 @@ func (h *programHost) serveDoor() {
 			line, err := bufio.NewReader(io.LimitReader(c, 4096)).ReadBytes('\n')
 			var req doorRequest
 			if err != nil || json.Unmarshal(line, &req) != nil {
+				return
+			}
+			if req.Hold != "" {
+				_ = c.SetDeadline(time.Time{}) // as long as the command needs
+				defer context.AfterFunc(h.ctx, func() { c.Close() })()
+				h.holdFor(req.Hold, c)
 				return
 			}
 			_ = json.NewEncoder(c).Encode(h.answer(req))

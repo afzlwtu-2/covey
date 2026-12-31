@@ -8,6 +8,7 @@ import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import '../core/dev_server.dart';
 import '../core/linux_shell.dart';
+import 'addon_store.dart';
 import 'addons.dart';
 import 'appearance.dart';
 import 'app_backup.dart';
@@ -207,7 +208,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                             return ListTile(
                               tileColor: scheme.surface,
                               title: Text(
-                                brightness == Brightness.dark ? 'Dark' : 'Light',
+                                brightness == Brightness.dark
+                                    ? 'Dark'
+                                    : 'Light',
                                 style: TextStyle(color: scheme.onSurface),
                               ),
                               leading: CircleAvatar(
@@ -273,6 +276,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       _display(cached);
     }
     load();
+    if (Addons.of(widget.core).supported) {
+      unawaited(AddonStore.of(widget.core).check());
+    }
   }
 
   @override
@@ -692,7 +698,27 @@ class _SettingsScreenState extends State<SettingsScreen>
                         key: const ValueKey('settings-addons'),
                         leading: const Icon(Icons.extension_outlined),
                         title: const Text('Add-ons'),
-                        subtitle: const Text('Services, connections and plugins'),
+                        subtitle: ListenableBuilder(
+                          listenable: AddonStore.of(widget.core),
+                          builder: (context, _) {
+                            final n = AddonStore.of(widget.core).updates.length;
+                            return Text(
+                              n == 0
+                                  ? 'Services, connections and plugins'
+                                  : n == 1
+                                  ? '1 update available'
+                                  : '$n updates available',
+                              key: const ValueKey('settings-addon-updates'),
+                              style: n == 0
+                                  ? null
+                                  : TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                    ),
+                            );
+                          },
+                        ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () async {
                           await openAddons(context, widget.core);

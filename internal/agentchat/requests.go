@@ -79,6 +79,10 @@ type RequestList struct {
 	Rev   int64            `json:"rev"`
 	Next  int              `json:"next"`
 	Items []TrackedRequest `json:"items"`
+	// Answers are the saved answers to the owner's plain questions (saved_answers.go), with their
+	// own numbers.
+	Answers    []SavedAnswer `json:"answers,omitempty"`
+	NextAnswer int           `json:"next_answer,omitempty"`
 	// PanelAt is when the owner's Requests panel last loaded the list.
 	PanelAt int64 `json:"panel_at,omitempty"`
 }
@@ -90,6 +94,7 @@ type RequestCounts struct {
 	InProgress int   `json:"in_progress,omitempty"`
 	Blocked    int   `json:"blocked,omitempty"`
 	Total      int   `json:"total"`
+	Answers    int   `json:"answers,omitempty"`
 }
 
 // RequestChange adds a request (no ID) or changes the one with ID; a missing field stays.
@@ -212,6 +217,9 @@ func (m *Manager) answerBlockedFromPrompt(s *Session, text string) {
 	if _, _, slash := slashCommand(said); slash {
 		return
 	}
+	if mentionedAnswer.MatchString(said) {
+		return // about a saved answer, not the question that waits
+	}
 	var mentionedIDs []int
 	for _, hit := range mentionedRequest.FindAllStringSubmatch(said, 6) {
 		id, _ := strconv.Atoi(hit[1])
@@ -270,10 +278,10 @@ func trackedAnswerNote(question, answer string) string {
 }
 
 func (l *RequestList) counts() *RequestCounts {
-	if l == nil || len(l.Items) == 0 {
+	if l == nil || len(l.Items)+len(l.Answers) == 0 {
 		return nil
 	}
-	c := &RequestCounts{Rev: l.Rev, Total: len(l.Items)}
+	c := &RequestCounts{Rev: l.Rev, Total: len(l.Items), Answers: len(l.Answers)}
 	for _, r := range l.Items {
 		if r.open() {
 			c.Open++
@@ -352,7 +360,47 @@ func (m *Manager) TrackedRequests(scope string) RequestList {
 	defer m.reqMu.Unlock()
 	l := *m.requestsLocked(scope)
 	l.Items = append([]TrackedRequest{}, l.Items...)
+	l.Answers = slices.Clone(l.Answers)
 	return l
+}
+
+// storeRequestsLocked gives the changed list its next revision and keeps it; m.reqMu must be held.
+func (m *Manager) storeRequestsLocked(scope string, next *RequestList) error {
+	next.Rev++
+	b, _ := json.MarshalIndent(next, "", " ")
+	if err := os.MkdirAll(filepath.Dir(m.requestsFile(scope)), 0o700); err != nil {
+		return err
+	}
+	if err := writeAtomic(m.requestsFile(scope), b); err != nil {
+		return err
+	}
+	m.reqLists[scope] = next
+	return nil
+}
+
+// showRequestCounts puts a changed list's counts into every open chat of the project, whose
+// clients then read it again, and returns those chats.
+func (m *Manager) showRequestCounts(scope string, l *RequestList) []*Session {
+	counts := l.counts()
+	if counts == nil {
+		counts = &RequestCounts{Rev: l.Rev} // the last one was removed: clients read again
+	}
+	m.mu.Lock()
+	var sessions []*Session
+	for _, s := range m.sessions {
+		if !s.quiet && requestScope(s.Info()) == scope {
+			sessions = append(sessions, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		s.updateQuiet(func(i *Info) {
+			if i.Requests == nil || i.Requests.Rev < counts.Rev {
+				i.Requests = counts
+			}
+		})
+	}
+	return sessions
 }
 
 // markChatAttention resolves persisted blocked requests to their chats even when the
@@ -433,39 +481,17 @@ func (m *Manager) ChangeRequests(scope string, chat *Info, changes []RequestChan
 	if chat != nil && !owner && m.interaction(*chat) == ModeUnattended {
 		answered, newlyBlocked = next.answerUnattended(newlyBlocked)
 	}
-	next.Rev++
-	b, _ := json.MarshalIndent(next, "", " ")
-	err := os.MkdirAll(filepath.Dir(m.requestsFile(scope)), 0o700)
-	if err == nil {
-		err = writeAtomic(m.requestsFile(scope), b)
-	}
+	err := m.storeRequestsLocked(scope, &next)
+	m.reqMu.Unlock()
 	if err != nil {
-		m.reqMu.Unlock()
 		return RequestList{}, err
 	}
-	m.reqLists[scope] = &next
-	counts := next.counts()
-	m.reqMu.Unlock()
-	if counts == nil {
-		counts = &RequestCounts{Rev: next.Rev} // the last one was removed: clients read again
-	}
-	m.mu.Lock()
-	var sessions []*Session
-	for _, s := range m.sessions {
-		if !s.quiet && requestScope(s.Info()) == scope {
-			sessions = append(sessions, s)
-		}
-	}
-	m.mu.Unlock()
+	sessions := m.showRequestCounts(scope, &next)
+	blocked := slices.ContainsFunc(next.Items, func(r TrackedRequest) bool { return r.Status == TrackBlocked })
 	for _, s := range sessions {
-		s.updateQuiet(func(i *Info) {
-			if i.Requests == nil || i.Requests.Rev < counts.Rev {
-				i.Requests = counts
-			}
-		})
 		if owner {
 			s.forgetRequestsTold()
-			if counts.Blocked == 0 && s.openRequests() == 0 {
+			if !blocked && s.openRequests() == 0 {
 				s.mu.Lock()
 				hadBlocked := s.blockedAlertID != 0
 				s.mu.Unlock()
@@ -825,12 +851,13 @@ func (m *Manager) requestNote(s *Session, text string) string {
 		b.WriteString(answer + " ")
 	}
 	if told {
-		fmt.Fprintf(&b, "record any new request above with the covey MCP tool `requests` and keep each status current; %d open.", n)
+		fmt.Fprintf(&b, "record any new request above with the covey MCP tool `requests` and keep each status current (a plain question's answer: action=answer); %d open.", n)
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
 			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer, recommended first — Covey alerts them immediately, or in unattended mode answers at once with the first; if you must pause, call `ask_user` with `tracked_request_id` set to that request's number so the chat answer clears the blocker). " +
-			"Plain questions and chat need no item.")
+			"A plain question is not a request: save its complete answer with `requests` action=answer (question, and answer in Markdown), which the owner reads under their requests, " +
+			"and in the chat give only the conclusion in a sentence or two and name it as answer #N. Small talk needs neither.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")
 		}
@@ -855,6 +882,7 @@ func (m *Manager) requestNote(s *Session, text string) string {
 			b.WriteString(" If the owner says it is not right, set it to in_progress and look into it again instead of adding a new one.")
 		}
 	}
+	b.WriteString(answerNote(list, text))
 	if fb := m.feedbackNote(text); fb != "" {
 		b.WriteString(fb)
 	}
@@ -878,7 +906,7 @@ func (m *Manager) requestRoutes(mux *http.ServeMux) {
 		if r.URL.Query().Get("panel") == "1" {
 			m.panelLoaded(scope)
 		}
-		send(w, m.TrackedRequests(scope))
+		send(w, m.TrackedRequests(scope).brief())
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		var req put
@@ -892,7 +920,7 @@ func (m *Manager) requestRoutes(mux *http.ServeMux) {
 		}
 		info := s.Info()
 		l, err := m.ChangeRequests(requestScope(info), &info, req.Items, !req.Agent)
-		reply(w, l, err)
+		reply(w, l.brief(), err)
 	})
 	// An agent CLI in a terminal has no chat: it names its project folder.
 	dir := func(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -909,7 +937,7 @@ func (m *Manager) requestRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET "+Prefix+"/requests", func(w http.ResponseWriter, r *http.Request) {
 		if scope, ok := dir(w, r); ok {
-			send(w, m.TrackedRequests(scope))
+			send(w, m.TrackedRequests(scope).brief())
 		}
 	})
 	mux.HandleFunc("POST "+Prefix+"/requests", func(w http.ResponseWriter, r *http.Request) {
@@ -919,6 +947,7 @@ func (m *Manager) requestRoutes(mux *http.ServeMux) {
 			return
 		}
 		l, err := m.ChangeRequests(scope, nil, req.Items, !req.Agent)
-		reply(w, l, err)
+		reply(w, l.brief(), err)
 	})
+	m.answerRoutes(mux, dir)
 }

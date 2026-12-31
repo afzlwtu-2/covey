@@ -84,7 +84,17 @@ func TestRequestsTool(t *testing.T) {
 	if out, err = call(`{"action":"save","items":[{"id":1,"status":"done"}]}`); err != nil {
 		t.Fatalf("done again: %s %v", out, err)
 	}
-	for _, bad := range []string{`{"action":"save"}`, `{"action":"save","items":["x"]}`, `{"action":"save","items":[{"id":1,"status":"maybe"}]}`, `{"action":"burn"}`} {
+	// A plain question is answered beside the requests, and can be read again.
+	if out, err = call(`{"action":"answer","question":"Must it be rebuilt?","answer":"**No**, only the add-on."}`); err != nil || !strings.Contains(out, `"saved":"answer #1"`) {
+		t.Fatalf("answer: %s %v", out, err)
+	}
+	if out, err = call(`{"action":"answer","id":1}`); err != nil || !strings.Contains(out, "only the add-on") {
+		t.Fatalf("read the answer: %s %v", out, err)
+	}
+	if out, err = call(`{"action":"list"}`); err != nil || !strings.Contains(out, `"answers":[{"id":1,"question":"Must it be rebuilt?"}]`) || strings.Contains(out, "only the add-on") {
+		t.Fatalf("list with answers: %s %v", out, err)
+	}
+	for _, bad := range []string{`{"action":"save"}`, `{"action":"answer"}`, `{"action":"answer","id":7}`, `{"action":"save","items":["x"]}`, `{"action":"save","items":[{"id":1,"status":"maybe"}]}`, `{"action":"burn"}`} {
 		if out, err := call(bad); err == nil {
 			t.Errorf("%s accepted: %s", bad, out)
 		}

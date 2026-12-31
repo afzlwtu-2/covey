@@ -516,6 +516,9 @@ func run() error {
 	if a[0] == "run" {
 		return runPluginCommand(*state, a[1:])
 	}
+	if a[0] == "plugin-data" {
+		return pluginDataCommand(*state, a[1:])
+	}
 	if a[0] == "open" {
 		return openPluginCommand(*state, a[1:])
 	}

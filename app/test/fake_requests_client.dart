@@ -50,6 +50,25 @@ class FakeRequestsClient extends ChatClient {
     {'id': 4, 'title': 'Change auto-compact size', 'status': 'pending'},
   ];
 
+  /// Saved answers with their whole text; the list sends only how each begins.
+  List<Map<String, dynamic>> answers = [];
+  bool failAnswer = false;
+
+  Map<String, dynamic> get _lists => {
+    'items': list,
+    'answers': [
+      for (final a in answers)
+        if ('${a['answer']}'.length > 80)
+          {
+            ...a,
+            'answer': '${'${a['answer']}'.substring(0, 80)}…',
+            'more': true,
+          }
+        else
+          a,
+    ],
+  };
+
   Map<String, dynamic> get info => {
     'id': 'c1',
     'provider': 'claude',
@@ -108,7 +127,7 @@ class FakeRequestsClient extends ChatClient {
           failReads--;
           throw StateError('offline');
         }
-        return {'items': list};
+        return _lists;
       case 'POST /sessions/c1/requests':
         final c = ((body as Map)['items'] as List).single as Map;
         if (c['remove'] == true) {
@@ -121,7 +140,13 @@ class FakeRequestsClient extends ChatClient {
             for (final r in list) r['id'] == c['id'] ? {...r, ...c} : r,
           ];
         }
-        return {'items': list};
+        return _lists;
+      case 'POST /sessions/c1/answers':
+        answers = [
+          for (final a in answers)
+            if (a['id'] != (body as Map)['id']) a,
+        ];
+        return _lists;
       case 'GET /sessions/c1/files':
         return {
           'files': [
@@ -147,6 +172,12 @@ class FakeRequestsClient extends ChatClient {
       case 'GET /sessions/c1/children':
         return background;
       default:
+        if (path.startsWith('/sessions/c1/answers/')) {
+          if (failAnswer) throw StateError('offline');
+          return answers.firstWhere(
+            (a) => '${a['id']}' == path.split('/').last,
+          );
+        }
         final child = path.split('/').elementAtOrNull(2);
         if (method == 'DELETE' && path.startsWith('/sessions/') ||
             method == 'POST' && path.endsWith('/keep')) {
@@ -270,3 +301,25 @@ const fakeRequestCounts = {
   'blocked': 1,
   'total': 4,
 };
+
+/// Two answers to plain questions, one longer than the list carries.
+List<Map<String, dynamic>> fakeAnswers() => [
+  {
+    'id': 1,
+    'question': 'Does the laptop need a restart after an update?',
+    'answer': 'No. Covey restarts itself.',
+    'chat_title': 'Updates',
+    'updated': 10,
+  },
+  {
+    'id': 2,
+    'question': 'Must Covey be rebuilt when only the Agents add-on changes?',
+    'answer':
+        '**No.** Only the Agents program is built, signed and installed.\n\n'
+        '- Chats that work finish their turn first.\n'
+        '- A change of a screen needs the app package, see `docs/PLUGINS.md`.\n\n'
+        'The rest of Covey keeps running.',
+    'chat_title': 'Covey work',
+    'updated': 20,
+  },
+];

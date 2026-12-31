@@ -28,6 +28,7 @@ var cliReads = map[string][]string{
 	"install":       nil,
 	"remove":        nil, // an add-on, or a paired device
 	"packages-pull": nil,
+	"plugin-data":   nil, // can hold a plugin's secrets
 	"app-update":    {"check"},
 	"modules":       {"list"},
 	"packages":      {"list"},

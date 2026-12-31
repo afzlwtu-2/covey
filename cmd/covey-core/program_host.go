@@ -334,8 +334,10 @@ type programProc struct {
 	in   io.WriteCloser
 	// asking: the program decides whether it ends (Idle), so nothing connects meanwhile.
 	asking bool
-	conns  int
-	used   time.Time
+	// held: a command works with the plugin's data, so it stays stopped (plugin_data.go).
+	held  bool
+	conns int
+	used  time.Time
 	// Failed starts wait longer each time.
 	started time.Time
 	retry   time.Duration
@@ -412,7 +414,7 @@ func (p *programProc) ensure() error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for p.asking {
+	for p.asking || p.held {
 		p.cond.Wait()
 	}
 	if p.cmd == nil {
@@ -511,7 +513,7 @@ func (p *programProc) watch(cmd *exec.Cmd, out io.Reader) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	_ = p.in.Close()
-	expected := p.asking || p.host.ctx.Err() != nil
+	expected := p.asking || p.held || p.host.ctx.Err() != nil
 	p.cmd, p.path, p.in, p.asking = nil, "", nil, false
 	if p.busy.Swap(false) {
 		agentActivity.kickBusy()

@@ -85,6 +85,8 @@ type storeItem struct {
 	Link      bool   `json:"link,omitempty"`
 	// Refused says why this device cannot install the offer.
 	Refused string `json:"refused,omitempty"`
+	// Data is how many bytes a plugin has saved here, also from before it was removed.
+	Data int64 `json:"data,omitempty"`
 }
 
 type storeRepo struct {
@@ -177,7 +179,11 @@ func storeList(ctx context.Context, state string, s *storage.Store, refresh bool
 			reply.Items = append(reply.Items, i)
 		}
 	}
-	reply.Items = append(reply.Items, pluginItems(installed, offers, names)...)
+	plugins := pluginItems(installed, offers, names)
+	for i := range plugins {
+		plugins[i].Data = pluginDataSize(state, plugins[i].ID)
+	}
+	reply.Items = append(reply.Items, plugins...)
 	return reply, nil
 }
 

@@ -11,6 +11,7 @@ import 'linux_tray_settings.dart';
 import 'packages.dart';
 import 'repositories.dart';
 import 'server_addons.dart';
+import 'vaults.dart' show LocalPathPicker;
 
 /// What `covey-core store` lists, shared by the store's screens so that reopening shows it at once.
 class AddonStore extends ChangeNotifier {
@@ -43,6 +44,27 @@ class AddonStore extends ChangeNotifier {
     await _read(const ['store']);
     await refresh();
   }
+
+  /// Installed things a repository has a newer version of.
+  List<Map> get updates => items.where(hasUpdate).toList();
+
+  /// Reads the list for the note in Settings, and asks the repositories when they were last
+  /// asked more than [_checkEvery] ago.
+  Future<void> check() async {
+    await _read(const ['store']);
+    final asked = repos
+        .where((r) => r['enabled'] == true)
+        .map((r) => (r['seen'] as num?)?.toInt() ?? 0)
+        .fold<int>(0, (a, b) => a > b ? a : b);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - asked > _checkEvery.inMilliseconds && now - _checked > 600000) {
+      _checked = now; // offline, not again at every visit
+      await refresh();
+    }
+  }
+
+  static const _checkEvery = Duration(hours: 12);
+  int _checked = 0;
 
   Future<void> refresh() async {
     if (refreshing) return;
@@ -81,6 +103,45 @@ class AddonStore extends ChangeNotifier {
       'install',
       several ? '${item['repo_name']}/$id' : id,
     ]);
+  }
+
+  /// Installs every update that can be, until one fails.
+  Future<void> updateAll() async {
+    for (final item in updates) {
+      if ('${item['refused'] ?? ''}'.isNotEmpty) continue;
+      if (!await install(item)) return;
+    }
+  }
+
+  /// Saves what a plugin keeps on this device as a file in [folder]; returns its path.
+  Future<String?> exportData(Map item, String folder) async {
+    final reply = await _data(item, ['export', '${item['id']}', folder]);
+    return reply is Map ? '${reply['path']}' : null;
+  }
+
+  Future<bool> importData(Map item, String file) async =>
+      await _data(item, ['import', '${item['id']}', file]) != null;
+
+  Future<bool> deleteData(Map item) async =>
+      await _data(item, ['delete', '${item['id']}']) != null;
+
+  Future<dynamic> _data(Map item, List<String> command) async {
+    if (working != null) return null;
+    working = keyOf(item);
+    failed = failure = null;
+    notifyListeners();
+    try {
+      final reply = await core.run(['plugin-data', ...command]);
+      await _read(const ['store']);
+      return reply;
+    } catch (e) {
+      failed = working;
+      failure = plainError(e);
+      return null;
+    } finally {
+      working = null;
+      notifyListeners();
+    }
   }
 
   Future<bool> remove(Map item) async {
@@ -123,6 +184,12 @@ class AddonStore extends ChangeNotifier {
 
 String megabytes(Object? bytes) =>
     '${(((bytes as num?) ?? 0) / 1e6).toStringAsFixed(1)} MB';
+
+/// The size of what a plugin saved: often only a few settings.
+String dataSize(Object? bytes) {
+  final n = (bytes as num?) ?? 0;
+  return n < 100000 ? '${(n / 1000).ceil()} KB' : megabytes(n);
+}
 
 bool isInstalled(Map item) => item['on'] == true;
 
@@ -267,8 +334,10 @@ class _StoreScreenState extends State<StoreScreen> {
                       if (_store.error case final error?) _Problem(error),
                       for (final r in problems)
                         _Problem('${r['name']}: ${r['error']}'),
+                      ..._updates(context),
                       for (final i in _visible)
-                        _ItemCard(core: widget.core, item: i),
+                        if (!hasUpdate(i))
+                          _ItemCard(core: widget.core, item: i),
                       if (_visible.isEmpty &&
                           _store.items.isNotEmpty &&
                           !_store.refreshing)
@@ -294,6 +363,36 @@ class _StoreScreenState extends State<StoreScreen> {
       );
     },
   );
+
+  /// What has a newer version stands first, under its own heading.
+  List<Widget> _updates(BuildContext context) {
+    final updates = _visible.where(hasUpdate).toList();
+    if (updates.isEmpty) return const [];
+    final titles = Theme.of(context).textTheme.titleSmall;
+    return [
+      Padding(
+        key: const ValueKey('store-updates'),
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text('Updates · ${updates.length}', style: titles)),
+            if (updates.length > 1)
+              TextButton(
+                key: const ValueKey('update-all'),
+                onPressed: _store.working != null ? null : _store.updateAll,
+                child: const Text('Update all'),
+              ),
+          ],
+        ),
+      ),
+      for (final i in updates) _ItemCard(core: widget.core, item: i),
+      if (updates.length < _visible.length)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+          child: Text('Everything else', style: titles),
+        ),
+    ];
+  }
 
   List<Widget> _recovery(BuildContext context) => [
     _Problem(_addons.error!),
@@ -361,14 +460,16 @@ class _Problem extends StatelessWidget {
 
 /// "Covey · 6.2 MB", or that it is installed and which of its extras are on.
 String _origin(Map item, Addons addons) => [
+  // First, so that a narrow screen never cuts the new version off.
+  if (hasUpdate(item)) '${item['installed']} → ${item['version']}',
   if ('${item['repo_name'] ?? ''}'.isNotEmpty)
     '${item['repo_name']}'
   else if (item['type'] == 'addon' && !isInstalled(item))
     'Included, nothing to download',
-  if (isInstalled(item)) ...[
+  if (isInstalled(item) && !hasUpdate(item)) ...[
     'Installed',
     if (item['type'] == 'addon') ?_extrasOn('${item['id']}', addons),
-  ] else if ((item['size'] as num? ?? 0) > 0)
+  ] else if (!isInstalled(item) && (item['size'] as num? ?? 0) > 0)
     megabytes(item['size']),
 ].join(' · ');
 
@@ -488,16 +589,39 @@ class StoreItemScreen extends StatelessWidget {
       for (final d in addons.catalog)
         if (d['parent'] == item['id'] && addons.has('${d['id']}')) d['name'],
     ];
+    final size = (item['data'] as num?) ?? 0;
+    var data = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text('Remove ${item['name']}?'),
-        content: Text(
-          [
-            if (going.isNotEmpty) 'This also turns off ${going.join(', ')}.',
-            if (item['link'] == true) 'Devices you reach only this way are out of reach until you install it again.',
-            'Your data stays on this device.',
-          ].join(' '),
+        content: StatefulBuilder(
+          builder: (_, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                [
+                  if (going.isNotEmpty)
+                    'This also turns off ${going.join(', ')}.',
+                  if (item['link'] == true) 'Devices you reach only this way are out of reach until you install it again.',
+                  if (data)
+                    'Everything it saved here is deleted and cannot be brought back.'
+                  else
+                    'Your data stays on this device.',
+                ].join(' '),
+              ),
+              if (size > 0)
+                CheckboxListTile(
+                  key: const ValueKey('remove-data'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: data,
+                  onChanged: (v) => setState(() => data = v == true),
+                  title: Text('Delete its data (${dataSize(size)})'),
+                ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -511,8 +635,95 @@ class StoreItemScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await AddonStore.of(core).remove(item);
+    if (ok != true) return;
+    final store = AddonStore.of(core);
+    if (await store.remove(item) && data) await store.deleteData(item);
   }
+
+  Future<void> _export(BuildContext context, Map item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final folder = await LocalPathPicker.show(
+      context,
+      core,
+      title: 'Save the data of ${item['name']} in',
+      pickFolder: true,
+    );
+    if (folder == null || folder.isEmpty) return;
+    final path = await AddonStore.of(core).exportData(item, folder.first);
+    if (path != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text('Saved as $path. It can contain passwords.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _import(BuildContext context, Map item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final picked = await LocalPathPicker.show(
+      context,
+      core,
+      title: 'Exported data (.coveydata)',
+    );
+    if (picked == null || picked.isEmpty || !context.mounted) return;
+    if (((item['data'] as num?) ?? 0) > 0 &&
+        !await _sure(
+          context,
+          'Replace the data of ${item['name']}?',
+          'Its settings and everything it saved on this device are replaced by '
+              '${picked.first.split('/').last}.',
+          'Replace',
+        )) {
+      return;
+    }
+    if (await AddonStore.of(core).importData(item, picked.first)) {
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text('${item['name']} has the imported data.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _delete(BuildContext context, Map item) async {
+    if (await _sure(
+      context,
+      'Delete the data of ${item['name']}?',
+      'Its settings and everything it saved on this device '
+          '(${dataSize(item['data'])}) are deleted and cannot be brought back.',
+      'Delete',
+    )) {
+      await AddonStore.of(core).deleteData(item);
+    }
+  }
+
+  Future<bool> _sure(
+    BuildContext context,
+    String title,
+    String text,
+    String action,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ==
+      true;
 
   @override
   Widget build(BuildContext context) {
@@ -533,8 +744,35 @@ class StoreItemScreen extends StatelessWidget {
         final plugin = item['type'] == 'plugin';
         final refused = '${item['refused'] ?? ''}';
         final theme = Theme.of(context);
+        final data = (item['data'] as num?) ?? 0;
         return Scaffold(
-          appBar: AppBar(title: Text('${item['name']}')),
+          appBar: AppBar(
+            title: Text('${item['name']}'),
+            actions: [
+              if (plugin && (on || data > 0))
+                PopupMenuButton<void>(
+                  key: const ValueKey('plugin-data-menu'),
+                  enabled: store.working == null,
+                  itemBuilder: (_) => [
+                    if (on && data > 0)
+                      PopupMenuItem(
+                        onTap: () => _export(context, item),
+                        child: const Text('Export data…'),
+                      ),
+                    if (on)
+                      PopupMenuItem(
+                        onTap: () => _import(context, item),
+                        child: const Text('Import data…'),
+                      ),
+                    if (!on)
+                      PopupMenuItem(
+                        onTap: () => _delete(context, item),
+                        child: const Text('Delete its data…'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
           body: SafeArea(
             child: Center(
               child: ConstrainedBox(
@@ -581,6 +819,13 @@ class StoreItemScreen extends StatelessWidget {
                         ('Version', '${item['version'] ?? ''}'),
                       if ((item['size'] as num? ?? 0) > 0)
                         ('Download', megabytes(item['size'])),
+                      if (plugin && data > 0)
+                        (
+                          'Data',
+                          on
+                              ? dataSize(data)
+                              : '${dataSize(data)} from before; used again when you install it',
+                        ),
                       ('Website', '${item['website'] ?? ''}'),
                     ])
                       if (value.isNotEmpty) _Fact(label, value),

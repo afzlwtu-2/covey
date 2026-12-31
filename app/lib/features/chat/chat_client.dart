@@ -144,6 +144,14 @@ bool isLastingChatError(Object error) =>
       'too_old',
     }.contains(error.code);
 
+/// The owner's requests in a chat's project, and the saved answers to their questions.
+/// [rev] is the one in the chat's description when nothing changed since.
+typedef RequestLists = ({
+  int rev,
+  List<Map<String, dynamic>> items,
+  List<Map<String, dynamic>> answers,
+});
+
 /// Talks to the agent over its Unix socket.
 class ChatClient {
   ChatClient(this.socketPath) {
@@ -661,29 +669,58 @@ class ChatClient {
     await request('POST', host, '/sessions/$id/config', body: change) as Map,
   );
 
-  static List<Map<String, dynamic>> _requestItems(Object? r) => [
-    for (final i in ((r as Map)['items'] as List?) ?? const [])
-      if (i is Map) Map<String, dynamic>.from(i),
-  ];
+  static RequestLists _requestLists(Object? r) {
+    List<Map<String, dynamic>> of(String key) => [
+      for (final i in ((r as Map)[key] as List?) ?? const [])
+        if (i is Map) Map<String, dynamic>.from(i),
+    ];
+    return (
+      rev: ((r as Map)['rev'] as num?)?.toInt() ?? 0,
+      items: of('items'),
+      answers: of('answers'),
+    );
+  }
+
+  /// One saved answer in full; the list only carries how each begins.
+  Future<Map<String, dynamic>> savedAnswer(
+    String? host,
+    String id,
+    int answer,
+  ) async => Map<String, dynamic>.from(
+    await request('GET', host, '/sessions/$id/answers/$answer') as Map,
+  );
+
+  /// Removes a saved answer; returns both lists.
+  Future<RequestLists> removeAnswer(
+    String? host,
+    String id,
+    int answer,
+  ) async => _requestLists(
+    await request(
+      'POST',
+      host,
+      '/sessions/$id/answers',
+      body: {'id': answer, 'remove': true},
+    ),
+  );
 
   /// The owner's requests in the chat's project (chat_requests.dart), read for the panel. While
   /// the app is on screen the agent is told the panel has them (`owner_panel` of its tool).
-  Future<List<Map<String, dynamic>>> requests(String? host, String id) async =>
-      _requestItems(
-        await request(
-          'GET',
-          host,
-          '/sessions/$id/requests',
-          query: {if (ChatPresence.shown) 'panel': '1'},
-        ),
-      );
+  Future<RequestLists> requests(String? host, String id) async => _requestLists(
+    await request(
+      'GET',
+      host,
+      '/sessions/$id/requests',
+      query: {if (ChatPresence.shown) 'panel': '1'},
+    ),
+  );
 
   /// Changes one request (`id`, `status`, `remove`…); returns the whole list.
-  Future<List<Map<String, dynamic>>> changeRequest(
+  Future<RequestLists> changeRequest(
     String? host,
     String id,
     Map<String, dynamic> change,
-  ) async => _requestItems(
+  ) async => _requestLists(
     await request(
       'POST',
       host,
