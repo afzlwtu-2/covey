@@ -11,7 +11,7 @@ import '../core/bridge.dart';
 import '../core/links.dart';
 import 'addons.dart';
 import '../core/ui_helpers.dart'
-    show EnterSubmitField, plainError, showCoveyPrompt;
+    show EnterSubmitField, plainError, showCoveyConfirm, showCoveyPrompt;
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
@@ -960,11 +960,23 @@ class _ConnectionsHubState extends State<ConnectionsHub>
               )
             : null,
         actions: [
-          if (_android)
+          if (_android || Platform.isLinux)
             OutlinedButton(
+              key: const ValueKey('connections-restart-agent'),
               onPressed: _busy
                   ? null
-                  : () => _perform(widget.core.restartAgent),
+                  : () async {
+                      final ok = await showCoveyConfirm(
+                        context,
+                        title: 'Restart covey-agent?',
+                        message:
+                            'Paired devices and active transfers will briefly disconnect while covey-agent restarts.',
+                        confirmLabel: 'Restart',
+                      );
+                      if (ok && mounted) {
+                        await _perform(widget.core.restartAgent);
+                      }
+                    },
               child: const Text('Restart agent'),
             ),
         ],

@@ -18,6 +18,7 @@ import 'theme_plugins.dart';
 import 'covey_keyboard_settings.dart';
 import 'keyboard_decoration.dart';
 import 'settings_section.dart';
+import 'chat/chat_client.dart' show ChatClient;
 import 'chat/chat_device_stats.dart' show ChatStatsSettings;
 import 'read_aloud.dart';
 import 'terminal_voice.dart';
@@ -595,6 +596,106 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mounted) {
       await load();
     }
+  }
+
+  /// Counts running agent chats on this device (best-effort) so the restart confirmation can
+  /// tell the owner if active chats will be stopped.
+  Future<int> _activeChatCount() async {
+    if (!hasAddon(widget.core, 'agents')) return 0;
+    final core = widget.core;
+    if (core is! LocalCore) return 0;
+    try {
+      final res = await ChatClient('${core.stateDir}/chat.sock')
+          .request('GET', null, '', timeout: const Duration(milliseconds: 1500));
+      if (res is! Map) return 0;
+      final sessions = res['sessions'];
+      if (sessions is! List) return 0;
+      var active = 0;
+      for (final s in sessions) {
+        if (s is! Map) continue;
+        final status = '${s['status'] ?? ''}';
+        final bg = (s['background'] as num?)?.toInt() ?? 0;
+        if (status == 'starting' ||
+            status == 'working' ||
+            status == 'waiting' ||
+            (s['live'] == true && bg > 0)) {
+          active++;
+        }
+      }
+      return active;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> _restartAgent() async {
+    if (saving) return;
+    final android = values['android'] == true;
+    final active = android ? 0 : await _activeChatCount();
+    if (!mounted) return;
+    final message = active > 0
+        ? '$active active agent ${active == 1 ? 'chat' : 'chats'} will stop and paired devices will briefly disconnect while covey-agent restarts.'
+        : 'Paired devices and active transfers will briefly disconnect while covey-agent restarts.';
+    final ok = await showCoveyConfirm(
+      context,
+      title: 'Restart covey-agent?',
+      message: message,
+      confirmLabel: 'Restart',
+      destructive: active > 0,
+      confirmKey: const ValueKey('confirm-restart-agent'),
+    );
+    if (!ok || !mounted) return;
+    await action(() async {
+      await widget.core.restartAgent();
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('covey-agent restarted'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+    });
+  }
+
+  Future<void> _restartApp() async {
+    if (saving) return;
+    final android = values['android'] == true;
+    final ok = await showCoveyConfirm(
+      context,
+      title: 'Restart Covey?',
+      message: android
+          ? 'Covey and its background agent will restart. Active connections and chats will briefly stop.'
+          : 'Close and reopen the Covey window? covey-agent and running chats stay alive.',
+      confirmLabel: 'Restart',
+      destructive: android,
+      confirmKey: const ValueKey('confirm-restart-app'),
+    );
+    if (!ok || !mounted) return;
+    await action(() => widget.core.restartApp());
+  }
+
+  Future<void> _restartBoth() async {
+    if (saving) return;
+    final active = await _activeChatCount();
+    if (!mounted) return;
+    final message = active > 0
+        ? '$active active agent ${active == 1 ? 'chat' : 'chats'} will stop, covey-agent will restart, and this window will reopen.'
+        : 'covey-agent will restart and this window will reopen.';
+    final ok = await showCoveyConfirm(
+      context,
+      title: 'Restart Covey & covey-agent?',
+      message: message,
+      confirmLabel: 'Restart both',
+      destructive: active > 0,
+      confirmKey: const ValueKey('confirm-restart-both'),
+    );
+    if (!ok || !mounted) return;
+    await action(() async {
+      await widget.core.restartAgent();
+      await widget.core.restartApp();
+    });
   }
 
   Widget section(
@@ -1232,6 +1333,58 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ],
                   ]),
+                section('Service & app', Icons.restart_alt, [
+                  ListTile(
+                    key: const ValueKey('settings-restart-agent'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.refresh),
+                    title: const Text('Restart covey-agent'),
+                    subtitle: Text(
+                      android
+                          ? 'Restart the background agent without closing the app'
+                          : 'Restart the background service (covey-agent)',
+                    ),
+                    enabled: !saving,
+                    onTap: _restartAgent,
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const ValueKey('settings-restart-app'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.restart_alt),
+                    title: const Text('Restart Covey'),
+                    subtitle: Text(
+                      android
+                          ? 'Restart the Covey app and background service'
+                          : 'Reopen this window without stopping covey-agent',
+                    ),
+                    enabled: !saving,
+                    onTap: _restartApp,
+                  ),
+                  if (!android && Platform.isLinux) ...[
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-restart-both'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.power_settings_new),
+                      title: const Text('Restart Covey & covey-agent'),
+                      subtitle: const Text(
+                        'Restart the background service and reopen this window',
+                      ),
+                      enabled: !saving,
+                      onTap: _restartBoth,
+                    ),
+                  ],
+                ]),
                 section('Help', Icons.help_outline, [
                   ListTile(
                     key: const ValueKey('whats-new'),

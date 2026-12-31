@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'debug_trace.dart';
 import 'dev_server.dart';
 import 'links.dart';
+import 'linux_shell.dart';
 
 typedef TerminalDirectories = ({
   String? current,
@@ -133,6 +134,7 @@ abstract interface class CoreBridge {
     bool includeResources = false,
   }) async => {};
   Future<void> restartAgent() async {}
+  Future<void> restartApp() async {}
 
   /// Starts a local HTTP/FTP share server when no agent serves this state.
   /// Returns whether a server process was started.
@@ -1913,6 +1915,35 @@ class LocalCore implements CoreBridge {
   Future<void> restartAgent() async {
     if (Platform.isAndroid) {
       await channel.invokeMethod('restartAgent');
+      return;
+    }
+    if (Platform.isLinux) {
+      final res = await run(['agent-service', 'restart']);
+      if (res is Map) {
+        if (res['installed'] == false) {
+          throw StateError(
+            'covey-agent.service is not installed on this computer.',
+          );
+        }
+        final err = '${res['error'] ?? ''}'.trim();
+        if (err.isNotEmpty) {
+          throw StateError(err);
+        }
+        if (res['running'] != true) {
+          throw StateError('covey-agent did not start again.');
+        }
+      }
+    }
+  }
+
+  @override
+  Future<void> restartApp() async {
+    if (Platform.isAndroid) {
+      await channel.invokeMethod('restartApp');
+      return;
+    }
+    if (Platform.isLinux) {
+      await LinuxShell.relaunch();
     }
   }
 

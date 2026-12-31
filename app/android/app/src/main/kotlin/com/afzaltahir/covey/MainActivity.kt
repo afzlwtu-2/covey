@@ -1928,6 +1928,18 @@ class MainActivity : FlutterActivity() {
                     lan.forceRestart()
                     result.success(true)
                 }
+                "restartApp" -> {
+                    result.success(true)
+                    window.decorView.postDelayed({
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        if (launch != null) {
+                            startActivity(launch)
+                        }
+                        finishAffinity()
+                        Runtime.getRuntime().exit(0)
+                    }, 150)
+                }
                 "runtimeStatus" -> {
                     val includeResources = call.argument<Boolean>("include_resources") == true
                     worker.execute {

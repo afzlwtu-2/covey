@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Restart Covey and covey-agent.** Settings → Service & app adds options to restart `covey-agent`, restart the Covey window/app, or (on Linux) restart both; Connections → Agent also exposes **Restart agent** on Linux, and `covey agent-service restart|start|stop` works from the CLI.
+
 ## 0.3.31
 
 - **PIN prompts chime reliably.** When an agent asks for your Agent Hub PIN, Covey no longer silences the chime or clears the notification when the turn ends, still alerts when the window has gone idle, and no longer drops overlapping chimes.

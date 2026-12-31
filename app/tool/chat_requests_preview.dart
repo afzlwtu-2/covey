@@ -7,6 +7,7 @@ import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/chat_new.dart';
 import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/covey_feedback.dart';
+import 'package:covey/features/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_requests_client.dart';
@@ -43,6 +44,15 @@ class _Scenes extends StatelessWidget {
       body: SafeArea(
         child: ListView(
           children: [
+            ListTile(
+              title: const Text('Settings (Service & app)'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsScreen(core: _StoreCore()),
+                ),
+              ),
+            ),
             ListTile(
               title: const Text('Markdown prompts'),
               onTap: () => open(
@@ -572,6 +582,22 @@ class _StoreCore implements CoreBridge {
     }
     throw StateError('not in the preview');
   }
+
+  @override
+  Future<Map<String, dynamic>> appSettings({
+    Map<String, dynamic>? update,
+  }) async => {'android': true, 'verbose_logging': false, 'debug_mode': false};
+
+  @override
+  Future<Map<String, dynamic>> runtimeStatus({
+    bool includeResources = false,
+  }) async => const {};
+
+  @override
+  Future<void> restartAgent() async {}
+
+  @override
+  Future<void> restartApp() async {}
 
   @override
   Future<dynamic> runDownload(

@@ -1624,6 +1624,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'go after 7 days. Same on Standard, Shizuku and Root.',
                       ),
                       (
+                        'Restart Covey or covey-agent',
+                        'Settings → Service & app lets you restart covey-agent (the background service), '
+                            'restart the Covey window/app, or on Linux restart both together. On Linux, '
+                            'restarting covey-agent runs covey-agent.service restart (also available from '
+                            'Connections → Agent, the Linux tray menu, or `covey agent-service restart`). '
+                            'On Android, Restart covey-agent restarts the background LAN/agent service without '
+                            'closing the app, and Restart Covey relaunches the app. Same on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Requests',
                         'What you asked for in a project, with its status: pending, in progress, needs you or done. '
                             'Agents add each request and keep it current through the Covey MCP, also those you send '

@@ -245,9 +245,17 @@ class LinuxShell {
   }
 
   static Future<void> relaunch({String? executable}) async {
-    final target = (executable != null && executable.trim().isNotEmpty)
+    var target = (executable != null && executable.trim().isNotEmpty)
         ? executable.trim()
         : Platform.resolvedExecutable;
+    if ((executable == null || executable.trim().isEmpty) &&
+        target.contains('/addons-v1/')) {
+      final home = Platform.environment['HOME'] ?? '';
+      final wrapper = '$home/.local/bin/covey';
+      if (home.isNotEmpty && File(wrapper).existsSync()) {
+        target = wrapper;
+      }
+    }
     await Process.start('sh', [
       '-c',
       'while kill -0 "\$1" 2>/dev/null; do sleep 0.2; done; exec "\$2"',

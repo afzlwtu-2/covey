@@ -242,8 +242,18 @@ class FakeCore implements CoreBridge {
     return Map.of(goStatus);
   }
 
+  int restartAgentCalls = 0;
+  int restartAppCalls = 0;
+
   @override
-  Future<void> restartAgent() async {}
+  Future<void> restartAgent() async {
+    restartAgentCalls++;
+  }
+
+  @override
+  Future<void> restartApp() async {
+    restartAppCalls++;
+  }
   @override
   Future<bool> startPublicShareServer() async => false;
   @override

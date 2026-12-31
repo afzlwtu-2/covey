@@ -19,7 +19,7 @@ func TestCLIGuard(t *testing.T) {
 		"packages install /tmp/x.coveypack", "packages rollback x", "packages remove x", "packages ensure tailnet", "packages export x /tmp",
 		"repo add https://example.com/public", "repo on x", "repo off x", "repo remove x",
 		"preset apply -", "preset apply --packages /tmp -", "preset make", "preset show Work", "preset save Work -", "preset remove Work",
-		"app-update install --dir /tmp", "server-addons PEER on files", "server-addons PEER off files", "run notes config get", "run notes config set",
+		"app-update install --dir /tmp", "agent-service restart", "agent-service stop", "agent-service start", "agent-service ensure", "server-addons PEER on files", "server-addons PEER off files", "run notes config get", "run notes config set",
 		"self-install", "identity", "pair x", "revoke x", "finish x", "relay-pair", "tailnet-pair x", "relay-serve", "push-gateway",
 		"action-approve PEER ring ID", "guest-terminal-approve x",
 	} {
@@ -28,7 +28,7 @@ func TestCLIGuard(t *testing.T) {
 		}
 	}
 	for _, line := range []string{
-		"app-update check", "modules", "modules list", "packages list", "repo", "repo list", "repo look https://example.com/public", "preset list",
+		"app-update check", "agent-service", "agent-service status", "modules", "modules list", "packages list", "repo", "repo list", "repo look https://example.com/public", "preset list",
 		"store", "store --refresh notes", "links", "server-addons", "server-addons retry", "server-addons PEER", "run notes list",
 		"packages-offered PEER", "action-inbox PEER", "guest-list", "vault list", "peers",
 	} {
@@ -45,7 +45,7 @@ func TestCLIGuard(t *testing.T) {
 // Before adding a name: may an agent run it without asking the owner?
 const cliOpen = `
 access acl action action-inbox action-revoke adb-devices adb-forward-peer adb-reverse agent-actions
-agent-service agent-ssh-match agent-ssh-proxy agent-ssh-run agents app-cache archive
+agent-ssh-match agent-ssh-proxy agent-ssh-run agents app-cache archive
 browser-endpoint browser-profiles browser-stop browser-sync chat checksum commit-link connection
 desktop desktop-access dev discover discover-ssh doctor ensure-termux-ssh file-push file-remove fs
 gpu-access group guest-close guest-list guest-open guest-pull guest-terminal guest-terminal-revoke

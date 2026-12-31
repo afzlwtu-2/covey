@@ -30,6 +30,7 @@ var cliReads = map[string][]string{
 	"packages-pull": nil,
 	"plugin-data":   nil, // can hold a plugin's secrets
 	"app-update":    {"check"},
+	"agent-service": {"status"},
 	"modules":       {"list"},
 	"packages":      {"list"},
 	"repo":          {"list", "look"},
