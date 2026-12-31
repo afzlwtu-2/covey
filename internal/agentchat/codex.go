@@ -143,6 +143,53 @@ func startCodex(ctx context.Context, m *Manager, p Provider, dir string, stderr 
 	return cmd, stdin, conn, closed, nil
 }
 
+type codexModel struct {
+	Availability *struct{ Message string }                `json:"availabilityNux"`
+	Upgrade      *struct{ UpgradeCopy, ModelLink string } `json:"upgradeInfo"`
+	ID           string                                   `json:"id"`
+	DisplayName  string                                   `json:"displayName"`
+	Description  string                                   `json:"description"`
+	Hidden       bool                                     `json:"hidden"`
+	IsDefault    bool                                     `json:"isDefault"`
+	Efforts      []struct {
+		Effort string `json:"reasoningEffort"`
+	} `json:"supportedReasoningEfforts"`
+	DefaultEffort string   `json:"defaultReasoningEffort"`
+	Inputs        []string `json:"inputModalities"`
+}
+
+// codexModelList is what a Codex sign-in offers: options without the hidden ones, and its default.
+type codexModelList struct {
+	data          []codexModel
+	options       []Option
+	offered       map[string]bool
+	model, effort string
+}
+
+func codexModels(ctx context.Context, conn *rpcConn) (codexModelList, error) {
+	var res struct {
+		Data []codexModel `json:"data"`
+	}
+	err := conn.Call(ctx, "model/list", map[string]any{}, &res)
+	l := codexModelList{data: res.Data, offered: map[string]bool{}}
+	for _, m := range res.Data {
+		l.offered[m.ID] = true
+		if m.Hidden {
+			continue
+		}
+		o := Option{ID: m.ID, Name: m.DisplayName, Description: m.Description,
+			NoImages: m.Inputs != nil && !slices.Contains(m.Inputs, "image")}
+		for _, e := range m.Efforts {
+			o.Efforts = append(o.Efforts, e.Effort)
+		}
+		l.options = append(l.options, o)
+		if m.IsDefault {
+			l.model, l.effort = m.ID, m.DefaultEffort
+		}
+	}
+	return l, err
+}
+
 func (d *codexDriver) start(ctx context.Context) error {
 	info := d.s.Info()
 	cmd, stdin, conn, closed, err := startCodex(ctx, d.m, d.p, info.Cwd, d.s.cliStderr(d.stderr), d.onRequest, d.onNotify)
@@ -153,23 +200,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 	d.s.setProcRoot(cmd)
 	go func() { <-closed; close(d.closed) }()
 
-	var models struct {
-		Data []struct {
-			Availability *struct{ Message string }                `json:"availabilityNux"`
-			Upgrade      *struct{ UpgradeCopy, ModelLink string } `json:"upgradeInfo"`
-			ID           string                                   `json:"id"`
-			DisplayName  string                                   `json:"displayName"`
-			Description  string                                   `json:"description"`
-			Hidden       bool                                     `json:"hidden"`
-			IsDefault    bool                                     `json:"isDefault"`
-			Efforts      []struct {
-				Effort string `json:"reasoningEffort"`
-			} `json:"supportedReasoningEfforts"`
-			DefaultEffort string   `json:"defaultReasoningEffort"`
-			Inputs        []string `json:"inputModalities"`
-		} `json:"data"`
-	}
-	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
+	list, _ := codexModels(ctx, d.rpc)
 	var conf struct {
 		Config struct {
 			CompactLimit       int64 `json:"model_auto_compact_token_limit"`
@@ -189,24 +220,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 		d.compactLimit = d.compactOwn
 		d.mu.Unlock()
 	}
-	var opts []Option
-	defModel, defEffort := "", ""
-	offered := map[string]bool{}
-	for _, m := range models.Data {
-		offered[m.ID] = true
-		if m.Hidden {
-			continue
-		}
-		o := Option{ID: m.ID, Name: m.DisplayName, Description: m.Description,
-			NoImages: m.Inputs != nil && !slices.Contains(m.Inputs, "image")}
-		for _, e := range m.Efforts {
-			o.Efforts = append(o.Efforts, e.Effort)
-		}
-		opts = append(opts, o)
-		if m.IsDefault {
-			defModel, defEffort = m.ID, m.DefaultEffort
-		}
-	}
+	opts, offered, defModel, defEffort := list.options, list.offered, list.model, list.effort
 	mode := info.Mode
 	if mode == "" {
 		mode = "auto"
@@ -270,7 +284,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 	}
 	if info.NativeID == "" {
 		activeModel := firstNonEmpty(info.Model, res.Model, defModel)
-		for _, model := range models.Data {
+		for _, model := range list.data {
 			if model.Hidden {
 				continue
 			}

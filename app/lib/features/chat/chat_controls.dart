@@ -10,10 +10,11 @@ import '../../core/formatters.dart' show formatBytesHuman, shortPath;
 import '../../core/ui_helpers.dart' show EnterSubmitField, showCoveyConfirm;
 import 'agent_tiles.dart'
     show
+        ModelLists,
         TargetModelChips,
         explicitProfileParts,
         isTargetLentOut,
-        resolveExplicitModelAndEffort,
+        ownsKnownModels,
         showTargetModelPicker,
         targetChoiceKey,
         targetLentTo,
@@ -868,7 +869,12 @@ class SigninsSheet extends StatefulWidget {
     this.onSignIn,
     this.onAddGroup,
     this.onMoveGroup,
+    this.readModels,
   });
+
+  /// Asks a sign-in for the models it offers ([ModelLists.read]).
+  final Future<Map<String, dynamic>> Function(String provider, String account)?
+  readModels;
 
   final Map<String, dynamic> info;
 
@@ -957,25 +963,34 @@ class _SigninsSheetState extends State<SigninsSheet> {
         },
       );
     }
-    for (final t in _targets) {
-      final k = targetChoiceKey(t);
-      if ((map[k]?['model'] ?? '').isNotEmpty) continue;
-      final resolved = resolveExplicitModelAndEffort(
-        t,
-        knownModels: widget.knownModels,
-        lastChoices: widget.lastChoices,
-        choices: map,
-        defaultHigh: true,
-      );
-      if (resolved.model.isNotEmpty) {
-        map[k] = {
-          'model': resolved.model,
-          if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
-        };
-      }
-    }
     return map;
   }();
+  late final _lists = ModelLists(
+    known: widget.knownModels,
+    lastChoices: widget.lastChoices,
+    choices: _choices,
+    read: widget.readModels,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  /// The ticked sign-ins and the fallback are asked for their models; the others when picked.
+  void _wantModels() => _lists.want([
+    for (final t in _targets)
+      if (order.contains(_targetKey(t))) t,
+    ?fallback,
+  ]);
+
+  @override
+  void initState() {
+    super.initState();
+    for (final t in _targets) {
+      if (ownsKnownModels(widget.knownModels, t)) _lists.seed(t);
+    }
+    _wantModels();
+  }
+
   late final List<String> order = () {
     final existing = [
       for (final t
@@ -1003,7 +1018,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
   Map<String, dynamic> _targetPayload(Map t, {bool includeContinue = false}) =>
       targetWithModelPayload(
         t,
-        knownModels: widget.knownModels,
+        knownModels: _lists.lists,
         lastChoices: widget.lastChoices,
         choices: _choices,
         defaultHigh: true,
@@ -1021,21 +1036,42 @@ class _SigninsSheetState extends State<SigninsSheet> {
     };
   }
 
+  /// Moves the chat to [t], on a model that sign-in offers.
+  Future<void> _switch(Map<String, dynamic> t) async {
+    if (_switching) return;
+    _switching = true;
+    if (!ownsKnownModels(_lists.lists, t)) {
+      _lists.want([t]);
+      setState(() {}); // its line says that the models are loading
+      await _lists.ready(t);
+    }
+    if (!mounted) return;
+    Navigator.pop(context, {
+      'switch': _targetPayload(t, includeContinue: _needsContinue),
+    });
+  }
+
+  bool _switching = false;
+
   Future<void> _pickModel(Map<String, dynamic> t) async {
+    await _lists.ready(t);
+    if (!mounted) return;
     final r = await showTargetModelPicker(
       context,
       t: t,
-      knownModels: widget.knownModels,
+      knownModels: _lists.lists,
       lastChoices: widget.lastChoices,
       choices: _choices,
       defaultHigh: true,
       requireModel: true,
     );
     if (r == null || !mounted) return;
-    final k = targetChoiceKey(t);
-    setState(() {
-      _choices[k] = {'model': r['model'] ?? '', 'effort': r['effort'] ?? ''};
-    });
+    setState(
+      () => _lists.pick(t, {
+        'model': r['model'] ?? '',
+        'effort': r['effort'] ?? '',
+      }),
+    );
   }
 
   Map<String, dynamic> _saveResult() {
@@ -1070,6 +1106,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
       } else {
         order.add(k);
         if (order.length > 1) failover = true;
+        _wantModels();
       }
     });
   }
@@ -1230,10 +1267,12 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   // unticked profiles customized via ⋮ show their chosen model here without clipping.
                   if (!lentOut &&
                       i < 0 &&
-                      (_choices[targetChoiceKey(t)]?['model'] ?? '').isNotEmpty)
+                      (_lists.loading(t) ||
+                          (_choices[targetChoiceKey(t)]?['model'] ?? '')
+                              .isNotEmpty))
                     targetModelChoiceLabel(
                       t,
-                      knownModels: widget.knownModels,
+                      knownModels: _lists.lists,
                       lastChoices: widget.lastChoices,
                       choices: _choices,
                       defaultHigh: true,
@@ -1308,12 +1347,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                onPressed: () => Navigator.pop(context, {
-                                  'switch': _targetPayload(
-                                    t,
-                                    includeContinue: _needsContinue,
-                                  ),
-                                }),
+                                onPressed: () => unawaited(_switch(t)),
                                 child: Text(
                                   _needsContinue ? 'Continue' : 'Switch',
                                 ),
@@ -1372,7 +1406,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
                 if (_targetKey(t) == k) t,
           ],
           fallback: fallback,
-          knownModels: widget.knownModels,
+          knownModels: _lists.lists,
           choices: _choices,
           keyPrefix: 'signin-model-',
           defaultHigh: true,

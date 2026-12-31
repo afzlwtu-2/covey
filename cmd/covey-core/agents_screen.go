@@ -753,12 +753,23 @@ func newChatRequest(ov aiOverview, provider, account, dir string) agentchat.Crea
 		key += "/" + account
 	}
 	exact, prov := ov.LastChoices[key], ov.LastChoices[provider]
-	known, ok := ov.KnownModels[key]
-	if !ok {
+	known, own := ov.KnownModels[key]
+	if own = own && len(known.Models) > 0; !own {
 		known = ov.KnownModels[provider]
 	}
-	for _, m := range []string{exact.Model, prov.Model, known.Model} {
-		if !isDefaultWord(m) {
+	// Another profile's models may not be offered here (a free and a paid plan). Claude Code also
+	// takes full model names that its list leaves out.
+	offered := func(m string, typed bool) bool {
+		return !own || typed && strings.HasPrefix(provider, "claude") ||
+			slices.ContainsFunc(known.Models, func(o agentchat.Option) bool { return o.ID == strings.TrimSpace(m) })
+	}
+	// The profile's own default comes before what another profile used last.
+	models, levels := []string{exact.Model, prov.Model, known.Model}, []string{exact.Effort, prov.Effort, known.Effort}
+	if own {
+		models, levels = []string{exact.Model, known.Model, prov.Model}, []string{exact.Effort, known.Effort, prov.Effort}
+	}
+	for i, m := range models {
+		if !isDefaultWord(m) && offered(m, i == 0) {
 			req.Model = strings.TrimSpace(m)
 			break
 		}
@@ -777,7 +788,7 @@ func newChatRequest(ov aiOverview, provider, account, dir string) agentchat.Crea
 			efforts = o.Efforts
 		}
 	}
-	for _, e := range []string{exact.Effort, prov.Effort, known.Effort} {
+	for _, e := range levels {
 		if !isDefaultWord(e) && (len(efforts) == 0 || slices.Contains(efforts, e)) {
 			req.Effort = strings.TrimSpace(e)
 			break

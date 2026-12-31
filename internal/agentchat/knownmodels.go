@@ -20,6 +20,10 @@ type KnownModels struct {
 	// Modes are the permission modes the agent offered, for New chat's Permissions choice.
 	Modes []Option `json:"modes,omitempty"`
 	At    int64    `json:"at"`
+	// Read is when the sign-in's own agent last gave the list here (Unix ms; 0: handed over by
+	// another device), and Stamp the CLI that gave it.
+	Read  int64  `json:"read,omitempty"`
+	Stamp string `json:"stamp,omitempty"`
 }
 
 var knownMu sync.Mutex
@@ -82,7 +86,16 @@ func (m *Manager) rememberModels(info Info) {
 	if len(modes) == 0 {
 		modes = old.Modes
 	}
-	all[key] = KnownModels{Models: info.Models, Model: info.Model, Effort: info.Effort, Modes: modes, At: nowMS()}
+	next := KnownModels{Models: info.Models, Model: info.Model, Effort: info.Effort, Modes: modes, At: nowMS(), Read: old.Read, Stamp: old.Stamp}
+	if p, err := m.provider(info.Provider); err == nil && !reflect.DeepEqual(old.Models, info.Models) {
+		next.Read, next.Stamp = next.At, m.binaryStamp(p)
+	}
+	all[key] = next
+	m.writeKnown(all)
+}
+
+// writeKnown stores the lists (knownMu held).
+func (m *Manager) writeKnown(all map[string]KnownModels) {
 	b, err := json.MarshalIndent(all, "", " ")
 	if err != nil {
 		return
@@ -162,12 +175,7 @@ func (m *Manager) seedKnownModels(provider, account string, km KnownModels) {
 		seeded.At = nowMS()
 	}
 	all[key] = seeded
-	b, err := json.MarshalIndent(all, "", " ")
-	if err != nil {
-		return
-	}
-	_ = os.MkdirAll(filepath.Dir(m.knownPath()), 0o700)
-	_ = writeAtomic(m.knownPath(), b)
+	m.writeKnown(all)
 }
 
 // providerModes are the permission modes New chat offers per agent: Claude Code's and Codex's

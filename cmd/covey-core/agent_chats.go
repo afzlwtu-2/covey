@@ -92,6 +92,7 @@ func (a *agentsService) start(e *agentEnv) func() {
 func (a *agentsService) run(ctx context.Context, e *agentEnv, mgr *agentchat.Manager) <-chan struct{} {
 	s, id, state := e.store, e.id, e.state
 	mgr.ProviderEnabled = s.ModuleEnabled
+	mgr.ModelLists = func() bool { return s.ModuleEnabled("agents.host") }
 	tools := newToolUpdater(state, mgr)
 	handler := tools.Mount(mgr.Handler())
 	dial := newAlertDialer(s, id, state, e.route)

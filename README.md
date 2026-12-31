@@ -86,6 +86,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.30
+
+- **Each profile shows its own AI models**: a paid Codex plan lists its own models instead of those of a free profile, and Antigravity and Qwen Code list theirs before the first chat.
+
 ## What's new in 0.3.29
 
 - **Agents start lighter**: only Covey's own MCP server loads when a chat starts. Your other MCP servers start when an agent uses one, and each project can keep the ones it always needs ready (**Context → MCP & tools**).

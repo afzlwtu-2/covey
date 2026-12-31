@@ -60,12 +60,118 @@ Map<String, dynamic> mergeKnownModels(Map primary, Map fallback) {
   return out;
 }
 
+/// Whether [knownModels] has the list of [t]'s own sign-in. Another profile of the same agent may
+/// offer other models (a free and a paid plan), so its list is only a stand-in.
+bool ownsKnownModels(Map knownModels, Map t) =>
+    _hasKnownModels(knownModels[targetChoiceKey(t)]);
+
+/// The model lists of the profiles a sheet offers, with the choices made from them. The profile
+/// that is picked is asked for its own list at once; until it answers it shows no other's.
+class ModelLists {
+  ModelLists({
+    required this.known,
+    required this.lastChoices,
+    required this.choices,
+    required this.onChanged,
+    this.read,
+  });
+
+  Map known;
+  Map lastChoices;
+
+  /// The model and effort of each sign-in, by [targetChoiceKey].
+  final Map<String, Map<String, String>> choices;
+  final VoidCallback onChanged;
+
+  /// Asks a sign-in's agent (`GET /models`); null where nothing can be asked.
+  final Future<Map<String, dynamic>> Function(String provider, String account)?
+  read;
+
+  final _asked = <String, Future<void>>{};
+  final _loading = <String>{};
+  final _answers = <String, Map<String, dynamic>>{};
+
+  /// Choices this class made itself; a better list may change them. The owner's own stay.
+  final _seeded = <String>{};
+
+  bool loading(Map t) => _loading.contains(targetChoiceKey(t));
+
+  /// [known] with what was heard since. A profile that is still being asked has no models.
+  Map get lists => {
+    ...known,
+    for (final k in _loading)
+      if (!_hasKnownModels(known[k])) k: const {'loading': true},
+    ..._answers,
+  };
+
+  /// The owner chose [choice] for [t].
+  void pick(Map t, Map<String, String> choice) {
+    final k = targetChoiceKey(t);
+    choices[k] = choice;
+    _seeded.remove(k);
+  }
+
+  /// Chooses the last used or first offered model for each of [targets] without a choice, and asks
+  /// those profiles for their lists.
+  void want(Iterable<Map> targets) {
+    for (final t in targets) {
+      _ask(t);
+      seed(t);
+    }
+  }
+
+  void seed(Map t) {
+    final k = targetChoiceKey(t);
+    final model = choices[k]?['model'] ?? '';
+    if (model.isNotEmpty && model.toLowerCase() != 'default') return;
+    if (loading(t) && !ownsKnownModels(known, t)) return;
+    final resolved = resolveExplicitModelAndEffort(
+      t,
+      knownModels: lists,
+      lastChoices: lastChoices,
+      choices: choices,
+    );
+    if (resolved.model.isEmpty) return;
+    choices[k] = {
+      'model': resolved.model,
+      if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
+    };
+    _seeded.add(k);
+  }
+
+  /// Completes once [t]'s own list is there, or cannot be had.
+  Future<void> ready(Map t) => _ask(t);
+
+  Future<void> _ask(Map t) {
+    final read = this.read;
+    final k = targetChoiceKey(t);
+    if (read == null || t['hub_seat'] == true) return Future.value();
+    return _asked[k] ??= () async {
+      _loading.add(k);
+      try {
+        final got = await read('${t['provider']}', '${t['account'] ?? ''}');
+        if (_hasKnownModels(got)) _answers[k] = got;
+      } catch (_) {
+        // An older Covey, or the agent did not answer: the known lists have to do.
+      }
+      _loading.remove(k);
+      if (_seeded.remove(k) || !choices.containsKey(k)) {
+        choices.remove(k);
+        seed(t);
+      }
+      onChanged();
+    }();
+  }
+}
+
 /// Resolves a sign-in's known models from `/v1/chat`'s `known_models` map, falling back
 /// to the provider default, another sign-in of the same agent, or another provider in
 /// the same login family (e.g. `claude` ↔ `claude-acp`).
 Map<String, dynamic> knownModelsForTarget(Map knownModels, Map t) {
   final exact = knownModels[targetChoiceKey(t)];
-  if (_hasKnownModels(exact)) return Map<String, dynamic>.from(exact as Map);
+  if (_hasKnownModels(exact) || exact is Map && exact['loading'] == true) {
+    return Map<String, dynamic>.from(exact as Map);
+  }
   final provider = '${t['provider'] ?? ''}';
   final account = '${t['account'] ?? ''}';
   final base = knownModels[provider];
@@ -135,7 +241,8 @@ String explicitModeLabel(Map m, {String fallback = 'Ask'}) {
 }
 
 /// Resolves an explicit (non-default) model and effort for [t], preferring [choices],
-/// then [lastChoices] (sign-in first, then provider), then [knownModels].
+/// then the sign-in's own [lastChoices], its own default in [knownModels], and what another
+/// sign-in of the agent used last.
 ({String model, String effort}) resolveExplicitModelAndEffort(
   Map t, {
   required Map knownModels,
@@ -155,20 +262,33 @@ String explicitModeLabel(Map m, {String fallback = 'Ask'}) {
       if (!_isDefaultWord('${m['id'] ?? ''}')) m,
   ];
   final cur = choices[key] ?? const {};
-  final lastExact = lastChoices[key] is Map ? lastChoices[key] as Map : const {};
+  final lastExact = lastChoices[key] is Map
+      ? lastChoices[key] as Map
+      : const {};
   final lastProv = lastChoices[provider] is Map
       ? lastChoices[provider] as Map
       : const {};
 
+  // A model last used with another profile, or one this profile no longer offers, would fail
+  // every turn. Claude Code also takes full model names that its list leaves out.
+  final own = ownsKnownModels(knownModels, t);
+  bool offered(String id, {bool typed = false}) =>
+      !own ||
+      typed && _providerFamily(provider) == 'claude' ||
+      models.any((m) => '${m['id'] ?? ''}' == id);
+
   String pickModel() {
-    for (final cand in [
-      cur['model'] ?? '',
-      '${lastExact['model'] ?? ''}',
-      '${lastProv['model'] ?? ''}',
-      '${k['model'] ?? ''}',
-    ]) {
-      final v = cand.trim();
-      if (!_isDefaultWord(v)) return v;
+    final chosen = (cur['model'] ?? '').trim();
+    if (!_isDefaultWord(chosen)) return chosen;
+    final lastHere = '${lastExact['model'] ?? ''}'.trim();
+    if (!_isDefaultWord(lastHere) && offered(lastHere, typed: true)) {
+      return lastHere;
+    }
+    if (k['loading'] == true) return '';
+    // The profile's own default comes before what another profile used last.
+    for (final cand in [if (own) k['model'], lastProv['model'], k['model']]) {
+      final v = '${cand ?? ''}'.trim();
+      if (!_isDefaultWord(v) && offered(v)) return v;
     }
     if (explicitModels.isNotEmpty) {
       return '${explicitModels.first['id'] ?? ''}'.trim();
@@ -190,6 +310,7 @@ String explicitModeLabel(Map m, {String fallback = 'Ask'}) {
     for (final cand in [
       cur['effort'] ?? '',
       '${lastExact['effort'] ?? ''}',
+      if (own) '${k['effort'] ?? ''}',
       '${lastProv['effort'] ?? ''}',
       '${k['effort'] ?? ''}',
     ]) {
@@ -238,8 +359,9 @@ String targetModelChoiceLabel(
     defaultHigh: defaultHigh,
   );
   final model = resolved.model;
-  final models =
-      (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
+  final k = knownModelsForTarget(knownModels, t);
+  final models = (k['models'] as List?) ?? const [];
+  if (model.isEmpty && k['loading'] == true) return 'Loading models…';
   var name = model.isEmpty ? 'Choose model' : model;
   for (final m in models) {
     if (m is Map && m['id'] == model && !_isDefaultWord('${m['name'] ?? ''}')) {
@@ -371,6 +493,7 @@ class TargetModelChips extends StatelessWidget {
                         ? 'fallback'
                         : '${i + 1}',
                   if (requireModel &&
+                      knownModelsForTarget(knownModels, t)['loading'] != true &&
                       (choices[targetChoiceKey(t)]?['model'] ?? '').isEmpty)
                     'Choose model'
                   else
@@ -688,6 +811,7 @@ class _AgentTilesState extends State<AgentTiles> {
           ? parts.title
           : '${parts.providerLabel} · ${parts.title}';
     }
+
     if (widget.order.isEmpty && widget.fallback == null) {
       return 'Tap the agents to use, in order. Long press, right click or ⋮ for first in line or fallback.';
     }

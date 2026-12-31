@@ -204,6 +204,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
     final fetchQuotasUpfront = host != widget.host || quotas.isEmpty;
     setState(() {
       overview = null;
+      _listsOf = null;
       error = null;
       hubStore = null;
       hubTicket = null;
@@ -263,6 +264,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       ];
       setState(() {
         overview = o;
+        _listsOf = null;
         if (quotas.isEmpty && cachedQuotas.isNotEmpty) {
           quotas = cachedQuotas;
         }
@@ -485,31 +487,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
     account = '${picked['account'] ?? ''}';
   }
 
-  /// Starts each picked agent on the explicit model and effort last used with that sign-in
-  /// (falling back to the provider's last used or first known model), never "default".
-  void _seedChoices() {
-    final last = (overview?['last_choices'] as Map?) ?? const {};
-    for (final t in [...plan, ?fallback]) {
-      final k = targetChoiceKey(t);
-      if ((choices[k]?['model'] ?? '').isNotEmpty &&
-          choices[k]!['model']!.toLowerCase() != 'default') {
-        continue;
-      }
-      final resolved = resolveExplicitModelAndEffort(
-        t,
-        knownModels: _knownModels,
-        lastChoices: last,
-        choices: choices,
-        defaultHigh: true,
-      );
-      if (resolved.model.isNotEmpty) {
-        choices[k] = {
-          'model': resolved.model,
-          if (resolved.effort.isNotEmpty) 'effort': resolved.effort,
-        };
-      }
-    }
-  }
+  /// Starts each picked agent on the explicit model and effort last used with that sign-in, of
+  /// those the sign-in itself offers, never "default".
+  void _seedChoices() => _lists.want([...plan, ?fallback]);
 
   /// Selects the last used permission level for the active profile/provider, else YOLO, else
   /// the provider's first explicit permission mode.
@@ -746,10 +726,29 @@ class _NewChatSheetState extends State<NewChatSheet> {
     });
   }
 
-  Map get _knownModels => mergeKnownModels(
-    (overview?['known_models'] as Map?) ?? const {},
-    widget.fallbackKnownModels,
-  );
+  Map get _knownModels => _lists.lists;
+
+  ModelLists? _listsOf;
+
+  /// The model lists on the chosen device, new for each overview.
+  ModelLists get _lists => _listsOf ??= () {
+    final id = host.id;
+    late final ModelLists lists;
+    lists = ModelLists(
+      known: mergeKnownModels(
+        (overview?['known_models'] as Map?) ?? const {},
+        widget.fallbackKnownModels,
+      ),
+      lastChoices: _lastChoices,
+      choices: choices,
+      read: (provider, account) =>
+          widget.client.profileModels(id, provider, account),
+      onChanged: () {
+        if (mounted && identical(_listsOf, lists)) setState(() {});
+      },
+    );
+    return lists;
+  }();
 
   Map get _lastChoices => (overview?['last_choices'] as Map?) ?? const {};
 
@@ -761,6 +760,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
   );
 
   Future<void> _pickModel(Map t) async {
+    await _lists.ready(t);
+    if (!mounted) return;
     final r = await showTargetModelPicker(
       context,
       t: t,
@@ -770,10 +771,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       requireModel: true,
     );
     if (r == null || !mounted) return;
-    final k = targetChoiceKey(t);
-    setState(() {
-      choices[k] = r;
-    });
+    setState(() => _lists.pick(t, r));
   }
 
   /// The permission modes [id] offers (Claude Code's and Codex's always; an ACP agent's

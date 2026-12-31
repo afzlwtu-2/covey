@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.30
+
+- **Each profile shows its own AI models.** New chat, Switch and the terminal list what the picked profile really offers, such as all models of a paid Codex plan instead of those of a free profile, and Antigravity and Qwen Code show theirs before the first chat. Covey asks the profile itself, which uses none of its limits, and starts with that profile's own default.
+- Turning on an extra of Agents no longer downloads the Covey MCP's program as well.
+
 ## 0.3.29
 
 - **Answers**: when you only ask something, the agent's full answer goes under your requests in the side panel (on a phone: the chip under the chat's title), and the chat gets the short version. Answers are shared by the project's chats, and you can mention one again with **Mention in chat** or @.

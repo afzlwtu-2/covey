@@ -2435,3 +2435,9 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Real servers**: with copies of the laptop's agent configs in a temporary home, all 11 servers moved behind Covey in one step, and ten were asked for their tools (0.2 to 13 s at the first start, nothing afterwards); only Appwrite failed, on its expired key. 0.3.28 was tagged but not published: this trial led to names-only lists for servers with very many tools and one remembered list per way of starting a server.
 - **Upgrade**: `addons_e2e.py` with every program built separately passed all cases with a Covey from before add-ons (0.3.25) as the older version.
 - **Released 2026-12-31 08:46Z**: 89 signed packages. The signed files were tried as a whole in a temporary home with copies of the laptop's configs: the real Claude Code and Codex listed only Covey's server afterwards, and removing the add-ons gave back exactly the servers from before. The Covey MCP add-on was then installed from the public release.
+
+## 2026-12-31 0.3.30: each profile's own models
+
+- Owner report: in New chat a Codex Plus profile offered the free profile's models. Cause: a profile's list came only from a chat run on it, and until then another profile's list stood in; a model last used elsewhere was also taken over unchecked. Reproduced on the ProBook: `codex` (free) offers 2 models, `codex/hrm` (Plus) 9.
+- `ModelsOf` asks the sign-in's own agent (`initialize`/`model/list`, or an ACP session without messages), once for everyone who waits, again after a day or a CLI update. Live on the ProBook: 2 Claude, 4 Codex, 2 Antigravity and the Qwen sign-in each gave their own list in 0.1 to 3.3 s; Qwen's and Antigravity's settings stayed as they were. The signed-out default Antigravity answers with an error and keeps no list.
+- Tests: `model_lists_test.go`, `new_chat_models_test.go`, `profile_models_test.dart` (New chat, Switch, late lists).

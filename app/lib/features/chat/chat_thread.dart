@@ -2621,6 +2621,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           widget.fallbackKnownModels,
         ),
         lastChoices: (ov['last_choices'] as Map?) ?? const {},
+        readModels: (provider, account) =>
+            client.profileModels(t.host, provider, account),
         profileGroups: _profileGroups.isNotEmpty
             ? _profileGroups
             : kDefaultProfileGroups,

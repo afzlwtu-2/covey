@@ -1318,6 +1318,21 @@ class ChatClient {
     ) as Map,
   );
 
+  /// The models one profile offers, asked from its agent when the device has no current list.
+  Future<Map<String, dynamic>> profileModels(
+    String? host,
+    String provider,
+    String account,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'GET',
+      host,
+      '/models',
+      query: {'provider': provider, 'account': account},
+      timeout: const Duration(seconds: 60),
+    ) as Map,
+  );
+
   /// The other MCP servers this chat's project can use through Covey: `{folder, servers, connectors}`.
   Future<Map<String, dynamic>> projectMcp(String? host, String id) async =>
       Map<String, dynamic>.from(

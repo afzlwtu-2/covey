@@ -4,6 +4,7 @@ import 'package:covey/features/addon_store.dart';
 import 'package:covey/features/chat/accounts_screen.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:covey/features/chat/chat_new.dart';
 import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/features/chat/covey_feedback.dart';
 import 'package:material_ui/material_ui.dart';
@@ -215,6 +216,20 @@ class _Scenes extends StatelessWidget {
                   open(client);
                 },
               ),
+            ListTile(
+              title: const Text('New chat, free and paid profile'),
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => NewChatSheet(
+                  client: _TwoPlansClient(),
+                  host: const ChatHost(null, 'This device'),
+                  hosts: const [ChatHost(null, 'This device')],
+                  quick: true,
+                ),
+              ),
+            ),
             ListTile(
               title: const Text('MCP servers'),
               onTap: () => Navigator.push(
@@ -509,4 +524,78 @@ class _StoreCore implements CoreBridge {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnsupportedError('${invocation.memberName}');
+}
+
+/// Two Codex profiles with different models; each needs a moment to name its own.
+class _TwoPlansClient extends FakeRequestsClient {
+  static Map<String, dynamic> _models(List<String> names) => {
+    'model': names.first.toLowerCase(),
+    'models': [
+      for (final n in names)
+        {
+          'id': n.toLowerCase(),
+          'name': n,
+          'description': 'What the profile offers',
+          'efforts': ['low', 'medium', 'high', 'xhigh'],
+        },
+    ],
+  };
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    if (path == '/models') {
+      await Future<void>.delayed(const Duration(seconds: 6));
+      return query?['account'] == 'hrm'
+          ? _models([
+              'GPT-6.3-Astra',
+              'GPT-6.2-Sol',
+              'GPT-6.1-Terra',
+              'GPT-6-Luna',
+            ])
+          : _models(['GPT-6-Luna']);
+    }
+    if (method == 'GET' && path.isEmpty) {
+      return {
+        'home': '/home/u',
+        'providers': [
+          {'id': 'codex', 'name': 'Codex', 'available': true},
+        ],
+        'accounts': [
+          {
+            'provider': 'codex',
+            'account': '',
+            'name': 'Codex · private',
+            'group': 'Free Profiles',
+          },
+          {
+            'provider': 'codex',
+            'account': 'hrm',
+            'name': 'Codex · hrm',
+            'group': 'Paid Profiles',
+          },
+        ],
+        'profile_groups': ['Paid Profiles', 'Free Profiles'],
+        'known_models': {
+          'codex': _models(['GPT-6-Luna']),
+        },
+        'last_profile': {'provider': 'codex', 'account': 'hrm'},
+        'modes': <String, dynamic>{},
+      };
+    }
+    return super.request(
+      method,
+      host,
+      path,
+      body: body,
+      query: query,
+      timeout: timeout,
+    );
+  }
 }

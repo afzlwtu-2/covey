@@ -200,6 +200,12 @@ type Manager struct {
 	reqMu    sync.Mutex // the owner's tracked requests by scope (requests.go)
 	reqLists map[string]*RequestList
 
+	// ModelLists says whether to ask profiles for their models in the background (nil: no).
+	ModelLists  func() bool
+	modelMu     sync.Mutex
+	modelFlight map[string]chan struct{} // the sign-ins being asked for their models
+	modelLooked time.Time
+
 	feedbackMu sync.Mutex // developer feedback shared across projects on this device
 
 	cli cliRegistry // agent CLIs running in terminals (cli_sessions.go)

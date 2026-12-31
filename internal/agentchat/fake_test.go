@@ -202,6 +202,18 @@ func fakeCodex() {
 			reply(map[string]any{"userAgent": "fake"})
 		case "initialized":
 		case "model/list":
+			if log := os.Getenv("FAKE_MODELS_LOG"); log != "" {
+				lf, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				_, _ = lf.WriteString("asked\n")
+				_ = lf.Close()
+				time.Sleep(200 * time.Millisecond)
+				if _, err := os.Stat(log + ".broken"); err == nil {
+					return
+				}
+				reply(map[string]any{"data": []map[string]any{{"id": "gpt-plus", "displayName": "GPT Plus", "isDefault": true, "defaultReasoningEffort": "high",
+					"supportedReasoningEfforts": []map[string]string{{"reasoningEffort": "high"}}}, {"id": "gpt-x", "displayName": "GPT X"}, {"id": "secret", "hidden": true}}})
+				continue
+			}
 			reply(map[string]any{"data": []map[string]any{{"id": "gpt-x", "displayName": "GPT X", "isDefault": true, "defaultReasoningEffort": "medium",
 				"supportedReasoningEfforts": []map[string]string{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}}}}})
 		case "thread/start", "thread/resume":

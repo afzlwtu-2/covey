@@ -86,6 +86,27 @@ var claudeModes = []Option{
 	{ID: "bypassPermissions", Name: "YOLO", Description: "Approve everything"},
 }
 
+type claudeModel struct {
+	Value        string   `json:"value"`
+	DisplayName  string   `json:"displayName"`
+	Description  string   `json:"description"`
+	EffortLevels []string `json:"supportedEffortLevels"`
+	// SupportsEffort false: the model takes no effort, whatever the levels say.
+	SupportsEffort *bool `json:"supportsEffort"`
+}
+
+func claudeOptions(list []claudeModel) []Option {
+	out := make([]Option, 0, len(list))
+	for _, m := range list {
+		efforts := m.EffortLevels
+		if m.SupportsEffort != nil && !*m.SupportsEffort {
+			efforts = nil
+		}
+		out = append(out, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: efforts})
+	}
+	return out
+}
+
 func (d *claudeDriver) start(ctx context.Context) error {
 	info := d.s.Info()
 	if info.Usage != nil {
@@ -139,15 +160,8 @@ func (d *claudeDriver) start(ctx context.Context) error {
 		close(d.closed)
 	}()
 	var init struct {
-		Models []struct {
-			Value        string   `json:"value"`
-			DisplayName  string   `json:"displayName"`
-			Description  string   `json:"description"`
-			EffortLevels []string `json:"supportedEffortLevels"`
-			// SupportsEffort false: the model takes no effort, whatever the levels say.
-			SupportsEffort *bool `json:"supportsEffort"`
-		} `json:"models"`
-		Mode     string `json:"current_permission_mode"`
+		Models   []claudeModel `json:"models"`
+		Mode     string        `json:"current_permission_mode"`
 		Commands []struct {
 			Name        string `json:"name"`
 			Description string `json:"description"`
@@ -160,14 +174,7 @@ func (d *claudeDriver) start(ctx context.Context) error {
 		"perTaskStopAffordance": true}, &init); err != nil {
 		return d.exitError(err)
 	}
-	models := make([]Option, 0, len(init.Models))
-	for _, m := range init.Models {
-		efforts := m.EffortLevels
-		if m.SupportsEffort != nil && !*m.SupportsEffort {
-			efforts = nil
-		}
-		models = append(models, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: efforts})
-	}
+	models := claudeOptions(init.Models)
 	cmds := make([]Command, 0, len(init.Commands))
 	for _, c := range init.Commands {
 		cmds = append(cmds, Command{Name: strings.TrimPrefix(c.Name, "/"), Description: c.Description, Hint: c.Hint})
