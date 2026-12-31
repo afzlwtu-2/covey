@@ -86,7 +86,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
-## What's new in 0.3.28
+## What's new in 0.3.29
 
 - **Agents start lighter**: only Covey's own MCP server loads when a chat starts. Your other MCP servers start when an agent uses one, and each project can keep the ones it always needs ready (**Context → MCP & tools**).
 - **Covey MCP is an add-on of its own**: agents in VS Code, Cursor or a terminal can use your devices, browser and files, also without the Agents add-on. Its page has the entry to copy, and keys for agents that connect by address.

@@ -24,6 +24,8 @@ const (
 	directNameMax = 52
 	// serverNotesMax is how much of a server's own instructions action=tools passes on.
 	serverNotesMax = 4000
+	// toolLinesMax is where a list of tools turns into their names alone.
+	toolLinesMax = 6000
 )
 
 // coreTools are the Covey tools every agent sees; the others are listed by
@@ -287,8 +289,16 @@ func gateLines(tools []mcpgate.Tool, query string) string {
 		}
 		b.WriteString(t.Signature() + "\n")
 	}
-	if b.Len() == 0 {
+	switch {
+	case b.Len() == 0:
 		return "No tool matches.\n"
+	case b.Len() > toolLinesMax:
+		var names []string
+		for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+			name, _, _ := strings.Cut(line, "(")
+			names = append(names, name)
+		}
+		return fmt.Sprintf("%d tools; query narrows them down and shows what they do:\n%s\n", len(names), strings.Join(names, ", "))
 	}
 	return b.String()
 }

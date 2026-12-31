@@ -358,13 +358,17 @@ func (g *Gate) Close() {
 
 // --- what servers said, on disk ---
 
+// keepLists is how long a list stays that no start renewed.
+const keepLists = 60 * 24 * time.Hour
+
 func hashOf(d mcpreg.Def) string {
 	b, _ := json.Marshal(d)
 	return fmt.Sprintf("%016x", xxhash.Sum64(b))
 }
 
-func (g *Gate) file(name string) string {
-	return filepath.Join(g.State, "mcp", "tools", name+".json")
+// file is one definition's list: agents may start the same server in different ways.
+func (g *Gate) file(name, hash string) string {
+	return filepath.Join(g.State, "mcp", "tools", name+"."+hash+".json")
 }
 
 func (g *Gate) cached(name string, d mcpreg.Def) (Listing, bool) {
@@ -372,8 +376,9 @@ func (g *Gate) cached(name string, d mcpreg.Def) (Listing, bool) {
 	if !mcpreg.ValidName(name) {
 		return l, false
 	}
-	b, err := os.ReadFile(g.file(name))
-	if err != nil || json.Unmarshal(b, &l) != nil || l.Hash != hashOf(d) {
+	hash := hashOf(d)
+	b, err := os.ReadFile(g.file(name, hash))
+	if err != nil || json.Unmarshal(b, &l) != nil || l.Hash != hash {
 		return Listing{}, false
 	}
 	return l, true
@@ -383,8 +388,16 @@ func (g *Gate) remember(name string, l Listing) {
 	if !mcpreg.ValidName(name) {
 		return
 	}
+	file := g.file(name, l.Hash)
 	b, err := json.Marshal(l)
-	if err == nil && os.MkdirAll(filepath.Dir(g.file(name)), 0o700) == nil {
-		_ = fileutil.WriteAtomic(g.file(name), b, 0o600)
+	if err != nil || os.MkdirAll(filepath.Dir(file), 0o700) != nil || fileutil.WriteAtomic(file, b, 0o600) != nil {
+		return
+	}
+	// Lists of definitions that are gone.
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(file), name+".*.json"))
+	for _, f := range old {
+		if st, err := os.Stat(f); err == nil && f != file && time.Since(st.ModTime()) > keepLists {
+			_ = os.Remove(f)
+		}
 	}
 }

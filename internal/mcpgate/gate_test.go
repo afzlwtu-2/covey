@@ -132,6 +132,20 @@ func TestServersStartOnlyWhenUsed(t *testing.T) {
 	if _, err = g.Call(ctx, "covey", "x", nil); err == nil {
 		t.Fatal("Covey offers itself")
 	}
+	// Agents that start it differently each keep their list.
+	other := &Gate{Home: g.Home, State: g.State, Agent: "qwen"}
+	r0, _, _ := mcpreg.Load(Hub(g.Home))
+	own := r0.Servers["fake"]
+	own.Override = map[string]mcpreg.Def{"qwen": {Command: own.Command, Args: []string{"-qwen"}, Env: own.Env}}
+	r0.Servers["fake"] = own
+	_ = mcpreg.Save(Hub(g.Home), r0)
+	if _, err := other.Tools(ctx, "fake"); err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
+	if _, ok := g.Known("fake"); !ok {
+		t.Fatal("another agent's start replaced this one's list")
+	}
 	// A changed definition is asked again.
 	r, _, _ := mcpreg.Load(Hub(g.Home))
 	s := r.Servers["fake"]

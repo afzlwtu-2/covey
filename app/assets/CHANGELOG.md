@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 0.3.28
+## 0.3.29
 
 - **Answers**: when you only ask something, the agent's full answer goes under your requests in the side panel (on a phone: the chip under the chat's title), and the chat gets the short version. Answers are shared by the project's chats, and you can mention one again with **Mention in chat** or @.
 - **Agents start lighter**: only Covey's own MCP server is loaded when a chat starts. Your other MCP servers start when an agent uses one, which saves over a gigabyte of memory for each chat and many tokens. In a chat, **Context → MCP & tools** shows them all; switch on the ones the project always needs. The connectors of your Claude account are off there too until you switch them on. Agent configs from before are kept in the Agent Hub's rollback folder.

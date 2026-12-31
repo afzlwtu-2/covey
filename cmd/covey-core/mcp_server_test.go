@@ -3,7 +3,9 @@ package main
 
 import (
 	"bufio"
+	"covey/internal/mcpgate"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -250,5 +252,18 @@ func TestMCPTextsStayShort(t *testing.T) {
 	}
 	if total > 17<<10 {
 		t.Errorf("the listed tools take %d bytes", total)
+	}
+}
+
+func TestLongToolListsShowNames(t *testing.T) {
+	var tools []mcpgate.Tool
+	for i := range 300 {
+		tools = append(tools, mcpgate.Tool{Name: fmt.Sprintf("tool_%d", i), Description: "Does something useful with item " + fmt.Sprint(i)})
+	}
+	if out := gateLines(tools, ""); len(out) > toolLinesMax || !strings.HasPrefix(out, "300 tools;") || !strings.Contains(out, "tool_299") {
+		t.Fatalf("%d bytes: %.200s", len(out), out)
+	}
+	if out := gateLines(tools, "item 299"); out != "tool_299(): Does something useful with item 299\n" {
+		t.Fatalf("query: %q", out)
 	}
 }
