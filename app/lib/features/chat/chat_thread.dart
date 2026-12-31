@@ -884,6 +884,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void _openFileManager(String path) {
     final core = widget.core;
     if (core == null || !mounted) return;
+    if (!hasAddon(core, 'files')) {
+      unawaited(openAddons(context, core));
+      return;
+    }
     final host = t.host;
     unawaited(
       Navigator.of(context).push(
@@ -2651,9 +2655,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     });
   }
 
-  /// Moves this chat to another workspace (Personal, Teresol, Gymfi, Faisal, or a new one).
+  /// Moves this chat to another workspace (Personal, one the owner named, or a new one).
   Future<void> _pickWorkspace() async {
-    List<String> workspaces = const ['Personal', 'Teresol', 'Gymfi', 'Faisal'];
+    List<String> workspaces = const ['Personal'];
     try {
       final ov = await client.overview(t.host);
       final raw = ov['workspaces'];

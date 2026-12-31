@@ -7,15 +7,12 @@ import '../core/screen_cache.dart';
 import '../core/ui_helpers.dart';
 import 'addons.dart';
 
-/// [status] without the phone storage and microphone rows while no add-on that uses them is on.
+/// [status] without the rows of [unusedPermissionIds].
 Map<String, dynamic> neededPermissions(
   CoreBridge core,
   Map<String, dynamic> status,
 ) {
-  final unused = {
-    if (!hasAddon(core, 'files') && !hasAddon(core, 'agents.host')) 'storage',
-    if (!hasAddon(core, 'voice')) 'microphone',
-  };
+  final unused = unusedPermissionIds(core);
   if (unused.isEmpty) return status;
   final items = [
     for (final p in status['permissions'] as List? ?? const [])
@@ -178,6 +175,7 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
     'storage' => Icons.folder_open_outlined,
     'wifi_nearby' => Icons.wifi_tethering_outlined,
     'notifications' => Icons.notifications_outlined,
+    'microphone' => Icons.mic_none_outlined,
     'camera' => Icons.qr_code_scanner_outlined,
     'install_packages' => Icons.system_update_outlined,
     _ => Icons.verified_user_outlined,

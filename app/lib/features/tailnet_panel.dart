@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import 'addons.dart';
 
 /// Network settings and status panel for Tailscale (app-private tsnet or system tailscaled).
 class TailnetPanel extends StatefulWidget {
@@ -461,33 +462,36 @@ class _TailnetPanelState extends State<TailnetPanel>
                         ? null
                         : () => _pickExitNode(exitNodeId, exitNodes),
                   ),
-                  const Divider(height: 1),
-                  SwitchListTile.adaptive(
-                    title: const Text('Tailscale SSH (:22)'),
-                    subtitle: Text(
-                      tailscaleSSHEnabled
-                          ? 'Enabled (--ssh) · Access controlled directly by Tailscale Admin Console ACLs'
-                          : 'Disabled · Enable to run Tailscale SSH (--ssh) on port 22',
+                  if (hasAddon(widget.core, 'terminal')) ...[
+                    const Divider(height: 1),
+                    SwitchListTile.adaptive(
+                      title: const Text('Tailscale SSH (:22)'),
+                      subtitle: Text(
+                        tailscaleSSHEnabled
+                            ? 'Enabled (--ssh) · Access controlled directly by Tailscale Admin Console ACLs'
+                            : 'Disabled · Enable to run Tailscale SSH (--ssh) on port 22',
+                      ),
+                      value: tailscaleSSHEnabled,
+                      onChanged: saving
+                          ? null
+                          : (value) => _saveTsnetSettings({
+                              'tsnet_ssh_enabled': value,
+                            }),
                     ),
-                    value: tailscaleSSHEnabled,
-                    onChanged: saving
-                        ? null
-                        : (value) =>
-                              _saveTsnetSettings({'tsnet_ssh_enabled': value}),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile.adaptive(
-                    title: const Text('OpenSSH server (port 8022)'),
-                    subtitle: const Text(
-                      'Off by default. Listens on non-loopback, non-Tailscale interfaces with key auth only.',
+                    const Divider(height: 1),
+                    SwitchListTile.adaptive(
+                      title: const Text('OpenSSH server (port 8022)'),
+                      subtitle: const Text(
+                        'Off by default. Listens on non-loopback, non-Tailscale interfaces with key auth only.',
+                      ),
+                      value: openSSHEnabled,
+                      onChanged: saving
+                          ? null
+                          : (value) => _saveTsnetSettings({
+                              'tsnet_openssh_enabled': value,
+                            }),
                     ),
-                    value: openSSHEnabled,
-                    onChanged: saving
-                        ? null
-                        : (value) => _saveTsnetSettings({
-                            'tsnet_openssh_enabled': value,
-                          }),
-                  ),
+                  ],
                 ],
               ),
             ),

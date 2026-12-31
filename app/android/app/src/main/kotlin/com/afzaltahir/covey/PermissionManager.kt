@@ -23,6 +23,17 @@ internal class PermissionManager(
     }
 
     private val prefs = DeviceSettings.prefs(activity)
+
+    /**
+     * What no add-on that is on uses: Root and Shizuku must not grant those by themselves.
+     * `unusedPermissionIds` in the app's addons.dart hides the same rows.
+     */
+    private val unused: Set<String>
+        get() = buildSet {
+            if (!DeviceSettings.hasAddon(activity, "files") && !DeviceSettings.hasAddon(activity, "agents.host")) add("storage")
+            if (!DeviceSettings.hasAddon(activity, "voice")) add("microphone")
+        }
+
     private var pendingReply: MethodChannel.Result? = null
     private var pendingPerms: List<String> = emptyList()
     private var pendingSpecialFallback: (() -> Unit)? = null
@@ -118,7 +129,7 @@ internal class PermissionManager(
             mapOf(
                 "id" to "notifications",
                 "title" to "Notifications",
-                "description" to "Show active transfer, SOCKS5 proxy, and background service controls.",
+                "description" to "Shows running transfers, news from your devices and that Covey is on.",
                 "granted" to notifOk,
                 "required" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU),
                 "kind" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "runtime" else "special",
@@ -181,8 +192,9 @@ internal class PermissionManager(
     }
 
     private fun missingRuntimePermissions(): List<String> {
+        val unused = this.unused
         val missing = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && "storage" !in unused) {
             if (activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
@@ -207,7 +219,7 @@ internal class PermissionManager(
         if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             missing.add(Manifest.permission.CAMERA)
         }
-        if (!hasMicrophonePermission()) missing.add(Manifest.permission.RECORD_AUDIO)
+        if ("microphone" !in unused && !hasMicrophonePermission()) missing.add(Manifest.permission.RECORD_AUDIO)
         return missing.distinct()
     }
 
@@ -221,7 +233,7 @@ internal class PermissionManager(
         for (perm in missingRuntimePermissions()) {
             commands.add("pm grant $pkg $perm >/dev/null 2>&1 || true")
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasStoragePermission()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && "storage" !in unused && !hasStoragePermission()) {
             commands.add("(cmd appops set $pkg MANAGE_EXTERNAL_STORAGE allow || appops set $pkg MANAGE_EXTERNAL_STORAGE allow) >/dev/null 2>&1 || true")
         }
         if (!hasInstallPackagesPermission()) {

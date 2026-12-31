@@ -240,6 +240,7 @@ func NewManager(state string, l *Launcher) *Manager {
 			m.registerChat(s)
 		}
 	}
+	m.keepUsedWorkspaces()
 	m.settleChildren()
 	return m
 }

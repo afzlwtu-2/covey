@@ -39,7 +39,8 @@ internal object TermuxBootstrap {
 
     private fun prefix(context: Context) = TermuxPaths.prefix(context)
 
-    private fun hasBase(context: Context) = File(prefix(context), "bin/bash").canExecute() &&
+    /** Covey's Termux is set up here (perhaps by an earlier version of the app). */
+    fun hasBase(context: Context) = File(prefix(context), "bin/bash").canExecute() &&
         File(prefix(context), "bin/apt-get").canExecute()
 
     private fun installedMigration(context: Context) = AtomicFile(File(prefix(context), "$CONFIGURED_MARKER.apk"))
@@ -78,6 +79,8 @@ internal object TermuxBootstrap {
 
     /** Termux's adb (android-tools), installed for Settings → Local ADB. */
     fun hasAdb(context: Context) = isReady(context) && File(prefix(context), "bin/adb").canExecute()
+
+    fun hasAdbFile(context: Context) = File(prefix(context), "bin/adb").canExecute()
 
     fun hasOpenSsh(context: Context) = isReady(context) &&
         File(prefix(context), "bin/sshd").canExecute() &&

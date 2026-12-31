@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'addons.dart';
 import '../core/bridge.dart';
 import 'appearance.dart';
 import 'covey_keyboard.dart';
@@ -218,7 +219,7 @@ class _CoveyKeyboardSettingsScreenState
       builder: (ctx) => AlertDialog(
         title: const Text('Reset keyboard settings?'),
         content: const Text(
-          'Layout and sizing, touch feedback, voice typing and the key and gesture '
+          'Layout and sizing, touch feedback and the key and gesture '
           'mappings return to their defaults. The keyboard choice, decoration and the '
           'terminal\'s font, shell, bell and status band stay as they are.',
         ),
@@ -357,67 +358,70 @@ class _CoveyKeyboardSettingsScreenState
               value: _config.soundFeedback,
               onChanged: (v) => update(_config.copyWith(soundFeedback: v)),
             ),
-            _header('Voice typing'),
-            RadioGroup<String>(
-              groupValue: _config.voiceEngine,
-              onChanged: (v) =>
-                  update(_config.copyWith(voiceEngine: v ?? 'system')),
-              child: const Column(
-                children: [
-                  RadioListTile<String>(
-                    key: ValueKey('terminal-voice-engine-system'),
-                    contentPadding: EdgeInsets.zero,
-                    value: 'system',
-                    title: Text('Android speech service'),
-                    subtitle: Text(
-                      'No download. Live text while you speak; on-device when the phone has an offline language.',
+            if (hasAddon(widget.core, 'voice')) ...[
+              _header('Voice typing'),
+              RadioGroup<String>(
+                groupValue: _config.voiceEngine,
+                onChanged: (v) =>
+                    update(_config.copyWith(voiceEngine: v ?? 'system')),
+                child: const Column(
+                  children: [
+                    RadioListTile<String>(
+                      key: ValueKey('terminal-voice-engine-system'),
+                      contentPadding: EdgeInsets.zero,
+                      value: 'system',
+                      title: Text('Android speech service'),
+                      subtitle: Text(
+                        'No download. Live text while you speak; on-device when the phone has an offline language.',
+                      ),
                     ),
-                  ),
-                  RadioListTile<String>(
-                    key: ValueKey('terminal-voice-engine-parakeet'),
-                    contentPadding: EdgeInsets.zero,
-                    value: 'parakeet',
-                    title: Text('Parakeet on-device AI'),
-                    subtitle: Text(
-                      'NVIDIA Parakeet TDT 0.6B v3, fully offline, 25 European languages detected '
-                      'automatically. Text appears after you tap Done. Needs a 586 MiB download '
-                      'and about 1.2 GB of free memory while it runs.',
+                    RadioListTile<String>(
+                      key: ValueKey('terminal-voice-engine-parakeet'),
+                      contentPadding: EdgeInsets.zero,
+                      value: 'parakeet',
+                      title: Text('Parakeet on-device AI'),
+                      subtitle: Text(
+                        'NVIDIA Parakeet TDT 0.6B v3, fully offline, 25 European languages detected '
+                        'automatically. Text appears after you tap Done. Needs a 586 MiB download '
+                        'and about 1.2 GB of free memory while it runs.',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            if (_config.voiceEngine == 'parakeet') const ParakeetModelTile(),
-            ListTile(
-              key: const ValueKey('terminal-voice-language'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Language'),
-              subtitle: Text(voiceLanguageLabel(_config.voiceLanguage)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _pickVoiceLanguage,
-            ),
-            RomanVoiceSettings(
-              core: widget.core,
-              dense: true,
-              value: _config.voiceRomanEngine,
-              onChanged: (v) => update(_config.copyWith(voiceRomanEngine: v)),
-            ),
-            _toggle(
-              key: const ValueKey('terminal-voice-offline'),
-              title: 'Prefer on-device recognition',
-              subtitle:
-                  'Keeps speech on the phone when an offline speech model is installed '
-                  '(Android 12+). Off allows the speech service to use the network.',
-              value: _config.voicePreferOffline,
-              onChanged: (v) => update(_config.copyWith(voicePreferOffline: v)),
-            ),
-            _toggle(
-              key: const ValueKey('terminal-voice-autorun'),
-              title: 'Make Insert & Run the main button',
-              subtitle: 'Off: dictated text is inserted for review and Enter is yours to press.',
-              value: _config.voiceAutoRun,
-              onChanged: (v) => update(_config.copyWith(voiceAutoRun: v)),
-            ),
+              if (_config.voiceEngine == 'parakeet') const ParakeetModelTile(),
+              ListTile(
+                key: const ValueKey('terminal-voice-language'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Language'),
+                subtitle: Text(voiceLanguageLabel(_config.voiceLanguage)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _pickVoiceLanguage,
+              ),
+              RomanVoiceSettings(
+                core: widget.core,
+                dense: true,
+                value: _config.voiceRomanEngine,
+                onChanged: (v) => update(_config.copyWith(voiceRomanEngine: v)),
+              ),
+              _toggle(
+                key: const ValueKey('terminal-voice-offline'),
+                title: 'Prefer on-device recognition',
+                subtitle:
+                    'Keeps speech on the phone when an offline speech model is installed '
+                    '(Android 12+). Off allows the speech service to use the network.',
+                value: _config.voicePreferOffline,
+                onChanged: (v) =>
+                    update(_config.copyWith(voicePreferOffline: v)),
+              ),
+              _toggle(
+                key: const ValueKey('terminal-voice-autorun'),
+                title: 'Make Insert & Run the main button',
+                subtitle: 'Off: dictated text is inserted for review and Enter is yours to press.',
+                value: _config.voiceAutoRun,
+                onChanged: (v) => update(_config.copyWith(voiceAutoRun: v)),
+              ),
+            ],
             const SizedBox(height: 12),
             // Rare changes stay folded away.
             ExpansionTile(

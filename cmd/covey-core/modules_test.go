@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"covey/internal/devmode"
 	"covey/internal/features"
 	"covey/internal/storage"
 	"iter"
@@ -100,6 +101,38 @@ func TestSupervisedServiceFollowsChoicesFromAnotherProcess(t *testing.T) {
 	<-ended
 	if running.Load() != 0 {
 		t.Fatal("left running")
+	}
+}
+
+// The app asks what an update has to change before a new install has its identity.
+func TestMigrationsAreListedBeforeTheFirstIdentity(t *testing.T) {
+	s, dir := moduleStore(t)
+	if err := migrateCommand(dir, s, []string{"--pending"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateCommand(dir, s, []string{"--what"}); err == nil {
+		t.Fatal("accepted an unknown option")
+	}
+}
+
+// Developer mode lets others read this device's logs and tap in the app; without its add-on
+// there would be no switch left for it.
+func TestDeveloperModeEndsWithItsAddOn(t *testing.T) {
+	s, dir := moduleStore(t)
+	if err := s.BootstrapModules(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ChangeModules([]string{"developer"}, true, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devmode.Set(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := moduleCommand(dir, s, []string{"list"}); err != nil || !devmode.Enabled(dir) {
+		t.Fatal("reading the list changed developer mode", err)
+	}
+	if err := moduleCommand(dir, s, []string{"disable", "developer"}); err != nil || devmode.Enabled(dir) {
+		t.Fatal("developer mode outlived its add-on", err)
 	}
 }
 

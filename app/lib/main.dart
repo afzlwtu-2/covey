@@ -138,6 +138,7 @@ class _CoveyAppState extends State<CoveyApp> {
       if (core is LocalCore) {
         await core.prepare();
         await Addons.of(core).load(bootstrap: true);
+        Addons.of(core).follow('${core.stateDir}/wake/modules');
       }
       unawaited(bindOtherModelLimits(core));
       if (core is LocalCore && Platform.isLinux) {
@@ -1213,19 +1214,21 @@ class _BridgeHomeState extends State<BridgeHome> {
   Future<void> _pairNearby(String id, Map<String, dynamic> candidate) async {
     final name = candidate['device_name'] as String?;
     Map? match;
-    await task(() async {
-      try {
-        final hint = candidate['tailnet_hint'] as String?;
-        final result = await widget.core.run([
-          if (hint != null) ...['--endpoint', hint],
-          'tailnet-pair-match',
-          id,
-        ]);
-        if (result is Map && result['endpoint'] is String) match = result;
-      } catch (_) {
-        // The invitation remains available when Tailscale is offline.
-      }
-    });
+    if (DeviceLinks.of(widget.core).has('tailnet')) {
+      await task(() async {
+        try {
+          final hint = candidate['tailnet_hint'] as String?;
+          final result = await widget.core.run([
+            if (hint != null) ...['--endpoint', hint],
+            'tailnet-pair-match',
+            id,
+          ]);
+          if (result is Map && result['endpoint'] is String) match = result;
+        } catch (_) {
+          // The invitation remains available when Tailscale is offline.
+        }
+      });
+    }
     if (!mounted) return;
     final endpoint = match?['endpoint'] as String?;
     if (endpoint == null) {
@@ -1706,7 +1709,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             IconButton(
               key: const ValueKey('terminal-prompt-box'),
               visualDensity: density,
-              tooltip: 'Prompt box: type or dictate, then send to this pane',
+              tooltip: 'Prompt box: write first, then send to this pane',
               icon: const Icon(Icons.edit_note),
               onPressed: () =>
                   unawaited(_terminalKey.currentState?.openPromptBox()),
@@ -2446,6 +2449,10 @@ class _BridgeHomeState extends State<BridgeHome> {
           return;
         }
         setState(() => _terminalOpen = false);
+        if (kind != 'device' && !hasAddon(widget.core, kind)) {
+          await openAddons(context, widget.core);
+          return;
+        }
         if (kind == 'desktop') {
           await openRemoteDesktop(
             context,
@@ -3007,6 +3014,9 @@ class _BridgeHomeState extends State<BridgeHome> {
         nearby.putIfAbsent(id, () => candidate);
       }
     }
+    final sshLogins =
+        hasAddon(widget.core, 'terminal') ||
+        hasAddon(widget.core, 'setup') && allSshHosts.isNotEmpty;
     return RefreshIndicator(
       onRefresh: () async {
         await refreshPeers();
@@ -3044,30 +3054,32 @@ class _BridgeHomeState extends State<BridgeHome> {
             ],
           ),
           const SizedBox(height: 16),
-          SegmentedButton<int>(
-            key: const ValueKey('devices-section-tabs'),
-            segments: [
-              const ButtonSegment<int>(
-                value: 0,
-                icon: Icon(Icons.devices_outlined),
-                label: Text('Direct'),
-              ),
-              ButtonSegment<int>(
-                value: 1,
-                icon: const Icon(Icons.terminal),
-                label: Text(
-                  standaloneSshHosts.isEmpty
-                      ? 'SSH'
-                      : 'SSH (${standaloneSshHosts.length})',
+          // Saved SSH logins open with Remote terminal, or take Covey through Set up over SSH.
+          if (sshLogins)
+            SegmentedButton<int>(
+              key: const ValueKey('devices-section-tabs'),
+              segments: [
+                const ButtonSegment<int>(
+                  value: 0,
+                  icon: Icon(Icons.devices_outlined),
+                  label: Text('Direct'),
                 ),
-              ),
-            ],
-            selected: {_devicesTab},
-            onSelectionChanged: (sel) =>
-                setState(() => _devicesTab = sel.first),
-          ),
-          const SizedBox(height: 20),
-          if (_devicesTab == 0) ...[
+                ButtonSegment<int>(
+                  value: 1,
+                  icon: const Icon(Icons.terminal),
+                  label: Text(
+                    standaloneSshHosts.isEmpty
+                        ? 'SSH'
+                        : 'SSH (${standaloneSshHosts.length})',
+                  ),
+                ),
+              ],
+              selected: {_devicesTab},
+              onSelectionChanged: (sel) =>
+                  setState(() => _devicesTab = sel.first),
+            ),
+          if (sshLogins) const SizedBox(height: 20),
+          if (_devicesTab == 0 || !sshLogins) ...[
             if (activePeers.isNotEmpty)
               Text(
                 'Covey devices',
@@ -3311,8 +3323,10 @@ class _BridgeHomeState extends State<BridgeHome> {
                 if (p['status'] == 'pending') {
                   final allow = await showDialog<bool>(
                     context: context,
-                    builder: (_) =>
-                        IncomingPairDialog(peer: Map<String, dynamic>.from(p)),
+                    builder: (_) => IncomingPairDialog(
+                      core: widget.core,
+                      peer: Map<String, dynamic>.from(p),
+                    ),
                   );
                   if (allow != null) {
                     await task(() async {

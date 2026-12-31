@@ -142,13 +142,18 @@ class DeviceSettings(
         ) + SelfAdb.snapshot(context, rootVerified) + startupSettings()
     }
 
+    /**
+     * What the tailnet helper and Termux's sshd run with. Every way to open a shell here over
+     * SSH belongs to the Remote terminal add-on: without it they stay off, whatever is saved.
+     */
     fun tsnetConfig(): Map<String, Any> {
+        val remoteTerminal = hasAddon(context, "terminal")
         return mapOf(
             "socks5_enabled" to prefs.getBoolean("tsnet_socks5_enabled", false),
             "socks5_port" to prefs.getInt("tsnet_socks5_port", 1055).coerceIn(1024, 65535),
             "exit_node_id" to (prefs.getString("tsnet_exit_node_id", "") ?: "").trim(),
-            "tailscale_ssh_enabled" to prefs.getBoolean("tsnet_ssh_enabled", true),
-            "openssh_enabled" to prefs.getBoolean("tsnet_openssh_enabled", false),
+            "tailscale_ssh_enabled" to (remoteTerminal && prefs.getBoolean("tsnet_ssh_enabled", true)),
+            "openssh_enabled" to (remoteTerminal && prefs.getBoolean("tsnet_openssh_enabled", false)),
         )
     }
 
@@ -168,6 +173,7 @@ class DeviceSettings(
                 "terminal_keyboard_config",
                 "termux_keyboard_config" -> value is String && value.length <= 8192
                 "tsnet_exit_node_id" -> value is String && value.length <= 1024
+                ADDONS -> value is String && value.length <= 8192
                 "theme_pack", "hidden_modules", "agents_layout" -> value is String && value.length <= 1024
                 "chat_stats_interval_ms" ->
                     value is String && value.length <= 16 && value.toIntOrNull()?.let { it in 0..600000 } == true
@@ -214,6 +220,10 @@ class DeviceSettings(
         }
         if (values["root_enabled"] == false) {
             invalidateRootCache(false)
+        }
+        if (values[SelfAdb.PREF] == true && !TermuxBootstrap.hasBase(context)) {
+            result.error("terminal_missing", "Set up Terminal first: Local ADB works inside it", null)
+            return
         }
         val tryingRootFeature = listOf(
             "root_feature_direct_link",
@@ -280,7 +290,7 @@ class DeviceSettings(
             when (key) {
                 "matte_items", "amoled_config", "circuit_config", "keyboard_decoration", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id",
                 "theme_pack", "hidden_modules", "agents_layout", "chat_stats_interval_ms", "chat_focus_mode", "chat_requests_panel",
-                "terminal_browser_url", CoveySpeaker.PREF ->
+                "terminal_browser_url", CoveySpeaker.PREF, ADDONS ->
                     editor.putString(key, value as String)
                 "tsnet_socks5_port" ->
                     editor.putInt(key, (value as Number).toInt().coerceIn(1024, 65535))
@@ -299,6 +309,13 @@ class DeviceSettings(
 
     companion object {
         const val PREFS_NAME = "covey-settings"
+
+        /** The ids of the add-ons that are on, comma-separated. The app writes it at each change. */
+        const val ADDONS = "addons_on"
+
+        /** Whether an add-on is on; before the app told which are, all of them count as on. */
+        fun hasAddon(context: Context, id: String): Boolean =
+            prefs(context).getString(ADDONS, null)?.split(',')?.contains(id) ?: true
 
         @Volatile private var lastRootCheckMs: Long = 0L
         @Volatile private var lastRootResult: Boolean = false

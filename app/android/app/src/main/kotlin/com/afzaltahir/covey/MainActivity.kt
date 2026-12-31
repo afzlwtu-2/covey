@@ -179,6 +179,7 @@ class MainActivity : FlutterActivity() {
         DeviceRing.start(this)
         // Settings → Local ADB: reconnect adbd on 127.0.0.1:5555 if a restart dropped it.
         SelfAdb.ensureAsync(this)
+        worker.execute { AddonEntries.apply(applicationContext) }
     }
 
     private fun ensureBellSoundPool() {
@@ -1386,7 +1387,7 @@ class MainActivity : FlutterActivity() {
                     if (args.containsKey("agent_enabled")) lan.forceRestart()
                     when {
                         args[SelfAdb.PREF] == false -> SelfAdb.disableAsync(applicationContext)
-                        args[SelfAdb.PREF] == true || args[SelfAdb.PREF_ROOT_TCP] == true -> SelfAdb.ensureAsync(applicationContext)
+                        args[SelfAdb.PREF] == true || args[SelfAdb.PREF_ROOT_TCP] == true -> SelfAdb.ensureAsync(applicationContext, asked = true)
                     }
                     if (args.containsKey("agent_enabled") || args.containsKey(BackgroundService.PREF)) {
                         BackgroundService.sync(applicationContext)
@@ -1398,7 +1399,8 @@ class MainActivity : FlutterActivity() {
                             AndroidTailnet.syncProxy(this, tailnet, config)
                         }
                     }
-                    if (args.containsKey("tsnet_openssh_enabled")) reconcileTermuxOpenSsh()
+                    if (args.containsKey(DeviceSettings.ADDONS)) AddonEntries.apply(applicationContext)
+                    if (args.containsKey("tsnet_openssh_enabled") || args.containsKey(DeviceSettings.ADDONS)) reconcileTermuxOpenSsh()
                 }
                 "goBinariesStatus" -> {
                     worker.execute {
@@ -1720,7 +1722,7 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     if (kind == "local-adb-connect") {
-                        SelfAdb.ensureAsync(applicationContext)
+                        SelfAdb.ensureAsync(applicationContext, asked = true)
                         result.success(null)
                         return@setMethodCallHandler
                     }

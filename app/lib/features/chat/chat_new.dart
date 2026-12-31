@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart' show CoreBridge;
+import '../../core/formatters.dart' show pathLeaf;
 import '../../core/ui_helpers.dart' show EnterSubmitField;
 import '../addons.dart' show ChooseAgentsButton;
 import 'agent_tiles.dart';
@@ -29,6 +30,7 @@ import 'folder_chat_tile.dart'
         kQuickChatFolderKey,
         normalizeFolderPath;
 import 'hub_secrets.dart' show showHubPinSheet;
+import 'new_project_sheet.dart' show showNewProjectSheet;
 import 'provider_mark.dart';
 
 /// What a sheet asks the chats pane to open: a chat on [host].
@@ -127,6 +129,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
   String? provider;
   String? cwd;
   bool isQuick = false;
+
+  /// The owner reopened the project choice with Change.
+  bool _choosing = false;
   String account = '';
   // The picked sign-ins in order (the first is first in line) and an optional fallback; more
   // than one, or a fallback, makes a work plan (Target maps).
@@ -180,6 +185,17 @@ class _NewChatSheetState extends State<NewChatSheet> {
   @override
   void didUpdateWidget(covariant NewChatSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.cwd != oldWidget.cwd ||
+        widget.quick != oldWidget.quick ||
+        widget.host != oldWidget.host) {
+      // Another project was opened beside this pane: it is the one meant now, and what was
+      // typed so far stays.
+      _changeHost(widget.host);
+      _useFolder(widget.cwd);
+      isQuick = widget.quick || widget.cwd == kQuickChatFolderKey;
+      if (isQuick) cwd = null;
+      return;
+    }
     if (host != widget.host) return;
     if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
       quotas = widget.quotas;
@@ -275,21 +291,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
         _seedChoices();
         _seedMode();
         final home = '${o['home'] ?? ''}';
-        final recent = [
-          for (final r in (o['recent'] as List?) ?? const [])
-            if (!isHomeDirectory('$r', home) && !isQuickChatPath('$r')) '$r',
-        ];
         if (cwd != null && isHomeDirectory(cwd!, home)) {
           cwd = null;
           isQuick = true;
         }
-        if (!isQuick && (cwd ?? '').isEmpty) {
-          if (recent.isNotEmpty) {
-            cwd = recent.first;
-          } else {
-            isQuick = true;
-          }
-        }
+        // A chat opened without a project never guesses one: an agent at work in the wrong
+        // folder is worse than one more tap.
+        if (!isQuick && (cwd ?? '').isEmpty && _recent.isEmpty) isQuick = true;
       });
       // If any installed profile on this host still lacks a quota readout (e.g. initial
       // prop quotas were stale or partial), fetch fresh quotas for this host.
@@ -313,6 +321,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       host = selected;
       cwd = null;
       isQuick = widget.quick;
+      _choosing = false;
       provider = widget.provider;
       account = '';
       mode = '';
@@ -972,7 +981,22 @@ class _NewChatSheetState extends State<NewChatSheet> {
     );
   }
 
-  Future<void> _pickFolder() async {
+  /// Project folders with chats on this device, latest first.
+  List<String> get _recent {
+    final home = '${overview?['home'] ?? ''}';
+    return [
+      for (final r in (overview?['recent'] as List?) ?? const [])
+        if (!isHomeDirectory('$r', home) && !isQuickChatPath('$r')) '$r',
+    ];
+  }
+
+  void _useFolder(String? path) => setState(() {
+    isQuick = path == null;
+    cwd = path;
+    _choosing = false;
+  });
+
+  Future<void> _browse() async {
     final home = '${overview?['home'] ?? ''}';
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -981,25 +1005,108 @@ class _NewChatSheetState extends State<NewChatSheet> {
       builder: (_) => FolderPicker(
         client: widget.client,
         host: host.id,
-        start: isQuick ? null : cwd,
         homeDir: home.isEmpty ? null : home,
-        recent: [
-          for (final r in (overview?['recent'] as List?) ?? const [])
-            if (!isHomeDirectory('$r', home) && !isQuickChatPath('$r')) '$r',
-        ],
+        recent: _recent,
       ),
     );
-    if (picked == kQuickChatFolderKey) {
-      setState(() {
-        isQuick = true;
-        cwd = null;
-      });
-    } else if (picked != null && !isHomeDirectory(picked, home)) {
-      setState(() {
-        isQuick = false;
-        cwd = picked;
-      });
+    if (!mounted || picked == null || isHomeDirectory(picked, home)) return;
+    _useFolder(picked == kQuickChatFolderKey ? null : picked);
+  }
+
+  Future<void> _newProject() async {
+    final made = await showNewProjectSheet(
+      context,
+      client: widget.client,
+      host: host.id,
+    );
+    if (made != null && mounted) _useFolder(made.path);
+  }
+
+  /// The project this chat works in, or the choice of one: which folder an agent works in
+  /// matters most, so it comes first and names the folder, not its long path.
+  Widget _project(AgentsPalette p) {
+    final path = cwd ?? '';
+    final chosen = isQuick || path.isNotEmpty;
+    final home = '${overview?['home'] ?? ''}';
+    Widget row({
+      required String id,
+      required IconData icon,
+      required String title,
+      String? detail,
+      Widget? trailing,
+      bool accent = false,
+      required VoidCallback? onTap,
+    }) => ListTile(
+      key: ValueKey(id),
+      dense: true,
+      leading: Icon(icon, color: accent ? p.primary : null),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: detail == null
+          ? null
+          : Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
+      trailing: trailing,
+      onTap: onTap,
+    );
+    if (chosen && !_choosing) {
+      final change = overview == null || busy
+          ? null
+          : () => setState(() => _choosing = true);
+      return row(
+        id: 'new-chat-folder',
+        icon: isQuick ? Icons.bolt_rounded : Icons.folder,
+        accent: true,
+        title: isQuick ? 'Quick Chat' : pathLeaf(path),
+        detail: isQuick ? 'Without a project' : _where(path, home),
+        trailing: TextButton(
+          key: const ValueKey('new-chat-change'),
+          onPressed: change,
+          child: const Text('Change'),
+        ),
+        onTap: change,
+      );
     }
+    return Column(
+      key: const ValueKey('new-chat-choose'),
+      children: [
+        for (final r in _recent.take(5))
+          row(
+            id: 'new-chat-recent-$r',
+            icon: Icons.folder_outlined,
+            title: pathLeaf(r),
+            detail: _where(r, home),
+            trailing: !isQuick && r == path ? const Icon(Icons.check) : null,
+            onTap: () => _useFolder(r),
+          ),
+        row(
+          id: 'new-chat-browse',
+          icon: Icons.search,
+          title: 'Find another folder',
+          onTap: overview == null ? null : () => unawaited(_browse()),
+        ),
+        row(
+          id: 'new-chat-new-project',
+          icon: Icons.create_new_folder_outlined,
+          title: 'New project',
+          onTap: overview == null ? null : () => unawaited(_newProject()),
+        ),
+        row(
+          id: 'new-chat-quick',
+          icon: Icons.bolt_rounded,
+          title: 'Quick Chat',
+          detail: 'Without a project',
+          trailing: isQuick ? const Icon(Icons.check) : null,
+          onTap: () => _useFolder(null),
+        ),
+      ],
+    );
+  }
+
+  String get _startLabel {
+    if (isQuick) return 'Start Quick Chat';
+    final path = cwd ?? '';
+    return path.isEmpty
+        ? 'Choose a project first'
+        : 'Start in ${pathLeaf(path)}';
   }
 
   @override
@@ -1020,9 +1127,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.cwd == null && !widget.quick
-                          ? 'New project'
-                          : 'New chat',
+                      'New chat',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -1045,6 +1150,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 ),
                 const SizedBox(height: 12),
               ],
+              _label(p, 'Project'),
+              Material(
+                color: p.subtle.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: _project(p),
+              ),
+              const SizedBox(height: 14),
               _label(
                 p,
                 planOn
@@ -1111,37 +1224,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   ),
                 ),
               if (o != null && _targets.isNotEmpty) _modelRow(p),
-              const SizedBox(height: 14),
-              _label(p, 'Folder'),
-              Material(
-                color: p.subtle.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(14),
-                child: ListTile(
-                  key: const ValueKey('new-chat-folder'),
-                  dense: true,
-                  leading: Icon(
-                    isQuick ? Icons.bolt_rounded : Icons.folder_outlined,
-                    color: isQuick ? p.primary : null,
-                  ),
-                  title: Text(
-                    isQuick
-                        ? 'Quick Chat'
-                        : (cwd ?? '').isEmpty
-                        ? 'Choose a folder'
-                        : tailPath(cwd!, 48),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: isQuick
-                      ? const Text('Start without a project folder')
-                      : null,
-                  trailing: const Icon(Icons.chevron_right),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  onTap: o == null ? null : _pickFolder,
-                ),
-              ),
               if (hubStore != null) ...[
                 const SizedBox(height: 8),
                 _credentialsRow(p),
@@ -1181,7 +1263,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.arrow_upward),
-                label: const Text('Start'),
+                label: Text(
+                  _startLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
@@ -1189,6 +1275,17 @@ class _NewChatSheetState extends State<NewChatSheet> {
       ),
     );
   }
+}
+
+/// Where a project is, to tell two of the same name apart: its path from [home]; a
+/// very long one starts at a folder further down.
+String _where(String path, String home) {
+  final at = home.isNotEmpty && path.startsWith('$home/')
+      ? '~${path.substring(home.length)}'
+      : path;
+  if (at.length <= 64) return at;
+  final cut = at.indexOf('/', at.length - 62);
+  return cut < 0 ? tailPath(at, 64) : '…${at.substring(cut)}';
 }
 
 Widget _label(AgentsPalette p, String text) => Padding(
@@ -1541,7 +1638,7 @@ class _FolderPickerState extends State<FolderPicker> {
                             leading: Icon(Icons.bolt_rounded, color: p.primary),
                             title: const Text('Quick Chat'),
                             subtitle: const Text(
-                              'Isolated temporary folder (/tmp/chat-id-…)',
+                              'Without a project',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1556,7 +1653,12 @@ class _FolderPickerState extends State<FolderPicker> {
                               dense: true,
                               leading: const Icon(Icons.history),
                               title: Text(
-                                r,
+                                pathLeaf(r),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                _where(r, widget.homeDir ?? ''),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

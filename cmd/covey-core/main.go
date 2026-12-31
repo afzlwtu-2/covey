@@ -8,7 +8,6 @@ import (
 	"covey/internal/discovery"
 	"covey/internal/features"
 	"covey/internal/linkctl"
-	"covey/internal/migrate"
 	"covey/internal/netgw"
 	"covey/internal/netstats"
 	"covey/internal/peerlink"
@@ -534,6 +533,9 @@ func run() error {
 	if a[0] == "install" || a[0] == "remove" {
 		return installCommand(*state, s, a)
 	}
+	if a[0] == "migrate" {
+		return migrateCommand(*state, s, a[1:]) // before a new install has its identity
+	}
 	if a[0] == "mcp" && !s.ModuleEnabled("mcp") {
 		_ = s.AdoptModules() // an agent may start it after an update, before Covey itself runs
 	}
@@ -840,19 +842,6 @@ func run() error {
 			return err
 		}
 		return output(map[string]string{"name": strings.TrimSpace(a[2])})
-	case "migrate":
-		switch {
-		case len(a) == 1:
-			return output(runMigrations(context.Background(), s, *state))
-		case len(a) == 2 && a[1] == "--pending":
-			steps, fresh, err := migrate.Pending(s)
-			if err != nil {
-				return err
-			}
-			return output(map[string]any{"version": protocol.AppVersion, "fresh": fresh, "pending": steps})
-		default:
-			return errors.New("migrate [--pending]")
-		}
 	case "firewall":
 		return firewallCommand(s, a[1:])
 	case "terminal-usage":

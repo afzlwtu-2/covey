@@ -306,9 +306,12 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     final isFree = _metered['free'] == true;
     final ssid = '${_metered['ssid'] ?? ''}'.trim();
     final why = '${_metered['detail'] ?? ''}'.trim();
+    final synced = hasAddon(widget.core, 'agents.host')
+        ? ' The list syncs through the Agent Hub.'
+        : '';
     final desc = freeWiFi.isEmpty
-        ? '${why.isNotEmpty ? '$why · ' : ''}System metered flag decides. Syncs across devices via the Hub.'
-        : '${why.isNotEmpty ? '$why · ' : ''}Only listed Wi-Fi networks count as unmetered for agents, MCP and updates. Syncs via the Hub.';
+        ? '${why.isNotEmpty ? '$why · ' : ''}Android or the desktop decides whether this network is metered.$synced'
+        : '${why.isNotEmpty ? '$why · ' : ''}Only listed Wi-Fi networks count as unmetered for agents, MCP and updates.$synced';
     return NetworkCard(
       key: const ValueKey('networks-unmetered-wifi-card'),
       icon: Icons.data_usage,
@@ -872,7 +875,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                     title: Text('Disable $title?'),
                     content: Text(
                       id == 'service'
-                          ? 'Agent files, sharing and Agent SSH will disconnect. Tailscale SSH and OpenSSH have separate controls.'
+                          ? 'Paired devices will disconnect from this one.'
                           : 'New incoming sessions will be blocked. Existing sessions using this backend may disconnect. Other SSH methods and file access remain available.',
                     ),
                     actions: [
@@ -924,7 +927,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Stay online in the background'),
                     subtitle: const Text(
-                      'Stays reachable for terminals, transfers and offline LAN; clears its notification to enter deep Doze when closed & idle with FCM push wake ready',
+                      'Your devices can still reach this phone after you close Covey',
                     ),
                     value: _settings['stay_online_background'] != false,
                     onChanged: _busy
@@ -969,8 +972,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                       final ok = await showCoveyConfirm(
                         context,
                         title: 'Restart covey-agent?',
-                        message:
-                            'Paired devices and active transfers will briefly disconnect while covey-agent restarts.',
+                        message: 'Paired devices and active transfers will briefly disconnect while covey-agent restarts.',
                         confirmLabel: 'Restart',
                       );
                       if (ok && mounted) {
@@ -981,95 +983,99 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ),
         ],
       ),
-      NetworkCard(
-        key: const ValueKey('network-ssh-service'),
-        icon: Icons.terminal,
-        title: 'SSH',
-        detail: 'Incoming SSH to this device',
-        extra: Column(
-          children: [
-            toggle(
-              'agent',
-              'Agent SSH',
-              agentSsh
-                  ? !terminalReady
-                        ? 'Terminal setup required'
-                        : _settings['agent_enabled'] == false
-                        ? 'Turn on the Agent service to accept sessions'
-                        : '${running ? 'Available through Agent' : 'Waiting for Agent'} · ${agent['active_ssh'] ?? ssh['agent_ssh_conns'] ?? 0} sessions'
-                  : 'Off · Agent files and sharing stay available',
-              agentSsh,
-              (value) => NetworkRules.save(widget.core, 'agent_ssh', value),
-            ),
-            if (_android)
+      // Without its add-on a service does not run here, so it has nothing to set up.
+      if (hasAddon(widget.core, 'terminal'))
+        NetworkCard(
+          key: const ValueKey('network-ssh-service'),
+          icon: Icons.terminal,
+          title: 'SSH',
+          detail: 'Incoming SSH to this device',
+          extra: Column(
+            children: [
               toggle(
-                'tailnet',
-                'Tailscale SSH',
-                tailnetSsh
+                'agent',
+                'Agent SSH',
+                agentSsh
                     ? !terminalReady
                           ? 'Terminal setup required'
-                          : !_rules.allows('tailnet')
-                          ? 'Tailscale is off in Network settings → Connection availability'
-                          : '${_tailnetRunning ? 'Tailnet port 22' : 'Sign in to Tailscale first'} · ${_tailnet?['active_ssh_conns'] ?? 0} sessions'
-                    : 'Off · Tailscale transport stays available',
-                tailnetSsh,
-                (value) async {
-                  await widget.core.appSettings(
-                    update: {'tsnet_ssh_enabled': value},
-                  );
-                },
+                          : _settings['agent_enabled'] == false
+                          ? 'Turn on the Agent service to accept sessions'
+                          : '${running ? 'Available through Agent' : 'Waiting for Agent'} · ${agent['active_ssh'] ?? ssh['agent_ssh_conns'] ?? 0} sessions'
+                    : 'Off · Agent files and sharing stay available',
+                agentSsh,
+                (value) => NetworkRules.save(widget.core, 'agent_ssh', value),
               ),
-            SshNameSettings(core: widget.core),
-            if (!terminalReady)
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _perform(
-                        () => widget.core.openConnectionSetup('terminal-setup'),
-                      ),
-                child: const Text('Set up Terminal for incoming SSH'),
-              ),
-            if (_android)
-              toggle(
-                'openssh',
-                'Termux OpenSSH',
-                openssh
-                    ? openSshError ??
-                          (openSshAddress == null
-                              ? 'Waiting for the selected LAN link'
-                              : 'Listening on $openSshAddress:8022 · Key auth only')
-                    : 'Off · key-based, on the selected LAN link',
-                openssh,
-                (value) async {
-                  if (value && !openSshReady) {
-                    await widget.core.openConnectionSetup('terminal-openssh');
-                  }
-                  await widget.core.appSettings(
-                    update: {'tsnet_openssh_enabled': value},
-                  );
-                },
-              ),
-            if (!_android)
-              const ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('System OpenSSH'),
-                subtitle: Text(
-                  'Manage the existing SSH service in system settings.',
+              if (_android && hasAddon(widget.core, 'tailnet'))
+                toggle(
+                  'tailnet',
+                  'Tailscale SSH',
+                  tailnetSsh
+                      ? !terminalReady
+                            ? 'Terminal setup required'
+                            : !_rules.allows('tailnet')
+                            ? 'Tailscale is off in Network settings → Connection availability'
+                            : '${_tailnetRunning ? 'Tailnet port 22' : 'Sign in to Tailscale first'} · ${_tailnet?['active_ssh_conns'] ?? 0} sessions'
+                      : 'Off · Tailscale transport stays available',
+                  tailnetSsh,
+                  (value) async {
+                    await widget.core.appSettings(
+                      update: {'tsnet_ssh_enabled': value},
+                    );
+                  },
                 ),
-              ),
-          ],
+              SshNameSettings(core: widget.core),
+              if (!terminalReady)
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _perform(
+                          () =>
+                              widget.core.openConnectionSetup('terminal-setup'),
+                        ),
+                  child: const Text('Set up Terminal for incoming SSH'),
+                ),
+              if (_android)
+                toggle(
+                  'openssh',
+                  'Termux OpenSSH',
+                  openssh
+                      ? openSshError ??
+                            (openSshAddress == null
+                                ? 'Waiting for the selected LAN link'
+                                : 'Listening on $openSshAddress:8022 · Key auth only')
+                      : 'Off · key-based, on the selected LAN link',
+                  openssh,
+                  (value) async {
+                    if (value && !openSshReady) {
+                      await widget.core.openConnectionSetup('terminal-openssh');
+                    }
+                    await widget.core.appSettings(
+                      update: {'tsnet_openssh_enabled': value},
+                    );
+                  },
+                ),
+              if (!_android)
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('System OpenSSH'),
+                  subtitle: Text(
+                    'Manage the existing SSH service in system settings.',
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-      NetworkCard(
-        key: const ValueKey('network-screen-sharing'),
-        icon: Icons.screen_share_outlined,
-        title: 'Screen sharing',
-        detail: 'Remote desktop to this device',
-        extra: DesktopHostSettings(
-          contentPadding: EdgeInsets.zero,
-          core: widget.core,
+      if (hasAddon(widget.core, 'desktop'))
+        NetworkCard(
+          key: const ValueKey('network-screen-sharing'),
+          icon: Icons.screen_share_outlined,
+          title: 'Screen sharing',
+          detail: 'Remote desktop to this device',
+          extra: DesktopHostSettings(
+            contentPadding: EdgeInsets.zero,
+            core: widget.core,
+          ),
         ),
-      ),
     ];
   }
 

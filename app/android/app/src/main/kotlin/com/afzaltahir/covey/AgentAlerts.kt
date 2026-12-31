@@ -32,6 +32,17 @@ internal object AgentAlerts {
     const val EXTRA_ALERT = "alert"
     private var observer: FileObserver? = null
 
+    /** The notification categories, only while something can post them. */
+    fun channels(app: Context) {
+        if (AddonEntries.notifies(app)) {
+            ensureAlertChannel(app)
+            ensureAttentionChannel(app)
+        } else {
+            val nm = app.getSystemService(android.app.NotificationManager::class.java)
+            for (id in listOf(CHANNEL, CHANNEL_ATTENTION)) nm.deleteNotificationChannel(id)
+        }
+    }
+
     @Synchronized
     fun start(context: Context) {
         if (observer != null) return
@@ -42,8 +53,7 @@ internal object AgentAlerts {
             android.system.Os.chmod(dir.parentFile!!.path, 448) // 0700
             android.system.Os.chmod(dir.path, 448)
         } catch (_: Exception) {}
-        ensureAlertChannel(app)
-        ensureAttentionChannel(app)
+        channels(app)
         @Suppress("DEPRECATION") // FileObserver(File) needs API 29; minSdk is 28.
         val watcher = object : FileObserver(dir.path, CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {

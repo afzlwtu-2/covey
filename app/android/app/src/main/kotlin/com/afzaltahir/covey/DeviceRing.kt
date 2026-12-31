@@ -88,17 +88,13 @@ internal object DeviceRing {
         val timeout: Runnable,
     )
 
-    @Synchronized
-    fun start(context: Context) {
-        if (observer != null) return
-        val app = context.applicationContext
-        val dir = File(CoreRuntime.stateDir(app), "ring/inbox")
-        if (!dir.isDirectory && !dir.mkdirs()) return
-        try {
-            android.system.Os.chmod(dir.parentFile!!.path, 448) // 0700
-            android.system.Os.chmod(dir.path, 448)
-        } catch (_: Exception) {}
+    /** The notification categories, only while a paired device can use them. */
+    fun channels(app: Context) {
         val nm = app.getSystemService(NotificationManager::class.java)
+        if (!AddonEntries.notifies(app)) {
+            for (id in listOf(CHANNEL_RING, CHANNEL_PING, CHANNEL_SPEECH)) nm.deleteNotificationChannel(id)
+            return
+        }
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_RING, "Find this device", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "A paired device rings or vibrates this one; Covey plays the sound itself"
@@ -118,6 +114,19 @@ internal object DeviceRing {
                 description = "What agents said aloud (or would have, with Read aloud off), kept to read later"
             },
         )
+    }
+
+    @Synchronized
+    fun start(context: Context) {
+        if (observer != null) return
+        val app = context.applicationContext
+        val dir = File(CoreRuntime.stateDir(app), "ring/inbox")
+        if (!dir.isDirectory && !dir.mkdirs()) return
+        try {
+            android.system.Os.chmod(dir.parentFile!!.path, 448) // 0700
+            android.system.Os.chmod(dir.path, 448)
+        } catch (_: Exception) {}
+        channels(app)
         @Suppress("DEPRECATION") // FileObserver(File) needs API 29; minSdk is 28.
         val watcher = object : FileObserver(dir.path, CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {

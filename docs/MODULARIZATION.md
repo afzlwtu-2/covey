@@ -42,7 +42,12 @@ Steps 0–10 are implemented on `feature/modular-covey` (2026-12-30), unreleased
 2. Map its peer routes in `routeModule` and its advertised features in `featureModule`. `TestEveryRouteHasAnOwner` fails for a route without an owner.
 3. Put its code in files with the build tag `!slim || ID` and register its commands in `program_ID.go` (`addLocal`, `addPeer`, …) and its agent part in `agentServices`. List the commands in `moduleCommands`; permission and stop commands go only into `programCommands`: they must work while it is off. New programs also need an entry in `addonpack.Programs` and `scripts/build_core.sh`.
 4. Run background work under `superviseModule`, so it starts and ends with the choice.
-5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do.
+5. In Flutter gate entry points with `hasAddon(core, id)`. Main services also need a `WorkspaceModule`; extras never do. Gate everything that belongs to it, not only its own screen:
+   - its access scopes in `accessAddons` (`app/lib/features/addons.dart`), which device pages, groups, invitations and incoming requests use;
+   - Android permissions only it needs in `unusedPermissionIds` and `PermissionManager.unused`;
+   - Kotlin services with `DeviceSettings.hasAddon` (the app writes `addons_on` at each change), and what Android itself lists for it (share sheet, Accessibility, notification categories) in `AddonEntries`;
+   - what the *other* device must have in `_missingThere` of the device page (`remote_files.dart`).
+   `app/test/addon_gates_test.dart` checks a bare device.
 6. If a server must do something for it, add its part to `ServerParts` (`internal/features/server_parts.go`).
 7. A new way to connect devices is a **link** (`Link: true` in the catalog): implement the contract of `internal/links` ([PLUGINS.md](PLUGINS.md), "A link") in its program and leave the base alone; the app takes its name and state from `DeviceLinks`. Only direct LAN over TCP is built in.
 8. Extend `scripts/addons_e2e.py` when two devices are involved, and the Wiki card.

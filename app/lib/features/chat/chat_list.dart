@@ -428,7 +428,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
-  static const _defaultWorkspaces = ['Personal', 'Teresol', 'Gymfi', 'Faisal'];
+  static const _defaultWorkspaces = ['Personal'];
 
   List<String> get _workspaces {
     final seen = <String>{};
@@ -1699,7 +1699,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           }
         }
       case ChatKey.create:
-        unawaited(_newChat(wide: wide));
+        _newChatHere(wide: wide);
       case ChatKey.pick:
         unawaited(_pickChat(wide: wide));
       case ChatKey.close:
@@ -1813,6 +1813,27 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (host != null && !_started.contains(host)) {
       setState(() => _started = {..._started, host});
     }
+  }
+
+  /// The project whose chats are shown, which New chat then starts in; null in the list of all.
+  ({String? host, String? cwd, bool quick})? get _shownProject {
+    final key = _openFolderKey;
+    if (key == null) return null;
+    final (host, path) = _parseFolderKey(key);
+    final quick = path == kQuickChatFolderKey;
+    return (host: host, cwd: quick || path.isEmpty ? null : path, quick: quick);
+  }
+
+  void _newChatHere({required bool wide}) {
+    final shown = _shownProject;
+    unawaited(
+      _newChat(
+        wide: wide,
+        host: shown?.host,
+        localProject: shown?.cwd,
+        quick: shown?.quick ?? false,
+      ),
+    );
   }
 
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
@@ -1963,18 +1984,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (cwd.isNotEmpty) ...[
-                ListTile(
-                  key: const ValueKey('chat-row-terminal'),
-                  leading: const Icon(Icons.terminal),
-                  title: const Text('Open in terminal'),
-                  onTap: () => Navigator.pop(s, 'terminal'),
-                ),
-                ListTile(
-                  key: const ValueKey('chat-row-files'),
-                  leading: const Icon(Icons.folder_outlined),
-                  title: const Text('Open in Files'),
-                  onTap: () => Navigator.pop(s, 'files'),
-                ),
+                // A phone always has its own terminal; every other one is an add-on.
+                if (hasAddon(widget.core, 'terminal') ||
+                    c.host.id == null && Platform.isAndroid)
+                  ListTile(
+                    key: const ValueKey('chat-row-terminal'),
+                    leading: const Icon(Icons.terminal),
+                    title: const Text('Open in terminal'),
+                    onTap: () => Navigator.pop(s, 'terminal'),
+                  ),
+                if (hasAddon(widget.core, 'files'))
+                  ListTile(
+                    key: const ValueKey('chat-row-files'),
+                    leading: const Icon(Icons.folder_outlined),
+                    title: const Text('Open in Files'),
+                    onTap: () => Navigator.pop(s, 'files'),
+                  ),
               ],
               ListTile(
                 key: const ValueKey('chat-row-workspace'),
@@ -2340,6 +2365,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Widget _mainPane(AgentsPalette p, {bool compact = false}) {
     final c = _composing;
     final t = _thread;
+    final shown = _shownProject;
     if (c != null) {
       return Material(
         color: p.screen,
@@ -2427,14 +2453,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       key: const ValueKey('start'),
                       client: _client!,
                       core: widget.core,
-                      host: _host(null),
-                      hosts: _hosts,
-                      quick: widget.recent,
+                      host: _host(shown?.host),
+                      hosts: shown?.cwd == null ? _hosts : const [],
+                      cwd: shown?.cwd,
+                      quick: widget.recent || (shown?.quick ?? false),
                       onClose: widget.recent && compact
                           ? () => Navigator.pop(context)
                           : null,
-                      quotas: _quotasForHost(null),
-                      profileGroups: _quotaHost == null
+                      quotas: _quotasForHost(shown?.host),
+                      profileGroups: _quotaHost == shown?.host
                           ? _profileGroups
                           : const [],
                       fallbackKnownModels: _fallbackKnownModels(),
@@ -2552,17 +2579,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 if (compactHeader)
                   IconButton.filledTonal(
                     key: const ValueKey('agent-new-chat'),
-                    tooltip: widget.recent
-                        ? 'New chat (Ctrl+N)'
-                        : 'New project (Ctrl+N)',
-                    onPressed: _client == null ? null : _compose,
+                    tooltip: 'New chat (Ctrl+N)',
+                    onPressed: _client == null
+                        ? null
+                        : () => _newChatHere(wide: true),
                     icon: const Icon(Icons.add, size: 18),
                   )
                 else
                   Tooltip(
-                    message: widget.recent
-                        ? 'New chat (Ctrl+N)'
-                        : 'New project (Ctrl+N)',
+                    message: 'New chat (Ctrl+N)',
                     child: FilledButton.tonalIcon(
                       key: const ValueKey('agent-new-chat'),
                       style: widget.recent
@@ -2572,9 +2597,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                               ),
                             )
                           : null,
-                      onPressed: _client == null ? null : _compose,
+                      onPressed: _client == null
+                          ? null
+                          : () => _newChatHere(wide: true),
                       icon: const Icon(Icons.add, size: 18),
-                      label: Text(widget.recent ? 'New chat' : 'New project'),
+                      label: const Text('New chat'),
                     ),
                   ),
               ],
@@ -3262,7 +3289,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ? null
                       : () => unawaited(_newChat(wide: wide)),
                   icon: const Icon(Icons.add),
-                  label: const Text('New project'),
+                  label: const Text('New chat'),
                 ),
               ),
           ],

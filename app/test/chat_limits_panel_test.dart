@@ -361,6 +361,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: NewChatSheet(
+              cwd: '/home/afzl/covey',
               client: client,
               host: const ChatHost('laptop', 'probook-450-g9'),
               // Simulate stale/wrong-host quotas passed in: lacks laptop's named accounts!
@@ -458,6 +459,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: NewChatSheet(
+              cwd: '/home/afzl/covey',
               client: client,
               host: const ChatHost(null, 'Laptop'),
               onOpen: (o) => opened = o,
@@ -593,6 +595,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: NewChatSheet(
+              cwd: '/home/afzl/covey',
               client: client,
               host: const ChatHost(null, 'POCO'),
               fallbackKnownModels: const {
@@ -722,6 +725,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: NewChatSheet(
+              cwd: '/home/afzl/covey',
               client: client,
               host: const ChatHost(null, 'probook-450-g9'),
             ),
@@ -1314,6 +1318,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: NewChatSheet(
+              cwd: '/home/afzl/covey',
               client: client,
               host: const ChatHost(null, 'Laptop'),
             ),

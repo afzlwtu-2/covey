@@ -1,4 +1,7 @@
 // Per-device service choices shared by the shell, settings, nested extensions and deep links.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
@@ -40,6 +43,31 @@ class Addons extends ChangeNotifier {
       catalog.isEmpty && has(parent) ||
       catalog.any((d) => d['parent'] == parent && has(d['id'] as String));
   bool get supported => catalog.isNotEmpty || error != null;
+  StreamSubscription<FileSystemEvent>? _following;
+  Timer? _changedElsewhere;
+
+  /// Rereads the choices when something else changes them (`covey install` in a terminal, a
+  /// paired device), so the open app never shows an add-on that is gone or hides a new one.
+  /// The core writes into [folder] at each change.
+  void follow(String folder) {
+    if (_following != null) return;
+    try {
+      final dir = Directory(folder)..createSync(recursive: true);
+      _following = dir
+          .watch(events: FileSystemEvent.create | FileSystemEvent.modify)
+          .listen((_) {
+            if (busy) return; // this app's own change
+            _changedElsewhere?.cancel();
+            _changedElsewhere = Timer(
+              const Duration(milliseconds: 500),
+              () => unawaited(load()),
+            );
+          }, onError: (_) => _following = null);
+    } on FileSystemException {
+      // Without the watch, opening Add-ons or starting Covey reads them again.
+    }
+  }
+
   Future<void> load({bool bootstrap = false}) =>
       _request([bootstrap ? 'bootstrap' : 'list']);
   Future<void> change(String id, bool enable) {
@@ -89,6 +117,7 @@ class Addons extends ChangeNotifier {
         ..enabled = _enabled
         ..plugins = plugins;
       nameLinks(plugins);
+      await _tellAndroid();
       error = failed = null;
     } catch (e) {
       if (catalog.isEmpty) _enabled = {};
@@ -100,12 +129,62 @@ class Addons extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Android's own services (Tailscale SSH, sshd, automatic permission grants) follow the
+  /// add-ons as well, also when they start before this app has read them.
+  Future<void> _tellAndroid() async {
+    if (!Platform.isAndroid) return;
+    final on = (_enabled!.toList()..sort()).join(',');
+    if (on == _told) return;
+    try {
+      await core.appSettings(update: {'addons_on': on});
+      _told = on;
+    } catch (_) {
+      // Tried again with the next change or start.
+    }
+  }
+
+  String? _told;
 }
+
+/// Android permissions no add-on that is on uses: phone storage and the microphone.
+Set<String> unusedPermissionIds(CoreBridge core) => {
+  if (!hasAddon(core, 'files') && !hasAddon(core, 'agents.host')) 'storage',
+  if (!hasAddon(core, 'voice')) 'microphone',
+};
 
 bool hasAddon(CoreBridge core, String id) => Addons.of(core).has(id);
 
 /// For screens that can run without a core (previews and tests): everything is available there.
 bool addonOn(CoreBridge? core, String id) => core == null || hasAddon(core, id);
+
+/// The add-on behind each thing a paired device can be allowed to do here. A scope that is not
+/// listed belongs to Covey itself. Go decides the same way (`routeModule` in
+/// internal/server/modules.go): without the add-on the request is refused whatever is allowed.
+const accessAddons = {
+  'files:browse': 'files.host',
+  'files:read': 'files.host',
+  'termux': 'files.host',
+  'ssh': 'terminal',
+  'desktop': 'desktop',
+  'desktop:view': 'desktop',
+  'desktop:control': 'desktop',
+  'share:text': 'share.receive',
+  'share:file': 'files.receive',
+  'sync': 'sync',
+  'actions': 'actions',
+  'hub:names': 'agents.host',
+  'hub:read': 'agents.host',
+  'hub:manage': 'agents.host',
+};
+
+/// Whether this device has what [scope] gives access to. What was allowed before stays saved
+/// while the add-on is off, so it counts again when the add-on returns.
+bool accessAvailable(CoreBridge core, String scope) =>
+    switch (accessAddons[scope]) {
+      final id? => hasAddon(core, id),
+      null => true,
+    };
 
 IconData addonIcon(String id) => switch (id) {
   'files' => Icons.folder_outlined,

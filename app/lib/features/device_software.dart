@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'addons.dart';
 import 'public_shares.dart' show appPackage;
 import 'ssh_hosts.dart';
 import '../core/ui_helpers.dart';
@@ -261,6 +262,8 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
     final peerCode = (peer?['app_code'] as num?)?.toInt() ?? 0;
     final online = widget.routeArgs() != null;
     final actions = <Widget>[];
+    // Its program sends agents, apps and access changes to a Linux device.
+    final setup = hasAddon(widget.core, 'setup');
     String? hint;
 
     if (peer != null && mine != null) {
@@ -292,7 +295,10 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
         final hosts = widget.sshHosts
             .where((h) => h['agent_peer_id'] == widget.peer['id'])
             .toList();
-        if (peer['arch'] != 'amd64') {
+        if (!setup) {
+          hint =
+              '$peerName runs an older release. Update it there, or add “Set up over SSH” in Settings → Add-ons to do it from here.';
+        } else if (peer['arch'] != 'amd64') {
           hint =
               'This app bundles agent binaries for x86_64 Linux only; update $peerName from a release package.';
         } else {
@@ -329,7 +335,7 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
       }
     }
 
-    if (peer?['os'] == 'linux' && mine != null) {
+    if (peer?['os'] == 'linux' && mine != null && setup) {
       actions.add(
         PopupMenuButton<String>(
           key: const ValueKey('software-linux-more'),

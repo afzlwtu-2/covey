@@ -285,6 +285,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void dispose() {
     unawaited(_backupSubscription?.cancel());
+    _adbWatch?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -483,6 +484,61 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   bool _adbGrantCopied = false;
 
+  Timer? _adbWatch;
+
+  /// Local ADB connects in the background and may wait for a tap on Android's prompt: its line
+  /// follows that until it is ready, has failed or is off.
+  void _watchLocalAdb() {
+    final status = '${values['self_adb_status'] ?? ''}';
+    final busy =
+        values['android'] == true &&
+        values['self_adb_enabled'] == true &&
+        !status.startsWith('Ready') &&
+        !status.startsWith('Failed');
+    if (!busy) {
+      _adbWatch?.cancel();
+      _adbWatch = null;
+      return;
+    }
+    _adbWatch ??= Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (saving || ModalRoute.of(context)?.isCurrent == false) return;
+      final revision = _loadRevision;
+      try {
+        final next = await widget.core.appSettings();
+        if (!mounted || saving || revision != _loadRevision) return;
+        setState(
+          () => values = {
+            ...values,
+            for (final e in next.entries)
+              if (e.key.startsWith('self_adb_')) e.key: e.value,
+          },
+        );
+      } catch (_) {}
+    });
+  }
+
+  bool _settingUpTerminal = false;
+
+  /// Takes minutes, so the other settings stay usable meanwhile.
+  Future<void> _setUpTerminal() async {
+    setState(() {
+      _settingUpTerminal = true;
+      error = null;
+    });
+    String? failure;
+    try {
+      await widget.core.openConnectionSetup('terminal-setup');
+    } catch (e) {
+      failure = plainError(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _settingUpTerminal = false;
+      error = failure;
+    });
+    await load();
+  }
+
   Future<void> copyTermuxPackages() async {
     try {
       final packages = await LocalCore.channel.invokeMethod<String>(
@@ -605,8 +661,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final core = widget.core;
     if (core is! LocalCore) return 0;
     try {
-      final res = await ChatClient('${core.stateDir}/chat.sock')
-          .request('GET', null, '', timeout: const Duration(milliseconds: 1500));
+      final res = await ChatClient(
+        '${core.stateDir}/chat.sock',
+      ).request('GET', null, '', timeout: const Duration(milliseconds: 1500));
       if (res is! Map) return 0;
       final sessions = res['sessions'];
       if (sessions is! List) return 0;
@@ -729,6 +786,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    _watchLocalAdb();
     final cs = Theme.of(context).colorScheme;
     final android =
         values['android'] == true || (values.isEmpty && Platform.isAndroid);
@@ -917,7 +975,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       leading: const Icon(Icons.tune_outlined),
                       title: const Text('Covey keyboard settings'),
                       subtitle: const Text(
-                        'Layout, row height, corner flicks, haptics, voice typing and key mappings',
+                        'Layout, row height, corner flicks, haptics and key mappings',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.push(
@@ -963,8 +1021,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [
                     LinuxWindowSettings(core: widget.core),
-                    const Divider(height: 1),
-                    LinuxTerminalSettings(core: widget.core),
+                    if (hasAddon(widget.core, 'terminal')) ...[
+                      const Divider(height: 1),
+                      LinuxTerminalSettings(core: widget.core),
+                    ],
                   ]),
                 if (android)
                   section('Behavior', Icons.tune_rounded, [
@@ -1037,15 +1097,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'After a reboot, Local ADB starts adbd on 127.0.0.1:5555 with runtime properties instead of Wireless debugging',
                                 ),
                               ],
-                              automatic: const [
-                                (
-                                  'Screen sharing without a prompt',
-                                  'Sessions start without Android asking each time',
-                                ),
-                                (
-                                  'Remote control without Accessibility',
-                                  'Viewers tap, swipe and type through root input',
-                                ),
+                              automatic: [
+                                if (hasAddon(widget.core, 'desktop')) ...const [
+                                  (
+                                    'Screen sharing without a prompt',
+                                    'Sessions start without Android asking each time',
+                                  ),
+                                  (
+                                    'Remote control without Accessibility',
+                                    'Viewers tap, swipe and type through root input',
+                                  ),
+                                ],
                               ],
                             ),
                     ),
@@ -1111,15 +1173,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'shudo in Termux runs a command like adb shell, no rish needed',
                                 ),
                               ],
-                              automatic: const [
-                                (
-                                  'Screen sharing without a prompt',
-                                  'Sessions start without Android asking each time',
-                                ),
-                                (
-                                  'Remote control without Accessibility',
-                                  'Viewers tap, swipe and type through Shizuku input',
-                                ),
+                              automatic: [
+                                if (hasAddon(widget.core, 'desktop')) ...const [
+                                  (
+                                    'Screen sharing without a prompt',
+                                    'Sessions start without Android asking each time',
+                                  ),
+                                  (
+                                    'Remote control without Accessibility',
+                                    'Viewers tap, swipe and type through Shizuku input',
+                                  ),
+                                ],
                               ],
                             ),
                     ),
@@ -1142,88 +1206,117 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ],
                 if (android)
                   section('Local ADB', Icons.adb, [
-                    toggle(
-                      'self_adb_enabled',
-                      'Local ADB for flutter run',
-                      '${values['self_adb_status'] ?? 'Off'}',
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      key: const ValueKey('local-adb-boot'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
+                    if (values['self_adb_available'] == false)
+                      // It works inside Covey's Termux, which only the owner sets up.
+                      ListTile(
+                        key: const ValueKey('local-adb-terminal'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        leading: const Icon(Icons.terminal),
+                        title: const Text('Set up Terminal first'),
+                        subtitle: Text(
+                          _settingUpTerminal
+                              ? 'Setting up Terminal. This downloads its packages and can take a few minutes'
+                              : 'Local ADB and its start after a reboot work inside it',
+                        ),
+                        trailing: _settingUpTerminal
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.chevron_right),
+                        onTap: _settingUpTerminal ? null : _setUpTerminal,
+                      )
+                    else ...[
+                      toggle(
+                        'self_adb_enabled',
+                        'Local ADB for flutter run',
+                        '${values['self_adb_status'] ?? 'Off'}',
                       ),
-                      leading: Icon(
-                        values['self_adb_boot_ready'] == true
-                            ? Icons.check_circle_outline
-                            : Icons.restart_alt,
-                      ),
-                      title: const Text('Start after reboot'),
-                      subtitle: Text(
-                        values['self_adb_boot_ready'] == true
-                            ? values['self_adb_enabled'] == true
-                                  ? 'Allowed: adb comes back after each reboot (Wireless debugging needs Wi-Fi)'
-                                  : 'Allowed: turn on Local ADB above and adb comes back after each reboot'
-                            : _adbGrantCopied
-                            ? 'Command copied. Run it once from a computer with adb, then reopen Settings'
-                            : 'Needs a one-time permission. Shizuku, Root or the first connection grant it; tap to copy the adb command',
-                      ),
-                      onTap: values['self_adb_boot_ready'] == true
-                          ? null
-                          : () async {
-                              await Clipboard.setData(
-                                const ClipboardData(text: adbBootGrantCommand),
-                              );
-                              if (mounted) {
-                                setState(() => _adbGrantCopied = true);
-                              }
-                            },
-                    ),
-                    if (values['self_adb_enabled'] == true) ...[
                       const Divider(height: 1),
                       ListTile(
-                        key: const ValueKey('local-adb-connect'),
+                        key: const ValueKey('local-adb-boot'),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 6,
                         ),
-                        leading: const Icon(Icons.link),
-                        title: const Text('Connect now'),
-                        subtitle: const Text(
-                          'Turns Wireless debugging on and keeps adbd on 127.0.0.1:5555',
+                        leading: Icon(
+                          values['self_adb_boot_ready'] == true
+                              ? Icons.check_circle_outline
+                              : Icons.restart_alt,
                         ),
-                        onTap: saving
+                        title: const Text('Start after reboot'),
+                        subtitle: Text(
+                          values['self_adb_boot_ready'] == true
+                              ? values['self_adb_enabled'] == true
+                                    ? 'Allowed: adb comes back after each reboot (Wireless debugging needs Wi-Fi)'
+                                    : 'Allowed: turn on Local ADB above and adb comes back after each reboot'
+                              : _adbGrantCopied
+                              ? 'Command copied. Run it once from a computer with adb, then reopen Settings'
+                              : 'Needs a one-time permission. Shizuku, Root or the first connection grant it; tap to copy the adb command',
+                        ),
+                        onTap: values['self_adb_boot_ready'] == true
                             ? null
-                            : () => action(() async {
-                                await widget.core.openConnectionSetup(
-                                  'local-adb-connect',
+                            : () async {
+                                await Clipboard.setData(
+                                  const ClipboardData(
+                                    text: adbBootGrantCommand,
+                                  ),
                                 );
-                                await Future<void>.delayed(
-                                  const Duration(seconds: 6),
-                                );
-                                if (mounted) await load();
-                              }),
+                                if (mounted) {
+                                  setState(() => _adbGrantCopied = true);
+                                }
+                              },
                       ),
-                      ListTile(
-                        key: const ValueKey('local-adb-pair'),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 6,
+                      if (values['self_adb_enabled'] == true) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const ValueKey('local-adb-connect'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 6,
+                          ),
+                          leading: const Icon(Icons.link),
+                          title: const Text('Connect now'),
+                          subtitle: const Text(
+                            'Turns Wireless debugging on and keeps adbd on 127.0.0.1:5555',
+                          ),
+                          onTap: saving
+                              ? null
+                              : () => action(() async {
+                                  await widget.core.openConnectionSetup(
+                                    'local-adb-connect',
+                                  );
+                                  if (mounted) await load();
+                                }),
                         ),
-                        leading: const Icon(Icons.pin_outlined),
-                        title: const Text('Pair with a code'),
-                        subtitle: const Text(
-                          'Once per phone: open Pair device with pairing code and type its code into Covey\'s notification',
-                        ),
-                        onTap: saving
-                            ? null
-                            : () => action(
-                                () => widget.core.openConnectionSetup(
-                                  'local-adb-pair',
-                                ),
-                              ),
-                      ),
+                        if (!'${values['self_adb_status'] ?? ''}'.startsWith(
+                          'Ready',
+                        ))
+                          ListTile(
+                            key: const ValueKey('local-adb-pair'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 6,
+                            ),
+                            leading: const Icon(Icons.pin_outlined),
+                            title: const Text('Pair with a code'),
+                            subtitle: const Text(
+                              'Once per phone: open Pair device with pairing code and type its code into Covey\'s notification',
+                            ),
+                            onTap: saving
+                                ? null
+                                : () => action(
+                                    () => widget.core.openConnectionSetup(
+                                      'local-adb-pair',
+                                    ),
+                                  ),
+                          ),
+                      ],
                     ],
                   ]),
                 if (hasAddon(widget.core, 'agents'))
@@ -1270,7 +1363,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         onTap: () => restoreAppData(context, widget.core),
                       ),
-                    if (Platform.isAndroid)
+                    if (Platform.isAndroid && hasAddon(widget.core, 'public'))
                       ListTile(
                         key: const ValueKey('share-app-package'),
                         leading: const Icon(Icons.share_outlined),
@@ -1325,12 +1418,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                           onTap: () => termuxBackup(restore: true),
                         ),
                       ],
-                      ListTile(
-                        leading: const Icon(Icons.content_copy),
-                        title: const Text('Copy package install command'),
-                        enabled: !saving && !_backupBusy,
-                        onTap: copyTermuxPackages,
-                      ),
+                      if (hasAddon(widget.core, 'backup'))
+                        ListTile(
+                          leading: const Icon(Icons.content_copy),
+                          title: const Text('Copy package install command'),
+                          enabled: !saving && !_backupBusy,
+                          onTap: copyTermuxPackages,
+                        ),
                     ],
                   ]),
                 section('Service & app', Icons.restart_alt, [
@@ -1549,7 +1643,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ].join(' · '),
                     ),
                   ),
-                  for (final lib in goLibs) ...[
+                  // A helper that came with no installed add-on is not a missing part.
+                  for (final lib in goLibs.where(
+                    (lib) => lib['role'] == 'core' || lib['available'] != false,
+                  )) ...[
                     const Divider(height: 1),
                     ListTile(
                       contentPadding: const EdgeInsets.symmetric(

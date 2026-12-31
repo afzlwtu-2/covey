@@ -1,3 +1,4 @@
+import 'addons.dart' show hasAddon;
 import 'covey_keyboard.dart';
 import 'covey_keyboard_settings.dart';
 import 'keyboard_decoration.dart';
@@ -2702,7 +2703,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     leading: const Icon(Icons.keyboard_outlined),
                     title: const Text('Covey keyboard settings'),
                     subtitle: const Text(
-                      'Layout, haptics, voice typing, decoration and key gestures',
+                      'Layout, haptics, decoration and key gestures',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
@@ -3497,15 +3498,16 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FloatingActionButton.small(
-                  key: const ValueKey('terminal-system-voice'),
-                  heroTag: 'terminal-system-voice',
-                  tooltip: 'Voice typing',
-                  backgroundColor: palette.activeKeyColor,
-                  foregroundColor: palette.activeLabelColor,
-                  onPressed: () => unawaited(openVoiceTyping()),
-                  child: const Icon(Icons.mic_none),
-                ),
+                if (hasAddon(widget.core, 'voice'))
+                  FloatingActionButton.small(
+                    key: const ValueKey('terminal-system-voice'),
+                    heroTag: 'terminal-system-voice',
+                    tooltip: 'Voice typing',
+                    backgroundColor: palette.activeKeyColor,
+                    foregroundColor: palette.activeLabelColor,
+                    onPressed: () => unawaited(openVoiceTyping()),
+                    child: const Icon(Icons.mic_none),
+                  ),
                 // The band beside the gesture bar has the switch; without it, here.
                 if (place == BandPlace.none) ...[
                   const SizedBox(height: 8),

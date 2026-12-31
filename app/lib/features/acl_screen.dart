@@ -7,6 +7,8 @@ import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import 'network_card.dart';
 import '../core/ui_helpers.dart';
+import 'addons.dart';
+import 'device_groups.dart' show accessLabels;
 
 const List<(String, String)> aclResourceChoices = [
   ('*', 'Everything (*)'),
@@ -287,25 +289,26 @@ class _AclScreenState extends State<AclScreen> {
                   const SizedBox(height: 12),
                   const Text('Allowed / blocked access'),
                   for (final choice in aclResourceChoices)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(choice.$2),
-                      value: dst.contains(choice.$1),
-                      onChanged: (v) => setDlg(() {
-                        if (choice.$1 == '*') {
-                          dst.clear();
-                          if (v == true) dst.add('*');
-                        } else {
-                          dst.remove('*');
-                          if (v == true) {
-                            dst.add(choice.$1);
+                    if (accessAvailable(widget.core, choice.$1))
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(choice.$2),
+                        value: dst.contains(choice.$1),
+                        onChanged: (v) => setDlg(() {
+                          if (choice.$1 == '*') {
+                            dst.clear();
+                            if (v == true) dst.add('*');
                           } else {
-                            dst.remove(choice.$1);
+                            dst.remove('*');
+                            if (v == true) {
+                              dst.add(choice.$1);
+                            } else {
+                              dst.remove(choice.$1);
+                            }
                           }
-                        }
-                      }),
-                    ),
+                        }),
+                      ),
                   TextField(
                     controller: descCtrl,
                     decoration: const InputDecoration(
@@ -358,16 +361,21 @@ class _AclScreenState extends State<AclScreen> {
   String _evalSummary(Map<String, dynamic> ev) {
     final decisions = (ev['decisions'] as List? ?? const [])
         .whereType<Map>()
+        .where((d) => accessAvailable(widget.core, '${d['resource']}'))
         .toList();
+    String name(Map d) => accessLabels[d['resource']] ?? '${d['resource']}';
     final allowed = decisions
         .where((d) => d['allowed'] == true)
-        .map((d) => '${d['resource']}')
+        .map(name)
         .toList();
     final denied = decisions
         .where((d) => d['allowed'] != true)
-        .map((d) => '${d['resource']}')
+        .map(name)
         .toList();
-    if (denied.isEmpty && allowed.isNotEmpty) {
+    if (denied.isEmpty && allowed.isEmpty) {
+      return 'No add-on here that it could use';
+    }
+    if (denied.isEmpty) {
       return 'All services allowed';
     }
     if (allowed.isEmpty) {
@@ -453,18 +461,19 @@ class _AclScreenState extends State<AclScreen> {
                       ),
                     ],
                   ),
-                ListTile(
-                  key: const ValueKey('acl-tailnet-pair-tags'),
-                  leading: const Icon(Icons.vpn_lock_outlined),
-                  title: const Text('Tailscale pairing tags'),
-                  subtitle: Text(
-                    _tailnetPairTags.isEmpty
-                        ? 'Pairing from your tailnet is off'
-                        : '${_tailnetPairTags.join(', ')} — read once, when a device pairs from your tailnet',
+                if (hasAddon(widget.core, 'tailnet'))
+                  ListTile(
+                    key: const ValueKey('acl-tailnet-pair-tags'),
+                    leading: const Icon(Icons.vpn_lock_outlined),
+                    title: const Text('Tailscale pairing tags'),
+                    subtitle: Text(
+                      _tailnetPairTags.isEmpty
+                          ? 'Pairing from your tailnet is off'
+                          : '${_tailnetPairTags.join(', ')} — read once, when a device pairs from your tailnet',
+                    ),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: _busy ? null : _editTailnetPairTags,
                   ),
-                  trailing: const Icon(Icons.edit_outlined),
-                  onTap: _busy ? null : _editTailnetPairTags,
-                ),
                 NetworkCard(
                   icon: Icons.label_outline,
                   title: 'Device tags',

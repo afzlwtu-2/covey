@@ -89,8 +89,8 @@ type Target struct {
 	Continue bool   `json:"continue,omitempty"`
 }
 
-// DefaultWorkspaces are the initial workspaces that keep chats organized.
-var DefaultWorkspaces = []string{"Personal", "Teresol", "Gymfi", "Faisal"}
+// DefaultWorkspaces are the workspaces of a new device; the owner names the others.
+var DefaultWorkspaces = []string{"Personal"}
 
 // DefaultProfileGroups are the initial profile workspaces that keep agent sign-ins organized.
 var DefaultProfileGroups = []string{"Paid Profiles", "Free Profiles"}
@@ -98,7 +98,7 @@ var DefaultProfileGroups = []string{"Paid Profiles", "Free Profiles"}
 // Settings are this device's agent-chat settings.
 type Settings struct {
 	Accounts map[string]AccountPrefs `json:"accounts,omitempty"` // key provider/account
-	// Workspaces are the owner's named chat workspaces (default: Personal, Teresol, Gymfi, Faisal).
+	// Workspaces are the owner's named chat workspaces (default: Personal).
 	Workspaces []string `json:"workspaces,omitempty"`
 	// ProfileGroups are the owner's named profile workspaces (default: Paid Profiles, Free Profiles).
 	ProfileGroups []string `json:"profile_groups,omitempty"`
@@ -194,6 +194,24 @@ func (m *Manager) Workspaces() []string {
 		return slices.Clone(DefaultWorkspaces)
 	}
 	return ws
+}
+
+// keepUsedWorkspaces saves the names this device's chats are in while none are saved: earlier
+// versions offered more names by default, and new chats must keep going where the old ones are.
+func (m *Manager) keepUsedWorkspaces() {
+	if len(normalizeWorkspaces(m.Settings().Workspaces)) > 0 {
+		return
+	}
+	var used []string
+	for _, s := range m.sessions {
+		if s.info.Workspace != "" {
+			used = append(used, s.info.Workspace)
+		}
+	}
+	slices.Sort(used)
+	if names := normalizeWorkspaces(append(slices.Clone(DefaultWorkspaces), used...)); len(names) > len(DefaultWorkspaces) {
+		_, _ = m.SaveWorkspaces(names)
+	}
 }
 
 // SaveWorkspaces persists the device's chat workspaces list.

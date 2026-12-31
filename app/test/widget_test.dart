@@ -1213,7 +1213,7 @@ void main() {
         .first;
     for (final section in [
       'SSH traffic',
-      'tsnet peer traffic',
+      'Tailscale traffic',
       'SOCKS5 traffic',
       'Other Covey binaries',
       'Termux binaries',
@@ -1613,7 +1613,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(AppBar, 'Networks'), findsOneWidget);
-      expect(find.text('Agent, SSH and screen sharing'), findsOneWidget);
+      expect(find.text('What runs here for your other devices'), findsOneWidget);
       expect(find.text('Services'), findsOneWidget);
       expect(find.byKey(const ValueKey('agent-stay-online')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('agent-stay-online')));

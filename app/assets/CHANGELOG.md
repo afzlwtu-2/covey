@@ -5,6 +5,12 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- **Only what is installed shows.** A paired device's permissions, invitations, groups, Networks, Settings, Home, device pages, Files menus and the permission setup no longer offer things of add-ons you did not install. On Android that also goes for the share sheet, Accessibility and the notification categories. The page of a paired device names the add-ons that device does not have instead of offering buttons that fail.
+- **Remote terminal off means off:** without that add-on Android runs no Tailscale SSH or OpenSSH server. Your choices come back with the add-on. Developer mode ends with Developer tools.
+- **Local ADB** needs Terminal to be set up first and says so, with a button that does it. `adb devices` no longer brings up Covey's pairing code and Android's own prompt at the same time: if the phone already listens on port 5555, only Android asks, and Covey waits for that tap. The status follows along by itself.
+- An add-on installed or removed elsewhere, such as with `covey install` in a terminal, shows up in the open app at once.
+- A new device starts with the **Personal** workspace only. Workspaces your chats are in stay.
+- **New chat never guesses the folder.** Choose a project from the list with its full path, find another folder, make a new project or take Quick Chat. The button says where the chat starts, such as **Start in covey**. If a project is open in the sidebar, it is filled in.
 - **Restart Covey and covey-agent.** Settings → Service & app adds options to restart `covey-agent`, restart the Covey window/app, or (on Linux) restart both; Connections → Agent also exposes **Restart agent** on Linux, and `covey agent-service restart|start|stop` works from the CLI.
 
 ## 0.3.31

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'addons.dart';
 import '../core/screen_cache.dart';
 import 'traffic_light.dart';
 
@@ -121,6 +122,7 @@ class _TrafficDetailsState extends State<TrafficDetails> {
     final agent = _snapshot['agent'] as Map? ?? const {};
     final traffic = _snapshot['traffic'] as Map? ?? const {};
     final tailnet = _snapshot['tailnet_status'] as Map? ?? const {};
+    final tailscale = hasAddon(widget.core, 'tailnet');
     final proxy = tailnet['proxy_stats'] as Map? ?? const {};
     final processes = (_diagnostics['processes'] as List? ?? [])
         .whereType<Map>()
@@ -166,76 +168,87 @@ class _TrafficDetailsState extends State<TrafficDetails> {
                 ),
               ..._processRows(processes, 'app'),
             ]),
-            _section('SSH traffic', [
-              if ((agent['active_ssh'] as num? ?? 0) > 0)
-                ListTile(
-                  title: const Text('Covey agent SSH (mTLS)'),
-                  subtitle: Text('${agent['active_ssh']} active sessions'),
-                ),
-              for (final session
-                  in (tailnet['ssh_sessions'] as List? ?? []).whereType<Map>())
-                ListTile(
-                  title: Text(
-                    '${session['peer'] ?? session['remote'] ?? 'Tailscale SSH'}',
+            if (hasAddon(widget.core, 'terminal'))
+              _section('SSH traffic', [
+                if ((agent['active_ssh'] as num? ?? 0) > 0)
+                  ListTile(
+                    title: const Text('Covey agent SSH (mTLS)'),
+                    subtitle: Text('${agent['active_ssh']} active sessions'),
                   ),
-                  subtitle: Text(
-                    '${session['remote'] ?? ''} · ${_traffic(session, rx: 'rx_bytes', tx: 'tx_bytes')}',
-                  ),
-                ),
-              if ((tailnet['ssh_sessions'] as List? ?? []).isEmpty)
-                const ListTile(title: Text('No active Tailscale SSH sessions')),
-              ..._processRows(
-                processes
-                    .where((p) => '${p['name']}'.startsWith('sshd'))
-                    .toList(),
-                'termux',
-              ),
-            ]),
-            _section('tsnet peer traffic', [
-              for (final peer
-                  in (tailnet['peers'] as List? ?? []).whereType<Map>())
-                ListTile(
-                  title: Text('${peer['name']}'),
-                  subtitle: Text(
-                    _traffic(
-                      peer['path'] as Map? ?? {},
-                      rx: 'rx_bytes',
-                      tx: 'tx_bytes',
+                for (final session
+                    in (tailnet['ssh_sessions'] as List? ?? [])
+                        .whereType<Map>())
+                  ListTile(
+                    title: Text(
+                      '${session['peer'] ?? session['remote'] ?? 'Tailscale SSH'}',
+                    ),
+                    subtitle: Text(
+                      '${session['remote'] ?? ''} · ${_traffic(session, rx: 'rx_bytes', tx: 'tx_bytes')}',
                     ),
                   ),
+                if (tailscale &&
+                    (tailnet['ssh_sessions'] as List? ?? []).isEmpty)
+                  const ListTile(
+                    title: Text('No active Tailscale SSH sessions'),
+                  ),
+                ..._processRows(
+                  processes
+                      .where((p) => '${p['name']}'.startsWith('sshd'))
+                      .toList(),
+                  'termux',
                 ),
-              if ((tailnet['peers'] as List? ?? []).isEmpty)
-                const ListTile(title: Text('No visible tailnet peers')),
-            ]),
-            _section('SOCKS5 traffic', [
-              ListTile(
-                title: Text('${proxy['active_clients'] ?? 0} active clients'),
-                subtitle: Text(_traffic(proxy, rx: 'rx_bytes', tx: 'tx_bytes')),
-              ),
-              for (final row
-                  in (proxy['active_connections'] as List? ?? [])
-                      .whereType<Map>())
-                ListTile(
-                  dense: true,
-                  title: Text('${row['host']}'),
-                  subtitle: Text(_traffic(row, rx: 'rx_bytes', tx: 'tx_bytes')),
-                ),
-              if ((proxy['destinations'] as List? ?? []).isNotEmpty)
-                ExpansionTile(
-                  title: const Text('Recent destination totals'),
-                  children: [
-                    for (final row
-                        in (proxy['destinations'] as List).whereType<Map>())
-                      ListTile(
-                        dense: true,
-                        title: Text('${row['host']}'),
-                        subtitle: Text(
-                          _traffic(row, rx: 'rx_bytes', tx: 'tx_bytes'),
-                        ),
+              ]),
+            if (tailscale)
+              _section('Tailscale traffic', [
+                for (final peer
+                    in (tailnet['peers'] as List? ?? []).whereType<Map>())
+                  ListTile(
+                    title: Text('${peer['name']}'),
+                    subtitle: Text(
+                      _traffic(
+                        peer['path'] as Map? ?? {},
+                        rx: 'rx_bytes',
+                        tx: 'tx_bytes',
                       ),
-                  ],
+                    ),
+                  ),
+                if ((tailnet['peers'] as List? ?? []).isEmpty)
+                  const ListTile(title: Text('No visible tailnet peers')),
+              ]),
+            if (tailscale)
+              _section('SOCKS5 traffic', [
+                ListTile(
+                  title: Text('${proxy['active_clients'] ?? 0} active clients'),
+                  subtitle: Text(
+                    _traffic(proxy, rx: 'rx_bytes', tx: 'tx_bytes'),
+                  ),
                 ),
-            ]),
+                for (final row
+                    in (proxy['active_connections'] as List? ?? [])
+                        .whereType<Map>())
+                  ListTile(
+                    dense: true,
+                    title: Text('${row['host']}'),
+                    subtitle: Text(
+                      _traffic(row, rx: 'rx_bytes', tx: 'tx_bytes'),
+                    ),
+                  ),
+                if ((proxy['destinations'] as List? ?? []).isNotEmpty)
+                  ExpansionTile(
+                    title: const Text('Recent destination totals'),
+                    children: [
+                      for (final row
+                          in (proxy['destinations'] as List).whereType<Map>())
+                        ListTile(
+                          dense: true,
+                          title: Text('${row['host']}'),
+                          subtitle: Text(
+                            _traffic(row, rx: 'rx_bytes', tx: 'tx_bytes'),
+                          ),
+                        ),
+                    ],
+                  ),
+              ]),
             _section(
               'Other Covey binaries',
               _processRows(processes, 'bundled'),

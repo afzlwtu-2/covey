@@ -168,6 +168,7 @@ void main() {
     await phone(
       tester,
       NewChatSheet(
+        cwd: '/home/afzl/covey',
         client: client,
         host: const ChatHost(null, 'This device'),
         hosts: const [ChatHost(null, 'This device')],

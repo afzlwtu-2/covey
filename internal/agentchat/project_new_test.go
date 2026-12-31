@@ -167,6 +167,9 @@ func TestRemoveWorkspaceDeletesOnlyEmptyOnesAndUnlinksHomes(t *testing.T) {
 	if rec.Code != 200 || exists("@Projects/@Firm/@Sub") {
 		t.Fatalf("empty subworkspace kept: %d %s", rec.Code, rec.Body)
 	}
+	if _, err := m.SaveWorkspaces([]string{"Personal", "Teresol", "Gymfi", "Faisal"}); err != nil {
+		t.Fatal(err)
+	}
 	// A home is unlinked with its files kept, and the saved name of the same workspace goes too.
 	if err := m.RemoveWorkspace("@Teresol"); err != nil || !exists("@Teresol/camunda") {
 		t.Fatalf("unlink: %v", err)
@@ -202,5 +205,28 @@ func TestChatsInAWorkspaceFolderBelongToIt(t *testing.T) {
 		if got := m.folderWorkspace(filepath.Join(home, rel)); got != want {
 			t.Errorf("%s is in %q, want %q", rel, got, want)
 		}
+	}
+}
+
+// A new device offers Personal only; one with chats keeps the names they are in.
+func TestWorkspaceNamesComeFromTheOwner(t *testing.T) {
+	state := t.TempDir()
+	m := NewManager(state, nil)
+	if got := m.Workspaces(); !slices.Equal(got, []string{"Personal"}) {
+		t.Fatalf("new device: %v", got)
+	}
+	m.sessions["a"] = &Session{m: m, info: Info{ID: "a", Workspace: "Gymfi"}}
+	m.sessions["b"] = &Session{m: m, info: Info{ID: "b", Workspace: "personal"}}
+	m.keepUsedWorkspaces()
+	if got := NewManager(state, nil).Workspaces(); !slices.Equal(got, []string{"Personal", "Gymfi"}) {
+		t.Fatalf("with chats: %v", got)
+	}
+	// Names the owner saved are left alone.
+	if _, err := m.SaveWorkspaces([]string{"Work"}); err != nil {
+		t.Fatal(err)
+	}
+	m.keepUsedWorkspaces()
+	if got := m.Workspaces(); !slices.Equal(got, []string{"Work"}) {
+		t.Fatalf("saved: %v", got)
 	}
 }

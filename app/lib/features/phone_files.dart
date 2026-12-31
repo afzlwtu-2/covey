@@ -239,7 +239,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   }
 
   Future<void> readSyncFolders() async {
-    if (!hasAddon(widget.core, 'sync')) return;
+    if (!hasAddon(widget.core, 'sync')) {
+      syncFolders = [];
+      syncPairs = [];
+      return;
+    }
     try {
       final status = await widget.core.run(['syncthing', 'status']) as Map;
       syncFolders = (status['registered'] as List? ?? [])

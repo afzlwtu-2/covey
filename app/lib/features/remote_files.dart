@@ -4261,6 +4261,34 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     });
   }
 
+  /// Add-ons on here that the other device says it does not have, so that what needs them is not
+  /// offered only to fail. Empty until the device has answered.
+  List<String> get _missingThere {
+    final features = peerCaps?['features'];
+    if (features is! List || features.isEmpty) return const [];
+    final server = isServerAgent(widget.peer, reading: _lastContact);
+    bool lacks(String addon, List<String> any) =>
+        hasAddon(widget.core, addon) && !any.any(features.contains);
+    return [
+      if (lacks('files', const ['remote-files-v1'])) 'Files',
+      if (!server &&
+          lacks('terminal', const [
+            'agent-ssh-v1',
+            'agent-ssh-terminal-setup-v1',
+            'agent-ssh-off-v1',
+          ]))
+        'Remote terminal',
+      if (lacks('actions', const ['device-ring-v1'])) 'Device actions',
+      if (!server &&
+          peerCaps?['desktop_unavailable'] is! String &&
+          lacks('desktop', const [
+            remoteDesktopFeature,
+            remoteDesktopOffFeature,
+          ]))
+        'Remote desktop',
+    ];
+  }
+
   Future<void> _openDeviceFiles() async {
     final os = peerCaps?['os'] ?? widget.peer['os'];
     final root =
@@ -4313,7 +4341,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         : effectiveTransport == 'adb'
         ? 'USB'
         : '${route?['path_kind'] ?? 'System routing'}';
-    final ordinarySsh = _sshMethod.startsWith('ssh:');
+    // Which SSH account is used matters only with the Remote terminal add-on.
+    final remoteTerminal = hasAddon(widget.core, 'terminal');
+    final ordinarySsh = remoteTerminal && _sshMethod.startsWith('ssh:');
     final currentTransport = _activeReachablePath()?.transport;
     final canChooseLink =
         currentTransport == 'lan' &&
@@ -4427,7 +4457,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             const Text('Connection'),
-                            _connectionChoice(supportedSsh),
+                            if (remoteTerminal) _connectionChoice(supportedSsh),
                             ActionChip(
                               key: const ValueKey('overview-transport-choice'),
                               label: Text(
@@ -4546,7 +4576,10 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                 if (hasAddon(widget.core, 'files'))
                   FilledButton.tonalIcon(
                     key: const ValueKey('device-open-files'),
-                    onPressed: busy || route == null ? null : _openDeviceFiles,
+                    onPressed:
+                        busy || route == null || _missingThere.contains('Files')
+                        ? null
+                        : _openDeviceFiles,
                     icon: const Icon(Icons.folder_open),
                     label: const Text('Files'),
                   ),
@@ -4556,7 +4589,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     core: widget.core,
                     peerId: widget.peer['id'] as String,
                     name: _deviceName,
-                    enabled: !busy,
+                    enabled: !busy && !_missingThere.contains('Device actions'),
                   ),
                 // Always shown so the row does not change shape when the device answers;
                 // usable only once connected and the device offers remote desktop.
@@ -4583,11 +4616,11 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     icon: const Icon(Icons.desktop_windows_outlined),
                     label: const Text('Remote desktop'),
                   ),
-                if (needsTerminalSetup && !hasSsh)
+                if (remoteTerminal && needsTerminalSetup && !hasSsh)
                   Text(
                     'On $_deviceName, open Networks → Services → SSH to set up Terminal.',
                   ),
-                if (terminalOff && !hasSsh && route != null)
+                if (remoteTerminal && terminalOff && !hasSsh && route != null)
                   Text(
                     key: const ValueKey('device-terminal-off'),
                     'Agent SSH is off on $_deviceName. Turn it on there in Networks → Services → SSH.',
@@ -4614,6 +4647,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   Text(
                     key: const ValueKey('device-desktop-unavailable'),
                     'Remote desktop is unavailable on $_deviceName: ${peerCaps!['desktop_unavailable']}.',
+                  ),
+                if (route != null && _missingThere.isNotEmpty)
+                  Text(
+                    key: const ValueKey('device-missing-addons'),
+                    'Not installed on $_deviceName: ${_missingThere.join(', ')}. '
+                    'Add ${_missingThere.length == 1 ? 'it' : 'them'} ${isServerAgent(widget.peer, reading: _lastContact) ? 'under Services on this server.' : 'there in Settings → Add-ons.'}',
                   ),
               ],
             ),
@@ -4651,7 +4690,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             deviceName: _deviceName,
             onChanged: _reloadSshAccess,
           ),
-        if (!isRevoked && widget.peer['status'] == 'paired')
+        if (!isRevoked &&
+            widget.peer['status'] == 'paired' &&
+            hasAddon(widget.core, 'terminal'))
           PeerSshNameTile(
             key: ValueKey('ssh-name-${widget.peer['id']}'),
             core: widget.core,
@@ -5208,7 +5249,19 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        _agentSshCard(),
+        if (hasAddon(widget.core, 'terminal')) _agentSshCard(),
+        if (!hasAddon(widget.core, 'terminal') &&
+            !_canUseUsbAdb &&
+            !showManual &&
+            testMessage == null)
+          Padding(
+            key: const ValueKey('device-connections-none'),
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'Covey connects to $_deviceName by itself. There is nothing to set up here.',
+              textAlign: TextAlign.center,
+            ),
+          ),
         if (const {
               'preparing',
               'verifying',
@@ -5493,7 +5546,8 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
 
   Future<void> remove(String? defaultHost) async {
     final os = peerCaps?['os'] ?? widget.peer['os'];
-    if (os == null || os == 'linux') {
+    // Uninstalling Covey there as well needs the "Set up over SSH" add-on.
+    if ((os == null || os == 'linux') && hasAddon(widget.core, 'setup')) {
       final removed = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -5645,7 +5699,10 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
     readSyncFolders();
   }
 
+  bool get _canSync => hasAddon(widget.core, 'sync');
+
   Future<void> readSyncFolders() async {
+    if (!_canSync) return;
     try {
       final profile = await widget.core.run(['syncthing', 'status']) as Map;
       if (mounted) {
@@ -6345,7 +6402,7 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
                   icon: const Icon(Icons.download_outlined, size: 18),
                   tooltip: 'Pull to target',
                 ),
-                if (isDir)
+                if (isDir && _canSync)
                   PopupMenuButton<String>(
                     tooltip: 'Folder actions',
                     enabled: !busy,
@@ -6541,7 +6598,7 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 11),
         ),
-        trailing: isDir && !usingTargetSaf
+        trailing: isDir && !usingTargetSaf && _canSync
             ? PopupMenuButton<String>(
                 tooltip: 'Local folder actions',
                 enabled: !targetBusy && !targetPermissionMissing,
@@ -6711,7 +6768,7 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
                           ? null
                           : createNewTargetFolder,
                     ),
-                    if (!usingTargetSaf)
+                    if (!usingTargetSaf && _canSync)
                       IconButton(
                         tooltip: 'Sync target folder',
                         onPressed: targetBusy || targetPermissionMissing
@@ -6916,20 +6973,21 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
             icon: const Icon(Icons.download),
             tooltip: 'Pull this folder',
           ),
-          IconButton(
-            tooltip: 'Sync this folder',
-            onPressed: busy
-                ? null
-                : () => syncSourceFolder(
-                    sourcePath,
-                    sourcePath
-                            .split('/')
-                            .where((s) => s.isNotEmpty && s != '.')
-                            .lastOrNull ??
-                        widget.root,
-                  ),
-            icon: const Icon(Icons.sync),
-          ),
+          if (_canSync)
+            IconButton(
+              tooltip: 'Sync this folder',
+              onPressed: busy
+                  ? null
+                  : () => syncSourceFolder(
+                      sourcePath,
+                      sourcePath
+                              .split('/')
+                              .where((s) => s.isNotEmpty && s != '.')
+                              .lastOrNull ??
+                          widget.root,
+                    ),
+              icon: const Icon(Icons.sync),
+            ),
         ],
       ),
       body: Column(

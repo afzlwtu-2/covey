@@ -318,7 +318,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'What off means',
-                        'The other device is refused at once, also in the middle of a transfer or chat, and also when it runs an earlier Covey. Files, vaults, chats, sign-ins, sync pairs and permissions stay on this device for when you turn the add-on on again. An off add-on runs nothing in the background, and its program is deleted.',
+                        'The other device is refused at once, also in the middle of a transfer or chat, and also when it runs an earlier Covey. Files, vaults, chats, sign-ins, sync pairs and permissions stay on this device for when you turn the add-on on again. An off add-on runs nothing in the background, and its program is deleted. Covey also stops showing what belongs to it: permissions of paired devices, network services, menus and, on Android, Covey in the share sheet (Text Share), in Accessibility (Remote desktop) and in the notification categories. A paired device’s page says which add-ons that device does not have.',
                       ),
                       (
                         'After an update',
@@ -1169,14 +1169,16 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Settings → Local ADB keeps Android’s adb daemon on 127.0.0.1:5555 for Covey’s own Termux, so adb devices '
                         'and flutter run work on the phone itself, also after Wi-Fi drops and, once set up, after a reboot without '
                         'opening Wireless debugging. It works like Shizuku’s start on boot and uses Termux’s adb (android-tools, '
-                        'installed when you turn it on), so the terminal shares its key and server.',
+                        'installed when you turn it on), so the terminal shares its key and server. Terminal has to be set up first: '
+                        'until then the card only offers that.',
                     rows: const [
                       (
                         'Pairing (once)',
                         'Tap Pair with a code, open Wireless debugging → Pair device with pairing code, and type the code into '
                             'Covey’s notification. Covey finds the pairing port over mDNS and runs adb pair. Android keeps the key '
                             'until you revoke debugging authorizations. If adbd already listens on 5555 (an earlier adb tcpip), '
-                            'no pairing is needed: tap Always allow in Android’s Allow USB debugging prompt.',
+                            'no pairing is needed: Covey asks for no code, only Android’s own Allow USB debugging prompt appears. '
+                            'Tap Always allow there.',
                       ),
                       (
                         'Each boot',
@@ -1808,7 +1810,10 @@ class _WikiScreenState extends State<WikiScreen> {
                             'at once, attended or not, but refuses removing /, the home folder '
                             'or a top-level folder other than /tmp. Notifications for permissions and single '
                             'questions carry answer buttons and a reply. New chat only picks the agent, model, folder '
-                            'and first message; YOLO, loop, failover and the answer mode are set in the chat.',
+                            'and first message; YOLO, loop, failover and the answer mode are set in the chat. The folder is never '
+                            'guessed: tap a recent project (its full path is under the name), find another folder, make a new '
+                            'project or take Quick Chat. Only a project you have open, or whose + you tapped, is already '
+                            'filled in, and the button names it: Start in covey.',
                       ),
                       (
                         'Loop mode',

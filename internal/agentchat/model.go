@@ -243,7 +243,7 @@ type Info struct {
 	InTerminal string `json:"in_terminal,omitempty"`
 	// Group ties chats started together (parallel agents).
 	Group string `json:"group,omitempty"`
-	// Workspace organizes chats into owner-defined workspaces (Personal, Teresol, Gymfi, Faisal…).
+	// Workspace organizes chats into owner-defined workspaces (Personal and the names they add).
 	Workspace string `json:"workspace,omitempty"`
 	// Worktree is the git worktree Covey made for this chat, if any.
 	Worktree string `json:"worktree,omitempty"`

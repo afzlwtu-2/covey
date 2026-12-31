@@ -94,7 +94,12 @@ void main() {
       late Future<void> shown;
       await tester.runAsync(() async {
         shown = WhatsNew.showFor(ctx, marker, releases);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Reading the marker takes longer on a busy computer.
+        final title = find.text('What’s new in Covey 0.1.29–0.1.31');
+        for (var i = 0; i < 100 && title.evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
       });
       await tester.pumpAndSettle();
       expect(find.text('What’s new in Covey 0.1.29–0.1.31'), findsOneWidget);

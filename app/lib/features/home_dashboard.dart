@@ -600,7 +600,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           actionLabel: _openingFirewall ? 'Opening…' : 'Open port',
           onAction: _openFirewall,
         ),
-      if (tailnet['state'] == 'NeedsLogin')
+      if (hasAddon(widget.core, 'tailnet') && tailnet['state'] == 'NeedsLogin')
         _HomeAlert(
           level: TrafficLightLevel.amber,
           title: 'Tailscale login required',
@@ -725,8 +725,9 @@ class _HomeDashboardState extends State<HomeDashboard>
             ),
             const SizedBox(height: 8),
           ],
-          if (PublicShareState.active.isNotEmpty ||
-              PublicShareState.serverRunning) ...[
+          if (hasAddon(widget.core, 'public') &&
+              (PublicShareState.active.isNotEmpty ||
+                  PublicShareState.serverRunning)) ...[
             const SizedBox(height: 8),
             _PublicSharesCard(core: widget.core),
           ],
@@ -768,11 +769,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                             style: theme.textTheme.titleMedium,
                           ),
                         ),
-                        TextButton(
-                          onPressed: () =>
-                              widget.onGoToTab(WorkspaceModule.devices),
-                          child: const Text('All devices'),
-                        ),
+                        if (hasAddon(widget.core, 'terminal'))
+                          TextButton(
+                            onPressed: () =>
+                                widget.onGoToTab(WorkspaceModule.devices),
+                            child: const Text('All devices'),
+                          ),
                       ],
                     ),
                   ),
@@ -884,8 +886,9 @@ class _HomeDashboardState extends State<HomeDashboard>
               ),
             ),
           ],
-          if (proxyAddress.isNotEmpty ||
-              _map('tailnet')['socks5_enabled'] == true) ...[
+          if (hasAddon(widget.core, 'tailnet') &&
+              (proxyAddress.isNotEmpty ||
+                  _map('tailnet')['socks5_enabled'] == true)) ...[
             const SizedBox(height: 8),
             _ProxyUsageCard(
               address: proxyAddress,

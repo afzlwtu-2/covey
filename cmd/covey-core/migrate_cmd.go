@@ -16,6 +16,22 @@ import (
 	"covey/protocol"
 )
 
+// migrateCommand is `covey-core migrate [--pending]`. It needs no identity: the app asks on
+// the first start of a new install, before it has one.
+func migrateCommand(state string, s *storage.Store, a []string) error {
+	switch {
+	case len(a) == 0:
+		return output(runMigrations(context.Background(), s, state))
+	case len(a) == 1 && a[0] == "--pending":
+		steps, fresh, err := migrate.Pending(s)
+		if err != nil {
+			return err
+		}
+		return output(map[string]any{"version": protocol.AppVersion, "fresh": fresh, "pending": steps})
+	}
+	return errors.New("migrate [--pending]")
+}
+
 // runMigrations carries this device's state forward to the running version. The app runs it
 // in the foreground after an update (`covey-core migrate`, before it opens); a Linux daemon also
 // calls it on every start for headless installs, while the Android agent defers to the app

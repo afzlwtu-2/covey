@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import '../core/ui_helpers.dart';
+import 'addons.dart';
 
 /// SSH names: `ssh NAME`, `ssh NAME.covey` and `covey ssh NAME` reach a paired device
 /// through the Covey agent, without Tailscale or DNS. A device sets its own name; a name
@@ -66,6 +67,10 @@ class SshNames {
   ) async {
     if (_warned) return;
     _warned = true;
+    // Without Remote terminal nothing here opens SSH, and there is no place to rename one.
+    final addons = Addons.of(core);
+    await addons.load();
+    if (!addons.has('terminal') || !context.mounted) return;
     if (Platform.isLinux) {
       try {
         await core.run(['ssh-config', 'sync']);

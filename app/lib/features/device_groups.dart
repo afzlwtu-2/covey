@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import '../core/ui_helpers.dart';
+import 'addons.dart';
 
 /// Plain-words names for the access scopes a group (or a device) can hold.
 const accessLabels = <String, String>{
@@ -25,6 +26,18 @@ const accessLabels = <String, String>{
   'hub:read': 'Agent Hub · read',
   'hub:manage': 'Agent Hub · manage',
 };
+
+/// What [access] gives on this device now, in words: permissions of add-ons it does not have are
+/// left out.
+String accessSummary(CoreBridge core, List<String> access, {int? limit}) {
+  final names = [
+    for (final a in access)
+      if (accessAvailable(core, a)) accessLabels[a] ?? a,
+  ];
+  if (names.isEmpty) return access.isEmpty ? '' : 'Nothing yet: no add-on here';
+  return names.take(limit ?? names.length).join(', ') +
+      (limit != null && names.length > limit ? '…' : '');
+}
 
 class DeviceGroup {
   DeviceGroup({
@@ -157,8 +170,7 @@ class _GroupPickerDialogState extends State<_GroupPickerDialog> {
       ? 'Kept out of the main list'
       : g.access.isEmpty
       ? 'No access'
-      : g.access.map((a) => accessLabels[a] ?? a).take(4).join(', ') +
-            (g.access.length > 4 ? '…' : '');
+      : accessSummary(widget.core, g.access, limit: 4);
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -309,24 +321,25 @@ class _GroupEditorState extends State<_GroupEditor> {
                   : 'What devices in this group may do on this device. Members get the new choices when you save.',
             ),
             for (final r in widget.choices)
-              CheckboxListTile(
-                key: ValueKey('group-access-$r'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: access.contains(r),
-                title: Text(accessLabels[r] ?? r),
-                onChanged: (v) => setState(() {
-                  if (v == true) {
-                    access.add(r);
-                    if (r == 'files:read') access.add('files:browse');
-                    if (r == 'desktop:control') access.add('desktop:view');
-                  } else {
-                    access.remove(r);
-                    if (r == 'files:browse') access.remove('files:read');
-                    if (r == 'desktop:view') access.remove('desktop:control');
-                  }
-                }),
-              ),
+              if (accessAvailable(widget.core, r))
+                CheckboxListTile(
+                  key: ValueKey('group-access-$r'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: access.contains(r),
+                  title: Text(accessLabels[r] ?? r),
+                  onChanged: (v) => setState(() {
+                    if (v == true) {
+                      access.add(r);
+                      if (r == 'files:read') access.add('files:browse');
+                      if (r == 'desktop:control') access.add('desktop:view');
+                    } else {
+                      access.remove(r);
+                      if (r == 'files:browse') access.remove('files:read');
+                      if (r == 'desktop:view') access.remove('desktop:control');
+                    }
+                  }),
+                ),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -474,7 +487,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
                       ),
                       title: Text(g.name),
                       subtitle: Text(
-                        '${_count(d.members.values.where((m) => m == g.id).length)} · ${g.access.isEmpty ? 'no access' : g.access.map((a) => accessLabels[a] ?? a).join(', ')}',
+                        '${_count(d.members.values.where((m) => m == g.id).length)} · ${g.access.isEmpty ? 'no access' : accessSummary(widget.core, g.access)}',
                       ),
                       onTap: () async {
                         final id = await showGroupEditor(

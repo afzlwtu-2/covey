@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'addons.dart';
 import 'guest_files.dart';
 import 'local_terminal.dart';
 import 'ssh_bootstrap.dart';
@@ -282,6 +283,10 @@ class _SshHostScreenState extends State<SshHostScreen> {
       decoration: InputDecoration(labelText: label),
     ),
   );
+
+  /// Installing, updating or removing Covey there is the "Set up over SSH" add-on's work.
+  bool get _canSetUp => hasAddon(widget.core, 'setup');
+
   Future<void> _manageAgent(
     Map<String, dynamic> saved, [
     SshAgentMaintenance? maintenance,
@@ -510,28 +515,30 @@ class _SshHostScreenState extends State<SshHostScreen> {
                     : 'Manage device association',
               ),
             ),
-            if (saved['agent_peer_id'] == null)
+            if (_canSetUp && saved['agent_peer_id'] == null)
               OutlinedButton.icon(
                 key: const ValueKey('ssh-host-upgrade-agent'),
                 onPressed: _busy ? null : () => _manageAgent(saved),
                 icon: const Icon(Icons.upgrade),
                 label: const Text('Upgrade to Agent / Direct device'),
               ),
-            OutlinedButton.icon(
-              key: const ValueKey('ssh-host-reinstall-agent'),
-              onPressed: _busy
-                  ? null
-                  : () => _manageAgent(saved, SshAgentMaintenance.reinstall),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reinstall agent'),
-            ),
-            TextButton(
-              key: const ValueKey('ssh-host-uninstall-agent'),
-              onPressed: _busy
-                  ? null
-                  : () => _manageAgent(saved, SshAgentMaintenance.uninstall),
-              child: const Text('Uninstall agent'),
-            ),
+            if (_canSetUp)
+              OutlinedButton.icon(
+                key: const ValueKey('ssh-host-reinstall-agent'),
+                onPressed: _busy
+                    ? null
+                    : () => _manageAgent(saved, SshAgentMaintenance.reinstall),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reinstall agent'),
+              ),
+            if (_canSetUp)
+              TextButton(
+                key: const ValueKey('ssh-host-uninstall-agent'),
+                onPressed: _busy
+                    ? null
+                    : () => _manageAgent(saved, SshAgentMaintenance.uninstall),
+                child: const Text('Uninstall agent'),
+              ),
             TextButton(
               onPressed: _busy
                   ? null

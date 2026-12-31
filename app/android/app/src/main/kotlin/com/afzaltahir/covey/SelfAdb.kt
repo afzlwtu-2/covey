@@ -46,6 +46,10 @@ import kotlin.concurrent.thread
  * 3. After that first connection Covey grants itself WRITE_SECURE_SETTINGS over adb (Root and
  *    Shizuku grant it at once), so later boots turn Wireless debugging on without Settings.
  *
+ * Only one question at a time: when adbd already listens on 5555, Android's own "Allow USB
+ * debugging?" prompt is all it takes, so Covey then never asks for a pairing code as well.
+ * It works inside Covey's Termux and never sets that up by itself: without Terminal it stays off.
+ *
  * Wireless debugging needs Wi-Fi: a boot on mobile data waits for Wi-Fi. The opt-in Root
  * feature "Local ADB without Wi-Fi" starts adbd on TCP with runtime properties instead
  * (`service.adb.tcp.port`, `ctl.restart adbd`; nothing persistent is changed).
@@ -69,13 +73,24 @@ internal object SelfAdb {
     private const val SECURE = "android.permission.WRITE_SECURE_SETTINGS"
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
+    /** adb's states while Android asks the owner to allow Termux's key. */
+    private val WAITING = setOf("unauthorized", "authorizing")
+
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "covey-local-adb").apply { isDaemon = true } }
     @Volatile private var status = "Not connected yet: tap Connect now"
     @Volatile private var wifiWait: ConnectivityManager.NetworkCallback? = null
 
+    /** Counts what the owner asked for, so a wait for an older wish ends at once. */
+    private val wish = AtomicInteger(0)
+    private val running = AtomicInteger(0)
+
+    /** A notification nobody asked for comes once per app start, not at every opening. */
+    @Volatile private var told = false
+
     private fun prefs(context: Context) = DeviceSettings.prefs(context)
 
-    fun enabled(context: Context) = prefs(context).getBoolean(PREF, false)
+    /** On, and possible: it needs Covey's Termux, which only the owner sets up. */
+    fun enabled(context: Context) = prefs(context).getBoolean(PREF, false) && TermuxBootstrap.hasBase(context)
 
     fun canWriteSecureSettings(context: Context) =
         context.checkSelfPermission(SECURE) == PackageManager.PERMISSION_GRANTED
@@ -84,6 +99,7 @@ internal object SelfAdb {
     fun snapshot(context: Context, rootVerified: Boolean): Map<String, Any?> = mapOf(
         PREF to enabled(context),
         STATUS to if (enabled(context)) status else "Off",
+        "self_adb_available" to TermuxBootstrap.hasBase(context),
         "self_adb_boot_ready" to canWriteSecureSettings(context),
         PREF_ROOT_TCP to (rootVerified && prefs(context).getBoolean(PREF_ROOT_TCP, false)),
     )
@@ -93,24 +109,39 @@ internal object SelfAdb {
         Log.i(TAG, text)
     }
 
-    /** Boot, package update, app start, the Settings switch and Connect now all end up here. */
-    fun ensureAsync(context: Context) {
+    /**
+     * Boot, package update, app start, the Settings switch and Connect now all end up here.
+     * [asked]: the owner just asked for it, so it may install adb and show Android's prompt again.
+     */
+    fun ensureAsync(context: Context, asked: Boolean = false) {
         val app = context.applicationContext
         if (!enabled(app)) return
-        if (status == "Off" || status.startsWith("Failed")) setStatus("Connecting…")
+        // One attempt at work and one waiting behind it are enough.
+        if (!asked && running.get() > 1) return
+        val mine = if (asked) wish.incrementAndGet() else wish.get()
+        if (asked || status == "Off" || status.startsWith("Failed")) setStatus("Connecting…")
+        running.incrementAndGet()
         executor.execute {
             try {
-                ensure(app)
+                if (mine == wish.get()) ensure(app, mine, asked)
             } catch (e: Exception) {
                 setStatus("Failed: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                running.decrementAndGet()
             }
         }
     }
 
+    private fun current(app: Context, mine: Int) = mine == wish.get() && enabled(app)
+
+    private fun clearNotification(app: Context) =
+        app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+
     fun disableAsync(context: Context) {
         val app = context.applicationContext
+        wish.incrementAndGet()
         stopWaitingForWifi(app)
-        app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        clearNotification(app)
         executor.execute {
             try {
                 disable(app)
@@ -123,9 +154,14 @@ internal object SelfAdb {
 
     // ---- the connection ----
 
-    private fun ensure(app: Context) {
-        if (!enabled(app)) return
+    private fun ensure(app: Context, mine: Int, asked: Boolean) {
+        if (!current(app, mine)) return
         if (!TermuxBootstrap.hasAdb(app)) {
+            // Installing downloads packages: only when the owner asked, never at boot by itself.
+            if (!asked && !TermuxBootstrap.hasAdbFile(app)) {
+                setStatus("Termux's adb is missing: tap Connect now to install it")
+                return
+            }
             setStatus("Preparing Termux adb (android-tools)…")
             TermuxBootstrap.ensureReady(app, {}, mode = "adb")
         }
@@ -133,25 +169,19 @@ internal object SelfAdb {
         adb(app, listOf("start-server"), 20)
 
         if (listening(TCP_PORT)) {
-            var state = localDeviceState(app)
-            if (state == "unauthorized") {
-                // adbd already listens (an earlier `adb tcpip`): Android shows "Allow USB debugging?"
-                // for Termux's key, and one tap on Always allow is enough; no pairing needed.
-                setStatus("Tap Always allow on the phone's Allow USB debugging prompt")
-                // A new connection shows the prompt again if it was dismissed earlier.
-                localSerial(app)?.let { adb(app, listOf("-s", it, "reconnect"), 10) }
-                val deadline = System.currentTimeMillis() + 60_000
-                while (state == "unauthorized" && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(2000)
-                    state = localDeviceState(app)
-                }
-            }
+            val state = awaitAllowed(app, mine, asked)
             if (state == "device") return finish(app)
+            // Android's own prompt is the question now; a pairing code would be a second one.
+            if (state in WAITING || !current(app, mine)) return
             Log.i(TAG, "127.0.0.1:$TCP_PORT state: ${state.ifEmpty { "not listed" }}")
         } else if (rootTcpAllowed(app)) {
             setStatus("Starting adbd on 127.0.0.1:$TCP_PORT with root…")
             rootStartTcp(app)
-            if (waitListening(TCP_PORT, 10_000) && localDeviceState(app) == "device") return finish(app)
+            if (waitListening(TCP_PORT, 10_000)) {
+                val state = awaitAllowed(app, mine, asked)
+                if (state == "device") return finish(app)
+                if (state in WAITING || !current(app, mine)) return
+            }
         }
 
         if (!onWifi(app)) {
@@ -164,14 +194,15 @@ internal object SelfAdb {
         val turnedOn = turnOnWirelessDebugging(app)
         if (!turnedOn) setStatus("Turn on Wireless debugging (Developer options); Covey connects when it appears")
         else setStatus("Looking for Wireless debugging…")
-        val port = discoverOwnPort(app, CONNECT, if (turnedOn) 20_000 else 120_000)
+        val port = discoverOwnPort(app, CONNECT, if (turnedOn) 20_000 else 120_000) { current(app, mine) }
+        if (!current(app, mine)) return
         if (port <= 0) {
             val wifiOn = Settings.Global.getInt(app.contentResolver, "adb_wifi_enabled", 0) == 1
             setStatus(
                 if (turnedOn && !wifiOn) "Android turned Wireless debugging off: allow it on this Wi-Fi network once (Always allow), then Connect now"
                 else "Wireless debugging was not found. Turn it on in Developer options, then Connect now",
             )
-            if (!turnedOn) notifyTurnOn(app)
+            if (!turnedOn && mayNotify(asked)) notifyTurnOn(app)
             return
         }
         val tls = "127.0.0.1:$port"
@@ -179,7 +210,7 @@ internal object SelfAdb {
         if (devices(app)[tls] != "device") {
             adb(app, listOf("disconnect", tls), 10)
             setStatus("Pair once: Wireless debugging → Pair device with pairing code, then type the code in Covey's notification")
-            notifyPair(app, null)
+            if (mayNotify(asked)) notifyPair(app, null)
             return
         }
         setStatus("Switching adbd to TCP $TCP_PORT…")
@@ -190,11 +221,31 @@ internal object SelfAdb {
             setStatus("adbd did not start listening on $TCP_PORT")
             return
         }
-        if (localDeviceState(app) != "device") {
-            setStatus("adbd on $TCP_PORT asks to allow Termux's key: tap Always allow on the phone, then Connect now")
-            return
-        }
+        if (awaitAllowed(app, mine, asked) != "device") return
         finish(app)
+    }
+
+    private fun mayNotify(asked: Boolean): Boolean = (asked || !told).also { told = true }
+
+    /**
+     * The state of adbd on 127.0.0.1:5555. While Android asks "Allow USB debugging?" for
+     * Termux's key, waits for the answer: one tap on Always allow is enough, no pairing.
+     */
+    private fun awaitAllowed(app: Context, mine: Int, asked: Boolean): String {
+        var state = localDeviceState(app)
+        if (state !in WAITING) return state
+        clearNotification(app)
+        setStatus("Tap Always allow on Android's Allow USB debugging prompt")
+        // A new connection shows a prompt that was dismissed earlier again.
+        if (asked) localSerial(app)?.let { adb(app, listOf("-s", it, "reconnect"), 10) }
+        val deadline = System.currentTimeMillis() + 180_000
+        while (current(app, mine) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(2000)
+            state = localDeviceState(app)
+            if (state !in WAITING) return state
+        }
+        if (current(app, mine)) setStatus("Not allowed yet: tap Connect now, then Always allow on Android's prompt")
+        return state
     }
 
     private fun finish(app: Context) {
@@ -211,7 +262,7 @@ internal object SelfAdb {
             Thread.sleep(1500)
             if (!listening(TCP_PORT)) Log.w(TAG, "adbd stopped listening on $TCP_PORT after Wireless debugging went off")
         }
-        app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        clearNotification(app)
         runCatching { startShizuku(app, serial) }.onFailure { Log.w(TAG, "starting Shizuku: ${it.message}") }
         val boot = if (canWriteSecureSettings(app)) "reconnects after reboots" else "pair again after a reboot"
         setStatus("Ready: adb devices lists $serial · $boot")
@@ -230,7 +281,7 @@ internal object SelfAdb {
         p.edit().remove(PREF_RESTORE_WIFI).remove(PREF_RESTORE_USB).remove(PREF_TCP_BY_COVEY).apply()
     }
 
-    /** "device", "unauthorized", "offline" or "" for adbd on 127.0.0.1:5555, however adb lists it. */
+    /** "device", "unauthorized", "authorizing", "offline" or "" for adbd on 127.0.0.1:5555, however adb lists it. */
     private fun localDeviceState(app: Context): String {
         var state = ""
         repeat(5) { attempt ->
@@ -239,7 +290,7 @@ internal object SelfAdb {
                 if (attempt == 0) adb(app, listOf("connect", "127.0.0.1:$TCP_PORT"), 15)
             } else {
                 state = devices(app)[serial].orEmpty()
-                if (state == "device" || state == "unauthorized") return state
+                if (state == "device" || state in WAITING) return state
             }
             Thread.sleep(1000)
         }
@@ -281,6 +332,10 @@ internal object SelfAdb {
         val app = context.applicationContext
         thread(name = "covey-local-adb-pair", isDaemon = true) {
             try {
+                if (!enabled(app)) {
+                    clearNotification(app)
+                    return@thread
+                }
                 if (!TermuxBootstrap.hasAdb(app)) TermuxBootstrap.ensureReady(app, {}, mode = "adb")
                 val port = discoverOwnPort(app, PAIRING, 8_000)
                 if (port <= 0) {
@@ -300,12 +355,20 @@ internal object SelfAdb {
             } finally {
                 done()
             }
-            ensureAsync(app)
+            ensureAsync(app, asked = true)
         }
     }
 
     fun startPairing(context: Context) {
         val app = context.applicationContext
+        if (!enabled(app)) return
+        thread(name = "covey-local-adb-pair", isDaemon = true) {
+            // adbd that already listens needs no code, only Android's own prompt.
+            if (listening(TCP_PORT)) ensureAsync(app, asked = true) else askForCode(app)
+        }
+    }
+
+    private fun askForCode(app: Context) {
         // Wireless debugging lives in Developer options; Android shows "not available" while they
         // are off. Setting the global flag does not change that (Settings tracks it separately),
         // so the owner turns them on the usual way.
@@ -417,7 +480,7 @@ internal object SelfAdb {
     // ---- mDNS ----
 
     /** Blocks until a [type] service on one of this phone's addresses answers, or [timeoutMs]. */
-    private fun discoverOwnPort(app: Context, type: String, timeoutMs: Long): Int {
+    private fun discoverOwnPort(app: Context, type: String, timeoutMs: Long, wanted: () -> Boolean = { true }): Int {
         val nsd = app.getSystemService(NsdManager::class.java)
         val found = AtomicInteger(0)
         val latch = CountDownLatch(1)
@@ -454,7 +517,8 @@ internal object SelfAdb {
         }
         try {
             nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (wanted() && System.currentTimeMillis() < deadline && !latch.await(500, TimeUnit.MILLISECONDS)) { /* waiting */ }
         } finally {
             runCatching { nsd.stopServiceDiscovery(listener) }
             resolver.interrupt()

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
 import 'access_screen.dart';
+import 'addons.dart';
 import 'device_groups.dart';
 import 'network_rules.dart';
 import '../core/ui_helpers.dart';
@@ -291,9 +292,18 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
     );
   }
 
+  bool _has(String scope) => accessAvailable(widget.core, scope);
+
+  /// Follows the add-ons: a permission shows only while this device has what it is for.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Addons.of(widget.core),
+    builder: (context, _) => _card(context),
+  );
+
+  Widget _card(BuildContext context) {
     final name = widget.deviceName;
+    final anyService = accessAddons.keys.any(_has);
     return Card(
       key: const ValueKey('device-access-card'),
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -312,7 +322,9 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(
-                _explicit
+                !anyService
+                    ? 'This device has no add-on that others can use yet. What they can use shows here once you install one, such as Files or Remote terminal.'
+                    : _explicit
                     ? 'Set for this device. Tags and ACL rules do not apply to it.'
                     : 'Following tags and ACL rules. Change anything here to decide for this device alone.',
                 key: const ValueKey('access-mode'),
@@ -342,66 +354,88 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 child: Text('Could not load: $_error'),
               )
             else ...[
-              _levelRow(
-                key: 'files',
-                icon: Icons.folder_outlined,
-                title: 'Files',
-                subtitle: 'Browse and download what this device shares.',
-                levels: const [
-                  ('Off', 'off', <String>{}),
-                  ('Browse', 'browse', {'files:browse'}),
-                  ('Browse & download', 'read', {'files:browse', 'files:read'}),
-                ],
-              ),
-              _levelRow(
-                key: 'desktop',
-                icon: Icons.screen_share_outlined,
-                title: 'Remote desktop',
-                subtitle: 'See this screen, or see and control it.',
-                levels: const [
-                  ('Off', 'off', <String>{}),
-                  ('View', 'view', {'desktop:view'}),
-                  ('Control', 'control', {'desktop:view', 'desktop:control'}),
-                ],
-              ),
-              _levelRow(
-                key: 'hub',
-                icon: Icons.hub_outlined,
-                title: 'Agent Hub',
-                subtitle:
-                    'Rules, memories, guides, sessions and credentials of the agents here. '
-                    'Read still asks for this device’s PIN before a credential opens.',
-                levels: const [
-                  ('Off', 'off', <String>{}),
-                  ('Names only', 'names', {'hub:names'}),
-                  ('Read', 'read', {'hub:names', 'hub:read'}),
-                  ('Manage', 'manage', {'hub:names', 'hub:read', 'hub:manage'}),
-                ],
-              ),
-              _switchRow(
-                key: 'ssh',
-                icon: Icons.terminal,
-                title: 'SSH',
-                subtitle: _agentSshOff
-                    ? 'Agent SSH is off on this device (Networks → Services), so no terminal opens.'
-                    : 'Open a terminal and run commands. Allowing it allows both.',
-                resources: const {'ssh'},
-              ),
-              _switchRow(
-                key: 'share',
-                icon: Icons.send_outlined,
-                title: 'Quick Share',
-                subtitle: 'Send text, files and folders here.',
-                resources: const {'share:text', 'share:file'},
-              ),
-              _switchRow(
-                key: 'sync',
-                icon: Icons.sync,
-                title: 'Folder sync',
-                subtitle: 'Keep folders in step with this device.',
-                resources: const {'sync'},
-              ),
-              if (_relayClass case final relayClass?)
+              if (_has('files:browse'))
+                _levelRow(
+                  key: 'files',
+                  icon: Icons.folder_outlined,
+                  title: 'Files',
+                  subtitle: 'Browse and download what this device shares.',
+                  levels: const [
+                    ('Off', 'off', <String>{}),
+                    ('Browse', 'browse', {'files:browse'}),
+                    (
+                      'Browse & download',
+                      'read',
+                      {'files:browse', 'files:read'},
+                    ),
+                  ],
+                ),
+              if (_has('desktop:view'))
+                _levelRow(
+                  key: 'desktop',
+                  icon: Icons.screen_share_outlined,
+                  title: 'Remote desktop',
+                  subtitle: 'See this screen, or see and control it.',
+                  levels: const [
+                    ('Off', 'off', <String>{}),
+                    ('View', 'view', {'desktop:view'}),
+                    ('Control', 'control', {'desktop:view', 'desktop:control'}),
+                  ],
+                ),
+              if (_has('hub:names'))
+                _levelRow(
+                  key: 'hub',
+                  icon: Icons.hub_outlined,
+                  title: 'Agent Hub',
+                  subtitle:
+                      'Rules, memories, guides, sessions and credentials of the agents here. '
+                      'Read still asks for this device’s PIN before a credential opens.',
+                  levels: const [
+                    ('Off', 'off', <String>{}),
+                    ('Names only', 'names', {'hub:names'}),
+                    ('Read', 'read', {'hub:names', 'hub:read'}),
+                    (
+                      'Manage',
+                      'manage',
+                      {'hub:names', 'hub:read', 'hub:manage'},
+                    ),
+                  ],
+                ),
+              if (_has('ssh'))
+                _switchRow(
+                  key: 'ssh',
+                  icon: Icons.terminal,
+                  title: 'SSH',
+                  subtitle: _agentSshOff
+                      ? 'Agent SSH is off on this device (Networks → Services), so no terminal opens.'
+                      : 'Open a terminal and run commands. Allowing it allows both.',
+                  resources: const {'ssh'},
+                ),
+              if (_has('share:text') || _has('share:file'))
+                _switchRow(
+                  key: 'share',
+                  icon: Icons.send_outlined,
+                  title: 'Quick Share',
+                  subtitle: !_has('share:file')
+                      ? 'Send text here.'
+                      : !_has('share:text')
+                      ? 'Send files and folders here.'
+                      : 'Send text, files and folders here.',
+                  resources: {
+                    if (_has('share:text')) 'share:text',
+                    if (_has('share:file')) 'share:file',
+                  },
+                ),
+              if (_has('sync'))
+                _switchRow(
+                  key: 'sync',
+                  icon: Icons.sync,
+                  title: 'Folder sync',
+                  subtitle: 'Keep folders in step with this device.',
+                  resources: const {'sync'},
+                ),
+              if (_relayClass case final relayClass?
+                  when hasAddon(widget.core, 'relay'))
                 ListTile(
                   key: const ValueKey('access-relay'),
                   leading: const Icon(Icons.cloud_sync_outlined),
@@ -440,20 +474,22 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 key: const ValueKey('access-more'),
                 title: const Text('More'),
                 children: [
-                  _switchRow(
-                    key: 'termux',
-                    icon: Icons.folder_special_outlined,
-                    title: 'Termux files',
-                    subtitle: 'Reach Termux’s own files on a phone.',
-                    resources: const {'termux'},
-                  ),
-                  _switchRow(
-                    key: 'actions',
-                    icon: Icons.bolt_outlined,
-                    title: 'Agent actions',
-                    subtitle: 'Let it trigger actions on this device.',
-                    resources: const {'actions'},
-                  ),
+                  if (_has('termux'))
+                    _switchRow(
+                      key: 'termux',
+                      icon: Icons.folder_special_outlined,
+                      title: 'Termux files',
+                      subtitle: 'Reach Termux’s own files on a phone.',
+                      resources: const {'termux'},
+                    ),
+                  if (_has('actions'))
+                    _switchRow(
+                      key: 'actions',
+                      icon: Icons.bolt_outlined,
+                      title: 'Agent actions',
+                      subtitle: 'Let it trigger actions on this device.',
+                      resources: const {'actions'},
+                    ),
                   _switchRow(
                     key: 'link',
                     icon: Icons.link,

@@ -55,12 +55,16 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+        </activity>
+        <!-- Covey in Android's share sheet: only while Text Share is on (AddonEntries). -->
+        <activity-alias android:name=".ShareTarget" android:targetActivity=".MainActivity"
+            android:exported="true" android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-        </activity>
+        </activity-alias>
         <!-- Launcher entries: one is enabled at a time so that the app icon can
              follow the theme (Settings → App icon follows the theme). -->
         <activity-alias android:name=".LauncherMatte" android:targetActivity=".MainActivity"

@@ -412,6 +412,7 @@ class _FakeClient extends ChatClient {
                 ],
           'cli_sessions': host == null ? cliSessions : const [],
           'recent': ['/home/u/proj', '/home/u'],
+          'workspaces': ['Personal', 'Teresol', 'Gymfi', 'Faisal'],
           'modes': {
             'claude': [
               {'id': 'default', 'name': 'Ask'},
@@ -753,6 +754,14 @@ Future<void> _openChatRow(
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
+}
+
+/// New chat waits for a project: nothing is picked for the owner.
+Future<void> _chooseProject(WidgetTester tester) async {
+  final row = find.byKey(const ValueKey('new-chat-recent-/home/u/proj'));
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -1655,13 +1664,14 @@ void main() {
       expect(sheet.cwd, '/home/u/other');
       final folder = find.byKey(const ValueKey('new-chat-folder'));
       expect(
-        find.descendant(of: folder, matching: find.text('/home/u/other')),
+        find.descendant(of: folder, matching: find.text('~/other')),
         findsOneWidget,
       );
-      await tester.ensureVisible(folder);
-      await tester.tap(folder);
+      await tester.tap(find.byKey(const ValueKey('new-chat-change')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folder-pick-quick')));
+      expect(folder, findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('new-chat-quick')));
+      await tester.tap(find.byKey(const ValueKey('new-chat-quick')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: folder, matching: find.text('Quick Chat')),
@@ -1670,7 +1680,7 @@ void main() {
       await tester.tap(find.byTooltip('New chat in other'));
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: folder, matching: find.text('/home/u/other')),
+        find.descendant(of: folder, matching: find.text('~/other')),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('new-chat-close')));
@@ -1699,6 +1709,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(find.byType(NewChatSheet), findsOneWidget);
+      await _chooseProject(tester);
       // Active profile starts selected automatically with an explicit model (no "Default").
       expect(
         find.byKey(const ValueKey('new-chat-agent-codex-gem-badge')),
@@ -1964,6 +1975,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     expect(find.text('Not installed: Gemini CLI'), findsOneWidget);
     // Active profile (codex-gem) starts selected; switch to Codex.
     expect(
@@ -1975,7 +1987,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
     await _chooseModel(tester, 'codex', 'GPT-6');
-    expect(find.text('/home/u/proj'), findsOneWidget);
+    expect(find.text('~/proj'), findsOneWidget);
     // YOLO, loop, failover, answers and parallel agents are set in the chat itself.
     for (final gone in [
       'YOLO',
@@ -2014,6 +2026,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
@@ -2085,6 +2098,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     // Last used profile (claude) and its model/effort are auto-selected.
     expect(
       find.byKey(const ValueKey('new-chat-agent-claude-badge')),
@@ -2115,6 +2129,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
@@ -2901,6 +2916,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     // Switch from auto-selected codex-gem to Claude first, then Codex's gem for a two-agent line.
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pump();
@@ -3509,6 +3525,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await _chooseProject(tester);
     Finder tile(String k) => find.byKey(ValueKey('new-chat-agent-$k'));
     // Active profile codex-gem starts picked; clear it and add agents in a custom line.
     await tester.tap(tile('codex-gem'));
@@ -3958,7 +3975,7 @@ void main() {
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
 
-      // Default workspaces strip appears.
+      // The strip shows the owner's workspaces.
       for (final w in const ['Personal', 'Teresol', 'Gymfi', 'Faisal']) {
         expect(find.byKey(ValueKey('workspace-chip-$w')), findsOneWidget);
       }
@@ -4955,6 +4972,7 @@ void _agentsDevicesMain() {
             body: NewChatSheet(
               client: client,
               host: const ChatHost(null, 'This device'),
+              cwd: '/home/u/covey',
             ),
           ),
         ),
@@ -5031,6 +5049,7 @@ void _agentsDevicesMain() {
             body: NewChatSheet(
               client: client,
               host: const ChatHost(null, 'This device'),
+              cwd: '/home/u/covey',
             ),
           ),
         ),

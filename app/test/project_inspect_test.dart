@@ -19,7 +19,10 @@ class _FakeInspectClient extends ChatClient {
   Map<String, dynamic>? lastCheckout;
 
   @override
-  Future<Map<String, dynamic>> inspectProject(String? host, String path) async => {
+  Future<Map<String, dynamic>> inspectProject(
+    String? host,
+    String path,
+  ) async => {
     'path': path,
     'name': 'covey',
     'home_relative': '@Projects/mine/covey',
@@ -96,7 +99,8 @@ class _FakeInspectClient extends ChatClient {
         'bytes': 4096,
         'files': 1,
         'default_include': true,
-        'warning': 'Referenced by app/android/key.properties outside this folder',
+        'warning':
+            'Referenced by app/android/key.properties outside this folder',
       },
       {
         'id': 'pkg:web/node_modules',
@@ -258,7 +262,12 @@ class _FakeInspectClient extends ChatClient {
       },
     ],
     // An older Covey also sent plain folders and deeper @ folders; neither is a workspace.
-    'project_workspaces': ['@Firmawares', '@Firmawares/@Lab', 'mine', 'gymfi/@BE'],
+    'project_workspaces': [
+      '@Firmawares',
+      '@Firmawares/@Lab',
+      'mine',
+      'gymfi/@BE',
+    ],
   };
 
   @override
@@ -360,54 +369,58 @@ void main() {
     },
   );
 
-  testWidgets('Lent FolderChatTile is locked and opens inspector instead of chat', (
-    tester,
-  ) async {
-    var tappedChat = false;
-    var tappedInspect = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FolderChatTile(
-            tileKey: const ValueKey('project-covey'),
-            inspectKey: const ValueKey('project-inspect-covey'),
-            folderName: 'covey',
-            fullPath: '/home/afzl/@Projects/mine/covey',
-            summary: const FolderChatSummary(
-              lastChatTitle: 'Fix status',
-              lastChatProvider: 'agy',
-              lastChatWorking: false,
-              lastRunMs: 0,
-              lastChatTotalMs: 0,
-              allChatsTotalMs: 0,
-              lastWorkedMs: 0,
-              workingCount: 0,
-              waitingCount: 0,
-              chatCount: 2,
+  testWidgets(
+    'Lent FolderChatTile is locked and opens inspector instead of chat',
+    (tester) async {
+      var tappedChat = false;
+      var tappedInspect = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FolderChatTile(
+              tileKey: const ValueKey('project-covey'),
+              inspectKey: const ValueKey('project-inspect-covey'),
+              folderName: 'covey',
+              fullPath: '/home/afzl/@Projects/mine/covey',
+              summary: const FolderChatSummary(
+                lastChatTitle: 'Fix status',
+                lastChatProvider: 'agy',
+                lastChatWorking: false,
+                lastRunMs: 0,
+                lastChatTotalMs: 0,
+                allChatsTotalMs: 0,
+                lastWorkedMs: 0,
+                workingCount: 0,
+                waitingCount: 0,
+                chatCount: 2,
+              ),
+              now: DateTime(2026, 12, 15, 16),
+              loanStatus: 'lent',
+              loanPeerName: 'POCO X6 Pro 5G',
+              onTap: () => tappedChat = true,
+              onNewChat: () => tappedChat = true,
+              onOpenList: () => tappedChat = true,
+              onInspect: () => tappedInspect = true,
             ),
-            now: DateTime(2026, 12, 15, 16),
-            loanStatus: 'lent',
-            loanPeerName: 'POCO X6 Pro 5G',
-            onTap: () => tappedChat = true,
-            onNewChat: () => tappedChat = true,
-            onOpenList: () => tappedChat = true,
-            onInspect: () => tappedInspect = true,
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Lent'), findsOneWidget);
-    expect(find.textContaining('Locked · Lent to POCO X6 Pro 5G'), findsOneWidget);
-    expect(find.byIcon(Icons.add), findsNothing);
-    expect(find.byIcon(Icons.chevron_right), findsNothing);
+      expect(find.text('Lent'), findsOneWidget);
+      expect(
+        find.textContaining('Locked · Lent to POCO X6 Pro 5G'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.add), findsNothing);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('project-covey')));
-    await tester.pumpAndSettle();
-    expect(tappedChat, isFalse);
-    expect(tappedInspect, isTrue);
-  });
+      await tester.tap(find.byKey(const ValueKey('project-covey')));
+      await tester.pumpAndSettle();
+      expect(tappedChat, isFalse);
+      expect(tappedInspect, isTrue);
+    },
+  );
 
   testWidgets(
     'Local ProjectInspectSheet does not default to pushing to a peer device',
@@ -526,7 +539,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Projects'), findsOneWidget);
-      expect(find.text('New project'), findsOneWidget);
+      expect(find.text('New chat'), findsOneWidget);
       // One overflow menu button opens Create project folder and Borrow.
       expect(find.byKey(const ValueKey('project-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('project-button')));
@@ -556,13 +569,17 @@ void main() {
       );
       // covey (which has a chat AND is in ~/@Projects) appears once, not duplicated.
       expect(
-        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+        ),
         findsOneWidget,
       );
       // vivo-rom inside @Firmawares appears even with 0 chats; subproject app stays collapsed.
       expect(
         find.byKey(
-          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+          const ValueKey(
+            'project-null|/home/afzl/@Projects/@Firmawares/vivo-rom',
+          ),
         ),
         findsOneWidget,
       );
@@ -574,16 +591,22 @@ void main() {
       );
 
       // Tapping @Firmawares filters to projects inside @Firmawares.
-      await tester.tap(find.byKey(const ValueKey('workspace-chip-@Firmawares')));
+      await tester.tap(
+        find.byKey(const ValueKey('workspace-chip-@Firmawares')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(
-          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+          const ValueKey(
+            'project-null|/home/afzl/@Projects/@Firmawares/vivo-rom',
+          ),
         ),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+        ),
         findsNothing,
       );
 
@@ -597,7 +620,9 @@ void main() {
 
       // The empty subworkspace @Firmawares/@Lab has a card titled Lab, badged with the
       // workspace it belongs to, never with its own name.
-      final labChip = find.byKey(const ValueKey('workspace-chip-@Firmawares/@Lab'));
+      final labChip = find.byKey(
+        const ValueKey('workspace-chip-@Firmawares/@Lab'),
+      );
       await tester.ensureVisible(labChip);
       await tester.pumpAndSettle();
       expect(
@@ -633,12 +658,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(
-          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+          const ValueKey(
+            'project-null|/home/afzl/@Projects/@Firmawares/vivo-rom',
+          ),
         ),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/mine/covey'),
+        ),
         findsNothing,
       );
       await tester.enterText(

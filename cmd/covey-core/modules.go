@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"covey/internal/devmode"
 	"covey/internal/features"
 	"covey/internal/storage"
 	"covey/protocol"
@@ -62,6 +63,12 @@ func moduleCommand(state string, s *storage.Store, a []string) error {
 		// Folders stay registered; a sync still running on this device ends.
 		if err = stopSyncJobs(state, s); err != nil {
 			fmt.Fprintln(os.Stderr, "stop folder sync:", err)
+		}
+	}
+	if a[0] != "list" && !inv.Has("developer") && devmode.Enabled(state) {
+		// The app follows this switch, and nothing could turn it off without the add-on.
+		if _, err = devmode.Set(state, false); err != nil {
+			fmt.Fprintln(os.Stderr, "developer mode:", err)
 		}
 	}
 	if on := inv.Has("tray"); a[0] != "list" && a[0] != "bootstrap" && on != trayBefore {
