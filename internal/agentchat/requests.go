@@ -836,11 +836,16 @@ func (m *Manager) requestNote(s *Session, text string) string {
 	told := s.requestsTold
 	s.requestsTold = true
 	s.mu.Unlock()
+	info := s.Info()
+	busyWork := info.busy() || info.Background > 0 || (info.Children != nil && (info.Children.Working > 0 || info.Children.Waiting > 0))
 	var open []string
 	n := 0
 	for _, r := range list.Items {
 		if !r.open() {
 			continue
+		}
+		if r.Status == TrackInProgress && (r.Chat == "" || r.Chat == info.ID) {
+			busyWork = true
 		}
 		if n++; n <= noteRequests {
 			open = append(open, fmt.Sprintf("#%d %s [%s]", r.ID, r.Title, r.Status))
@@ -855,13 +860,17 @@ func (m *Manager) requestNote(s *Session, text string) string {
 		b.WriteString(answer + " ")
 	}
 	if told {
-		fmt.Fprintf(&b, "record any new request above with the covey MCP tool `requests` and keep each status current (a plain question's answer: action=answer); %d open.", n)
+		if busyWork {
+			fmt.Fprintf(&b, "record any new request above with `requests` and keep each status current (plain question while busy with other work: use action=answer); %d open.", n)
+		} else {
+			fmt.Fprintf(&b, "record any new request above with `requests` and keep each status current (plain question while idle: answer directly in chat, not action=answer); %d open.", n)
+		}
 	} else {
 		b.WriteString("the owner follows their requests in a panel that you keep current with the covey MCP tool `requests`. " +
 			"Add every separate thing this message asks for as its own item with a short title, also when it arrives while you work on something else; " +
 			"set in_progress when you start one, done only once it is finished and checked (note: the result in a few words), blocked when it needs the owner (note: one plain question, options: the answers to offer, recommended first — Covey alerts them immediately, or in unattended mode answers at once with the first; if you must pause, call `ask_user` with `tracked_request_id` set to that request's number so the chat answer clears the blocker). " +
-			"A plain question is not a request: save its complete answer with `requests` action=answer (question, and answer in Markdown), which the owner reads under their requests, " +
-			"and in the chat give only the conclusion in a sentence or two and name it as answer #N. Small talk needs neither.")
+			"A plain question is not a request: when you are not already working on other pending work, answer it directly in the chat instead of using the Answers panel; " +
+			"only when you are already busy with other pending work (so the answer could arrive late or get lost in output) save its complete answer with `requests` action=answer (question, and answer in Markdown) and give only the conclusion and answer #N in chat. Small talk needs neither.")
 		if n > 0 {
 			b.WriteString(" Still open in this project: " + strings.Join(open, "; ") + ".")
 		}

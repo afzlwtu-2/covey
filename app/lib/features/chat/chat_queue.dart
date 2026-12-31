@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
+import 'markdown.dart' show looksLikeMarkdown, markdownPreviewSpan;
 import 'provider_mark.dart' show AlignedTimer;
 import 'working_line.dart';
 
@@ -99,12 +100,22 @@ class QueuedMessages extends StatelessWidget {
         Icon(Icons.schedule, size: 15, color: p.working),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            text,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, color: p.foreground),
-          ),
+          child: looksLikeMarkdown(text)
+              ? Text.rich(
+                  markdownPreviewSpan(
+                    text,
+                    TextStyle(fontSize: 13, color: p.foreground),
+                    p,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: p.foreground),
+                ),
         ),
         IconButton(
           key: ValueKey('queued-edit-$id'),

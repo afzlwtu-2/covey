@@ -21,7 +21,7 @@ func requestsTool() mcpTool {
 		"in_progress when you start it; done only when finished and checked (note: the result); dropped when they no longer want it; blocked when it needs them: note is one plain question without jargon, options the likely answers, recommended first. Covey alerts them at once. To wait for that answer, ask_user with tracked_request_id. " +
 		"An item answered_by automatic (unattended mode) is not the owner's permission: real devices, installs, releases, deploys and pushes stay theirs. " +
 		"A finished item they report as still wrong goes back to in_progress. " +
-		"A plain question is no item: save its complete answer with action=answer, and in the chat give only the conclusion and its number (\"answer #3\").",
+		"A plain question is no item: answer directly in chat when idle or done with other work; use action=answer (and give only the conclusion and \"answer #3\" in chat) only when already busy with other pending work so the answer does not get lost.",
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"list", "save", "answer"}, "description": "list: open items (all=true: finished too) and saved answers. save: add or change items. answer: save an answer; with only id, read one."},
 			"items": map[string]any{"type": "array", "description": "save: with an id the given fields change, without one it is added.",

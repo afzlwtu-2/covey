@@ -44,6 +44,64 @@ class _Scenes extends StatelessWidget {
         child: ListView(
           children: [
             ListTile(
+              title: const Text('Markdown prompts'),
+              onTap: () => open(
+                FakeRequestsClient()
+                  ..extra = {'requests': fakeRequestCounts, 'status': 'waiting'}
+                  ..items = [
+                    {
+                      'id': 'u-md',
+                      'kind': 'user',
+                      'text':
+                          '## Fixes\n- **PIN beep** on `credential_check`\n- Render *Markdown* prompts cleanly\n\n```bash\ngo test ./internal/agentchat\n```',
+                    },
+                    {
+                      'id': 'r-1',
+                      'kind': 'text',
+                      'text': 'Done — both fixes are in and verified.',
+                    },
+                    {
+                      'id': 'u-short',
+                      'kind': 'user',
+                      'text': 'Check **#24** and `secrets.go`',
+                    },
+                    {
+                      'id': 'u-plain',
+                      'kind': 'user',
+                      'text': 'OK fix #24,25 and 26\nthen release',
+                    },
+                    {
+                      'id': 'u-queued',
+                      'kind': 'user',
+                      'queued': true,
+                      'text': '**Next:** run `scripts/check.sh`',
+                    },
+                    {
+                      'id': 'ask-md',
+                      'kind': 'request',
+                      'request': {
+                        'id': 'ask-md',
+                        'kind': 'question',
+                        'state': 'open',
+                        'title': 'Release',
+                        'questions': [
+                          {
+                            'id': 'q1',
+                            'header': 'Confirm',
+                            'question':
+                                'Ready to build **v0.3.31** with `release_local.sh`?',
+                            'options': [
+                              {'label': 'Yes, release'},
+                              {'label': 'Wait'},
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+              ),
+            ),
+            ListTile(
               title: const Text('Question'),
               onTap: () => open(
                 FakeRequestsClient()

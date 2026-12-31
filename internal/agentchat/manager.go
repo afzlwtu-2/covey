@@ -1116,7 +1116,8 @@ func (m *Manager) openRequest(s *Session, it Item) {
 }
 
 // hereWindow is how long a request from a Covey window in front counts as the owner being here.
-const hereWindow = 20 * time.Second
+// Kept longer than the 25 s chat long-poll so an open local chat never drops out of "here" mid-poll.
+const hereWindow = 35 * time.Second
 
 // NoteHere records that a Covey window in front on this device used the chat API.
 func (m *Manager) NoteHere() {
@@ -1207,7 +1208,8 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 		s.closeOpenRequests("cancelled")
 	}
 	openAsk := s.hasOpenAsk()
-	if !m.hasActiveBlockedAlert(s) && !openAsk {
+	openSecret := s.Info().SecretWait != nil
+	if !m.hasActiveBlockedAlert(s) && !openAsk && !openSecret {
 		m.resolvedLocal(s)
 	}
 	if errText != "" && !s.lastErrorIs(errText) {
@@ -1237,7 +1239,7 @@ func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	// A background chat's result is for the agent that started it (childChanged).
 	quiet := s.quiet || info.Parent != "" || queued || (info.Loop && errText == "") || (info.Background > 0 && errText == "") ||
 		(hasAutoSwitch(info) && (isLimitError(errText) || signInError(errText))) || (info.WaitQuota && isLimitError(errText)) || s.willRetry(errText) ||
-		(errText == "" && (m.hasActiveBlockedAlert(s) || openAsk))
+		(errText == "" && (m.hasActiveBlockedAlert(s) || openAsk || openSecret))
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

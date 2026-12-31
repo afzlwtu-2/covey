@@ -13,3 +13,5 @@ func desktopAlert(string, alerts.Alert) {}
 func desktopRing(ring.Event) {}
 
 func desktopChimeOnce(string) {}
+
+var desktopChimeAsync = func(string, int, func()) {}

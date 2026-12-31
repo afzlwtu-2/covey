@@ -129,6 +129,7 @@ func TestWatchedChatQuestionChimesOnce(t *testing.T) {
 		{"question in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true, Here: true}, 1},
 		{"approval in front", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestPermission, Watched: true, Here: true}, 1},
 		{"credential PIN in front", agentchat.Attention{Info: info, Waiting: true, Request: "secret", Watched: true, Here: true}, 1},
+		{"credential PIN in front with remote operator", agentchat.Attention{Info: agentchat.Info{ID: "c1", ProviderName: "Claude Code", Operator: "phone", OperatorAt: 1}, Waiting: true, Request: "secret", Watched: true, Here: true}, 1},
 		{"finished in front", agentchat.Attention{Info: info, Watched: true, Here: true}, 0},
 		{"watched from another device", agentchat.Attention{Info: info, Waiting: true, Request: agentchat.RequestQuestion, Watched: true}, 0},
 	} {
@@ -138,9 +139,17 @@ func TestWatchedChatQuestionChimesOnce(t *testing.T) {
 		if chimes != tc.want {
 			t.Errorf("%s: %d chimes, want %d", tc.name, chimes, tc.want)
 		}
-		if entries, _ := os.ReadDir(alerts.OutboxDir(state)); len(entries) != 0 {
-			t.Errorf("%s: a watched chat sent an alert", tc.name)
+		if tc.a.Request != "secret" || tc.a.Info.Operator == "" {
+			if entries, _ := os.ReadDir(alerts.OutboxDir(state)); len(entries) != 0 {
+				t.Errorf("%s: a watched chat sent an alert", tc.name)
+			}
 		}
+	}
+	// A PIN prompt when Watched is true but Here is false (e.g. local window went idle or another
+	// client polled) must still alert locally on desktop so the owner hears the beep.
+	a := agentchat.Attention{Info: info, Waiting: true, Request: "secret", Watched: true, Here: false}
+	if here, _ := chatAlertDestinations(a, "", false); !here {
+		t.Fatalf("PIN prompt with Watched=true, Here=false dropped local alert")
 	}
 }
 

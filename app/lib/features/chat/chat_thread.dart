@@ -3706,14 +3706,29 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         bottomRight: Radius.circular(6),
                       ),
                     ),
-                    child: Text(
-                      text,
-                      style: TextStyle(
-                        color: p.onUserBubble,
-                        fontSize: 15,
-                        height: 1.4,
-                      ),
-                    ),
+                    child: looksLikeMarkdown(text)
+                        ? MarkdownView(
+                            key: ValueKey('user-md-${it['id']}'),
+                            data: text,
+                            selectable: false,
+                            shrinkWrap: true,
+                            baseStyle: TextStyle(
+                              color: p.onUserBubble,
+                              fontSize: 15,
+                              height: 1.4,
+                            ),
+                            onLinkTap: _openLink,
+                            onPathTap: _openPath,
+                            anyPath: true,
+                          )
+                        : Text(
+                            text,
+                            style: TextStyle(
+                              color: p.onUserBubble,
+                              fontSize: 15,
+                              height: 1.4,
+                            ),
+                          ),
                   ),
                 ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
               );
@@ -4037,15 +4052,27 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            answered
-                ? '$title → ${answer.isEmpty ? 'answered' : answer}'
-                : dismissed
-                ? '$title (closed without an answer)'
-                : '$title (no longer needed)',
-            maxLines: asked.isEmpty ? 2 : 12,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: p.muted),
+          child: Builder(
+            builder: (_) {
+              final line = answered
+                  ? '$title → ${answer.isEmpty ? 'answered' : answer}'
+                  : dismissed
+                  ? '$title (closed without an answer)'
+                  : '$title (no longer needed)';
+              final style = TextStyle(fontSize: 12, color: p.muted);
+              return looksLikeMarkdown(line)
+                  ? Text.rich(
+                      markdownPreviewSpan(line, style, p),
+                      maxLines: asked.isEmpty ? 2 : 12,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : Text(
+                      line,
+                      maxLines: asked.isEmpty ? 2 : 12,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    );
+            },
           ),
         ),
       ],
@@ -4829,16 +4856,31 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             if (asked.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Text(
-                  asked,
-                  key: const ValueKey('question-text'),
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: p.foreground,
-                  ),
-                ),
+                child: looksLikeMarkdown(asked)
+                    ? MarkdownView(
+                        key: const ValueKey('question-text'),
+                        data: asked,
+                        selectable: false,
+                        baseStyle: TextStyle(
+                          fontSize: 15,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                          color: p.foreground,
+                        ),
+                        onLinkTap: _openLink,
+                        onPathTap: _openPath,
+                        anyPath: true,
+                      )
+                    : Text(
+                        asked,
+                        key: const ValueKey('question-text'),
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                          color: p.foreground,
+                        ),
+                      ),
               ),
             if (detail.isNotEmpty && questions.isEmpty)
               _codeBox(
@@ -4951,15 +4993,30 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                Text(
-                  '${q['question'] ?? ''}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.35,
-                    color: p.foreground,
-                    fontWeight: FontWeight.w600,
+                if (looksLikeMarkdown('${q['question'] ?? ''}'))
+                  MarkdownView(
+                    data: '${q['question'] ?? ''}',
+                    selectable: false,
+                    baseStyle: TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: p.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onLinkTap: _openLink,
+                    onPathTap: _openPath,
+                    anyPath: true,
+                  )
+                else
+                  Text(
+                    '${q['question'] ?? ''}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: p.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
               ],
             ),
           ),

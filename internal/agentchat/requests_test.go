@@ -153,8 +153,23 @@ func TestAgentsAreRemindedOfRequests(t *testing.T) {
 		{Title: str("Add dark mode")}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if n := m.requestNote(s, "ok"); strings.Contains(n, "dark mode") || !strings.Contains(n, "1 open") || len(n) > 300 {
+	if n := m.requestNote(s, "ok"); strings.Contains(n, "dark mode") || !strings.Contains(n, "1 open") || !strings.Contains(n, "answer directly in chat, not action=answer") || len(n) > 300 {
 		t.Fatalf("the agent knows its own list: %q", n)
+	}
+	// When the chat is actively working (or has an in_progress request), remind the agent to use action=answer for plain questions.
+	s.setStatus(StatusWorking, "Working")
+	if n := m.requestNote(s, "quick question"); !strings.Contains(n, "plain question while busy with other work: use action=answer") || len(n) > 300 {
+		t.Fatalf("busy chat reminder: %q", n)
+	}
+	s.setStatus(StatusSleeping, "")
+	if _, err := m.ChangeRequests(scope, &info, []RequestChange{{ID: 2, Status: str(TrackInProgress)}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := m.requestNote(s, "another question"); !strings.Contains(n, "plain question while busy with other work: use action=answer") || len(n) > 300 {
+		t.Fatalf("in_progress reminder: %q", n)
+	}
+	if _, err := m.ChangeRequests(scope, &info, []RequestChange{{ID: 2, Status: str(TrackPending)}}, false); err != nil {
+		t.Fatal(err)
 	}
 	// Mentioning a finished one brings back what was known about it.
 	n := m.requestNote(s, `Request #1 is still broken, see also request #1 and request #77`)

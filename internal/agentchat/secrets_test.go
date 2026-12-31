@@ -278,6 +278,20 @@ func TestSecretPromptTimesOut(t *testing.T) {
 	if i := m.mustInfo(t, info.ID); i.Status == StatusWaiting || i.SecretWait == nil || !i.SecretWait.TimedOut {
 		t.Fatalf("expected timed-out pending prompt: %+v", i)
 	}
+	// Ending the turn while the PIN prompt is still open must NOT clear the local PIN alert/chime
+	// or replace it with a "Finished" alert.
+	localResolved := 0
+	var afterTurn []Attention
+	m.OnLocalResolved = func(Info) { localResolved++ }
+	m.OnAttention = func(a Attention) { afterTurn = append(afterTurn, a) }
+	s, _ := m.Get(info.ID)
+	m.turnDone(s, "")
+	if localResolved != 0 {
+		t.Fatalf("turnDone cleared local alert while PIN prompt is still open (%d calls)", localResolved)
+	}
+	if len(afterTurn) != 0 {
+		t.Fatalf("turnDone emitted alert while PIN prompt is still open: %+v", afterTurn)
+	}
 	// Unlocking later clears the pending prompt and delivers a resume message to the idle chat.
 	if code, out := c.do("POST", "/sessions/"+info.ID+"/credentials", "", UnlockRequest{PIN: "135790"}); code != http.StatusOK {
 		t.Fatalf("late unlock: %d %v", code, out)

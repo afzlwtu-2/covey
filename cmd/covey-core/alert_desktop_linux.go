@@ -33,11 +33,15 @@ var (
 	desktopNotifs      = map[uint32]desktopNotif{} // notification → metadata for close/click
 	desktopBus         *dbus.Conn                  // kept open so clicks and closes arrive
 	desktopChimeCancel context.CancelFunc
+	desktopChimeSeq    uint64
+	desktopPlaySound   = playSound
+	desktopChimeAsync  = func(state string, times int, onKeyStop func()) { go desktopChime(state, times, onKeyStop) }
 )
 
 // stopDesktopChime cancels any repeating alert chime immediately.
 func stopDesktopChime() {
 	desktopMu.Lock()
+	desktopChimeSeq++
 	cancel := desktopChimeCancel
 	desktopChimeCancel = nil
 	desktopMu.Unlock()
@@ -201,102 +205,119 @@ func desktopAlert(state string, a alerts.Alert) {
 		}
 	}
 	conn, err := desktopConn()
-	if err != nil {
-		return
-	}
-	if key != "" {
-		refreshTray(conn)
-	}
-	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
-	desktopMu.Lock()
-	prev := desktopIDs[key]
-	desktopMu.Unlock()
-	urgency := byte(1)
-	timeout := int32(15000)
-	if a.Kind == alerts.KindApproval || a.Kind == alerts.KindQuestion {
-		urgency = 2
-	}
-	var actions []string
-	if page != "" {
-		actions = []string{"default", "Open"}
-	}
-	if a.Kind == alerts.KindAttention {
-		urgency, timeout = 2, 0
-		actions = append(actions, "dismiss", "Dismiss")
-	}
-	hints := map[string]dbus.Variant{
-		"urgency":        dbus.MakeVariant(urgency),
-		"suppress-sound": dbus.MakeVariant(true), // Covey plays its own chime
-		"desktop-entry":  dbus.MakeVariant(appBusName),
-	}
+	var obj dbus.BusObject
 	var id uint32
-	if err := obj.Call("org.freedesktop.Notifications.Notify", 0, "Covey", prev, "covey", title, body,
-		actions, hints, timeout).Store(&id); err == nil {
-		desktopMu.Lock()
+	if err == nil {
 		if key != "" {
-			desktopIDs[key] = id
-			if len(desktopIDs) > 200 {
-				desktopIDs = map[string]uint32{key: id}
-			}
+			refreshTray(conn)
 		}
-		desktopNotifs[id] = desktopNotif{state: state, key: key, page: page, kind: a.Kind}
-		if len(desktopNotifs) > 200 {
-			desktopNotifs = map[uint32]desktopNotif{id: {state: state, key: key, page: page, kind: a.Kind}}
-		}
+		obj = conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+		desktopMu.Lock()
+		prev := desktopIDs[key]
 		desktopMu.Unlock()
+		urgency := byte(1)
+		timeout := int32(15000)
+		if a.Kind == alerts.KindApproval || a.Kind == alerts.KindQuestion {
+			urgency = 2
+		}
+		var actions []string
+		if page != "" {
+			actions = []string{"default", "Open"}
+		}
+		if a.Kind == alerts.KindAttention {
+			urgency, timeout = 2, 0
+			actions = append(actions, "dismiss", "Dismiss")
+		}
+		hints := map[string]dbus.Variant{
+			"urgency":        dbus.MakeVariant(urgency),
+			"suppress-sound": dbus.MakeVariant(true), // Covey plays its own chime
+			"desktop-entry":  dbus.MakeVariant(appBusName),
+		}
+		if err := obj.Call("org.freedesktop.Notifications.Notify", 0, "Covey", prev, "covey", title, body,
+			actions, hints, timeout).Store(&id); err == nil {
+			desktopMu.Lock()
+			if key != "" {
+				desktopIDs[key] = id
+				if len(desktopIDs) > 200 {
+					desktopIDs = map[string]uint32{key: id}
+				}
+			}
+			desktopNotifs[id] = desktopNotif{state: state, key: key, page: page, kind: a.Kind}
+			if len(desktopNotifs) > 200 {
+				desktopNotifs = map[uint32]desktopNotif{id: {state: state, key: key, page: page, kind: a.Kind}}
+			}
+			desktopMu.Unlock()
+		}
 	}
 	switch {
 	case a.Kind == alerts.KindAttention:
-		// A looping chat stopped by itself: repeats until dismissed, clicked, or a keyboard key is pressed.
+		// A PIN prompt or stopped loop: repeats until dismissed, clicked, or a keyboard key is pressed.
 		notifID := id
-		go desktopChime(state, 5, func() {
+		desktopChimeAsync(state, 5, func() {
 			if key != "" {
 				_ = attentionRemove(state, key)
-				refreshTray(conn)
+				if conn != nil {
+					refreshTray(conn)
+				}
 			}
-			if notifID != 0 {
+			if notifID != 0 && obj != nil {
 				_ = obj.Call("org.freedesktop.Notifications.CloseNotification", 0, notifID).Err
 			}
 		})
 	case a.Kind != alerts.KindInfo:
-		go desktopChime(state, 1, nil)
+		desktopChimeAsync(state, 1, nil)
 	}
 }
 
 // desktopChimeOnce plays Covey's chime once without a notification.
-func desktopChimeOnce(state string) { go desktopChime(state, 1, nil) }
+func desktopChimeOnce(state string) { desktopChimeAsync(state, 1, nil) }
 
 // desktopChime plays Covey's chime times times (2 s apart), stopping immediately when cancelled
 // (notification dismissed/clicked, KindClear, or a hardware keyboard key press when repeating).
 func desktopChime(state string, times int, onKeyStop func()) {
-	stopDesktopChime()
-	if !desktopChiming.TryLock() {
+	desktopMu.Lock()
+	desktopChimeSeq++
+	seq := desktopChimeSeq
+	prev := desktopChimeCancel
+	desktopChimeCancel = nil
+	desktopMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+	desktopChiming.Lock()
+	defer desktopChiming.Unlock()
+	desktopMu.Lock()
+	if desktopChimeSeq != seq {
+		desktopMu.Unlock()
 		return
 	}
-	defer desktopChiming.Unlock()
 	path, err := chime.File(filepath.Join(state, "sounds"))
 	if err != nil {
+		desktopMu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(times)*4*time.Second)
-	desktopMu.Lock()
 	desktopChimeCancel = cancel
 	desktopMu.Unlock()
 	defer func() {
 		cancel()
 		desktopMu.Lock()
-		desktopChimeCancel = nil
+		if desktopChimeSeq == seq {
+			desktopChimeCancel = nil
+		}
 		desktopMu.Unlock()
 	}()
-	if times > 1 {
-		go watchDesktopKeyPress(ctx, func() {
-			cancel()
-			if onKeyStop != nil {
-				onKeyStop()
-			}
-		})
-	}
 	for i := 0; i < times && ctx.Err() == nil; i++ {
+		if i == 1 {
+			// Start watching keypresses only after the first chime has finished, so typing
+			// right as the alert arrives cannot cut off the initial beep.
+			go watchDesktopKeyPress(ctx, func() {
+				cancel()
+				if onKeyStop != nil {
+					onKeyStop()
+				}
+			})
+		}
 		if i > 0 {
 			select {
 			case <-ctx.Done():
@@ -304,7 +325,7 @@ func desktopChime(state string, times int, onKeyStop func()) {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		if !playSound(ctx, path) {
+		if !desktopPlaySound(ctx, path) {
 			return
 		}
 	}

@@ -521,6 +521,80 @@ int _matchBracket(String text, int open) {
   return -1;
 }
 
+/// Whether [source] contains Markdown formatting (blocks like headings, lists,
+/// quotes, tables, rules or code fences, or inline markers like `**bold**`,
+/// `*italic*`, `` `code` ``, `~~strike~~`, or `[label](url)`). Plain prose
+/// (including multi-line text, `#24`, `foo_bar_baz`, or `2 * 3 * 4`) returns false.
+bool looksLikeMarkdown(String source) {
+  if (source.trim().isEmpty) return false;
+  final blocks = parseMarkdown(source);
+  for (final b in blocks) {
+    if (b is! MdParagraph) return true;
+    for (final run in parseInline(b.text)) {
+      if (run.bold ||
+          run.italic ||
+          run.strike ||
+          run.code ||
+          (run.link != null && run.text != run.link)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Compact inline-styled preview for short 1–2 line surfaces (queued prompts,
+/// answered-question summaries) so Markdown prompts never show raw `**` or `#`.
+InlineSpan markdownPreviewSpan(
+  String source,
+  TextStyle base,
+  AgentsPalette p,
+) {
+  final lines = <String>[];
+  for (final raw in source.replaceAll('\r\n', '\n').split('\n')) {
+    final t = raw.trim();
+    if (t.isEmpty || _fenceRe.hasMatch(t) || _ruleRe.hasMatch(t)) continue;
+    var clean = t;
+    final h = _headingRe.firstMatch(clean);
+    if (h != null) {
+      clean = (h.group(2) ?? '').trim();
+    } else if (_quoteRe.hasMatch(clean)) {
+      clean = (_quoteRe.firstMatch(clean)?.group(1) ?? '').trim();
+    } else if (_listRe.hasMatch(clean)) {
+      clean = (_listRe.firstMatch(clean)?.group(3) ?? '').trim();
+      clean = clean.replaceFirst(RegExp(r'^\[([ xX])\]\s+'), '');
+    }
+    if (clean.isNotEmpty) lines.add(clean);
+  }
+  final flat = lines.join(' ');
+  final spans = <InlineSpan>[];
+  for (final run in parseInline(flat)) {
+    var style = base;
+    if (run.bold) style = style.copyWith(fontWeight: FontWeight.w700);
+    if (run.italic) style = style.copyWith(fontStyle: FontStyle.italic);
+    if (run.strike) {
+      style = style.copyWith(decoration: TextDecoration.lineThrough);
+    }
+    if (run.code) {
+      style = style.copyWith(
+        fontFamily: kAgentsMono,
+        fontSize: (base.fontSize ?? 13) * 0.9,
+        backgroundColor: (base.color ?? p.foreground).withValues(
+          alpha: p.dark ? 0.14 : 0.08,
+        ),
+      );
+    }
+    if (run.link != null) {
+      style = style.copyWith(
+        color: p.primary,
+        decoration: TextDecoration.underline,
+      );
+    }
+    spans.add(TextSpan(text: run.text, style: style));
+  }
+  return TextSpan(style: base, children: spans);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Widget
 
@@ -532,6 +606,7 @@ class MarkdownView extends StatefulWidget {
     this.onLinkTap,
     this.baseStyle,
     this.selectable = true,
+    this.shrinkWrap = false,
     this.headingKey,
     this.onPathTap,
     this.anyPath = false,
@@ -541,6 +616,10 @@ class MarkdownView extends StatefulWidget {
 
   /// Inline code naming any file or folder (not only Markdown) is tappable too.
   final bool anyPath;
+
+  /// Keeps short content compact instead of stretching to the maximum width
+  /// (for right-aligned user prompt bubbles).
+  final bool shrinkWrap;
 
   /// A key for the heading at a block index, so an outline can scroll to it.
   final GlobalKey Function(int index)? headingKey;
@@ -609,7 +688,9 @@ class _MarkdownViewState extends State<MarkdownView> {
         fontSize: (base.fontSize ?? 15) * 0.86,
         // Keep inline code background translucent so SelectionArea's selection
         // highlight (painted behind TextSpan backgrounds) remains visible.
-        backgroundColor: p.foreground.withValues(alpha: p.dark ? 0.12 : 0.08),
+        backgroundColor: (base.color ?? p.foreground).withValues(
+          alpha: p.dark ? 0.12 : 0.08,
+        ),
       );
     }
     TapGestureRecognizer? recognizer;
@@ -665,7 +746,9 @@ class _MarkdownViewState extends State<MarkdownView> {
       _recognizers.removeLast().dispose();
     }
     final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: widget.shrinkWrap
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: children,
     );
@@ -675,12 +758,19 @@ class _MarkdownViewState extends State<MarkdownView> {
   Widget _block(MdBlock block, int index, TextStyle base, AgentsPalette p) {
     switch (block) {
       case MdHeading(:final level, :final text):
-        final size = switch (level) {
-          1 => 22.0,
-          2 => 19.0,
-          3 => 17.0,
-          _ => 15.0,
-        };
+        final size = widget.shrinkWrap
+            ? switch (level) {
+                1 => 19.0,
+                2 => 17.5,
+                3 => 16.0,
+                _ => 15.0,
+              }
+            : switch (level) {
+                1 => 22.0,
+                2 => 19.0,
+                3 => 17.0,
+                _ => 15.0,
+              };
         return Padding(
           key: widget.headingKey?.call(index),
           padding: EdgeInsets.only(top: level <= 2 ? 6 : 2),
@@ -706,12 +796,18 @@ class _MarkdownViewState extends State<MarkdownView> {
         );
       case MdList(:final items):
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: widget.shrinkWrap
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
             for (final item in items)
               Padding(
                 padding: EdgeInsets.only(left: item.depth * 18.0, bottom: 4),
                 child: Row(
+                  mainAxisSize: widget.shrinkWrap
+                      ? MainAxisSize.min
+                      : MainAxisSize.max,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (item.checked != null)
@@ -736,17 +832,30 @@ class _MarkdownViewState extends State<MarkdownView> {
                           ),
                         ),
                       ),
-                    Expanded(
-                      child: _rich(
-                        _spans(
-                          item.text,
-                          item.checked == true
-                              ? base.copyWith(color: p.muted)
-                              : base,
-                          p,
+                    if (widget.shrinkWrap)
+                      Flexible(
+                        child: _rich(
+                          _spans(
+                            item.text,
+                            item.checked == true
+                                ? base.copyWith(color: p.muted)
+                                : base,
+                            p,
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: _rich(
+                          _spans(
+                            item.text,
+                            item.checked == true
+                                ? base.copyWith(color: p.muted)
+                                : base,
+                            p,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -760,7 +869,10 @@ class _MarkdownViewState extends State<MarkdownView> {
             border: Border(left: BorderSide(color: p.border, width: 3)),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: widget.shrinkWrap
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
               for (var j = 0; j < children.length; j++) ...[
                 if (j > 0) const SizedBox(height: 8),

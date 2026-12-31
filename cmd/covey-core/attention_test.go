@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"covey/internal/alerts"
+	"sync"
 	"testing"
 	"time"
 )
@@ -91,6 +93,54 @@ func TestNotificationDismissStopsAlarmAndClearsAttention(t *testing.T) {
 	handleDesktopNotifSignal(nil, "org.freedesktop.Notifications.NotificationClosed", 99, 1, "")
 	if l := attentionList(state); len(l) != 1 || l[0].Key != qKey {
 		t.Fatalf("expected passive timeout on question to keep attention badge, got %+v", l)
+	}
+}
+
+func TestDesktopAlertChimesWithoutDBusAndSerializesOverlap(t *testing.T) {
+	state := t.TempDir()
+	var gotTimes []int
+	prevAsync := desktopChimeAsync
+	desktopChimeAsync = func(_ string, times int, _ func()) { gotTimes = append(gotTimes, times) }
+	defer func() { desktopChimeAsync = prevAsync }()
+
+	desktopAlert(state, alerts.Alert{Chat: "pin1", Title: "Claude: Needs a credential", Kind: alerts.KindAttention})
+	if len(gotTimes) != 1 || gotTimes[0] != 5 {
+		t.Fatalf("expected KindAttention without D-Bus to trigger repeating chime, got %v", gotTimes)
+	}
+
+	// Overlapping chimes: cancelling an active chime must never drop the new chime.
+	prevPlay := desktopPlaySound
+	defer func() { desktopPlaySound = prevPlay }()
+	firstStarted := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	desktopPlaySound = func(ctx context.Context, _ string) bool {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(firstStarted)
+			<-ctx.Done()
+			time.Sleep(15 * time.Millisecond)
+			return false
+		}
+		return true
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		desktopChime(state, 1, nil)
+	}()
+	<-firstStarted
+	desktopChime(state, 1, nil)
+	wg.Wait()
+	mu.Lock()
+	gotCalls := calls
+	mu.Unlock()
+	if gotCalls != 2 {
+		t.Fatalf("expected second chime to play after cancelling first, got %d plays", gotCalls)
 	}
 }
 

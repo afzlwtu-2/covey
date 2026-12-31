@@ -129,7 +129,7 @@ func chatAlert(state string, a agentchat.Attention) {
 	// A pending question or approval must still reach the operator, and a credential
 	// PIN prompt goes to every device subscribed to the chat so any of them can enter it.
 	here, away := chatAlertDestinations(a, operator, mobileAction)
-	if a.Request == "secret" && a.Watched && a.Here && !here && operator == "" && !mobileAction {
+	if a.Request == "secret" && a.Watched && a.Here && !here && !mobileAction {
 		watchedChatChime(state)
 	}
 	sendChatAlert(state, alert, here, away)
@@ -160,7 +160,9 @@ func chatAlertDestinations(a agentchat.Attention, operator string, mobileAction 
 		}
 		// Android plays the chime through its notification channel, including
 		// for questions and PIN requests in the chat currently on screen.
-		here = here && (!a.Watched || mobileAction && a.Here && operator == "")
+		// On desktop, a PIN prompt when the owner is not actively here (!a.Here)
+		// still alerts locally even if a client poll is open.
+		here = here && (!a.Watched || (a.Request == "secret" && !a.Here && operator == "") || mobileAction && a.Here && operator == "")
 	}
 	return here, away
 }

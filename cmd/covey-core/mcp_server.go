@@ -40,7 +40,7 @@ var mcpProtocols = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 // tool works belongs in the tool.
 const mcpInstructions = `Covey connects this device with the owner's other devices and keeps their rules, memories and requests.
 - session_start once, first (folder, task), and again after a compaction. It claims the project lock; release it with project_lock when done and take over only a stale one.
-- requests: add each thing the owner asks for, also while you work, and keep its status current. Plain questions: action=answer.
+- requests: add each thing the owner asks for, also while you work, and keep its status current. Plain questions: answer in chat when idle; action=answer only while busy with other work.
 - ask_user for decisions that are the owner's (ask_result while it is pending); notify_user for news.
 - credential_run uses a named credential without showing it; credential_check before a long job.
 - browser, run_command, devices_list and covey_cli reach the owner's devices. hub_read opens guides named in the rules.

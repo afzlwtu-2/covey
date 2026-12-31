@@ -74,18 +74,25 @@ PY
 }
 
 laptop() {
-  [[ -x "$bundle/covey" && -x "$bundle/covey-core" ]] || { echo "build first" >&2; exit 1; }
-  local rb; rb=$(mktemp -d "$state/.release-$version.rollback.XXXXXX")
-  # Swap whole directories by rename so the running GUI keeps its open files.
-  # A slim Covey has no app folder; with `covey install gui` the app is a package it renews itself.
-  if [[ -d "$state/app" ]]; then
-    cp -a "$bundle" "$state/app.new"
-    mv "$state/app" "$rb/app"
-    mv "$state/app.new" "$state/app"
+  local slim=0
+  if [[ ! -d "$state/app" && -f "$state/addons-v1/active.json" ]]; then
+    slim=1
+    [[ -x "$root/artifacts/linux/covey-core" && -d "$root/artifacts/addons" ]] || { echo "build first" >&2; exit 1; }
+  else
+    [[ -x "$bundle/covey" && -x "$bundle/covey-core" ]] || { echo "build first" >&2; exit 1; }
   fi
-  cp -a "$state/bin/covey-core" "$rb/covey-core"
-  cp "$bundle/covey-core" "$state/bin/covey-core.new"
-  mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
+  local rb; rb=$(mktemp -d "$state/.release-$version.rollback.XXXXXX")
+  if (( ! slim )); then
+    # Swap whole directories by rename so the running GUI keeps its open files.
+    if [[ -d "$state/app" ]]; then
+      cp -a "$bundle" "$state/app.new"
+      mv "$state/app" "$rb/app"
+      mv "$state/app.new" "$state/app"
+    fi
+    cp -a "$state/bin/covey-core" "$rb/covey-core"
+    cp "$bundle/covey-core" "$state/bin/covey-core.new"
+    mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
+  fi
   if [[ -f "$apk" ]]; then
     mkdir -p "$state/releases"
     local apk_sum
@@ -94,7 +101,11 @@ laptop() {
     mv -f "$state/releases/covey-arm64-v8a.apk.new" "$state/releases/covey-arm64-v8a.apk"
     printf '{"version":"%s","xxh64":"%s"}\n' "$version" "$apk_sum" > "$state/releases/covey-arm64-v8a.apk.json"
   fi
-  log "laptop files installed ($version), rollback $rb"
+  if (( slim )); then
+    log "slim laptop upgrade staged ($version), rollback $rb"
+  else
+    log "laptop files installed ($version), rollback $rb"
+  fi
   local restart="$state/.restart-$version.sh"
   cat > "$restart" <<EOF
 #!/usr/bin/env bash
@@ -104,6 +115,7 @@ laptop() {
 # While it waits it logs the chats that hold it every 30 minutes; "now" as the argument restarts at once.
 set -euo pipefail
 state="$state"; cli="\$state/bin/covey-core"; log="\$state/.restart-after-idle.log"
+slim="$slim"; root="$root"; rb="$rb"
 chats() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null; }
 # A stopped agent answers nothing and runs nothing: it starts at once instead of never.
 idle() { systemctl --user is-active --quiet covey-agent.service || return 0; chats | jq -e '(.sessions|type=="array") and all(.sessions[]; .status!="starting" and .status!="working" and .status!="waiting" and ((.live!=true) or ((.background//0)==0)) and ((.children.working//0)+(.children.waiting//0)==0))' >/dev/null; }
@@ -121,15 +133,49 @@ wait_idle() {
 if [[ "\${1:-}" != now ]]; then
   wait_idle; sleep 20; wait_idle
 fi
-systemctl --user restart covey-agent.service
+if (( slim )); then
+  cp -p "\$cli" "\$rb/covey-core"
+  cp -p "\$state/addons-v1/active.json" "\$rb/active.json"
+  command -v sqlite3 >/dev/null 2>&1 && [[ -f "\$state/state.db" ]] && sqlite3 "\$state/state.db" ".backup '\$rb/state.db'" || true
+  systemctl --user stop covey-agent.service
+  cp "\$root/artifacts/linux/covey-core" "\$cli.new" && mv -f "\$cli.new" "\$cli"
+  ok=1
+  while IFS= read -r pkg; do
+    [[ -n "\$pkg" ]] || continue
+    pack="\$root/artifacts/addons/\$pkg.coveypack"
+    if [[ -f "\$pack" ]]; then
+      "\$cli" --state "\$state" packages install "\$pack" >> "\$log" 2>&1 || ok=0
+    fi
+  done < <(jq -r 'keys[]' "\$rb/active.json" 2>/dev/null || true)
+  "\$cli" --state "\$state" self-install >> "\$log" 2>&1 || ok=0
+  systemctl --user reset-failed covey-agent.service 2>/dev/null || true
+  systemctl --user start covey-agent.service || ok=0
+  for _ in \$(seq 60); do chats | jq -e '.sessions|type=="array"' >/dev/null 2>&1 && break; sleep 1; done
+  if (( ! ok )) || ! chats | jq -e '.sessions|type=="array"' >/dev/null 2>&1; then
+    printf '%s FAILED installing Covey $version; rolling back from %s\n' "\$(date -u +%FT%TZ)" "\$rb" >> "\$log"
+    systemctl --user stop covey-agent.service || true
+    cp -p "\$rb/covey-core" "\$cli"
+    cp -p "\$rb/active.json" "\$state/addons-v1/active.json"
+    systemctl --user start covey-agent.service || true
+    exit 1
+  fi
+else
+  systemctl --user restart covey-agent.service
+fi
 systemctl --user is-active --quiet 'app-covey\x2dtray@autostart.service' && systemctl --user restart 'app-covey\x2dtray@autostart.service' || true
 # An open window still runs the build it started with (its binary now sits in a rollback
-# folder): close it and open the installed one, so the owner sees the release. No window
-# open means none is opened. The new window gets its own unit so it outlives this job.
+# or previous add-on folder): close it and open the installed one, so the owner sees the release.
+# No window open means none is opened. The new window gets its own unit so it outlives this job.
+launch_exe="\$state/app/covey"
+active_exe="\$state/app/covey"
+if (( slim )); then
+  launch_exe="\$HOME/.local/bin/covey"
+  active_exe=\$(readlink -f "\$HOME/.local/bin/covey" 2>/dev/null || echo "\$HOME/.local/bin/covey")
+fi
 old=()
 for p in \$(pgrep -x covey); do
   exe=\$(readlink "/proc/\$p/exe" 2>/dev/null) || continue
-  [[ "\$exe" == "\$state"/* && "\$exe" != "\$state/app/covey" ]] && old+=("\$p")
+  [[ "\$exe" == "\$state"/* && "\$exe" != "\$active_exe" ]] && old+=("\$p")
 done
 if (( \${#old[@]} )); then
   # Ask the running Covey window to show its pausable restart countdown first so the owner
@@ -138,7 +184,7 @@ if (( \${#old[@]} )); then
   sig="\$state/restart-pending.json"
   now_ms=\$(date +%s%3N)
   printf '{"version":"%s","reason":"Covey %s is installed and ready.","executable":"%s","seconds":15,"state":"pending","created_ms":%s}\n' \
-    "$version" "$version" "\$state/app/covey" "\$now_ms" > "\$sig.tmp" && mv -f "\$sig.tmp" "\$sig"
+    "$version" "$version" "\$launch_exe" "\$now_ms" > "\$sig.tmp" && mv -f "\$sig.tmp" "\$sig"
   ack=0
   for _ in \$(seq 12); do
     st=\$(jq -r '.state // ""' "\$sig" 2>/dev/null || true)
@@ -164,7 +210,7 @@ if (( \${#old[@]} )); then
     kill -TERM "\${old[@]}" 2>/dev/null || true
     for _ in \$(seq 20); do kill -0 "\${old[@]}" 2>/dev/null || break; sleep 0.5; done
     kill -KILL "\${old[@]}" 2>/dev/null || true
-    systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$state/app/covey" || true
+    systemd-run --user --quiet --collect --slice app.slice --unit "app-covey-release-\$(date +%s)" "\$launch_exe" || true
   fi
 fi
 printf '%s restarted Covey $version%s\n' "\$(date -u +%FT%TZ)" "\${old:+ and reopened its window}" >> "\$log"
