@@ -86,6 +86,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.31
+
+- **PIN prompts chime reliably**: ending a turn while a PIN prompt is open no longer silences its chime or clears the notification, and overlapping desktop chimes are serialized cleanly.
+- **Answers panel only while busy**: plain questions get answered directly in chat when no other pending work is running, keeping the Answers panel for questions asked during active work.
+- **Markdown prompts**: Markdown-formatted user prompts, queued prompt previews, and question prompts render formatted instead of showing raw `**` and other Markdown symbols.
+
 ## What's new in 0.3.30
 
 - **Each profile shows its own AI models**: a paid Codex plan lists its own models instead of those of a free profile, and Antigravity and Qwen Code list theirs before the first chat.

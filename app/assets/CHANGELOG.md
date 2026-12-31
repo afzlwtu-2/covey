@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.3.31
+
+- **PIN prompts chime reliably.** When an agent asks for your Agent Hub PIN, Covey no longer silences the chime or clears the notification when the turn ends, still alerts when the window has gone idle, and no longer drops overlapping chimes.
+- **Answers panel only while busy.** Plain questions asked while the agent is idle or finished with other work are answered directly in chat; the Answers panel is reserved for questions asked while the agent is actively working on other pending tasks.
+- **Markdown prompts render as Markdown.** Prompts containing Markdown (headings, **bold**, *italic*, lists, inline `code`, code blocks, quotes, or links) render formatted in chat bubbles, queued previews, and question prompts instead of showing raw symbols like `**`.
+
 ## 0.3.30
 
 - **Each profile shows its own AI models.** New chat, Switch and the terminal list what the picked profile really offers, such as all models of a paid Codex plan instead of those of a free profile, and Antigravity and Qwen Code show theirs before the first chat. Covey asks the profile itself, which uses none of its limits, and starts with that profile's own default.
