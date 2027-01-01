@@ -1236,12 +1236,14 @@ Future<bool> showCredentialEditor(
   String? initialName,
   String? initialKind,
   List<String>? initialTags,
+  bool fixedName = false,
 }) async {
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => _CredentialEditor(
+      fixedName: fixedName,
       client: client,
       host: host,
       entry: entry,
@@ -1261,8 +1263,11 @@ class _CredentialEditor extends StatefulWidget {
     this.initialName,
     this.initialKind,
     this.initialTags,
+    this.fixedName = false,
   });
 
+  /// An agent waits for exactly [initialName]: it is shown and not changed.
+  final bool fixedName;
   final ChatClient client;
   final String? host;
   final Map? entry;
@@ -1294,6 +1299,12 @@ class _CredentialEditorState extends State<_CredentialEditor> {
 
   String _s(String k) => '${widget.entry?[k] ?? ''}';
   bool get _editing => widget.entry != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_editing && _kind == 'ssh') _fillLogin(_name.text);
+  }
 
   @override
   void dispose() {
@@ -1384,10 +1395,15 @@ class _CredentialEditorState extends State<_CredentialEditor> {
     Key? key,
     String? hint,
     TextInputType? type,
+    bool readOnly = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: TextField(
       key: key,
+      readOnly: readOnly,
+      maxLines: readOnly
+          ? null
+          : 1, // a name that cannot be scrolled is shown in full
       controller: c,
       keyboardType: type,
       decoration: InputDecoration(
@@ -1422,6 +1438,7 @@ class _CredentialEditorState extends State<_CredentialEditor> {
                 'Name',
                 key: const ValueKey('hub-edit-name'),
                 hint: ssh ? 'ssh-creds/user@host' : 'service/token',
+                readOnly: widget.fixedName,
               ),
               DropdownButtonFormField<String>(
                 key: const ValueKey('hub-edit-kind'),
@@ -1642,7 +1659,17 @@ String _actionName(String a) => switch (a) {
   _ => a,
 };
 
-/// The card a chat shows while its agent waits for the PIN to read a credential.
+/// The kind a credential's name suggests, so that only the value is left to enter.
+String credentialKindFor(String name) =>
+    name.startsWith('ssh-creds/') ||
+        RegExp(r'(^|/)[^/@]+@[^/@]+$').hasMatch(name)
+    ? 'ssh'
+    : name.endsWith('.env') || name.endsWith('/env')
+    ? 'env'
+    : 'token';
+
+/// The card a chat shows while its agent waits for the PIN to read a credential, or for the
+/// owner to enter one the Agent Hub does not have.
 class SecretWaitCard extends StatelessWidget {
   const SecretWaitCard({
     super.key,
@@ -1659,6 +1686,7 @@ class SecretWaitCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final device = '${wait['device_name'] ?? ''}';
+    final add = wait['add'] == true;
     return Container(
       key: const ValueKey('chat-secret-wait'),
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -1677,7 +1705,9 @@ class SecretWaitCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$agent needs a credential',
+                  add
+                      ? '$agent needs a new credential'
+                      : '$agent needs a credential',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: p.foreground,
@@ -1703,7 +1733,7 @@ class SecretWaitCard extends StatelessWidget {
           FilledButton(
             key: const ValueKey('chat-secret-pin'),
             onPressed: onEnter,
-            child: const Text('Enter PIN'),
+            child: Text(add ? 'Add' : 'Enter PIN'),
           ),
         ],
       ),

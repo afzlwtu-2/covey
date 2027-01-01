@@ -227,9 +227,9 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// desktopEnv adds the session bus (the keyring that decrypts the copied cookies) and the
+// DesktopEnv adds the session bus (the keyring that decrypts the copied cookies) and the
 // display when the agent runs without them (a systemd service, an SSH command).
-func desktopEnv(env []string) []string {
+func DesktopEnv(env []string) []string {
 	run := envOf(env, "XDG_RUNTIME_DIR")
 	if run == "" {
 		run = fmt.Sprintf("/run/user/%d", os.Getuid())
@@ -252,7 +252,8 @@ func desktopEnv(env []string) []string {
 	return env
 }
 
-func hasDisplay(env []string) bool {
+// HasDisplay reports whether env names a screen to show a window on.
+func HasDisplay(env []string) bool {
 	return envOf(env, "WAYLAND_DISPLAY") != "" || envOf(env, "DISPLAY") != ""
 }
 

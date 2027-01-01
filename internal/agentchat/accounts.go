@@ -579,13 +579,14 @@ func signedInSeats(out []Account) {
 }
 
 // canSignInAgain reports whether Covey can sign a in anew: a sign-in Covey holds, or the
-// device's own Claude Code or Codex sign-in (Antigravity's own lives in the system keyring).
+// device's own Claude Code, Codex or Qwen Code sign-in (Antigravity's own lives in the system
+// keyring, and a Qwen Code that runs on an API key has none).
 func (m *Manager) canSignInAgain(a Account) bool {
 	if a.BorrowedFrom != "" || a.LentTo != "" {
 		return false
 	}
 	if a.Account == "" {
-		return a.Provider == "claude" || a.Provider == "codex"
+		return a.Provider == "claude" || a.Provider == "codex" || a.Provider == "qwen" && !a.Seatless
 	}
 	return a.Covey
 }

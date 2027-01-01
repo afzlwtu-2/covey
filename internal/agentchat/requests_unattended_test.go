@@ -170,6 +170,8 @@ func TestTheOwnersAnswerReplacesTheAutomaticOne(t *testing.T) {
 		{"title":"TV player","status":"blocked","note":"Install it on your TV?","options":["Yes","No"]},
 		{"title":"Font","status":"blocked","note":"Which font?","options":["Large","Small"]}]}`, "")
 	until(t, "the chat was not told", func() bool { return toldTexts(s) != "" })
+	// The stand-in agent answers that turn; its end would hand over the queue set below.
+	until(t, "the turn did not end", func() bool { return s.Info().Live && s.Info().Status == StatusIdle })
 	scope := requestScope(s.Info())
 	r := m.TrackedRequests(scope).Items[0]
 	if r.AnsweredBy != AnsweredByAuto || !strings.HasPrefix(r.Answer, "Not approved") || r.AnsweredAt == 0 {

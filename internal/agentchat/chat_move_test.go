@@ -16,7 +16,9 @@ func TestChatMovesToAnotherProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idle := func(i Info, items []Item) bool { return i.Status == StatusIdle && findText(items, KindText, "Hello world") }
+	idle := func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "Hello world")
+	}
 	first, _ := waitFor(t, m, info.ID, "first turn", idle)
 	other := newSession(m, Info{ID: "other", Provider: "claude", Title: "Other", Cwd: from, Status: StatusSleeping})
 	m.registerChat(other)

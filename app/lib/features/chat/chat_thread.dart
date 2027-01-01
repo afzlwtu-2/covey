@@ -64,7 +64,13 @@ import 'compact_size.dart';
 import 'covey_feedback.dart' show CoveyFeedbackScreen, feedbackMention;
 import 'diff_view.dart';
 import 'folder_chat_tile.dart' show isQuickChatInfo;
-import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
+import 'hub_secrets.dart'
+    show
+        SecretWaitCard,
+        credentialKindFor,
+        hubErrorText,
+        showCredentialEditor,
+        unlockHubChat;
 import 'live_voice.dart';
 import 'markdown.dart';
 import 'port_forward.dart';
@@ -1168,6 +1174,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   /// Where an open item was shown, in a few words.
   String _openWhere(Map<String, dynamic> it) {
+    if (it['opened'] == 'failed') return 'Could not open in the browser';
     if (_openIsForMe(it)) return 'Opened here';
     final target = '${it['target'] ?? ''}';
     return 'Opened on ${widget.hostName(target.isEmpty ? t.host : target)}';
@@ -3274,10 +3281,23 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     ),
   );
 
-  /// The owner's PIN for the credential the agent waits for (kept off the conversation).
+  /// The owner's PIN for the credential the agent waits for, or the credential itself when
+  /// the Agent Hub does not have it (both kept off the conversation).
   Future<void> _enterSecretPin() async {
     final w = t.info['secret_wait'];
     if (w is! Map) return;
+    if (w['add'] == true) {
+      final name = '${w['name']}';
+      await showCredentialEditor(
+        context,
+        client: client,
+        host: t.host,
+        initialName: name,
+        initialKind: credentialKindFor(name),
+        fixedName: true,
+      );
+      return;
+    }
     final device = '${w['device'] ?? ''}';
     await _unlockChat(
       device: device.isEmpty ? null : device,

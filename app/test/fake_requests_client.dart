@@ -123,7 +123,17 @@ class FakeRequestsClient extends ChatClient {
               'seat': 1,
               'seats': 1,
             },
+            {'provider': 'qwen', 'account': '', 'name': 'Qwen Code'},
           ],
+        };
+      case 'POST /accounts/agy-login':
+        return {
+          'id': 'L1',
+          'provider': (body as Map)['provider'],
+          'account': body['account'],
+          'url': 'https://chat.qwen.ai/authorize?user_code=QWEN-1234&client=qwen-code',
+          'code': 'QWEN-1234',
+          'needs_code': false,
         };
       case 'GET /sessions/c1/requests':
         if (failReads > 0) {

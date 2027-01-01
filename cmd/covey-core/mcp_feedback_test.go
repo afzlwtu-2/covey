@@ -40,9 +40,6 @@ func TestFeedbackTool(t *testing.T) {
 		"action": "report", "kind": "workflow", "title": "Lost selected device",
 		"detail": "Open Projects, pick another device, and reopen the app.",
 	}
-	if _, err := toolFeedback(ctx, env, report); err == nil {
-		t.Fatal("report accepted with Developer Mode off")
-	}
 	if _, err := devmode.Set(state, true); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +63,7 @@ func TestFeedbackTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := got.(agentchat.FeedbackList)
-	if list.ReportingEnabled || len(list.Reports) != 1 || list.Reports[0].Project != "sample-project" {
+	if !list.ReportingEnabled || len(list.Reports) != 1 || list.Reports[0].Project != "sample-project" {
 		t.Fatalf("feedback after Developer Mode was turned off: %+v", list)
 	}
 	reopened := agentchat.NewManager(state, nil).Handler()

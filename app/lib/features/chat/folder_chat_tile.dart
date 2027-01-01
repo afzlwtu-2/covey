@@ -137,20 +137,20 @@ int chatBackgroundCount(Map info) {
   return (info['background'] as num?)?.toInt() ?? 0;
 }
 
+/// Opening a folder or a chat does not change the order: only work does.
+///
 /// Orders folder keys stably on the Projects tab so active/working folders never fall back to
 /// their original creation position:
 ///   1. Quick Chat (always pinned at the very top)
 ///   2. Explicitly pinned folders (in owner's pinned order)
 ///   3. Working / waiting folders (any folder with an active chat, most recently worked first)
-///   4. Current / last opened folder (if not already placed)
-///   5. Remaining folders, most recently worked first (a project you just finished stays near
+///   4. Remaining folders, most recently worked first (a project you just finished stays near
 ///      the top; folders never worked in keep their stable order below)
 List<String> orderFolderKeys({
   required Iterable<String> allKeys,
   required String primaryQuickKey,
   required Iterable<String> pinnedKeys,
   required bool Function(String key) isWorking,
-  String? currentFolderKey,
   int Function(String key)? lastWorkedMs,
 }) {
   // Most recently worked first; equal times (and folders never worked in) keep their order.
@@ -185,10 +185,6 @@ List<String> orderFolderKeys({
     ...quickKeys,
     ...orderedPinned,
     ...workingKeys,
-    if (currentFolderKey != null &&
-        keySet.contains(currentFolderKey) &&
-        placed.add(currentFolderKey))
-      currentFolderKey,
     ...recentFirst([
       for (final k in keyList)
         if (placed.add(k)) k,

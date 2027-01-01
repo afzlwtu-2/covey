@@ -75,7 +75,7 @@ String agentDisplayName(String id) => switch (providerFamily(id)) {
 };
 
 /// Agents that support Covey's guided sign-in dialog.
-const kSigninAgentIds = ['claude', 'codex', 'agy'];
+const kSigninAgentIds = ['claude', 'codex', 'agy', 'qwen'];
 
 class ProviderMark extends StatelessWidget {
   const ProviderMark({

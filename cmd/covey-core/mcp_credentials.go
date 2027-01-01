@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -174,28 +176,50 @@ func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 	}
 	state := e.credentialState(ctx)
 	unlocked, _ := state["unlocked"].(bool)
+	hasStore, _ := state["store"].(bool)
 	var missing, found []string
+	has := func(n string) bool {
+		return slices.ContainsFunc(out.Entries, func(en hubstore.Entry) bool {
+			return en.Name == n || strings.HasSuffix(n, "/") && strings.HasPrefix(en.Name, n)
+		})
+	}
 	for _, n := range names {
-		hit := false
-		for _, en := range out.Entries {
-			if en.Name == n || strings.HasSuffix(n, "/") && strings.HasPrefix(en.Name, n) {
-				hit = true
-				break
-			}
-		}
-		if hit {
+		if has(n) {
 			found = append(found, n)
 		} else {
 			missing = append(missing, n)
 		}
 	}
-	// wait: ask the owner once for every credential the job needs, and wait for the PIN.
+	// wait: ask the owner to enter what is missing, one after another, then once for the PIN.
+	wait := min(max(argInt(a, "wait", 0), 0), 55)
+	deadline := time.Now().Add(time.Duration(wait) * time.Second)
+	askPath := agentchat.Prefix + "/sessions/" + url.PathEscape(e.chat) + "/secret-wait"
+	asked := "" // the missing one whose prompt is open now
+	for hasStore && e.chat != "" && wait > 0 {
+		at := slices.IndexFunc(missing, hubstore.ValidName)
+		if at < 0 {
+			break
+		}
+		name := missing[at]
+		left := int((time.Until(deadline) + time.Second - 1) / time.Second)
+		if left < 1 {
+			break
+		}
+		var wr agentchat.SecretWaitResult
+		asked = name
+		if err := e.chatAPI(ctx, http.MethodPost, askPath, map[string]any{"name": name, "add": true, "wait": left}, &wr); err != nil {
+			break
+		}
+		asked = ""
+		missing = slices.Delete(missing, at, at+1)
+		found = append(found, name)
+	}
 	var waitOutcome *agentchat.SecretWaitResult
 	var waitErr error
-	if wait := min(max(argInt(a, "wait", 0), 0), 55); !unlocked && wait > 0 && e.chat != "" && len(found) > 0 {
-		req := map[string]any{"name": strings.Join(found, ", "), "wait": wait}
+	if left := max(int(time.Until(deadline).Seconds()), 1); asked == "" && !unlocked && wait > 0 && e.chat != "" && len(found) > 0 {
+		req := map[string]any{"name": strings.Join(found, ", "), "wait": left}
 		var wr agentchat.SecretWaitResult
-		waitErr = e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/sessions/"+url.PathEscape(e.chat)+"/secret-wait", req, &wr)
+		waitErr = e.chatAPI(ctx, http.MethodPost, askPath, req, &wr)
 		if waitErr == nil {
 			unlocked = true
 			if wr.Status == "" {
@@ -238,9 +262,18 @@ func toolCredentialCheck(ctx context.Context, e *mcpEnv, a map[string]any) (any,
 	}
 	if len(missing) > 0 {
 		res["missing"] = missing
-		res["missing_hint"] = "Not in the Agent Hub: ask the owner for it, then seal it with credential_store_file."
+		switch {
+		case !hasStore:
+			res["missing_hint"] = "This device has no credential store yet: the owner sets one up with a PIN in Covey (Agents → Agent Hub → Credentials)."
+		case asked != "":
+			res["missing_hint"] = "The owner was asked for " + asked + " and has not entered it yet. The prompt stays open in the chat: call credential_check again with wait, or end your turn and Covey messages this chat once it is saved."
+		case e.chat != "":
+			res["missing_hint"] = "Not in the Agent Hub, which is not the same as locked: call credential_check again with wait (up to 55 s) and the owner gets a secure field for it in this chat. Never ask for the value in the chat. A file already on this device: credential_store_file (mcp server=covey)."
+		default:
+			res["missing_hint"] = "Not in the Agent Hub, which is not the same as locked: the owner adds it in Covey (Agents → Agent Hub → Credentials → +) or types it into `covey secret put NAME` in a terminal. Never ask for the value here. A file already on this device: credential_store_file (mcp server=covey)."
+		}
 	}
-	if !unlocked {
+	if !unlocked && hasStore && len(found) > 0 {
 		if e.chat != "" {
 			if waitOutcome != nil && waitOutcome.Pending {
 				res["unlock"] = "The PIN prompt stays open in Covey. You can keep waiting with credential_check(wait=55), or end your turn and Covey will message this chat once the owner unlocks."
@@ -263,6 +296,9 @@ func toolCredentialRun(ctx context.Context, e *mcpEnv, a map[string]any) (any, e
 	q := url.Values{"name": {name}, "chat": {e.secretChat(ctx)}, "wait": {strconv.Itoa(wait)}}
 	var secret agentchat.SecretValue
 	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/hub/secrets/item?"+q.Encode(), nil, &secret); err != nil {
+		if strings.Contains(err.Error(), hubstore.ErrNotFound.Error()) {
+			return nil, fmt.Errorf("%w: %s is not in the Agent Hub. credential_check with wait asks the owner for it", err, name)
+		}
 		if e.chat == "" && errors.Is(err, hubstore.ErrLocked) || e.chat == "" && strings.Contains(err.Error(), "locked") {
 			return nil, errors.New("credentials are locked for this terminal: start the agent with `covey agents` and unlock them there, or unlock the Agent Hub in Covey")
 		}

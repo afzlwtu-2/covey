@@ -139,9 +139,10 @@ func (m *Manager) operatorNote(s *Session, text string) string {
 // maxOpenURL bounds an address `covey operator open` accepts.
 const maxOpenURL = 4096
 
-// OperatorOpen asks the operating device to show raw in its chat browser: it becomes an open
-// item in the chat, which that device opens at once and others show as a link.
-func (m *Manager) OperatorOpen(id, raw string) (Item, Operator, error) {
+// OperatorOpen asks the operating device to show raw: this device's desktop opens it at once
+// and says when it cannot. On another device or on Android it is an open item in the chat,
+// which that device's chat screen opens and others show as a link.
+func (m *Manager) OperatorOpen(ctx context.Context, id, raw string) (Item, Operator, error) {
 	s, err := m.Get(id)
 	if err != nil {
 		return Item{}, Operator{}, err
@@ -153,8 +154,17 @@ func (m *Manager) OperatorOpen(id, raw string) (Item, Operator, error) {
 	}
 	i := s.Info()
 	it := Item{ID: "o-" + newID(), Kind: KindOpen, Time: nowMS(), Text: u.String(), Target: i.Operator}
+	op := m.operatorOf(i)
+	if op.Here && m.LocalOpen != nil {
+		err = m.LocalOpen(ctx, it.Text)
+		it.Opened = OpenDone
+		if err != nil {
+			it.Opened = OpenFailed
+			err = fmt.Errorf("the page did not open on %s, the chat shows its link: %w", op.Name, err)
+		}
+	}
 	s.upsert(it)
-	return it, m.operatorOf(i), nil
+	return it, op, err
 }
 
 // OperatorRing rings, notifies or buzzes the operating device with message.
@@ -209,8 +219,12 @@ func (m *Manager) operatorRoutes(mux interface {
 		if !local(w, r) || !decode(w, r, &req) {
 			return
 		}
-		it, op, err := m.OperatorOpen(r.PathValue("id"), req.URL)
-		reply(w, map[string]any{"item": it, "operator": op}, err)
+		it, op, err := m.OperatorOpen(r.Context(), r.PathValue("id"), req.URL)
+		status := "opened"
+		if it.Opened != OpenDone {
+			status = "sent: it opens while the owner has this chat on the screen there, else it waits as a link in the chat"
+		}
+		reply(w, map[string]any{"status": status, "item": it, "operator": op}, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/operator/ring", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

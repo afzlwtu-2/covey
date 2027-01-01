@@ -36,7 +36,9 @@ void main() {
   test('AlignedTimer fires and cancels', () async {
     var n = 0;
     final t = AlignedTimer(const Duration(milliseconds: 20), () => n++);
-    await Future<void>.delayed(const Duration(milliseconds: 75));
+    for (var i = 0; n < 2 && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     t.cancel();
     final seen = n;
     expect(seen, greaterThanOrEqualTo(2));

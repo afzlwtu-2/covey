@@ -133,6 +133,7 @@ class _AgentsTabState extends State<AgentsTab> {
         MaterialPageRoute(
           builder: (_) => CoveyFeedbackScreen(
             client: client,
+            core: widget.core,
             hosts: hosts,
             cache: _feedback,
           ),

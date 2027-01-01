@@ -1,199 +1,41 @@
-// Stores the Covey development feedback agents report from any project on this device, with stable IDs, done/reopen state, deletion, and chat mention expansion (`feedback #N`).
+// The Covey feedback list for chats and paired devices (the list itself is internal/feedback): its routes and the mentions `feedback #N` that hand an agent the whole report.
 package agentchat
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"covey/internal/devmode"
+	"covey/internal/feedback"
 )
 
-const maxFeedbackReports = 500
+type (
+	// FeedbackReport describes a Covey bug, workflow hurdle, or improvement.
+	FeedbackReport = feedback.Report
+	// FeedbackUpdate changes a report's done state/resolution or deletes it.
+	FeedbackUpdate = feedback.Update
+	// FeedbackList is the latest reports first.
+	FeedbackList = feedback.List
+)
 
-// FeedbackReport describes a Covey bug, workflow hurdle, or improvement.
-type FeedbackReport struct {
-	ID         int    `json:"id,omitempty"`
-	Kind       string `json:"kind"`
-	Title      string `json:"title"`
-	Detail     string `json:"detail"`
-	Project    string `json:"project,omitempty"`
-	Created    int64  `json:"created"`
-	Done       bool   `json:"done,omitempty"`
-	DoneAt     int64  `json:"done_at,omitempty"`
-	Resolution string `json:"resolution,omitempty"`
-}
+func (m *Manager) feedbackStore() feedback.Store { return feedback.Store{State: m.State} }
 
-// FeedbackUpdate changes a report's done state/resolution or deletes it.
-type FeedbackUpdate struct {
-	Done       *bool   `json:"done,omitempty"`
-	Resolution *string `json:"resolution,omitempty"`
-	Remove     bool    `json:"remove,omitempty"`
-}
-
-// FeedbackList is the latest reports first and the current reporting availability.
-type FeedbackList struct {
-	ReportingEnabled bool             `json:"reporting_enabled"`
-	Reports          []FeedbackReport `json:"reports"`
-}
-
-func (m *Manager) feedbackPath() string {
-	return filepath.Join(m.State, "agentchat", "feedback.json")
-}
-
-// loadFeedbackLocked reads feedback.json (kept as a JSON array for forward/backward compatibility)
-// and assigns stable ascending IDs to any legacy reports that lack one.
-func (m *Manager) loadFeedbackLocked() ([]FeedbackReport, bool, error) {
-	if m.State == "" {
-		return []FeedbackReport{}, false, nil
+// badFeedback makes a report that cannot be used the caller's error.
+func badFeedback(err error) error {
+	if errors.Is(err, feedback.ErrInvalid) {
+		return fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
-	raw, err := os.ReadFile(m.feedbackPath())
-	var reports []FeedbackReport
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(raw, &reports); err != nil {
-			return nil, false, err
-		}
-	case errors.Is(err, os.ErrNotExist):
-		return []FeedbackReport{}, false, nil
-	default:
-		return nil, false, err
-	}
-	maxID := 0
-	missing := false
-	for _, r := range reports {
-		if r.ID > maxID {
-			maxID = r.ID
-		}
-		if r.ID <= 0 {
-			missing = true
-		}
-	}
-	if !missing {
-		return reports, false, nil
-	}
-	// Assign oldest-first so existing items get stable #1, #2, … IDs.
-	for i := len(reports) - 1; i >= 0; i-- {
-		if reports[i].ID <= 0 {
-			maxID++
-			reports[i].ID = maxID
-		}
-	}
-	return reports, true, nil
-}
-
-func (m *Manager) saveFeedbackLocked(reports []FeedbackReport) error {
-	raw, err := json.Marshal(reports)
-	if err != nil {
-		return err
-	}
-	path := m.feedbackPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return writeAtomic(path, raw)
-}
-
-func (m *Manager) feedback(report *FeedbackReport) (FeedbackList, error) {
-	m.feedbackMu.Lock()
-	defer m.feedbackMu.Unlock()
-	list := FeedbackList{ReportingEnabled: devmode.Enabled(m.State), Reports: []FeedbackReport{}}
-	if report != nil && !list.ReportingEnabled {
-		return list, fmt.Errorf("%w: turn on Developer Mode to report Covey feedback", ErrBadRequest)
-	}
-	reports, migrated, err := m.loadFeedbackLocked()
-	if err != nil {
-		return list, err
-	}
-	if report == nil {
-		if migrated {
-			_ = m.saveFeedbackLocked(reports)
-		}
-		list.Reports = reports
-		return list, nil
-	}
-	report.Title = strings.TrimSpace(report.Title)
-	report.Detail = strings.TrimSpace(report.Detail)
-	report.Project = clipN(strings.TrimSpace(report.Project), 120)
-	switch report.Kind {
-	case "bug", "workflow", "improvement":
-	default:
-		return list, fmt.Errorf("%w: choose bug, workflow, or improvement", ErrBadRequest)
-	}
-	if report.Title == "" || len(report.Title) > 160 || report.Detail == "" || len(report.Detail) > 4000 {
-		return list, fmt.Errorf("%w: give a title up to 160 bytes and details up to 4000 bytes", ErrBadRequest)
-	}
-	if idx := slices.IndexFunc(reports, func(r FeedbackReport) bool {
-		return r.Kind == report.Kind && r.Project == report.Project && r.Title == report.Title && r.Detail == report.Detail
-	}); idx >= 0 {
-		*report = reports[idx]
-		list.Reports = reports
-		return list, nil
-	}
-	nextID := 1
-	for _, r := range reports {
-		if r.ID >= nextID {
-			nextID = r.ID + 1
-		}
-	}
-	report.ID = nextID
-	report.Created = nowMS()
-	reports = append([]FeedbackReport{*report}, reports...)
-	reports = reports[:min(len(reports), maxFeedbackReports)]
-	if err := m.saveFeedbackLocked(reports); err != nil {
-		return list, err
-	}
-	list.Reports = reports
-	return list, nil
+	return err
 }
 
 // UpdateFeedback marks a feedback item done/reopened (with optional resolution note) or removes it.
 func (m *Manager) UpdateFeedback(id int, upd FeedbackUpdate) (FeedbackList, error) {
-	if id <= 0 {
-		return FeedbackList{}, fmt.Errorf("%w: feedback id must be positive", ErrBadRequest)
-	}
-	m.feedbackMu.Lock()
-	defer m.feedbackMu.Unlock()
-	list := FeedbackList{ReportingEnabled: devmode.Enabled(m.State), Reports: []FeedbackReport{}}
-	reports, _, err := m.loadFeedbackLocked()
-	if err != nil {
-		return list, err
-	}
-	idx := slices.IndexFunc(reports, func(r FeedbackReport) bool { return r.ID == id })
-	if idx < 0 {
-		return list, fmt.Errorf("%w: there is no feedback #%d", ErrBadRequest, id)
-	}
-	if upd.Remove {
-		reports = slices.Delete(reports, idx, idx+1)
-	} else {
-		r := &reports[idx]
-		if upd.Done != nil {
-			r.Done = *upd.Done
-			if r.Done {
-				r.DoneAt = nowMS()
-			} else {
-				r.DoneAt = 0
-				if upd.Resolution == nil {
-					r.Resolution = ""
-				}
-			}
-		}
-		if upd.Resolution != nil {
-			r.Resolution = clipN(strings.TrimSpace(*upd.Resolution), 400)
-		}
-	}
-	if err := m.saveFeedbackLocked(reports); err != nil {
-		return list, err
-	}
-	list.Reports = reports
-	return list, nil
+	list, err := m.feedbackStore().Change(id, upd)
+	return list, badFeedback(err)
 }
 
 // mentionedFeedback finds "feedback #3" in an owner's chat message.
@@ -206,7 +48,7 @@ func (m *Manager) feedbackNote(text string) string {
 	if len(hits) == 0 || m.State == "" {
 		return ""
 	}
-	list, err := m.feedback(nil)
+	list, err := m.feedbackStore().List()
 	if err != nil || len(list.Reports) == 0 {
 		return ""
 	}
@@ -249,7 +91,7 @@ func (m *Manager) feedbackNote(text string) string {
 func (m *Manager) feedbackRoutes(mux *http.ServeMux) {
 	const path = Prefix + "/feedback"
 	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-		list, err := m.feedback(nil)
+		list, err := m.feedbackStore().List()
 		reply(w, list, err)
 	})
 	mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -259,8 +101,8 @@ func (m *Manager) feedbackRoutes(mux *http.ServeMux) {
 		}
 		var report FeedbackReport
 		if decode(w, r, &report) {
-			_, err := m.feedback(&report)
-			reply(w, map[string]any{"saved": true, "report": report}, err)
+			report, err := m.feedbackStore().Add(report)
+			reply(w, map[string]any{"saved": true, "report": report}, badFeedback(err))
 		}
 	})
 	mux.HandleFunc("POST "+path+"/{id}", func(w http.ResponseWriter, r *http.Request) {

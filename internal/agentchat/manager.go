@@ -119,6 +119,9 @@ type Manager struct {
 	DeviceName func() string
 	// PeerOS is a paired device's operating system (android, linux), when known.
 	PeerOS func(peer string) string
+	// LocalOpen shows a web page in this device's desktop browser (nil where the chat screen
+	// does that: Android's browser pane).
+	LocalOpen func(ctx context.Context, url string) error
 	// LocalRing rings, notifies or buzzes this device (a chat operated from here asked).
 	LocalRing func(ctx context.Context, mode, message string) error
 	// OperatorNotes says whether agents are told which device operates their chat; nil: once
@@ -205,8 +208,6 @@ type Manager struct {
 	modelMu     sync.Mutex
 	modelFlight map[string]chan struct{} // the sign-ins being asked for their models
 	modelLooked time.Time
-
-	feedbackMu sync.Mutex // developer feedback shared across projects on this device
 
 	cli cliRegistry // agent CLIs running in terminals (cli_sessions.go)
 }

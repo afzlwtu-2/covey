@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -398,5 +399,67 @@ func TestProjectSecretsComeFromTheStore(t *testing.T) {
 	got, err := m.projectSecrets([]string{"cloudflare/dns-api-token"})
 	if err != nil || string(got["cloudflare/dns-api-token"]) != "TOKEN" {
 		t.Fatalf("unlocked store: %v %q", err, got)
+	}
+}
+
+func TestOwnerEntersAMissingCredential(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return false }
+	home := envValue(m.Launcher.environ(), "HOME")
+	c := &hubCall{t: t, h: m.Handler()}
+	c.do("POST", "/hub/store/setup", "", map[string]string{"pin": "135790"})
+	info, _ := m.Create(CreateRequest{Provider: "fake-acp", Cwd: home})
+	wait := func(name string, seconds int) chan map[string]any {
+		got := make(chan map[string]any, 1)
+		go func() {
+			_, out := c.do("POST", "/sessions/"+info.ID+"/secret-wait", "", map[string]any{"name": name, "add": true, "wait": seconds})
+			got <- out
+		}()
+		waitFor(t, m, info.ID, "the prompt for "+name, func(i Info, _ []Item) bool {
+			return i.SecretWait != nil && i.SecretWait.Add && i.SecretWait.Name == name
+		})
+		return got
+	}
+	save := func(name string) {
+		t.Helper()
+		if code, out := c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: entryNamed(name, "token"), Value: []byte("x")}); code != 200 {
+			t.Fatal(code, out)
+		}
+	}
+	got := wait("svc/new", 20)
+	save("svc/other") // another one does not end it, nor does the PIN
+	c.do("POST", "/sessions/"+info.ID+"/credentials", "", UnlockRequest{PIN: "135790"})
+	if m.mustInfo(t, info.ID).SecretWait == nil {
+		t.Fatal("the prompt went away before the credential was entered")
+	}
+	save("svc/new")
+	select {
+	case out := <-got:
+		if out["status"] != "added" {
+			t.Fatal(out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent still waits")
+	}
+	waitFor(t, m, info.ID, "the prompt to close", func(i Info, _ []Item) bool { return i.SecretWait == nil && i.Status != StatusWaiting })
+	if st := m.mustInfo(t, info.ID).Status; st == StatusWorking {
+		t.Fatal("an idle chat counts as working after the prompt")
+	}
+
+	// The owner needs longer: the agent hears about it once it is saved.
+	if out := <-wait("svc/late", 1); out["status"] != "timed_out" || out["pending"] != true || out["code"] != "no_credential" {
+		t.Fatal(out)
+	}
+	save("svc/late")
+	waitFor(t, m, info.ID, "the chat to go on", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Kind == KindUser && strings.Contains(it.Text, "saved the credential svc/late") {
+				return i.SecretWait == nil
+			}
+		}
+		return false
+	})
+	if _, err := m.AwaitCredential(context.Background(), info.ID, "../x", time.Second); err == nil {
+		t.Fatal("a bad name was asked for")
 	}
 }

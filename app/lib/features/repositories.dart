@@ -77,9 +77,14 @@ class _RepositoriesScreenState extends State<RepositoriesScreen> {
   String _state(Map r) {
     if (r['enabled'] != true) return 'Off';
     if ('${r['error'] ?? ''}' case final error when error.isNotEmpty) {
-      return error;
+      return error[0].toUpperCase() + error.substring(1);
     }
     final n = r['count'] as num? ?? 0;
+    if (n == 0) {
+      return (r['seen'] as num? ?? 0) > 0
+          ? 'Nothing for this kind of device'
+          : 'Not read yet';
+    }
     return n == 1 ? '1 add-on' : '$n add-ons';
   }
 
@@ -87,7 +92,17 @@ class _RepositoriesScreenState extends State<RepositoriesScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _store,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('Repositories')),
+      appBar: AppBar(
+        title: const Text('Repositories'),
+        actions: [
+          IconButton(
+            key: const ValueKey('repositories-refresh'),
+            onPressed: _store.refreshing ? null : _store.refresh,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Read them again',
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -249,6 +264,7 @@ class _AddRepositoryState extends State<_AddRepository> {
                   decoration: const InputDecoration(
                     labelText: 'Address',
                     hintText: 'https://example.com/covey',
+                    helperText: 'Or the page of a GitHub project',
                   ),
                   onSubmitted: (_) => _look(),
                 )

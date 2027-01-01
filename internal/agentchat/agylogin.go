@@ -1,4 +1,4 @@
-// Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign-in folder; Covey shows the URL (and Codex's one-time code) and passes back a pasted code, so it works from another device and without a browser or system keyring here.
+// Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign-in folder (Qwen Code: qwenlogin.go); Covey shows the URL (and Codex's one-time code) and passes back a pasted code, so it works from another device and without a browser or system keyring here.
 package agentchat
 
 import (
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,9 +22,9 @@ type AgyLogin struct {
 	Provider string `json:"provider"`
 	Account  string `json:"account"`
 	URL      string `json:"url"`            // open it and sign in
-	Code     string `json:"code,omitempty"` // Codex: the one-time code to enter on that page
+	Code     string `json:"code,omitempty"` // Codex, Qwen Code: the one-time code that page asks for or shows
 	// NeedsCode: send back the code the page shows (Antigravity, Claude); otherwise just
-	// finish once the page says the sign-in worked (Codex).
+	// finish once the page says the sign-in worked (Codex, Qwen Code).
 	NeedsCode bool `json:"needs_code"`
 }
 
@@ -52,7 +53,7 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 	return m.StartSignin(ctx, "agy", account, false)
 }
 
-// StartSignin starts signing account in to provider (agy, claude or codex) and returns the URL
+// StartSignin starts signing account in to provider (agy, claude, codex or qwen) and returns the URL
 // to open. again signs an existing Covey sign-in in anew (its token expired or was revoked).
 func (m *Manager) StartSignin(ctx context.Context, provider, account string, again bool) (AgyLogin, error) {
 	if err := m.denyProviderRun(); err != nil {
@@ -61,10 +62,10 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	if provider == "" {
 		provider = "agy"
 	}
-	if provider != "agy" && provider != "claude" && provider != "codex" {
-		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code and Codex accounts", ErrBadRequest)
+	if !slices.Contains([]string{"agy", "claude", "codex", "qwen"}, provider) {
+		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code, Codex and Qwen Code accounts", ErrBadRequest)
 	}
-	own := account == "" && again && (provider == "claude" || provider == "codex") // the device's own sign-in
+	own := account == "" && again && provider != "agy" // the device's own sign-in
 	if own && m.onHubPolicy() {
 		return AgyLogin{}, fmt.Errorf("%w: this device uses the Hub for seats; give the sign-in a name so it moves to the Hub", ErrBadRequest)
 	}
@@ -109,6 +110,9 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 		}
 	}
 	m.agyLoginMu.Unlock()
+	if provider == "qwen" {
+		return m.startQwenSignin(p, account)
+	}
 	var env map[string]string
 	hold := func() {}
 	args := []string{"login", "--no-browser"}
@@ -317,6 +321,8 @@ func (m *Manager) signedIn(provider, account string) bool {
 	}
 	var file string
 	switch provider {
+	case "qwen":
+		return qwenLoanFile(m.defaultLoanDir("qwen")) != ""
 	case "codex":
 		file = filepath.Join(m.sharedCodexHome(), "auth.json")
 	case "claude":
@@ -400,6 +406,9 @@ func (m *Manager) RemoveAgyAccount(account string) error {
 func loginError(provider, out string, err error) error {
 	if provider == "agy" {
 		return agyLoginError(out, err)
+	}
+	if provider == "qwen" && err != nil {
+		return err // says why; the output is only the log of its local server
 	}
 	text := strings.TrimSpace(ansiRE.ReplaceAllString(oscRE.ReplaceAllString(out, ""), ""))
 	switch {

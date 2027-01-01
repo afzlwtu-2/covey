@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,5 +173,78 @@ func TestPluginDescription(t *testing.T) {
 	}
 	if _, err := SignPlugin(Local("files"), "1", "", Plugin{}, raw, key); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGitHubAddress(t *testing.T) {
+	const project = "https://github.com/someone/their-covey"
+	for address, want := range map[string]string{
+		project:                            project + latest,
+		project + "/":                      project + latest,
+		project + ".git":                   project + latest,
+		project + "/releases":              project + latest,
+		project + "/releases/latest":       project + latest,
+		project + "/releases/tag/v1.2":     project + "/releases/download/v1.2",
+		project + "/releases/download/v1":  project + "/releases/download/v1",
+		"https://example.com/someone/repo": "https://example.com/someone/repo",
+	} {
+		if got, _, err := parseAddress(address); err != nil || got != want {
+			t.Errorf("%s: %s, want %s (%v)", address, got, want, err)
+		}
+	}
+}
+
+func TestUnpublishedVersionUsesTheNewestRelease(t *testing.T) {
+	store, covey := testKeys(t)
+	shop := newShop(t)
+	was := ownRepo
+	ownRepo = shop.URL
+	t.Cleanup(func() { ownRepo = was })
+	ctx := context.Background()
+	refresh := func() Listing {
+		t.Helper()
+		l, err := store.Listings(ctx, true)
+		if err != nil || len(l) != 1 {
+			t.Fatal(l, err)
+		}
+		return l[0]
+	}
+	// Nothing published at all: that is said, and is no empty list.
+	if l := refresh(); !strings.Contains(l.Error, "no Covey package list at") || l.Seen != 0 {
+		t.Fatal(l)
+	}
+	files := shop.offer(t, Local("files"), "1.0", linuxOnly(t), covey)
+	shop.list(t, covey, files)
+	moved := map[string][]byte{}
+	for name, data := range shop.files {
+		moved["releases/latest/download/"+name] = data
+	}
+	shop.files = moved
+	l := refresh()
+	if l.Error != "" || len(l.Packages) != 1 || l.Packages[0].Repo != DefaultURL() {
+		t.Fatal(l)
+	}
+	if err := store.Download(ctx, l.Packages[0], nil); err != nil {
+		t.Fatal(err)
+	}
+	// The same repository by its page is already there.
+	if _, err := store.AddRepo(ctx, ownRepo+latest, store.Publisher); err == nil || !strings.Contains(err.Error(), "already on the list") {
+		t.Fatal(err)
+	}
+}
+
+func TestRepositoryProblemsAreTold(t *testing.T) {
+	status := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+	r := Repo{URL: server.URL}
+	for code, want := range map[int]string{404: "no Covey package list at", 429: "try again later", 403: "try again later", 503: "a problem of its own", 410: "410"} {
+		status = code
+		if _, err := r.fetch(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	server.Close()
+	if _, err := r.fetch(context.Background()); err == nil || !strings.Contains(err.Error(), "could not reach") {
+		t.Error(err)
 	}
 }

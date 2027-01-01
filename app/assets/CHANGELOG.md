@@ -5,6 +5,13 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- **The project list stays still under your pointer.** Opening a chat no longer moves its project to the top, and while you point at the list the rows keep their place, so **+** always starts a chat in the project you see. New activity moves a project up once you leave the list.
+- **Qwen Code sign-in in Covey.** Add profile and Sign in again now also work for Qwen Code: open the page, allow the sign-in, done. An agent that is turned on but not installed is named instead of silently missing.
+- **Covey feedback for everyone.** Settings → Diagnostics → Covey feedback lists problems and ideas and has a + to write one, also without Developer tools or Agents. `covey feedback` does the same in a terminal.
+- **The Linux window starts on Ubuntu 22.04 again.** 0.3.33 and earlier builds needed a newer GLib there.
+- **Repositories:** Covey's own packages are found again when a release has none of its own, a GitHub project page works as an address, and the message says what went wrong (no package list there, offline, GitHub's limit) with a button to read again.
+- **Missing credentials:** when an agent needs a credential the Agent Hub does not have, the chat shows **Add** with the name filled in; the agent goes on once you saved it and never sees the value in the chat.
+- **`covey operator open`** opens the page in your Linux desktop's browser itself, and the agent is told if that did not work.
 - **Move a chat to another project.** A chat's menu, in the chat and in the list, has Move to project…: it goes on in the folder you pick with its history, requests and saved answers, and the agent is told. No files move. A Quick Chat can become a project chat this way.
 - What's new shows bold text and code as such instead of the ** and ` marks.
 

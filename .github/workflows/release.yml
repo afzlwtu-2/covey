@@ -136,6 +136,10 @@ jobs:
           flutter pub get
           flutter build linux --release
 
+      - name: Check that it runs on Ubuntu 22.04
+        shell: bash
+        run: python3 scripts/check_linux_compat.py "$(find app/build/linux -maxdepth 3 -type d -name bundle | head -n 1)"
+
       - name: Package Linux release archives
         run: |
           mkdir -p dist

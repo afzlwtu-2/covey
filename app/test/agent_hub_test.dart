@@ -631,6 +631,71 @@ void main() {
     expect(client.calls, contains('POST lap/sessions/c1/credentials'));
   });
 
+  testWidgets('a credential the Hub lacks is added by name from the chat', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _StoreClient();
+    late BuildContext ctx;
+    const name = 'ssh-creds/dev@192.0.2.14_2222';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return SecretWaitCard(
+                wait: const {'name': name, 'add': true},
+                agent: 'Codex',
+                onEnter: () => showCredentialEditor(
+                  ctx,
+                  client: client,
+                  host: null,
+                  initialName: name,
+                  initialKind: credentialKindFor(name),
+                  fixedName: true,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Codex needs a new credential'), findsOneWidget);
+    expect(find.text('Enter PIN'), findsNothing);
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    final nameField = tester.widget<TextField>(
+      find.byKey(const ValueKey('hub-edit-name')),
+    );
+    expect(nameField.controller!.text, name);
+    expect(nameField.readOnly, isTrue);
+    expect(find.text('192.0.2.14'), findsOneWidget); // filled from the name
+    await tester.enterText(
+      find.byKey(const ValueKey('hub-edit-value')),
+      'fixture',
+    );
+    await tester.tap(find.byKey(const ValueKey('hub-edit-save')));
+    await tester.pumpAndSettle();
+    expect(client.saved.single, {
+      'name': name,
+      'kind': 'ssh',
+      'host': '192.0.2.14',
+      'port': '2222',
+      'user': 'dev',
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the kind of a credential follows from its name', () {
+    expect(credentialKindFor('ssh-creds/a@b'), 'ssh');
+    expect(credentialKindFor('servers/a@b_22'), 'ssh');
+    expect(credentialKindFor('gymfi/prod.env'), 'env');
+    expect(credentialKindFor('cf/token'), 'token');
+  });
+
   test('ssh passwords and binary values', () {
     expect(sshPasswordOf('pw\n'), 'pw');
     expect(sshPasswordOf('user: a\npassword: p2'), 'p2');
@@ -645,6 +710,7 @@ class _StoreClient extends _HubClient {
   bool remoteManage = false;
   int terminals = 0;
   final unlocks = <Map>[];
+  final saved = <Map>[];
 
   @override
   Future<dynamic> request(
@@ -684,6 +750,9 @@ class _StoreClient extends _HubClient {
           ],
           'leases': [],
         };
+      case '/hub/secrets/item' when method == 'POST':
+        saved.add((body as Map)['entry'] as Map);
+        return {'status': 'ok'};
       case '/hub/secrets/item' when method == 'GET':
         if (!open) throw ChatError('hub_locked', 'locked');
         return {

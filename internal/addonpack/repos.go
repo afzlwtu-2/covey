@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,9 +52,30 @@ type repoFile struct {
 	Repos      []Repo `json:"repos"`
 }
 
+// ownRepo is where Covey's own releases are (a variable for tests).
+var ownRepo = "https://github.com/afzlwtu-2/covey"
+
+// latest is the folder of a GitHub repository's newest release.
+const latest = "/releases/latest/download"
+
 // DefaultURL is the folder of this version's published packages.
 func DefaultURL() string {
-	return "https://github.com/afzlwtu-2/covey/releases/download/v" + protocol.AppVersion
+	return ownRepo + "/releases/download/v" + protocol.AppVersion
+}
+
+// githubPage finds the packages behind the address of a GitHub project's page, which is what
+// people copy: the project and its releases page mean the newest release, a release's page that one.
+var githubPage = regexp.MustCompile(`^(https://github\.com/[\w.-]+/[\w.-]+?)(?:\.git)?(?:/releases(?:/latest|/tag/([^/]+))?)?$`)
+
+func githubPackages(address string) string {
+	m := githubPage.FindStringSubmatch(address)
+	switch {
+	case m == nil:
+		return address
+	case m[2] != "":
+		return m[1] + "/releases/download/" + m[2]
+	}
+	return m[1] + latest
 }
 
 func (s Store) reposPath() string { return filepath.Join(s.State, "repos.json") }
@@ -143,7 +165,7 @@ func parseAddress(address string) (string, string, error) {
 	if u.Scheme == "http" && key == "" && !nearby(u.Hostname()) {
 		return "", "", errors.New("use an https address, or add the repository's key after #")
 	}
-	return strings.TrimRight(u.String(), "/"), key, nil
+	return githubPackages(strings.TrimRight(u.String(), "/")), key, nil
 }
 
 // nearby reports whether a host name is this computer or one on a private network.
@@ -196,7 +218,7 @@ func (s Store) AddRepo(ctx context.Context, address, key string) (Listing, error
 		return l, err
 	}
 	err = s.changeRepos(func(f *repoFile) error {
-		if l.URL == DefaultURL() || slices.ContainsFunc(f.Repos, func(r Repo) bool { return r.URL == l.URL }) {
+		if l.URL == DefaultURL() || l.URL == ownRepo+latest || slices.ContainsFunc(f.Repos, func(r Repo) bool { return r.URL == l.URL }) {
 			return errors.New("this repository is already on the list")
 		}
 		f.Repos = append(f.Repos, l.Repo)
@@ -277,8 +299,22 @@ func (r Repo) client() *http.Client {
 	return c
 }
 
+// errNotThere is a repository that answers but has no such file.
+var errNotThere = errors.New("there is no Covey package list")
+
+// open reads a file of the repository. Covey's own one has a folder for each version; for a
+// version that was never published there, such as one built from source, it is the newest
+// release. Every package says itself which Covey it is for.
 func (r Repo) open(ctx context.Context, name string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL+"/"+name, nil)
+	res, err := r.openAt(ctx, r.URL, name)
+	if r.Builtin && r.URL == DefaultURL() && errors.Is(err, errNotThere) {
+		return r.openAt(ctx, ownRepo+latest, name)
+	}
+	return res, err
+}
+
+func (r Repo) openAt(ctx context.Context, folder, name string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, folder+"/"+name, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -286,19 +322,27 @@ func (r Repo) open(ctx context.Context, name string) (*http.Response, error) {
 	if err != nil {
 		var dns *net.DNSError
 		var op *net.OpError
-		if errors.As(err, &dns) || errors.As(err, &op) {
-			return nil, fmt.Errorf("could not reach %s", req.URL.Host)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err):
+			return nil, fmt.Errorf("%s did not answer in time", req.URL.Host)
+		case errors.As(err, &dns) || errors.As(err, &op):
+			return nil, fmt.Errorf("could not reach %s, check the internet connection", req.URL.Host)
 		}
 		return nil, err
 	}
-	if res.StatusCode != http.StatusOK {
-		res.Body.Close()
-		if res.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("%s has no Covey packages at this address", req.URL.Host)
-		}
-		return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
+	if res.StatusCode == http.StatusOK {
+		return res, nil
 	}
-	return res, nil
+	res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusNotFound:
+		return nil, fmt.Errorf("%w at %s", errNotThere, strings.TrimPrefix(strings.TrimPrefix(folder, "https://"), "http://"))
+	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden:
+		return nil, fmt.Errorf("%s takes no more requests from here for now, try again later", req.URL.Host)
+	case res.StatusCode >= 500:
+		return nil, fmt.Errorf("%s has a problem of its own (%s), try again later", req.URL.Host, res.Status)
+	}
+	return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
 }
 
 func (r Repo) fetch(ctx context.Context) ([]byte, error) {

@@ -1,5 +1,16 @@
 # Implementation status
 
+**Covey feedback #1 to #7 and a project list that stays still · 0.3.34 (2027-01-01)**
+
+- **Project list**: opening a chat no longer reorders projects, and rows keep their place while the pointer (or a recent touch) is on the list (`steady_order.dart`). Widget tests only; not tried with a mouse in the installed window before the release.
+- **#1 `covey operator open`** on Linux opens the page itself and reports failure. Tried on the real COSMIC desktop from a user unit without DISPLAY: the browser loaded a local page.
+- **#2, #3 credentials**: `credential_check` with `wait` asks the owner for a missing credential; the card and the form were inspected at 360 dp. Found on the way: an idle chat stayed "working" after a prompt and was then never told that the credential was there (`afterSecretWait`).
+- **#4 repositories**: a GitHub project page works as an address, Covey's own list falls back to the newest release, and errors say what is wrong. Read live from GitHub with the built core and from the app on Waydroid (a test-key build rightly refuses the real key).
+- **#5 Qwen Code sign-in** through `qwen serve`: the flow was started and cancelled against Qwen Code 0.35.1; **no account was signed in**. Dialog inspected at 360 dp with canned data.
+- **#6 Ubuntu 22.04**: the window was built against GLib 2.72's interface. `scripts/check_linux_compat.py` finds the two missing symbols in the old bundle and none in the new one, and now runs in both release builds. Not started on a real Ubuntu 22.04.
+- **#7 Covey feedback** is part of every Covey (Settings → Diagnostics, `covey feedback`); list, form and saved entry inspected on Waydroid without add-ons.
+- **Suites**: Flutter suite, `go vet` and the race detector over all Go packages. Under full load four tests failed on timing and passed again alone: two waited too briefly and were corrected (`AlignedTimer`, the automatic answer), `TestSecretCommand` has a fixed 10 s, and `TestHeldSigninReturnAndLostReply` swaps a hook while a background loop reads it.
+
 **After the split into add-ons: audit of requests #10 to #14 · 0.3.32 (2026-12-31)**
 
 - **Fixed**: about 40 places that showed, asked for or ran something of an add-on that is not installed, on this device or on the paired one: device details and permissions, groups, Connections, Home, settings, Android's share sheet, Accessibility entry, notification categories, incoming SSH. The open app follows add-ons that are installed or removed elsewhere. Rules in MODULARIZATION.md, step 5.

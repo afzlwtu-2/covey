@@ -1,4 +1,4 @@
-/// Displays the Covey development feedback agents recorded on this or a paired device, with done/reopen toggles, deletion, and chat mention references (`feedback #N`).
+/// Covey feedback: the problems and ideas the owner or an agent wrote down on this or a paired device, with a form to add one, done/reopen toggles, deletion, and chat mention references (`feedback #N`).
 library;
 
 import 'dart:async';
@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/bridge.dart';
+import '../../core/ui_helpers.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart' show HostChipStrip;
@@ -26,13 +28,18 @@ String feedbackMention(Map report) {
 class CoveyFeedbackScreen extends StatefulWidget {
   const CoveyFeedbackScreen({
     super.key,
-    required this.client,
-    required this.hosts,
+    this.client,
+    this.core,
+    this.hosts = const [],
     required this.cache,
     this.onMention,
-  });
+  }) : assert(client != null || core != null);
 
-  final ChatClient client;
+  /// Reaches paired devices' feedback; null without the Agents add-on.
+  final ChatClient? client;
+
+  /// Reads and writes this device's own feedback, which every Covey has.
+  final CoreBridge? core;
   final List<ChatHost> hosts;
   final Map<String?, List<Map<String, dynamic>>> cache;
 
@@ -60,7 +67,8 @@ class CoveyFeedbackScreen extends StatefulWidget {
     String? host,
   ) async {
     final at = _sharedAt[host];
-    if (at != null && DateTime.now().difference(at) < const Duration(seconds: 5)) {
+    if (at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 5)) {
       return cached(host);
     }
     try {
@@ -110,6 +118,33 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
     CoveyFeedbackScreen.remember(host, reports);
   }
 
+  /// This device's feedback through `covey feedback`; returns the new list.
+  Future<List<Map<String, dynamic>>> _local(
+    List<String> command, {
+    String? input,
+  }) async {
+    final reply = await widget.core!.run([
+      'feedback',
+      ...command,
+    ], input: input);
+    return [
+      for (final r in ((reply as Map)['reports'] as List?) ?? const [])
+        if (r is Map) Map<String, dynamic>.from(r),
+    ];
+  }
+
+  String _errorText(Object e) =>
+      _host == null && widget.core != null ? plainError(e) : agentsErrorText(e);
+
+  Future<void> _add() async {
+    final added = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false, // a tap beside it must not lose the text
+      builder: (_) => _NewFeedback(core: widget.core!),
+    );
+    if (added == true && mounted) await _load();
+  }
+
   Future<void> _load() async {
     final host = _host;
     final read = ++_read;
@@ -125,7 +160,9 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
       });
     }
     try {
-      final reports = await widget.client.feedback(host);
+      final reports = host == null && widget.core != null
+          ? await _local([])
+          : await widget.client!.feedback(host);
       if (!mounted || _read != read) return;
       setState(() => _store(host, reports));
     } catch (e) {
@@ -133,7 +170,7 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
       setState(() {
         _error = e is ChatError && e.code == 'not_found'
             ? 'Feedback is unavailable on this version of Covey.'
-            : agentsErrorText(e);
+            : _errorText(e);
       });
     } finally {
       if (mounted && _read == read) {
@@ -156,16 +193,14 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
       _error = null;
     });
     try {
-      final updated = await widget.client.updateFeedback(
-        host,
-        id,
-        done: nextDone,
-      );
+      final updated = host == null && widget.core != null
+          ? await _local([nextDone ? 'done' : 'reopen', '$id'])
+          : await widget.client!.updateFeedback(host, id, done: nextDone);
       if (!mounted || _host != host) return;
       setState(() => _store(host, updated));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = agentsErrorText(e));
+      setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busyIds.remove(id));
     }
@@ -200,12 +235,14 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
       _error = null;
     });
     try {
-      final updated = await widget.client.deleteFeedback(host, id);
+      final updated = host == null && widget.core != null
+          ? await _local(['delete', '$id'])
+          : await widget.client!.deleteFeedback(host, id);
       if (!mounted || _host != host) return;
       setState(() => _store(host, updated));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = agentsErrorText(e));
+      setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busyIds.remove(id));
     }
@@ -246,6 +283,14 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
             onPressed: _loading ? null : _load,
             icon: const Icon(Icons.refresh),
           ),
+          // Written on the device it is about; a paired device's list is only read and ticked.
+          if (_host == null && widget.core != null)
+            IconButton(
+              key: const ValueKey('feedback-add'),
+              tooltip: 'New feedback',
+              onPressed: _add,
+              icon: const Icon(Icons.add),
+            ),
         ],
       ),
       body: Column(
@@ -271,7 +316,10 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
           if (reports.isEmpty && !_loading && error == null)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('No feedback on this device yet.'),
+              child: Text(
+                'Nothing here yet. Write down what does not work or could be better in Covey; '
+                'agents add what they run into.',
+              ),
             ),
           Expanded(
             child: ListView.builder(
@@ -286,9 +334,9 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
                 final project = report['project'];
                 final resolution = '${report['resolution'] ?? ''}'.trim();
                 final kind = switch (report['kind']) {
-                  'bug' => 'Bug',
+                  'bug' => 'Problem',
                   'workflow' => 'Workflow',
-                  _ => 'Improvement',
+                  _ => 'Idea',
                 };
                 final locale = MaterialLocalizations.of(context);
                 return ExpansionTile(
@@ -318,9 +366,7 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
                       : null,
                   title: Text(
                     '${report['title']}',
-                    style: TextStyle(
-                      color: done ? p.muted : p.foreground,
-                    ),
+                    style: TextStyle(color: done ? p.muted : p.foreground),
                   ),
                   subtitle: Wrap(
                     spacing: 6,
@@ -356,38 +402,38 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
                   expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                   childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   children: [
-                    SelectableText('${report['detail']}'),
+                    // A report without details repeats its title there.
+                    if ('${report['detail']}' != '${report['title']}')
+                      SelectableText('${report['detail']}'),
                     if (resolution.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
                           'Fixed: $resolution',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: p.success,
-                          ),
+                          style: TextStyle(fontSize: 13, color: p.success),
                         ),
                       ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Flexible(
-                          child: TextButton.icon(
-                            key: ValueKey('feedback-mention-${id ?? index}'),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                        if (widget.client != null || widget.onMention != null)
+                          Flexible(
+                            child: TextButton.icon(
+                              key: ValueKey('feedback-mention-${id ?? index}'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                               ),
+                              icon: const Icon(Icons.alternate_email, size: 16),
+                              label: const Text(
+                                'Mention in chat',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onPressed: () => unawaited(_mention(report)),
                             ),
-                            icon: const Icon(Icons.alternate_email, size: 16),
-                            label: const Text(
-                              'Mention in chat',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onPressed: () => unawaited(_mention(report)),
                           ),
-                        ),
                         if (id != null && id > 0)
                           TextButton(
                             key: ValueKey('feedback-delete-$id'),
@@ -408,4 +454,126 @@ class _CoveyFeedbackScreenState extends State<CoveyFeedbackScreen> {
       ),
     );
   }
+}
+
+/// Writes one report: what kind, a title and the details. It stays on this device.
+class _NewFeedback extends StatefulWidget {
+  const _NewFeedback({required this.core});
+  final CoreBridge core;
+  @override
+  State<_NewFeedback> createState() => _NewFeedbackState();
+}
+
+class _NewFeedbackState extends State<_NewFeedback> {
+  final _title = TextEditingController();
+  final _detail = TextEditingController();
+  String _kind = 'bug';
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _detail.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    if (_busy) return;
+    if (title.isEmpty) {
+      setState(() => _error = 'Enter a title');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.core.run([
+        'feedback',
+        'add',
+        _kind,
+        title,
+      ], input: _detail.text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = plainError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('New feedback'),
+    content: SizedBox(
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            SegmentedButton<String>(
+              key: const ValueKey('feedback-kind'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'bug', label: Text('Problem')),
+                ButtonSegment(value: 'improvement', label: Text('Idea')),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (v) => setState(() => _kind = v.first),
+            ),
+            TextField(
+              key: const ValueKey('feedback-title'),
+              controller: _title,
+              autofocus: true,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                counterText: '',
+              ),
+            ),
+            TextField(
+              key: const ValueKey('feedback-detail'),
+              controller: _detail,
+              minLines: 3,
+              maxLines: 8,
+              maxLength: 3000,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Details (optional)',
+                hintText: 'What you did, what happened',
+                helperText: 'Saved on this device only',
+                counterText: '',
+                alignLabelWithHint: true,
+              ),
+            ),
+            if (_error case final error?)
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context, false),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('feedback-save'),
+        onPressed: _busy ? null : () => unawaited(_save()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }

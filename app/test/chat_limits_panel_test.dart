@@ -1087,14 +1087,13 @@ void main() {
       primaryQuickKey: quick,
       pinnedKeys: const [pinned],
       isWorking: (k) => k == workingCovey,
-      currentFolderKey: lastOpenedIdle,
     );
     expect(order, const [
       quick,
       pinned,
       workingCovey,
-      lastOpenedIdle,
       newerIdle,
+      lastOpenedIdle,
       olderIdle,
     ]);
 

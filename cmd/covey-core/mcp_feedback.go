@@ -18,7 +18,7 @@ const feedbackHint = "Use covey_feedback to report Covey bugs, workflow hurdles,
 func feedbackTool() mcpTool {
 	return mcpTool{
 		Name:        "covey_feedback",
-		Description: "List this device's Covey feedback, report an issue when Covey Developer Mode is on, mark a fixed item done/reopened, or delete an item. " + feedbackHint,
+		Description: "List this device's Covey feedback, report an issue, mark a fixed item done/reopened, or delete an item. " + feedbackHint,
 		Schema: map[string]any{"type": "object", "required": []string{"action"}, "properties": map[string]any{
 			"action":     map[string]any{"type": "string", "enum": []string{"list", "report", "done", "reopen", "delete"}},
 			"id":         map[string]any{"type": "integer", "description": "done/reopen/delete: the feedback item's number"},

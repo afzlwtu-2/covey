@@ -124,6 +124,22 @@ class _Scenes extends StatelessWidget {
               ),
             ),
             ListTile(
+              title: const Text('Missing credential'),
+              onTap: () => open(
+                FakeRequestsClient()
+                  ..extra = {
+                    'status': 'waiting',
+                    'secret_wait': {
+                      'name': 'ssh-creds/deploy@build.example_2222',
+                      'add': true,
+                    },
+                  }
+                  ..items = [
+                    {'id': 'u1', 'kind': 'user', 'text': 'Deploy it.'},
+                  ],
+              ),
+            ),
+            ListTile(
               title: const Text('Question'),
               onTap: () => open(
                 FakeRequestsClient()

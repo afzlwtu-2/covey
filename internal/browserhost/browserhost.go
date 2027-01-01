@@ -231,8 +231,8 @@ func start(ctx context.Context, dir, bin string, visible, accounts bool, extra [
 		return "", err
 	}
 	_ = os.Remove(filepath.Join(profile, "DevToolsActivePort"))
-	env := desktopEnv(os.Environ())
-	headless := !visible || !hasDisplay(env)
+	env := DesktopEnv(os.Environ())
+	headless := !visible || !HasDisplay(env)
 	args := launchArgs(profile, headless, envOf(env, "WAYLAND_DISPLAY") != "", accounts, extra)
 	MarkUsed(filepath.Dir(dir))
 	addr, _, err := launch(ctx, dir, bin, args, env)

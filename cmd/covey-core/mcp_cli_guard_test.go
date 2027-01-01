@@ -47,7 +47,7 @@ const cliOpen = `
 access acl action action-inbox action-revoke adb-devices adb-forward-peer adb-reverse agent-actions
 agent-ssh-match agent-ssh-proxy agent-ssh-run agents app-cache archive
 browser-endpoint browser-profiles browser-stop browser-sync chat checksum commit-link connection
-desktop desktop-access dev discover discover-ssh doctor ensure-termux-ssh file-push file-remove fs
+desktop desktop-access dev discover discover-ssh doctor ensure-termux-ssh feedback file-push file-remove fs
 gpu-access group guest-close guest-list guest-open guest-pull guest-terminal guest-terminal-revoke
 gui host-ssh link link-active link-caps link-details link-lease-watch link-local-commit
 link-operation links linux-integrate list local-files local-terminal local-terminal-detached

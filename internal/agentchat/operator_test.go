@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,6 +140,47 @@ func TestOperatorOpenAndRing(t *testing.T) {
 	}
 	if w := operatorCall(t, h, http.MethodPost, base+"/ring", "", map[string]string{"mode": "siren"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad mode: %d", w.Code)
+	}
+}
+
+func TestOperatorOpenHereSaysWhetherItWorked(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.OperatorNotes = func() bool { return false }
+	fail := false
+	var opened []string
+	m.LocalOpen = func(_ context.Context, url string) error {
+		opened = append(opened, url)
+		if fail {
+			return errors.New("no browser")
+		}
+		return nil
+	}
+	h := m.Handler()
+	w := operatorCall(t, h, http.MethodPost, Prefix+"/sessions", "", CreateRequest{Provider: "fake-acp", Cwd: t.TempDir()})
+	var info Info
+	_ = json.Unmarshal(w.Body.Bytes(), &info)
+	open := Prefix + "/sessions/" + info.ID + "/operator/open"
+	if w = operatorCall(t, h, http.MethodPost, open, "", map[string]string{"url": "http://localhost:1/a"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"opened"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	fail = true
+	if w = operatorCall(t, h, http.MethodPost, open, "", map[string]string{"url": "http://localhost:1/b"}); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "no browser") {
+		t.Fatal(w.Code, w.Body)
+	}
+	s, _ := m.Get(info.ID)
+	var marks []string
+	for _, it := range s.Events(context.Background(), 0, 0).Items {
+		if it.Kind == KindOpen {
+			marks = append(marks, it.Opened)
+		}
+	}
+	if len(opened) != 2 || strings.Join(marks, " ") != OpenDone+" "+OpenFailed {
+		t.Fatal(opened, marks)
+	}
+	// The owner moves to another device: this desktop opens nothing.
+	m.NoteOperator(info.ID, testOperatorPeer)
+	if w = operatorCall(t, h, http.MethodPost, open, "", map[string]string{"url": "http://localhost:1/c"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"sent`) || len(opened) != 2 {
+		t.Fatal(w.Code, w.Body, opened)
 	}
 }
 

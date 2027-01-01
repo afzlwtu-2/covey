@@ -36,6 +36,7 @@ import 'project_secrets_sheet.dart';
 import 'new_project_sheet.dart';
 import 'projects_screen.dart';
 import 'provider_mark.dart';
+import 'steady_order.dart';
 import 'workspaces_sheet.dart';
 
 /// The Agents tab.
@@ -169,8 +170,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   ({String? host, String? cwd, bool quick, Key key})? _composing;
 
   /// The project folder (`host|cwd`) of the chat the owner is working in (or last opened),
-  /// kept pinned above other folders without jumping on background activity.
+  /// shown as the current one. Opening a folder or chat never moves it in the list.
   String? _lastActiveFolderKey;
+
+  /// Rows stay where they are while the owner points at the list.
+  late final _steady = SteadyOrder(() {
+    if (mounted) setState(() {});
+  });
 
   /// When non-null, the Agents list drills into this folder's chats (`host|cwd`); null shows
   /// the Folder Tiles overview on both Android and laptop.
@@ -264,7 +270,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           if (earlier.needsAttention) earlier,
       ],
     ];
-    if (waiting.isEmpty) return const SizedBox.shrink();
+    if (!_steady.keep('needs-you', waiting.isNotEmpty)) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(wide ? 12 : 16, 2, 12, 4),
       child: Align(
@@ -278,7 +286,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           ),
           icon: const Icon(Icons.front_hand_outlined, size: 16),
           label: Text('Needs you · ${waiting.length}'),
-          onPressed: () => unawaited(_showAttentionChats(waiting)),
+          onPressed: waiting.isEmpty
+              ? null
+              : () => unawaited(_showAttentionChats(waiting)),
         ),
       ),
     );
@@ -672,6 +682,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   @override
   void dispose() {
     _quotaWatch++;
+    _steady.dispose();
     if (!widget.recent) chatOpenRequests.removeListener(_takeOpenRequest);
     _poll?.cancel();
     _clock?.cancel();
@@ -830,6 +841,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ]);
     if (!mounted) return;
     setState(() => _manualRefreshes.remove(folderKey));
+    _steady.release();
     final names = missed.nonNulls.join(', ');
     if (names.isNotEmpty) {
       showCoveyNotice(context, 'Could not refresh chats on $names. Try again.');
@@ -1348,6 +1360,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         final ov = _overviews[host];
         if (ov != null) ov['pinned_folders'] = list;
       });
+      _steady.release();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)
@@ -1494,12 +1507,24 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       isWorking: (k) => (groups[k] ?? const []).any(
         (c) => isChatActive(c.info) || c.earlier.any((e) => e.needsAttention),
       ),
-      currentFolderKey: _currentFolderKey,
       lastWorkedMs: (k) => [
         for (final c in groups[k] ?? const <_Chat>[]) chatLastWorkedMs(c.info),
       ].fold(0, (a, b) => b > a ? b : a),
     );
-    return (groups: groups, order: order);
+    return (
+      groups: groups,
+      order: _steady.apply('folders ${_workspace ?? ''}', order),
+    );
+  }
+
+  /// [chats] in the order the list keeps while the owner points at it.
+  List<_Chat> _steadyChats(String list, List<_Chat> chats) {
+    String key(_Chat c) => '${c.host.id}|${c.id}';
+    final byKey = {for (final c in chats) key(c): c};
+    return [
+      for (final k in _steady.apply(list, [for (final c in chats) key(c)]))
+        byKey[k]!,
+    ];
   }
 
   void _open(
@@ -2535,9 +2560,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// project Folder Tiles (tap to drill into that folder's chats), and the tab's tools below.
   Widget _sidebar(AgentsPalette p, {required bool compactHeader}) {
     // Rows keep their place while chats work: newest started first, never by last
-    // activity, so two working chats do not swap places under the pointer. The current
-    // working folder sits cleanly at the top while remaining stable.
-    final chats = widget.recent ? _chats : _chatsByStart.reversed.toList();
+    // activity, so two working chats do not swap places under the pointer. Folders with
+    // work move up, but never while the pointer is on the list (SteadyOrder).
+    final chats = widget.recent
+        ? _steadyChats('recent', _chats)
+        : _chatsByStart.reversed.toList();
     final (:groups, :order) = widget.recent
         ? (groups: const <String, List<_Chat>>{}, order: const <String>[])
         : _groupedChats(chats);
@@ -2634,49 +2661,52 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             ),
           _attentionButton(p, chats, wide: true),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _refreshChatList(openFolder),
-              child: ListView(
-                key: ValueKey(
-                  widget.recent ? 'quick-chats-sidebar' : 'agent-chats',
-                ),
-                padding: const EdgeInsets.only(bottom: 12),
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  if (openFolder != null)
-                    ..._openFolderWidgets(
-                      p,
-                      openFolder,
-                      groups[openFolder] ?? const [],
-                      wide: true,
-                    )
-                  else ...[
-                    if (widget.recent) ...[
-                      for (final c in recentMatches) ..._rows(p, c, wide: true),
-                      if (_query.trim().isNotEmpty && recentMatches.isEmpty)
-                        _noMatch(p),
-                    ] else ...[
-                      for (final k in order)
-                        if (_folderMatches(k, groups[k]!))
-                          _folderTile(p, k, groups[k]!, wide: true),
-                      if (_query.trim().isNotEmpty &&
-                          !order.any((k) => _folderMatches(k, groups[k]!)))
-                        _noMatch(p),
+            child: _steady.region(
+              child: RefreshIndicator(
+                onRefresh: () => _refreshChatList(openFolder),
+                child: ListView(
+                  key: ValueKey(
+                    widget.recent ? 'quick-chats-sidebar' : 'agent-chats',
+                  ),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (openFolder != null)
+                      ..._openFolderWidgets(
+                        p,
+                        openFolder,
+                        groups[openFolder] ?? const [],
+                        wide: true,
+                      )
+                    else ...[
+                      if (widget.recent) ...[
+                        for (final c in recentMatches)
+                          ..._rows(p, c, wide: true),
+                        if (_query.trim().isNotEmpty && recentMatches.isEmpty)
+                          _noMatch(p),
+                      ] else ...[
+                        for (final k in order)
+                          if (_folderMatches(k, groups[k]!))
+                            _folderTile(p, k, groups[k]!, wide: true),
+                        if (_query.trim().isNotEmpty &&
+                            !order.any((k) => _folderMatches(k, groups[k]!)))
+                          _noMatch(p),
+                      ],
                     ],
-                  ],
-                  if (chats.isEmpty && order.length <= 1 && _client != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
-                      child: Text(
-                        widget.recent
-                            ? 'No recent chats'
-                            : 'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
-                                  'on this device or a paired one, without a terminal.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: p.muted),
+                    if (chats.isEmpty && order.length <= 1 && _client != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
+                        child: Text(
+                          widget.recent
+                              ? 'No recent chats'
+                              : 'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                                    'on this device or a paired one, without a terminal.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.muted),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -3081,7 +3111,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             style: TextStyle(color: p.muted),
           ),
         ),
-      for (final c in orderFolderChats(chats, (chat) => chat.info))
+      for (final c in _steadyChats(
+        'chats $key',
+        orderFolderChats(chats, (chat) => chat.info),
+      ))
         ..._rows(p, c, wide: wide, inFolder: true),
     ];
   }
@@ -3174,7 +3207,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   Widget _list(AgentsPalette p, {required bool wide}) {
     // Rows keep their start order (never last-activity order) so chats and folders do
-    // not jump up and down while agents work; the current working folder stays at the top.
+    // not jump up and down while agents work; folders with work move up, but never under
+    // the pointer (SteadyOrder).
     final chats = _chatsByStart.reversed.toList();
     final terminals = _terminalSessions.where(_chatMatches).toList();
     final (:groups, :order) = _groupedChats(chats);
@@ -3196,93 +3230,109 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 if (openFolder == null) _projectsHeader(p, wide: wide),
                 _attentionButton(p, chats, wide: wide),
                 Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () => _refreshChatList(openFolder),
-                    child: ListView(
-                      key: const ValueKey('agent-chats'),
-                      padding: const EdgeInsets.only(bottom: 96),
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        if (openFolder != null)
-                          ..._openFolderWidgets(
-                            p,
-                            openFolder,
-                            groups[openFolder] ?? const [],
-                            wide: wide,
-                          )
-                        else ...[
-                          _workspaceStrip(p, horizontal: 16),
-                          if (_query.isNotEmpty ||
-                              order.length > 1 ||
-                              chats.isNotEmpty)
-                            _searchBox(horizontal: 16),
-                          if (_clientError != null || localError != null)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: AgentsCard(
-                                color: p.warningBg,
-                                padding: const EdgeInsets.all(12),
-                                child: Text(
-                                  _clientError ?? localError!,
-                                  style: TextStyle(color: p.warning),
+                  child: _steady.region(
+                    child: RefreshIndicator(
+                      onRefresh: () => _refreshChatList(openFolder),
+                      child: ListView(
+                        key: const ValueKey('agent-chats'),
+                        padding: const EdgeInsets.only(bottom: 96),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          if (openFolder != null)
+                            ..._openFolderWidgets(
+                              p,
+                              openFolder,
+                              groups[openFolder] ?? const [],
+                              wide: wide,
+                            )
+                          else ...[
+                            _workspaceStrip(p, horizontal: 16),
+                            if (_query.isNotEmpty ||
+                                order.length > 1 ||
+                                chats.isNotEmpty)
+                              _searchBox(horizontal: 16),
+                            if (_clientError != null || localError != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
+                                child: AgentsCard(
+                                  color: p.warningBg,
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    _clientError ?? localError!,
+                                    style: TextStyle(color: p.warning),
+                                  ),
                                 ),
                               ),
-                            ),
-                          _quotaStrip(p),
-                          _notifyOffers(p),
-                          if (terminals.isNotEmpty) ...[
-                            AgentsSectionHeader(
-                              label: 'In terminals · ${terminals.length}',
-                            ),
-                            for (final c in terminals) _terminalRow(p, c),
-                          ],
-                          for (final k in order)
-                            if (_folderMatches(k, groups[k]!))
-                              _folderTile(p, k, groups[k]!, wide: wide),
-                          if (_query.trim().isNotEmpty &&
-                              !order.any((k) => _folderMatches(k, groups[k]!)))
-                            _noMatch(p),
-                          if (chats.isEmpty &&
-                              terminals.isEmpty &&
-                              order.length <= 1 &&
-                              _client != null)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    Icons.smart_toy_outlined,
-                                    size: 44,
-                                    color: p.tertiary,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
-                                    'on this device or a paired one, without a terminal.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: p.muted),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if (Addons.of(widget.core)
-                                      .hasChild('agents.host'))
-                                    TextButton.icon(
-                                      onPressed: () =>
-                                          unawaited(_history(wide: wide)),
-                                      icon: const Icon(Icons.history),
-                                      label: const Text(
-                                        'Resume a session started in a terminal',
-                                      ),
-                                    )
-                                  else
-                                    ChooseAgentsButton(
-                                      key: const ValueKey('agents-choose-cli'),
-                                      core: widget.core,
-                                    ),
-                                ],
+                            _quotaStrip(p),
+                            _notifyOffers(p),
+                            if (terminals.isNotEmpty) ...[
+                              AgentsSectionHeader(
+                                label: 'In terminals · ${terminals.length}',
                               ),
-                            ),
+                              for (final c in terminals) _terminalRow(p, c),
+                            ],
+                            for (final k in order)
+                              if (_folderMatches(k, groups[k]!))
+                                _folderTile(p, k, groups[k]!, wide: wide),
+                            if (_query.trim().isNotEmpty &&
+                                !order.any(
+                                  (k) => _folderMatches(k, groups[k]!),
+                                ))
+                              _noMatch(p),
+                            if (chats.isEmpty &&
+                                terminals.isEmpty &&
+                                order.length <= 1 &&
+                                _client != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  32,
+                                  48,
+                                  32,
+                                  0,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Icon(
+                                      Icons.smart_toy_outlined,
+                                      size: 44,
+                                      color: p.tertiary,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                                      'on this device or a paired one, without a terminal.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: p.muted),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (Addons.of(widget.core)
+                                        .hasChild('agents.host'))
+                                      TextButton.icon(
+                                        onPressed: () =>
+                                            unawaited(_history(wide: wide)),
+                                        icon: const Icon(Icons.history),
+                                        label: const Text(
+                                          'Resume a session started in a terminal',
+                                        ),
+                                      )
+                                    else
+                                      ChooseAgentsButton(
+                                        key: const ValueKey(
+                                          'agents-choose-cli',
+                                        ),
+                                        core: widget.core,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

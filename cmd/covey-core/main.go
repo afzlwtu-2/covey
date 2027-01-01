@@ -524,6 +524,9 @@ func run() error {
 	if a[0] == "repo" {
 		return repoCommand(*state, a[1:])
 	}
+	if a[0] == "feedback" {
+		return feedbackCommand(*state, a[1:], os.Stdin)
+	}
 	if a[0] == "store" {
 		return storeCommand(*state, s, a[1:])
 	}

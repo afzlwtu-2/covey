@@ -245,7 +245,7 @@ void main() {
       expect(agentDisplayName('codex'), 'Codex');
       expect(agentDisplayName('antigravity'), 'Antigravity');
       expect(agentDisplayName('qwen'), 'Qwen Code');
-      expect(kSigninAgentIds, containsAll(['claude', 'codex', 'agy']));
+      expect(kSigninAgentIds, containsAll(['claude', 'codex', 'agy', 'qwen']));
     });
 
     testWidgets('WorkspaceChipStrip, HostChipStrip, and LimitDetailBar render cleanly', (

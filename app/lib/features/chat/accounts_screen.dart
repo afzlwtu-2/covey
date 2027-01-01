@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../addons.dart' show Addons;
 import '../../core/bridge.dart' show CoreBridge;
 import '../../core/debug_trace.dart';
 import '../../core/ui_helpers.dart' show showCoveyConfirm, showCoveyNotice;
@@ -1255,10 +1256,26 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ];
   }
 
+  /// Agents the owner turned on whose program is not on this device.
+  List<String> get _agentsNotInstalled {
+    final core = widget.core;
+    if (core == null || widget.host != null || data == null) return const [];
+    final installed = _signinAgents;
+    final addons = Addons.of(core);
+    return [
+      for (final id in kSigninAgentIds)
+        if (!installed.contains(id) &&
+            addons.catalog.isNotEmpty &&
+            addons.has(id))
+          id,
+    ];
+  }
+
   /// Add profile, at the end of the list: pick an agent and sign a new profile in to it (on a
   /// device that follows a Hub, the Hub then owns it and every device can use it).
   Widget _addProfileButton(double hPad) {
     final agents = _signinAgents;
+    final missing = _agentsNotInstalled;
     if (agents.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 16),
@@ -1278,6 +1295,25 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ProviderMark(providerId: id, size: 20),
                     const SizedBox(width: 12),
                     Text(agentDisplayName(id)),
+                  ],
+                ),
+              ),
+            for (final id in missing)
+              PopupMenuItem(
+                key: ValueKey('signin-missing-$id'),
+                enabled: false,
+                child: Row(
+                  children: [
+                    Opacity(
+                      opacity: 0.4,
+                      child: ProviderMark(providerId: id, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        '${agentDisplayName(id)}: the program $id is not installed',
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1772,8 +1808,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
           padding: EdgeInsets.all(hPad),
           child: Text(
             _signinAgents.isEmpty
-                ? 'No agent with usage limits is installed on '
-                      '${widget.host == null ? 'this device' : widget.hostName}.'
+                ? _agentsNotInstalled.isEmpty
+                      ? 'No agent with usage limits is installed on '
+                            '${widget.host == null ? 'this device' : widget.hostName}.'
+                      : '${_agentsNotInstalled.map(agentDisplayName).join(', ')} '
+                            '${_agentsNotInstalled.length == 1 ? 'is' : 'are'} turned on, but Covey finds no program '
+                            'called ${_agentsNotInstalled.join(' or ')} on this device. Install it, '
+                            'then refresh.'
                 : 'No profile is signed in yet. Tap Add profile to sign one in.',
             style: TextStyle(color: p.muted),
           ),
@@ -2730,7 +2771,7 @@ String _hm(int unixSeconds) {
 }
 
 /// Signs an account in through Covey: a name, then the sign-in page and its code (Antigravity,
-/// Claude Code), or the page and a one-time code to enter there (Codex).
+/// Claude Code), or the page and a one-time code it asks for or shows (Codex, Qwen Code).
 /// A sign-in that stopped working: "Signed out" and a Sign in button instead of the CLI's error
 /// (the error stays in the tooltip).
 class SigninNeeded extends StatelessWidget {
@@ -2798,7 +2839,7 @@ class SigninNeeded extends StatelessWidget {
 }
 
 /// Signs an account in (or, with [again], an existing sign-in anew; an empty [again] is the
-/// device's own Claude Code or Codex sign-in). Returns the account's name once it is signed in.
+/// device's own Claude Code, Codex or Qwen Code sign-in). Returns the account's name once it is signed in.
 Future<String?> showSigninDialog(
   BuildContext context, {
   required ChatClient client,
@@ -3021,7 +3062,9 @@ class _SigninDialogState extends State<SigninDialog> {
                 ),
               ] else ...[
                 Text(
-                  '2. Enter this one-time code there, then come back:',
+                  widget.provider == 'qwen'
+                      ? '2. Allow the sign-in there if the page shows this code, then come back:'
+                      : '2. Enter this one-time code there, then come back:',
                   style: TextStyle(fontSize: 13, color: p.foreground),
                 ),
                 const SizedBox(height: 6),

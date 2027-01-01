@@ -330,7 +330,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Repositories',
-                        'Add-ons and plugins come from repositories, as in apt on Ubuntu. Covey brings its own; under Settings → Add-ons → Repositories you can add as many others as you like by address, switch one off or remove it. Everything a repository offers then appears in Add-ons, where Install downloads and installs it. Covey remembers the key a repository had when you added it and refuses packages signed with any other. Removing a repository keeps what you installed from it.',
+                        'Add-ons and plugins come from repositories, as in apt on Ubuntu. Covey brings its own; under Settings → Add-ons → Repositories you can add as many others as you like by address (a GitHub project’s page works too; Covey then reads the packages of its newest release), switch one off or remove it. Everything a repository offers then appears in Add-ons, where Install downloads and installs it. Covey remembers the key a repository had when you added it and refuses packages signed with any other. Removing a repository keeps what you installed from it.',
                       ),
                       (
                         'Plugins from others',
@@ -761,7 +761,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'paired device. Once the Agent Hub is active on the device that runs the chat, the agent '
                             'is told when that changes, in a short note that only it sees. In the chat, covey operator '
                             'names the device, covey operator open URL shows a page in that device’s chat browser '
-                            '(a localhost address there is forwarded as above; on Linux it opens the desktop browser), '
+                            '(a localhost address there is forwarded as above; on Linux it opens the desktop browser, '
+                            'and the agent is told when that fails), '
                             'and covey operator ring MESSAGE alerts the owner there with its normal notification sound '
                             '(ring with --mode ring, buzz with --mode vibrate). Ringing a paired device needs its Send '
                             'text permission for the device running the agent. Only the agent’s own device can ask; '
@@ -1127,6 +1128,29 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Keep data on uninstall',
                         'On Android 10 and later the uninstall dialog also offers to keep Covey’s data, so a reinstall finds '
                             'Termux and your settings again. Backups (below) remain the safe way to move.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Covey feedback',
+                    badges: const [
+                      ('Android & Linux', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'Settings → Diagnostics → Covey feedback keeps the problems and ideas you or an agent wrote down '
+                        'about Covey. It needs no add-on, and nothing is sent anywhere.',
+                    rows: const [
+                      (
+                        'In a terminal',
+                        'covey feedback lists them; covey feedback add bug "TITLE" adds one, with details from '
+                            'standard input; done, reopen and delete take its number.',
+                      ),
+                      (
+                        'With the Agents add-on',
+                        'Agents → Covey feedback also shows paired devices’ lists, and typing @ in a Covey project '
+                            'chat mentions an entry. Agents can write entries there too.',
                       ),
                     ],
                   ),
@@ -1925,9 +1949,9 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Accounts, warm-up and failover',
-                        'Profiles & Agent Hub lists each account and its seats. Sign in to Claude Code, Codex or '
-                            'Antigravity from its ⋮ menu (Claude: open the page and paste its code; Codex: enter the '
-                            'one-time code shown; Antigravity: paste Google\'s code). Each sign-in keeps only its '
+                        'Profiles & Agent Hub lists each account and its seats. Sign in to Claude Code, Codex, '
+                            'Antigravity or Qwen Code from its ⋮ menu (Claude: open the page and paste its code; Codex: enter the '
+                            'one-time code shown; Antigravity: paste Google\'s code; Qwen Code: allow the sign-in on its page). Each sign-in keeps only its '
                             'credentials apart (STATE/agentchat/signins/<agent>/<name>; Claude through '
                             'CLAUDE_SECURESTORAGE_CONFIG_DIR, Codex through CODEX_HOME with every other file linked '
                             'to ~/.codex and CODEX_SQLITE_HOME), so AGENTS.md and CLAUDE.md, MCP servers, skills, '
@@ -2312,7 +2336,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Agents → ⋮ → Profiles & Agent Hub → Agent Hub → Credentials → Encrypt keeps API keys, passwords, SSH logins, env '
                         'files and keystores in ~/.afzl-covey/secrets, encrypted with your PIN. Agents read '
                         'them with `covey secret get|env|file|ssh NAME` through Covey, never by path, and '
-                        'ask for your PIN in their chat when they need it.',
+                        'ask for your PIN in their chat when they need it. If one is missing, the chat shows Add with its name '
+                        'filled in: the value goes straight into the store, and the agent goes on.',
                     rows: const [
                       (
                         'Android Keystore and fingerprint',

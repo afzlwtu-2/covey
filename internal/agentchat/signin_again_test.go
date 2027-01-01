@@ -19,6 +19,8 @@ func TestSignInAgainOffers(t *testing.T) {
 		{Account{Provider: "codex", Account: "gem", Covey: true}, true},                 // a sign-in Covey holds
 		{Account{Provider: "codex", Account: "work"}, false},                            // a login wrapper
 		{Account{Provider: "codex", Account: "b", Covey: true, LentTo: "phone"}, false}, // lent out
+		{Account{Provider: "qwen"}, true},
+		{Account{Provider: "qwen", Seatless: true}, false}, // it runs on an API key
 		{Account{Provider: "codex", Account: "c", BorrowedFrom: "laptop"}, false},
 	}
 	for _, c := range cases {
@@ -34,11 +36,11 @@ func TestSignInAgainOffers(t *testing.T) {
 	if signInError("this Claude sign-in does not report usage limits") {
 		t.Error("a missing readout asks for a sign-in")
 	}
-	// Only Claude Code and Codex sign their own folder in again; a new sign-in needs a name.
+	// Only Claude Code, Codex and Qwen Code sign their own folder in again; a new sign-in needs a name.
 	for _, c := range []struct {
 		provider string
 		again    bool
-	}{{"agy", true}, {"codex", false}} {
+	}{{"agy", true}, {"codex", false}, {"qwen", false}} {
 		if _, err := m.StartSignin(context.Background(), c.provider, "", c.again); err == nil || !strings.Contains(err.Error(), "account name") {
 			t.Errorf("%s again=%v: %v", c.provider, c.again, err)
 		}

@@ -70,12 +70,12 @@ func TestFindAccountsDetectsBraveOrigin(t *testing.T) {
 }
 
 func TestDesktopEnvFillsBus(t *testing.T) {
-	env := desktopEnv([]string{"PATH=/usr/bin"})
+	env := DesktopEnv([]string{"PATH=/usr/bin"})
 	run := filepath.Join("/run/user", itoa(os.Getuid()))
 	if _, err := os.Stat(filepath.Join(run, "bus")); err == nil && envOf(env, "DBUS_SESSION_BUS_ADDRESS") == "" {
 		t.Fatal("no session bus added")
 	}
-	if envOf(desktopEnv([]string{"DBUS_SESSION_BUS_ADDRESS=x"}), "DBUS_SESSION_BUS_ADDRESS") != "x" {
+	if envOf(DesktopEnv([]string{"DBUS_SESSION_BUS_ADDRESS=x"}), "DBUS_SESSION_BUS_ADDRESS") != "x" {
 		t.Fatal("an existing bus was replaced")
 	}
 }

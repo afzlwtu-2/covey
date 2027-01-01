@@ -57,7 +57,16 @@ type Item struct {
 	// Target is the device an open item is for: a paired device's ID, or empty for the
 	// device the chat runs on.
 	Target string `json:"target,omitempty"`
+	// Opened says what became of an open item on its device's desktop: OpenDone, OpenFailed,
+	// or "" when the chat screen there opens it.
+	Opened string `json:"opened,omitempty"`
 }
+
+// What the desktop did with an open item.
+const (
+	OpenDone   = "done"
+	OpenFailed = "failed"
+)
 
 // SubAgent is a helper agent a chat's agent started (Claude's Task, Codex's spawnAgent).
 type SubAgent struct {

@@ -52,6 +52,7 @@ Future<void> _chooseModel(
 }
 
 class _FakeClient extends ChatClient {
+  bool qwen = false; // a device with Qwen Code installed
   Map<String, dynamic> lastChoices = const {};
   _FakeClient() : super('/nonexistent/chat.sock');
 
@@ -297,6 +298,13 @@ class _FakeClient extends ChatClient {
             ],
           },
           'accounts': [
+            if (qwen)
+              {
+                'provider': 'qwen',
+                'account': '',
+                'name': 'Qwen Code',
+                'active': true,
+              },
             {
               'provider': 'agy',
               'account': 'work',
@@ -564,7 +572,17 @@ class _FakeClient extends ChatClient {
         // Keep returning the old overview to exercise the stale list on reentry.
         return const {'status': 'ok'};
       case ('POST', '/accounts/agy-login'):
-        if ((body as Map)['provider'] == 'codex') {
+        if ((body as Map)['provider'] == 'qwen') {
+          return {
+            'id': 'L3',
+            'provider': 'qwen',
+            'account': body['account'],
+            'url': 'https://chat.qwen.ai/authorize?user_code=QWEN-1',
+            'code': 'QWEN-1',
+            'needs_code': false,
+          };
+        }
+        if (body['provider'] == 'codex') {
           return {
             'id': 'L2',
             'provider': 'codex',
@@ -699,10 +717,28 @@ Widget _app(_FakeClient client, {LocalCore? core, ThemeData? theme}) =>
       ),
     );
 
-Widget _agentsApp(_FakeClient client) => MaterialApp(
+/// This device's own feedback comes from `covey feedback`, not from the chat server.
+class _FeedbackCore extends LocalCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async =>
+      arguments.first == 'feedback'
+      ? {
+          'reports': [
+            {
+              'id': 7,
+              'kind': 'bug',
+              'title': 'Lost selected device',
+              'detail': 'Open Projects and select another device.',
+            },
+          ],
+        }
+      : super.run(arguments, input: input);
+}
+
+Widget _agentsApp(_FakeClient client, {LocalCore? core}) => MaterialApp(
   home: Scaffold(
     body: AgentsTab(
-      core: LocalCore(),
+      core: core ?? LocalCore(),
       peers: const [
         {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
       ],
@@ -1371,7 +1407,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final client = _FakeClient();
-    await tester.pumpWidget(_agentsApp(client));
+    await tester.pumpWidget(_agentsApp(client, core: _FeedbackCore()));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agents-feedback')));
     await tester.pumpAndSettle();
@@ -3179,6 +3215,44 @@ void main() {
     await tester.pumpAndSettle();
     expect((client.bodies['POST /seats/delete'] as Map)['name'], 'work');
     expect((client.bodies['POST /seats/delete'] as Map)['provider'], 'agy');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('accounts: a Qwen Code profile signs in on its page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()..qwen = true;
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_agentsApp(client));
+    await tester.pumpAndSettle();
+    final add = find.byKey(const ValueKey('agents-add-profile'));
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('signin-qwen')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('agy-login-name')),
+      'home',
+    );
+    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login'], {
+      'provider': 'qwen',
+      'account': 'home',
+    });
+    expect(find.text('QWEN-1'), findsOneWidget);
+    expect(find.textContaining('Allow the sign-in there'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agy-login-code')), findsNothing);
+    await tester.tap(find.text('I have signed in'));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login/L3'], {'code': ''});
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

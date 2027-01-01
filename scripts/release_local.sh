@@ -60,6 +60,7 @@ PY
   rm -f app/assets/bin/*.gzbin
   # Flutter prepares a release plugin registry without the debug integration-test plugin.
   (cd app && flutter build apk --release --target-platform android-arm64 && flutter build linux --release)
+  python3 scripts/check_linux_compat.py "$bundle"
   bash scripts/build_addons.sh linux-x86_64 android-aarch64
   rm -rf app/android/app/src/main/assets/covey-notices
   rmdir app/android/app/src/main/assets 2>/dev/null || true

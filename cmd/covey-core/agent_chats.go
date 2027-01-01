@@ -115,6 +115,7 @@ func (a *agentsService) run(ctx context.Context, e *agentEnv, mgr *agentchat.Man
 	mgr.LocalRing = func(ctx context.Context, mode, message string) error {
 		return receiveRing(state)(ctx, ring.Event{Mode: mode, Message: message, From: "An agent chat", FromID: id.ID})
 	}
+	mgr.LocalOpen = desktopOpener()
 	mgr.PeerKnownOS = func(peer string) string { return s.LastPeerContact(peer).OS }
 	mgr.PeerKind = s.PeerKind
 	mgr.PeerIDs = func() []string { return pairedIDs(s) }

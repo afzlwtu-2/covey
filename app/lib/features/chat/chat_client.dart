@@ -2145,6 +2145,7 @@ class ChatThread extends ChangeNotifier {
         _index[id] = it;
         final at = (it['time'] as num?)?.toInt() ?? 0;
         if (it['kind'] == 'open' &&
+            it['opened'] == null && // the agent opened it on its own desktop
             loaded &&
             ev['reset'] != true &&
             DateTime.now().millisecondsSinceEpoch - at < 120000) {

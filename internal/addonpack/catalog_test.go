@@ -90,7 +90,7 @@ func TestDownload(t *testing.T) {
 	s := newShop(t)
 	s.use(t, store, key)
 	ctx := context.Background()
-	if _, err := store.Offers(ctx); err == nil || !strings.Contains(err.Error(), "no Covey packages") {
+	if _, err := store.Offers(ctx); err == nil || !strings.Contains(err.Error(), "no Covey package list") {
 		t.Fatal(err)
 	}
 	id := Local("files")

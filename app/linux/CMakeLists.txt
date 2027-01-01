@@ -34,6 +34,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     "Debug" "Profile" "Release")
 endif()
 
+# Covey runs from Ubuntu 22.04 (GLib 2.72) on, also when it is built with newer headers:
+# without this, G_DEFINE_TYPE uses functions that only GLib 2.80 has. A newer function in
+# the runner or a plugin is a warning here; scripts/check_linux_compat.py stops the release.
+add_compile_definitions(
+  GLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_72
+  GLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_72)
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by

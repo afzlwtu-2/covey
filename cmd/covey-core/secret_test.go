@@ -265,6 +265,28 @@ func TestSecretWaitPrintsStderrAndCredentialCheckReportsOutcome(t *testing.T) {
 		t.Fatalf("expected wait_message explaining prompt, got %+v", res)
 	}
 
+	// A name the Hub does not have is missing, not locked: with wait the owner is asked for it.
+	got, err = toolCredentialCheck(context.Background(), env, map[string]any{"names": []any{"ssh-creds/a@b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = got.(map[string]any)
+	if hint, _ := res["missing_hint"].(string); !strings.Contains(hint, "not the same as locked") || !strings.Contains(hint, "with wait") || res["unlock"] != nil {
+		t.Fatalf("missing: %+v", res)
+	}
+	if got, err = toolCredentialCheck(context.Background(), env, map[string]any{"names": []any{"ssh-creds/a@b"}, "wait": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if hint, _ := got.(map[string]any)["missing_hint"].(string); !strings.Contains(hint, "asked for ssh-creds/a@b") {
+		t.Fatalf("missing with wait: %+v", got)
+	}
+	if s, _ := m.Get(info.ID); s.Info().SecretWait == nil || !s.Info().SecretWait.Add {
+		t.Fatal("the chat shows no field for the missing credential")
+	}
+	if _, err = toolCredentialRun(context.Background(), env, map[string]any{"name": "ssh-creds/a@b", "argv": []any{"true"}, "wait": 0}); err == nil || !strings.Contains(err.Error(), "credential_check with wait") {
+		t.Fatal(err)
+	}
+
 	// Unlocking for this chat keeps it open until Covey agent restart and reports unlock_until.
 	postJSON(t, lh, "/sessions/"+info.ID+"/credentials", "", map[string]any{"pin": "111222"})
 	got, err = toolCredentialCheck(context.Background(), env, map[string]any{"names": []any{"svc/tok"}})
