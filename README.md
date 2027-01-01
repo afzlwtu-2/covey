@@ -86,6 +86,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.32
+
+- **Only what is installed shows**: permissions, device pages, groups, Settings, Home and Android's share sheet no longer offer things of add-ons you did not install, and a paired device's page names the add-ons it does not have.
+- **Local ADB** asks for Terminal to be set up first, and Covey's pairing code no longer appears together with Android's own prompt.
+- **New chat never guesses the folder**: pick a project by name and path; the button says where the chat starts.
+- **Restart Covey and covey-agent** from Settings, Connections or `covey agent-service restart`.
+
 ## What's new in 0.3.31
 
 - **PIN prompts chime reliably**: ending a turn while a PIN prompt is open no longer silences its chime or clears the notification, and overlapping desktop chimes are serialized cleanly.

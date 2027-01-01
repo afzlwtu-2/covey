@@ -1,6 +1,6 @@
 # Implementation status
 
-**After the split into add-ons: audit of requests #10 to #14 · unreleased (2026-12-31)**
+**After the split into add-ons: audit of requests #10 to #14 · 0.3.32 (2026-12-31)**
 
 - **Fixed**: about 40 places that showed, asked for or ran something of an add-on that is not installed, on this device or on the paired one: device details and permissions, groups, Connections, Home, settings, Android's share sheet, Accessibility entry, notification categories, incoming SSH. The open app follows add-ons that are installed or removed elsewhere. Rules in MODULARIZATION.md, step 5.
 - **Local ADB**: it cannot be switched on before Terminal is set up, and Covey's pairing notification no longer appears beside Android's own prompt.

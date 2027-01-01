@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.32
 
 - **Only what is installed shows.** A paired device's permissions, invitations, groups, Networks, Settings, Home, device pages, Files menus and the permission setup no longer offer things of add-ons you did not install. On Android that also goes for the share sheet, Accessibility and the notification categories. The page of a paired device names the add-ons that device does not have instead of offering buttons that fail.
 - **Remote terminal off means off:** without that add-on Android runs no Tailscale SSH or OpenSSH server. Your choices come back with the add-on. Developer mode ends with Developer tools.
