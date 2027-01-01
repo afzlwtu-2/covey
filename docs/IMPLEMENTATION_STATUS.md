@@ -7,6 +7,8 @@
 - **New chat**: nothing is preselected, projects show their path, and the button names the folder.
 - **Portrait Waydroid (360 dp, x86_64 debug, test key), two profiles paired over LAN**: a bare app and one with four add-ons looking at each other; add-ons installed and removed while the app was open; Local ADB before setup, after setup and after a profile restart. New chat also rendered at 360 dp and at 900 px.
 - **Suites**: 623 Flutter tests, analysis clean; `addon_gates_test.dart` opens the screens with no add-ons and with all of them, `new_chat_flow_test.dart` covers New chat. `scripts/check.sh` passes (vet, race detector over all Go packages, slim Linux core). `addons_e2e.py` with full cores passes against 0.3.25, with upgrade and downgrade; its cases for packages, slim cores and sample plugins were not run.
+- **0.3.32 released (2027-01-01 05:11Z)**: GitHub's run passed, 90 uploaded files (89 signed packages and their list) match the local ones by SHA-256, and a fresh bare core installed Text Share from the release.
+- **Update 0.3.14 → 0.3.32 on Waydroid (release APKs, x86_64)**: identity and services kept, but no add-on was downloaded, because the tray icon was on and Android has no package for it. With tray turned off, 18 packages arrived within 45 s. Fixed after the release (`neededPackagesOn`, `TestEverythingOnAsksOnlyForPackagesThatAreBuilt`); the fixed build itself was not yet tried on Android.
 - **Not verified**: a real phone (POCO's own ADB dialogs, incoming SSH going away), a release build, a rebuilt `agents` package on Waydroid, an update of an installation that has add-ons.
 
 **Add-ons (modular Covey) · feature branch, unreleased (2026-12-30)**
