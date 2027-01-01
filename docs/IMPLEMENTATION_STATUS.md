@@ -10,6 +10,8 @@
 - **#6 Ubuntu 22.04**: the window was built against GLib 2.72's interface. `scripts/check_linux_compat.py` finds the two missing symbols in the old bundle and none in the new one, and now runs in both release builds. Not started on a real Ubuntu 22.04.
 - **#7 Covey feedback** is part of every Covey (Settings → Diagnostics, `covey feedback`); list, form and saved entry inspected on Waydroid without add-ons.
 - **Suites**: Flutter suite, `go vet` and the race detector over all Go packages. Under full load four tests failed on timing and passed again alone: two waited too briefly and were corrected (`AlignedTimer`, the automatic answer), `TestSecretCommand` has a fixed 10 s, and `TestHeldSigninReturnAndLostReply` swaps a hook while a background loop reads it.
+- **`addons_e2e.py`** with a full core: every part that ran passes against 0.3.33 except `upgrade`, whose downgrade step expects an old Covey that does not know add-ons; that part passes against 0.3.25, which it is written for. Packages, slim cores and sample plugins were not run.
+- **0.3.34 released (2027-01-01 09:44Z)**: GitHub's run passed with the new Ubuntu 22.04 check on x86_64 and ARM64. 90 uploaded files (89 signed packages and their list) match the local ones, and a fresh bare core installed Text Share from the release. No update of an older installation was tried on Waydroid this time. The laptop's install is queued until its chats are idle.
 
 **After the split into add-ons: audit of requests #10 to #14 · 0.3.32 (2026-12-31)**
 
