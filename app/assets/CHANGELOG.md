@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.33
 
 - **Phones updated from 0.3.25 or older get their add-ons again.** One that Android does not have, the tray icon, kept all the others from being downloaded.
 

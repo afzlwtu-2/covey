@@ -86,6 +86,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.33
+
+- **Phones updated from 0.3.25 or older get their add-ons**: Files, Agents, Text Share and the others download by themselves after the update. In 0.3.27 to 0.3.32 they did not.
+
 ## What's new in 0.3.32
 
 - **Only what is installed shows**: permissions, device pages, groups, Settings, Home and Android's share sheet no longer offer things of add-ons you did not install, and a paired device's page names the add-ons it does not have.
