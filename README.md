@@ -86,6 +86,15 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.34
+
+- **The project list stays still under your pointer**: opening a chat no longer moves its project to the top, so **+** always starts a chat in the project you see.
+- **Move a chat to another project** with its history, requests and saved answers.
+- **Sign in to Qwen Code** from Covey, like the other agents.
+- **Covey feedback for everyone**: note a problem or an idea under Settings → Diagnostics or with `covey feedback`.
+- **The Linux window starts on Ubuntu 22.04 again.**
+- **Missing credentials** are asked for in the chat, repositories accept a GitHub project page, and agents can open pages in your Linux desktop's browser.
+
 ## What's new in 0.3.33
 
 - **Phones updated from 0.3.25 or older get their add-ons**: Files, Agents, Text Share and the others download by themselves after the update. In 0.3.27 to 0.3.32 they did not.

@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.34
 
 - **The project list stays still under your pointer.** Opening a chat no longer moves its project to the top, and while you point at the list the rows keep their place, so **+** always starts a chat in the project you see. New activity moves a project up once you leave the list.
 - **Qwen Code sign-in in Covey.** Add profile and Sign in again now also work for Qwen Code: open the page, allow the sign-in, done. An agent that is turned on but not installed is named instead of silently missing.
