@@ -86,12 +86,17 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.3.35
+
+- **A CPU button for each chat**: **Least** lets the agent and all its jobs use the full CPU while it is free and otherwise only what is left, so your other work stays fast.
+- **Covey feedback is on Home**, for every Covey, instead of in Agents and Settings.
+
 ## What's new in 0.3.34
 
 - **The project list stays still under your pointer**: opening a chat no longer moves its project to the top, so **+** always starts a chat in the project you see.
 - **Move a chat to another project** with its history, requests and saved answers.
 - **Sign in to Qwen Code** from Covey, like the other agents.
-- **Covey feedback for everyone**: note a problem or an idea under Settings → Diagnostics or with `covey feedback`.
+- **Covey feedback for everyone**: note a problem or an idea in the app or with `covey feedback`.
 - **The Linux window starts on Ubuntu 22.04 again.**
 - **Missing credentials** are asked for in the chat, repositories accept a GitHub project page, and agents can open pages in your Linux desktop's browser.
 
