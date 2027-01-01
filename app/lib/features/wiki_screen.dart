@@ -1848,6 +1848,20 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Background chats and chats in a worktree cannot move.',
                       ),
                       (
+                        'CPU for a chat',
+                        'The CPU button in a chat (/cpu in the terminal) has two choices. Default: the agent and what '
+                            'it starts are scheduled like everything else on the device. Least: they use the full CPU '
+                            'while nothing else needs it, and otherwise only what is left; several such chats '
+                            'share that equally. The choice is the chat\'s own, counts at once and also holds for '
+                            'detached jobs while Covey is offline. Background chats and a chat that moves to another '
+                            'agent keep it. On Linux systemd holds it (a group per chat in coveyspare.slice). A job '
+                            'started with systemd-run is found through its chat\'s ID, within about 10 seconds: '
+                            'start it with --setenv=COVEY_CHAT_ID="\$COVEY_CHAT_ID". Android and Linux without a user '
+                            'session use the kernel\'s idle scheduling instead; no root or Shizuku is needed. There, '
+                            'Default may reach work that already runs only after it ends. Work outside your user '
+                            'session, such as Waydroid, still shares the CPU with the chat.',
+                      ),
+                      (
                         'Loop mode',
                         'The ∞ button under the message box (Loop in the chat\'s menu) opens its settings; it is '
                             'lit while the loop is on. Errors have their own settings (see Automatic retry). Loop sends your message ("continue" unless you write '

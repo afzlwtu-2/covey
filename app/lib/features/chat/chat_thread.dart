@@ -5306,6 +5306,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             color: loopOn ? p.primary : null,
             onTap: () => unawaited(_pickLoop()),
           ),
+          // Missing where the device cannot do it, or has an older Covey.
+          if (_cpu().isNotEmpty)
+            _chip(
+              p,
+              key: const ValueKey('pill-cpu'),
+              icon: Icons.memory,
+              label: wide
+                  ? (_cpu() == 'least' ? 'CPU least' : 'CPU default')
+                  : null,
+              tooltip: _cpu() == 'least'
+                  ? 'CPU: least, only what nothing else needs'
+                  : 'CPU: default',
+              color: _cpu() == 'least' ? p.primary : null,
+              onTap: () => unawaited(_pickCpu()),
+            ),
           _chip(
             p,
             key: const ValueKey('pill-retry'),
@@ -5785,6 +5800,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       builder: (_) => LoopSheet(info: t.info),
     );
     if (change != null) await _configure(change);
+  }
+
+  /// This chat's share of its device's CPU: default, least or empty (not available).
+  String _cpu() => '${t.info['cpu'] ?? ''}';
+
+  Future<void> _pickCpu() async {
+    final cur = _cpu();
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => CpuSheet(current: cur),
+    );
+    if (picked != null && picked != cur) await _configure({'cpu': picked});
   }
 
   Future<void> _pickRetry() async {

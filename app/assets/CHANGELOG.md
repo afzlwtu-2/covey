@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **CPU button for each chat.** Beside Attended and Loop: **Default** shares the CPU like everything else, **Least** uses the full CPU while it is free and otherwise only what is left. It counts at once for the agent and all it started, and detached jobs keep it while Covey is offline. In the terminal: `/cpu`.
+
 ## 0.3.34
 
 - **The project list stays still under your pointer.** Opening a chat no longer moves its project to the top, and while you point at the list the rows keep their place, so **+** always starts a chat in the project you see. New activity moves a project up once you leave the list.

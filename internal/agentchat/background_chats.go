@@ -222,7 +222,7 @@ func (m *Manager) StartChild(ctx context.Context, parent string, req ChildReques
 	}
 	info, err := m.Create(CreateRequest{Provider: p.ID, Cwd: cwd, Quick: cwd == "", Model: req.Model, Effort: req.Effort,
 		Mode: m.childMode(pi, p, req.Permissions == "ask"), Title: strings.TrimSpace(req.Title), Prompt: req.Prompt,
-		Account: account, Workspace: pi.Workspace, Interaction: pi.Interaction, parent: parent, files: files})
+		Account: account, Workspace: pi.Workspace, Interaction: pi.Interaction, cpu: pi.CPU, parent: parent, files: files})
 	if err != nil {
 		return ChildStatus{}, err
 	}

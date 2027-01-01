@@ -2303,6 +2303,55 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the CPU button: shown where it works, chosen in its sheet', (
+    tester,
+  ) async {
+    for (final size in const [Size(360, 760), Size(1400, 1000)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.status = 'idle';
+      client.extra = {'cpu': 'default'};
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await _openChatRow(tester, 'c1');
+      final pill = find.byKey(const ValueKey('pill-cpu'));
+      await tester.ensureVisible(pill);
+      await tester.pumpAndSettle();
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(find.text('CPU for this chat'), findsOneWidget);
+      // The choice it has changes nothing.
+      await tester.tap(find.byKey(const ValueKey('cpu-default')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/config'], isNull);
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cpu-least')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/config'], {'cpu': 'least'});
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+    // Least stands out and says so.
+    final least = _FakeClient()
+      ..status = 'idle'
+      ..extra = {'cpu': 'least'};
+    await tester.pumpWidget(_app(least));
+    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
+    expect(find.text('CPU least'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    // A device that cannot do it, or with an older Covey.
+    final client = _FakeClient()..status = 'idle';
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await _openChatRow(tester, 'c1');
+    expect(find.byKey(const ValueKey('pill-cpu')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'chat controls: limit windows, answers, loop settings, retries, instructions',
     (tester) async {

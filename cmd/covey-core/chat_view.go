@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"covey/internal/agentchat"
+	"covey/internal/cpushare"
 )
 
 // chatCmd is what a key asks the screen to do with the agent.
@@ -931,6 +932,10 @@ func (v *chatView) submit(req *agentchat.Item) chatCmd {
 		v.comp.set("")
 		v.interactionsMenu()
 		return chatCmd{}
+	case "/cpu":
+		v.comp.set("")
+		v.cpuMenu()
+		return chatCmd{}
 	case "/links":
 		v.comp.set("")
 		v.linksMenu()
@@ -1300,6 +1305,13 @@ func (v *chatView) rootMenu() {
 	m.items = append(m.items,
 		menuItem{label: "Loop", right: onOff(v.info.Loop), op: "loop"},
 		menuItem{label: "Failover", right: onOff(v.info.Failover), op: "failover"})
+	if v.info.CPU != "" {
+		right := "default"
+		if v.info.CPU == cpushare.Least {
+			right = "least"
+		}
+		m.items = append(m.items, menuItem{label: "CPU", right: right, op: "cpus"})
+	}
 	if !v.info.Failover { // it waits for a refresh already
 		m.items = append(m.items, menuItem{label: "Continue at limit refresh", right: onOff(v.info.WaitQuota), op: "wait-quota"})
 	}
@@ -1424,6 +1436,27 @@ func (v *chatView) interactionsMenu() {
 	v.openMenu(m)
 }
 
+// cpuMenu chooses the chat's share of the CPU (internal/cpushare).
+func (v *chatView) cpuMenu() {
+	if v.info.CPU == "" {
+		v.msg = "This device cannot limit a chat's CPU."
+		return
+	}
+	m := &listMenu{title: "CPU"}
+	for i, it := range []menuItem{
+		{label: "Default", right: "like everything else", value: cpushare.Default},
+		{label: "Least", right: "only spare CPU", value: cpushare.Least},
+	} {
+		it.op = "cpu"
+		if it.value == v.info.CPU {
+			m.sel = i
+			it.right += " •"
+		}
+		m.items = append(m.items, it)
+	}
+	v.openMenu(m)
+}
+
 func (v *chatView) modesMenu() {
 	if len(v.info.Modes) == 0 {
 		v.msg = "This agent has no permission modes to choose from."
@@ -1502,6 +1535,8 @@ func (v *chatView) choose(it menuItem) chatCmd {
 		v.effortsMenu(v.currentModel(), v.modelEfforts())
 	case "interactions":
 		v.interactionsMenu()
+	case "cpus":
+		v.cpuMenu()
 	case "modes":
 		v.modesMenu()
 	case "links":
@@ -1537,6 +1572,12 @@ func (v *chatView) choose(it menuItem) chatCmd {
 	case "interaction":
 		closeAll()
 		return chatCmd{op: "config", config: agentchat.ConfigRequest{Interaction: str(it.value)}}
+	case "cpu":
+		closeAll()
+		if it.value == v.info.CPU {
+			return chatCmd{}
+		}
+		return chatCmd{op: "config", config: agentchat.ConfigRequest{CPU: str(it.value)}}
 	case "mode":
 		closeAll()
 		if it.value == v.info.Mode {

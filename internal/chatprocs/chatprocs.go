@@ -132,6 +132,12 @@ func Scan() map[string][]Proc {
 	return out
 }
 
+// StartTime identifies a process together with its PID; 0 when it is gone.
+func StartTime(pid int) uint64 {
+	p, _ := readProc(filepath.Join(procRoot, strconv.Itoa(pid)), pid)
+	return p.Start
+}
+
 func readProc(dir string, pid int) (Proc, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, "stat"))
 	if err != nil {

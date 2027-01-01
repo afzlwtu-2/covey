@@ -60,6 +60,8 @@ type Session struct {
 	quiet bool // Covey's own check chat (see CreateRequest.quiet)
 
 	procRoot atomic.Pointer[procRoot] // the agent process Covey started (processes.go)
+	cpuMu    sync.Mutex               // one CPU change at a time (cpu.go)
+	cpuNoted atomic.Int64             // the agent process written to agentProcessFile
 
 	mu                 sync.Mutex
 	info               Info

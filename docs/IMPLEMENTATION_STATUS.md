@@ -1,5 +1,13 @@
 # Implementation status
 
+**CPU button per chat: Default or Least (2027-01-01, not released)**
+
+- **How it works** (`internal/cpushare`, `internal/agentchat/cpu.go`): on Linux the chat's processes move to `covey-chat-ID.scope` in `coveyspare.slice` (systemd's `CPUWeight=idle`); a job in its own systemd-run unit gets that weight in its unit. Without a user manager, and on Android, the kernel's idle policy.
+- **Real processes on the laptop** (`scripts/cpu_share_e2e.py`, second Covey with its own folder and service, stand-in agent): agent, child, detached process and systemd-run job change at once in both directions; after a restart of Covey the agent ends and the detached work goes on with its setting; after a crash the next Covey ends the agent left behind and no job. On one shared CPU for a second the chat got 1 tick and normal work 77 (`TestNormalWorkWins`).
+- **Waydroid**: button and sheet inspected at 360 dp with canned data; the idle policy tested there with the test program as the shell user, **not from the Covey app itself**.
+- **Limits**: a systemd-run job is found only with `--setenv=COVEY_CHAT_ID`, within about 10 s. Work outside the user session (Waydroid) still competes with the chat. Not tried with a real agent CLI, nor on systemd older than 252.
+- **Suites**: Go and Flutter suites, `go vet`, `flutter analyze`.
+
 **Covey feedback #1 to #7 and a project list that stays still · 0.3.34 (2027-01-01)**
 
 - **Project list**: opening a chat no longer reorders projects, and rows keep their place while the pointer (or a recent touch) is on the list (`steady_order.dart`). Widget tests only; not tried with a mouse in the installed window before the release.

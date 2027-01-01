@@ -77,6 +77,7 @@ func (m *Manager) refreshProcessCounts(all map[string][]chatprocs.Proc) {
 	}
 	m.mu.Unlock()
 	for _, s := range list {
+		m.applyCPU(s, func() map[string][]chatprocs.Proc { return all })
 		root, marker := s.root()
 		n := chatprocs.Group(all[s.Info().ID], root, marker, nil).Count()
 		if s.Info().Processes != n {

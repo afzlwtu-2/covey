@@ -354,7 +354,7 @@ first comment does not describe it yet; adding one improves this map.
 - `background_chats.dart` — Background chats an agent started from a chat: the app-bar button with their count and state, the sheet that opens, keeps or deletes them, and Stop everything, which nam… · BackgroundChatsButton, BackgroundChatsSheet
 - `chat_attachments.dart` — Agent chat attachments in the app: files waiting in the message box (thumbnails, upload progress, remove), the files a sent message carried (image previews fetched from… · PendingFile, AttachmentStrip, SentFiles, MentionList
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, RequestLists, ChatClient, ChatThread, ChatHost, ChatSnapshot
-- `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView, SigninsSheet
+- `chat_controls.dart` — A chat's settings sheets: CPU (default or least), Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out),… · CpuSheet, LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView, SigninsSheet
 - `chat_device_stats.dart` — Shows the CPU, RAM and GPU use of the device an agent chat runs on inside the empty message box, refreshed at the interval chosen in Settings → Agent chats. · ChatDeviceStatsHint, ChatStatsSettings
 - `chat_files.dart` — Files for agent chats: picking one (Android's document picker or the desktop's), reading files and images copied to the clipboard (Android's clipboard, Wayland's wl-past… · LocalFile, ChatFiles
 - `chat_keys.dart` — tmux-style keys for the Agents tab on a hardware keyboard: Ctrl+B prefix commands, Ctrl+D close and the chat picker. · ChatKey, ChatKeyCommand, ChatPrefixKeys, ChatPrefixHint, ChatPickEntry
@@ -682,6 +682,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `compact.go` — Context compaction Covey starts itself: before the owner's next message when asked (CompactNext), or when a turn ends with the context past the chat's limit (CompactAt,… · contextPercent
 - `compactlimit.go` — The owner's auto-compact size: a chat compacts once its context reaches this many tokens, set per chat (Info.CompactTokens) or for every chat on a sign-in profile (Setti… · ProfileCompact
 - `compactpoints.go` — Remembers where each agent compacts a chat by itself (STATE/agentchat/compact.json, by provider and context size), so a chat shows its context against that point before… · compactKey, defaultCompactPoint
+- `cpu.go` — A chat's share of the CPU: normal, or only what nothing else needs. · chatPIDs, agentProcess
 - `defaultsignin.go` — An agent's own default sign-in is left out of the account lists when it is the same account as a sign-in Covey holds (aisw copies, the terminal's keyring item) or holds… · defaultSignin, codexIdentity, jwtEmail, codexRefreshed, syncCodexCopies, claudeRefresh, agyEmail
 - `detached_jobs.go` — Detached jobs (~/.local/state/agent-jobs/<project>/<job>/): finds a project's job folder and classifies each job as running, finished, failed or interrupted for session_… · DetachedJob, ProjectRoot, IsEmptyProjectDir, DetachedJobsDir, ListDetachedJobs
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
@@ -755,7 +756,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `token_watch.go` — notifyTokenWatch wakes the token watcher to refresh its watched folders after a seat is acquired, released or retired. · tokenWatchTarget
 - `token_watch_other.go` — (no header)
 - `transfer.go` — Export and import of this device's agents: every seat with its profile's name, group and choices, and (with the PIN) the Agent Hub's credentials, in one file under a pas… · AgentsExportRequest, AgentsImportRequest, AgentsTransfer
-- tests: `accounts_more_seats_test.go`, `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agykeyring_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `background_chats_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `chat_move_test.go`, `cli_notices_test.go`, `cli_sessions_test.go`, `compact_test.go`, `compactlimit_test.go`, `detached_jobs_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `journal_retry_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `list_rows_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `model_lists_live_test.go`, `model_lists_test.go`, `model_switch_test.go`, `operator_test.go`, `permit_test.go`, `processes_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_secrets_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_agy_test.go`, `quota_live_test.go`, `quota_share_test.go`, `quotawait_test.go`, `qwenlogin_test.go`, `requests_test.go`, `requests_unattended_test.go`, `saved_answers_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_delete_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seat_profiles_wifi_test.go`, `seats_test.go`, `secrets_test.go`, `server_sync_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_helpers_test.go`, `stop_linux_test.go`, `stuck_cli_test.go`, `stuck_replay_test.go`, `stuck_test.go`, `system_test.go`, `terminal_cmd_test.go`, `transfer_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `accounts_more_seats_test.go`, `acp_effort_test.go`, `acp_steer_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agykeyring_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `background_chats_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `chat_move_test.go`, `cli_notices_test.go`, `cli_sessions_test.go`, `compact_test.go`, `compactlimit_test.go`, `cpu_test.go`, `detached_jobs_test.go`, `fake_test.go`, `folders_test.go`, `hub_custody_test.go`, `hub_mcp_test.go`, `hub_test.go`, `journal_retry_test.go`, `last_choices_test.go`, `lend_any_seat_test.go`, `limits_format_test.go`, `limits_info_test.go`, `list_rows_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `lost_work_test.go`, `model_lists_live_test.go`, `model_lists_test.go`, `model_switch_test.go`, `operator_test.go`, `permit_test.go`, `processes_test.go`, `profile_delete_test.go`, `profile_groups_test.go`, `project_inspect_secrets_test.go`, `project_inspect_test.go`, `project_new_test.go`, `queue_test.go`, `quick_chat_test.go`, `quota_agy_test.go`, `quota_live_test.go`, `quota_share_test.go`, `quotawait_test.go`, `qwenlogin_test.go`, `requests_test.go`, `requests_unattended_test.go`, `saved_answers_test.go`, `seat_assignment_test.go`, `seat_chats_test.go`, `seat_delete_test.go`, `seat_hub_test.go`, `seat_move_test.go`, `seat_profiles_wifi_test.go`, `seats_test.go`, `secrets_test.go`, `server_sync_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `stop_helpers_test.go`, `stop_linux_test.go`, `stuck_cli_test.go`, `stuck_replay_test.go`, `stuck_test.go`, `system_test.go`, `terminal_cmd_test.go`, `transfer_test.go`, `typing_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentunit/`
 
@@ -856,7 +857,7 @@ Package cdp is a small Chrome DevTools Protocol client for the browsers Covey le
 
 Package chatprocs finds the processes an agent chat started (every one inherits COVEY_CHAT_ID, even after it leaves the agent's process tree), groups them into jobs (she…
 
-- `chatprocs.go` — Proc is one process of a chat. · Proc, Job, Usage, Supported, Scan, Sampler, Group, Members, Stop
+- `chatprocs.go` — Proc is one process of a chat. · Proc, Job, Usage, Supported, Scan, StartTime, Sampler, Group, Members, Stop
 - tests: `chatprocs_test.go`
 
 ### `internal/chime/`
@@ -881,6 +882,15 @@ Package client uses an injected byte-stream transport, never feature-specific so
 - `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialOperateTunnel, DialDesktop
 - `sync.go` — (no header)
 - tests: `download_test.go`, `gateway_test.go`
+
+### `internal/cpushare/`
+
+Package cpushare gives a chat's processes either the normal share of the CPU or only what nothing else needs (the whole CPU while it is free), held by the system so it a…
+
+- `cpushare.go` — Valid says whether v is one of the choices. · Valid, Supported, Apply
+- `cpushare_linux.go` — place is where Covey itself runs below the systemd user manager. · supported, place, findPlace, busPath, cgroupOf, ended, within, unitOf, transient, idle +8
+- `cpushare_other.go` — (no header) · supported, apply
+- tests: `cpushare_linux_test.go`
 
 ### `internal/devmode/`
 
@@ -1447,6 +1457,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `check_network_gateway.py` — Keep Covey-owned Go TCP, UDP, TLS and system DNS calls behind the gateway.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
+- `cpu_share_e2e.py` — Checks a chat's CPU choice with a real Covey in its own folder and user service: cpu_share_e2e.py CORE (Linux with a systemd user manager, a few seconds).
 - `deploy_covey_server.sh` — Deploys covey-core to a Linux server over SSH and makes it a Server Agent that also relays, in one covey-agent.service (covey-core server setup).
 - `find_phones_adb.py` — Finds every paired Android phone at its current Wi-Fi address (waking it, following network and IP changes) through the Covey MCP adb_connect tool and prints the ADB ser…
 - `gen_keyboard_skin_examples.py` — Writes the bundled example keyboard skins (app/assets/keyboard_skins/*.json and examples.json); run: python3 scripts/gen_keyboard_skin_examples.py app/assets/keyboard_sk…
@@ -1490,4 +1501,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_1276 files indexed, 103 without a descriptive header._
+_1283 files indexed, 104 without a descriptive header._

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"covey/internal/cpushare"
 )
 
 type projectChatPolicy struct {
@@ -105,6 +107,9 @@ func (m *Manager) registerChat(s *Session) {
 		}
 		policy.apply(&s.info)
 		s.info.Requests = m.requestCounts(requestScope(s.info))
+	}
+	if s.info.CPU == "" && cpushare.Supported() {
+		s.info.CPU = cpushare.Default
 	}
 	id := s.info.ID
 	s.mu.Unlock()

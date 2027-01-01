@@ -288,6 +288,9 @@ type Info struct {
 	AgentRetryWhy string `json:"agent_retry_why,omitempty"`
 	// Interaction is attended, unattended or empty (follow the device's mode).
 	Interaction string `json:"interaction,omitempty"`
+	// CPU is default (scheduled like everything else) or least (only the CPU nothing else
+	// needs, cpu.go). Empty only where the device cannot do it, or from an older Covey.
+	CPU string `json:"cpu,omitempty"`
 	// Failover moves the work to the next account or agent when a usage limit is hit.
 	Failover bool `json:"failover,omitempty"`
 	// WaitQuota keeps the chat on its own sign-in at a usage limit: it waits and continues once
@@ -413,6 +416,7 @@ type CreateRequest struct {
 	LoopAlert  string   `json:"loop_alert,omitempty"`
 	RetryLimit *int     `json:"retry_limit,omitempty"`
 	RetryAlert string   `json:"retry_alert,omitempty"`
+	cpu        string   // Info.CPU of the chat this one comes from
 	parent     string   // the chat whose agent starts this one in the background
 	files      []string // copied into its private folder first
 	from       string
@@ -429,6 +433,7 @@ type ConfigRequest struct {
 	Effort      *string `json:"effort,omitempty"`
 	Loop        *bool   `json:"loop,omitempty"`
 	Interaction *string `json:"interaction,omitempty"`
+	CPU         *string `json:"cpu,omitempty"` // default or least
 	Failover    *bool   `json:"failover,omitempty"`
 	WaitQuota   *bool   `json:"wait_quota,omitempty"`
 	Title       *string `json:"title,omitempty"`

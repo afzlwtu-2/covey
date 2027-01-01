@@ -262,6 +262,7 @@ func (m *Manager) Run(ctx context.Context) {
 	m.readers.Go(func() { m.runQuotas(ctx) })
 	m.readers.Go(func() { m.runQuotaWatch(ctx) })
 	go m.runSecrets(ctx)
+	m.endLeftAgents()
 	go m.runProcessCounts(ctx)
 	m.alertLostAll()
 	// Only the chats that were looping when the previous agent stopped: a loop turned on
@@ -558,7 +559,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd, Quick: quick,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
-		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, WaitQuota: req.WaitQuota, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, CPU: req.cpu, Failover: req.Failover || req.Plan != nil, WaitQuota: req.WaitQuota, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
 	if req.parent != "" {
 		info.Parent = req.parent
@@ -739,6 +740,7 @@ func (m *Manager) ensureLiveLocked(s *Session) error {
 	}
 	err = d.start(ctx)
 	release()
+	go m.applyCPU(s, chatprocs.Scan)
 	if err != nil {
 		d.stop()
 		ap.finish()
@@ -1281,6 +1283,11 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		case "", ModeAttended, ModeUnattended:
 		default:
 			return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
+		}
+	}
+	if req.CPU != nil {
+		if err := m.setCPU(s, *req.CPU); err != nil {
+			return Info{}, err
 		}
 	}
 	apply := func(key string, v *string, set func(*Info, string)) error {

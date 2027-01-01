@@ -74,8 +74,7 @@ class _Scenes extends StatelessWidget {
                     {
                       'id': 'u-md',
                       'kind': 'user',
-                      'text':
-                          '## Fixes\n- **PIN beep** on `credential_check`\n- Render *Markdown* prompts cleanly\n\n```bash\ngo test ./internal/agentchat\n```',
+                      'text': '## Fixes\n- **PIN beep** on `credential_check`\n- Render *Markdown* prompts cleanly\n\n```bash\ngo test ./internal/agentchat\n```',
                     },
                     {
                       'id': 'r-1',
@@ -110,8 +109,7 @@ class _Scenes extends StatelessWidget {
                           {
                             'id': 'q1',
                             'header': 'Confirm',
-                            'question':
-                                'Ready to build **v0.3.31** with `release_local.sh`?',
+                            'question': 'Ready to build **v0.3.31** with `release_local.sh`?',
                             'options': [
                               {'label': 'Yes, release'},
                               {'label': 'Wait'},
@@ -218,6 +216,7 @@ class _Scenes extends StatelessWidget {
                 FakeRequestsClient()
                   ..items = []
                   ..extra = {
+                    'cpu': 'default',
                     'model': 'opus',
                     'effort': 'high',
                     'resolved_model': 'claude-opus-4-8',
@@ -269,7 +268,7 @@ class _Scenes extends StatelessWidget {
               title: const Text('Requests'),
               onTap: () => open(
                 FakeRequestsClient()
-                  ..extra = {'requests': fakeRequestCounts}
+                  ..extra = {'requests': fakeRequestCounts, 'cpu': 'least'}
                   ..list.add({
                     'id': 133,
                     'title': 'Recommend the context size for automatic compaction in long chats',

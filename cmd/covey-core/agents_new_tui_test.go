@@ -144,6 +144,7 @@ func TestChatViewNoticesLinksAndSlashCommands(t *testing.T) {
 	if len(links) != 3 {
 		t.Fatalf("expected 3 safe links, got %+v", links)
 	}
+	v.info.CPU = "default"
 	// Slash commands open local menus or emit fetch commands.
 	for _, tc := range []struct {
 		cmd      string
@@ -153,6 +154,7 @@ func TestChatViewNoticesLinksAndSlashCommands(t *testing.T) {
 		{"/model", "Model", ""},
 		{"/effort", "Effort", ""},
 		{"/questions", "Questions", ""},
+		{"/cpu", "CPU", ""},
 		{"/links", "Links", ""},
 		{"/mcp", "", "fetch-mcp"},
 		{"/instructions", "", "fetch-instructions"},
@@ -169,6 +171,19 @@ func TestChatViewNoticesLinksAndSlashCommands(t *testing.T) {
 		} else if got.op != tc.wantOp {
 			t.Fatalf("%s: got op %q, want %q", tc.cmd, got.op, tc.wantOp)
 		}
+	}
+	// The CPU choice is sent to the chat; the one it has changes nothing.
+	v.menu = nil
+	v.comp.set("/cpu")
+	v.key(tkey{name: "enter"})
+	if got := v.key(tkey{name: "enter"}); got.op != "" || v.menu != nil {
+		t.Fatalf("/cpu with the current choice: %+v", got)
+	}
+	v.comp.set("/cpu")
+	v.key(tkey{name: "enter"})
+	v.key(tkey{name: "down"})
+	if got := v.key(tkey{name: "enter"}); got.op != "config" || got.config.CPU == nil || *got.config.CPU != "least" {
+		t.Fatalf("/cpu least: %+v", got)
 	}
 	// Choosing a link in /links emits open-url.
 	v.menu = nil

@@ -1,4 +1,4 @@
-// A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and context) and Context (instruction files and MCP servers with their tools).
+// A chat's settings sheets: CPU (default or least), Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and context) and Context (instruction files and MCP servers with their tools).
 
 import 'dart:async';
 
@@ -89,7 +89,9 @@ Widget _sheetTitle(BuildContext context, IconData icon, String title) =>
         children: [
           Icon(icon, size: 22),
           const SizedBox(width: 10),
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
         ],
       ),
     );
@@ -219,6 +221,48 @@ Widget _sheetActions(
 
 bool _isAndroid(bool? android) =>
     android ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+
+/// A chat's share of the CPU: like everything else, or only what nothing else needs. Returns
+/// the choice, or null.
+class CpuSheet extends StatelessWidget {
+  const CpuSheet({super.key, required this.current});
+
+  final String current;
+
+  @override
+  Widget build(BuildContext context) => _sheetBody(context, [
+    _sheetTitle(context, Icons.memory, 'CPU for this chat'),
+    for (final (v, title, sub) in const [
+      (
+        'default',
+        'Default',
+        'The same share as everything else on the device.',
+      ),
+      (
+        'least',
+        'Least',
+        'The full CPU while it is free, otherwise only what is left.',
+      ),
+    ])
+      ListTile(
+        key: ValueKey('cpu-$v'),
+        leading: Icon(
+          v == current ? Icons.radio_button_checked : Icons.radio_button_off,
+        ),
+        title: Text(title),
+        subtitle: Text(sub),
+        onTap: () => Navigator.pop(context, v),
+      ),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+      child: Text(
+        'Counts at once for the agent and everything it started, also jobs '
+        'that keep running without Covey.',
+        style: TextStyle(fontSize: 13, color: AgentsPalette.of(context).muted),
+      ),
+    ),
+  ]);
+}
 
 /// Loop mode for one chat: on or off, the message after each turn, and how Covey calls you when
 /// the agent says it has nothing left. Returns the change for `/config`, or null.
