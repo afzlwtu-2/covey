@@ -23,7 +23,7 @@ void main() {
 ## 1.0.8
 ''');
     expect(releases.map((r) => r.version), ['1.0.10', '1.0.9']);
-    expect(releases.first.items, ['New vaults', 'Long item continued here']);
+    expect(releases.first.items, ['New `vaults`', 'Long item continued here']);
     expect(Changelog.between(releases, after: '1.0.9').map((r) => r.version), [
       '1.0.10',
     ]);
@@ -66,7 +66,7 @@ void main() {
       final releases = Changelog.parse('''
 ## 0.1.31
 
-- Third.
+- **Third** uses `a_b`.
 
 ## 0.1.30
 
@@ -107,6 +107,14 @@ void main() {
         expect(find.text('Version $v'), findsOneWidget);
       }
       expect(find.text('Version 0.1.28'), findsNothing);
+      // Markdown shows as bold text, not as its marks.
+      final third = tester.widget<Text>(find.text('Third uses a_b.')).textSpan!;
+      FontWeight? weight;
+      third.visitChildren((s) {
+        if (s is TextSpan && s.text == 'Third') weight = s.style?.fontWeight;
+        return true;
+      });
+      expect(weight, FontWeight.w700);
       // Not read yet: an app closed now shows all three again.
       expect(marker.readAsStringSync(), '0.1.28');
       await tester.tap(find.text('Got it'));

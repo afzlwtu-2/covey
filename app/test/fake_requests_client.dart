@@ -211,6 +211,20 @@ class FakeRequestsClient extends ChatClient {
       case 'POST /sessions/c1/config':
         extra = {...extra, ...Map<String, dynamic>.from(body as Map)};
         return info;
+      case 'GET ':
+        return {
+          'home': '/home/u',
+          'recent': ['/home/u/proj', '/home/u/@Projects/mine/covey'],
+        };
+      case 'GET /dirs':
+        return {
+          'path': '/home/u',
+          'parent': '/home',
+          'dirs': ['@Projects', 'Documents'],
+        };
+      case 'POST /sessions/c1/move':
+        extra = {...extra, 'cwd': (body as Map)['cwd']};
+        return info;
       case 'GET /sessions/c1/children':
         return background;
       default:

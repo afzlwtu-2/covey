@@ -95,6 +95,10 @@ func fakeACP() {
 		case m.Method == "session/new":
 			reply(map[string]any{"sessionId": sid, "configOptions": config(mode)})
 		case m.Method == "session/load":
+			if strings.Contains(string(m.Params), "cannot-reopen") {
+				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "session not found in this folder"}})
+				continue
+			}
 			update(map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]string{"type": "text", "text": "old question"}})
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "old answer"}})
 			reply(map[string]any{"configOptions": config(mode)})
@@ -136,6 +140,12 @@ func fakeACP() {
 				// Operator tests: say which device the note named.
 				where, _, _ := strings.Cut(note, ".")
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "OPERATOR " + where}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
+			if strings.Contains(text, "where are we") {
+				// Folder move tests: what the agent was told.
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "TOLD " + text}})
 				reply(map[string]string{"stopReason": "end_turn"})
 				continue
 			}

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'chat/agents_style.dart';
+import 'chat/markdown.dart';
 
 class ChangelogRelease {
   const ChangelogRelease(this.version, this.items);
@@ -38,7 +40,7 @@ class Changelog {
         flush();
         version = null;
       } else if (version != null && line.trimLeft().startsWith('- ')) {
-        items.add(line.trimLeft().substring(2).replaceAll('`', ''));
+        items.add(line.trimLeft().substring(2));
       } else if (version != null &&
           line.startsWith('  ') &&
           items.isNotEmpty &&
@@ -118,7 +120,15 @@ class ChangelogView extends StatelessWidget {
                     padding: EdgeInsets.only(top: 7, right: 10),
                     child: Icon(Icons.circle, size: 6),
                   ),
-                  Expanded(child: Text(item)),
+                  Expanded(
+                    child: Text.rich(
+                      markdownPreviewSpan(
+                        item,
+                        DefaultTextStyle.of(context).style,
+                        AgentsPalette.of(context),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

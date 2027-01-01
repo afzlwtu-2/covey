@@ -1305,10 +1305,18 @@ class FolderPicker extends StatefulWidget {
     this.start,
     this.homeDir,
     this.recent = const [],
+    this.quick = true,
+    this.title,
   });
 
   final ChatClient client;
   final String? host;
+
+  /// Whether Quick Chat (no project) can be picked too.
+  final bool quick;
+
+  /// Heads the sheet when what the folder is for needs saying.
+  final String? title;
   final String? start;
   final String? homeDir;
   final List<String> recent;
@@ -1552,6 +1560,14 @@ class _FolderPickerState extends State<FolderPicker> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.title case final title?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
               child: TextField(
@@ -1631,7 +1647,7 @@ class _FolderPickerState extends State<FolderPicker> {
                     )
                   : ListView(
                       children: [
-                        if (!moved) ...[
+                        if (!moved && widget.quick) ...[
                           ListTile(
                             key: const ValueKey('folder-pick-quick'),
                             dense: true,
@@ -1711,7 +1727,9 @@ class _FolderPickerState extends State<FolderPicker> {
                     : () => Navigator.pop(context, path),
                 child: Text(
                   hits == null && isHomeDirectory(path, widget.homeDir)
-                      ? 'Choose a subfolder or Quick Chat'
+                      ? (widget.quick
+                            ? 'Choose a subfolder or Quick Chat'
+                            : 'Choose a project folder')
                       : 'Use ${(hits != null ? '${hits!.firstOrNull?['path'] ?? ''}' : path).split('/').where((s) => s.isNotEmpty).lastOrNull ?? path}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

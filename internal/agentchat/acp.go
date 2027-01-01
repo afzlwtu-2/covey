@@ -205,6 +205,18 @@ func (d *acpDriver) start(ctx context.Context) error {
 			err = errors.New(d.p.Name + " cannot reopen saved sessions")
 		}
 		res.SessionID = info.NativeID
+		if re := (*rpcError)(nil); err != nil && info.Moved != nil && !(errors.As(err, &re) && re.Code == rpcAuthRequired) {
+			// Some agents keep sessions by folder and cannot open one in another.
+			delete(base, "sessionId")
+			res = acpSessionResult{}
+			if err = d.rpc.Call(ctx, "session/new", base, &res); err == nil {
+				d.s.updateQuiet(func(i *Info) {
+					if i.Moved != nil {
+						i.Moved = &MovedChat{At: i.Moved.At, From: i.Moved.From, Fresh: true}
+					}
+				})
+			}
+		}
 	} else {
 		err = d.rpc.Call(ctx, "session/new", base, &res)
 	}

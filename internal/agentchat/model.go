@@ -296,6 +296,8 @@ type Info struct {
 	// LostWork: the agent's previous process ended while background tasks still ran, so they
 	// stopped. The next message tells the agent, which resumes them (lost_work.go).
 	LostWork *LostWork `json:"lost_work,omitempty"`
+	// Moved: the chat changed its folder and the agent has not heard of it yet (chat_move.go).
+	Moved *MovedChat `json:"moved,omitempty"`
 	// TurnRetries counts the agent's own API retries in the last turn and RetryNote says why
 	// (kept after the turn so session_status can report them; reset when a turn starts).
 	TurnRetries int    `json:"turn_retries,omitempty"`

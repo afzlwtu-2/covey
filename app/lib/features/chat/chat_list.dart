@@ -27,6 +27,7 @@ import 'chat_controls.dart' show confirmChatRemoval;
 import 'chat_processes.dart';
 import 'chat_keys.dart';
 import 'chat_limits_panel.dart';
+import 'chat_move.dart';
 import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'folder_chat_tile.dart';
@@ -2008,6 +2009,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 subtitle: Text(workspaceName(_chatWorkspace(c))),
                 onTap: () => Navigator.pop(s, 'workspace'),
               ),
+              if (canMoveChat(info))
+                ListTile(
+                  key: const ValueKey('chat-row-project'),
+                  leading: const Icon(Icons.drive_file_move_outline),
+                  title: const Text('Move to project…'),
+                  onTap: () => Navigator.pop(s, 'project'),
+                ),
               ListTile(
                 leading: const Icon(Icons.all_inclusive),
                 title: Text(
@@ -2066,6 +2074,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       switch (v) {
         case 'workspace':
           await _moveChatWorkspace(c);
+        case 'project':
+          await moveChatToProject(context, client, c.host.id, info);
         case 'loop':
           await client.configure(c.host.id, c.id, {
             'loop': info['loop'] != true,

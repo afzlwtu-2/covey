@@ -583,6 +583,12 @@ func (m *Manager) deliver(s *Session, text string) {
 	if note := s.takeLostWork(); note != "" {
 		text = note + "\n\n" + text
 	}
+	// A note before a slash command would make it ordinary text; it goes with the message after.
+	if _, _, slash := slashCommand(text); !slash {
+		if note := s.takeMoved(); note != "" {
+			text = note + "\n\n" + text
+		}
+	}
 	if err := d.prompt(ctx, text); err != nil {
 		s.fail(err)
 	}

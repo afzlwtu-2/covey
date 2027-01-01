@@ -48,6 +48,7 @@ import 'background_chats.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_link_target.dart';
+import 'chat_move.dart';
 import 'chat_processes.dart';
 import 'chat_requests.dart';
 
@@ -2489,6 +2490,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ? null
                     : '${info['workspace']}',
               ),
+              if (canMoveChat(info))
+                _menuItem(
+                  p,
+                  'project',
+                  Icons.drive_file_move_outline,
+                  'Move to project…',
+                ),
               const PopupMenuDivider(),
               _menuItem(
                 p,
@@ -3378,6 +3386,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _pickSignins();
       case 'workspace':
         await _pickWorkspace();
+      case 'project':
+        await _run(() => moveChatToProject(context, client, t.host, t.info));
       case 'failover':
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':

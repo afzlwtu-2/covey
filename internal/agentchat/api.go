@@ -651,6 +651,16 @@ func (m *Manager) Handler() http.Handler {
 		info, err := m.QuotaCheck(r.PathValue("id"))
 		reply(w, info, err)
 	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/move", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		info, err := m.MoveChat(r.PathValue("id"), req.Cwd)
+		reply(w, info, err)
+	})
 	action("cancel", m.Cancel)
 	action("stop-all", m.StopAll)
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/tasks/{task}/stop", func(w http.ResponseWriter, r *http.Request) {

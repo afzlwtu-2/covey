@@ -1,6 +1,9 @@
 // Shows the question box, the requests panel and the compact size on a device without an agent: flutter run -t tool/chat_requests_preview.dart (each row opens a chat).
+import 'dart:async';
+
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/addon_store.dart';
+import 'package:covey/features/changelog.dart';
 import 'package:covey/features/chat/accounts_screen.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
@@ -50,6 +53,15 @@ class _Scenes extends StatelessWidget {
                 context,
                 MaterialPageRoute<void>(
                   builder: (_) => SettingsScreen(core: _StoreCore()),
+                ),
+              ),
+            ),
+            ListTile(
+              title: const Text('What is new'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const ChangelogScreen(),
                 ),
               ),
             ),
@@ -434,6 +446,11 @@ class _PreviewListClient extends ChatClient {
           {'id': 'codex', 'name': 'Codex', 'installed': true},
         ],
       };
+    }
+    // The next news never comes; an answer at once would keep the chat asking without a pause.
+    if (path.endsWith('/events')) {
+      if (query?['after'] != '0') return Completer<dynamic>().future;
+      return {'seq': 1, 'reset': true, 'items': const <Object>[]};
     }
     if (method == 'GET' && path == '/quota') {
       return {'quotas': const <Object>[]};

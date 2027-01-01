@@ -669,6 +669,16 @@ class ChatClient {
     await request('POST', host, '/sessions/$id/config', body: change) as Map,
   );
 
+  /// Makes [cwd] the chat's folder; its agent goes on there. Older Covey answers 404.
+  Future<Map<String, dynamic>> move(
+    String? host,
+    String id,
+    String cwd,
+  ) async => Map<String, dynamic>.from(
+    await request('POST', host, '/sessions/$id/move', body: {'cwd': cwd})
+        as Map,
+  );
+
   static RequestLists _requestLists(Object? r) {
     List<Map<String, dynamic>> of(String key) => [
       for (final i in ((r as Map)[key] as List?) ?? const [])

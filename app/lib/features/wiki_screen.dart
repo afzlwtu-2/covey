@@ -1816,6 +1816,14 @@ class _WikiScreenState extends State<WikiScreen> {
                             'filled in, and the button names it: Start in covey.',
                       ),
                       (
+                        'Move a chat to another project',
+                        'Move to project… in the chat\'s menu (in the chat or the list) changes the folder its '
+                            'agent works in: pick it, and the next message goes on there with the whole history. The '
+                            'agent is told to follow the new project\'s rules. Requests and saved answers from the chat '
+                            'move to the new project\'s panel; files stay where they are. Stop a working chat first. '
+                            'Background chats and chats in a worktree cannot move.',
+                      ),
+                      (
                         'Loop mode',
                         'The ∞ button under the message box (Loop in the chat\'s menu) opens its settings; it is '
                             'lit while the loop is on. Errors have their own settings (see Automatic retry). Loop sends your message ("continue" unless you write '
