@@ -3,9 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.3.35
 
 - **CPU button for each chat.** Beside Attended and Loop: **Default** shares the CPU like everything else, **Least** uses the full CPU while it is free and otherwise only what is left. It counts at once for the agent and all it started, and detached jobs keep it while Covey is offline. In the terminal: `/cpu`.
+- **Covey feedback is on Home now**, for every Covey, and no longer in Agents or Settings.
 
 ## 0.3.34
 

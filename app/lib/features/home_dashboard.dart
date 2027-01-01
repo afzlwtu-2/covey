@@ -9,6 +9,7 @@ import '../core/dev_server.dart';
 import 'addons.dart';
 import 'modules.dart';
 import 'connections_hub.dart';
+import 'covey_feedback.dart';
 import 'covey_traffic_card.dart';
 import 'chat/quick_chats.dart';
 import 'device_software.dart';
@@ -897,6 +898,23 @@ class _HomeDashboardState extends State<HomeDashboard>
               routed: tailnetRunning,
             ),
           ],
+          Card(
+            child: ListTile(
+              key: const ValueKey('home-feedback'),
+              leading: const Icon(Icons.feedback_outlined),
+              title: const Text('Covey feedback'),
+              subtitle: const Text('Note a problem or an idea'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(
+                openCoveyFeedback(
+                  context,
+                  core: widget.core,
+                  peers: widget.peers,
+                  selfId: widget.identity?['id'] as String?,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

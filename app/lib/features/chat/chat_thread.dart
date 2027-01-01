@@ -61,7 +61,7 @@ import 'chat_new.dart' show signinTargets;
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'compact_size.dart';
-import 'covey_feedback.dart' show CoveyFeedbackScreen, feedbackMention;
+import '../covey_feedback.dart' show CoveyFeedbackScreen, feedbackMention;
 import 'diff_view.dart';
 import 'folder_chat_tile.dart' show isQuickChatInfo;
 import 'hub_secrets.dart'

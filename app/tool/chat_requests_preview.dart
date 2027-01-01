@@ -9,7 +9,8 @@ import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/chat_new.dart';
 import 'package:covey/features/chat/chat_thread.dart';
-import 'package:covey/features/chat/covey_feedback.dart';
+import 'package:covey/features/covey_feedback.dart';
+import 'package:covey/features/home_dashboard.dart';
 import 'package:covey/features/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,6 +54,27 @@ class _Scenes extends StatelessWidget {
                 context,
                 MaterialPageRoute<void>(
                   builder: (_) => SettingsScreen(core: _StoreCore()),
+                ),
+              ),
+            ),
+            ListTile(
+              title: const Text('Home'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: SafeArea(
+                      child: HomeDashboard(
+                        core: _StoreCore(),
+                        identity: const {'id': 'me', 'name': 'laptop'},
+                        peers: const [],
+                        listenerState: null,
+                        onOpenNetworks: () async {},
+                        onGoToTab: (_) {},
+                        onOpenWorkspace: () {},
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -505,6 +527,12 @@ List<Map<String, dynamic>> _previewFeedback() => [
 
 /// A device with two plugins, both with a newer version, one with saved data.
 class _StoreCore implements CoreBridge {
+  @override
+  Stream<Map<String, dynamic>> get transferProgress => const Stream.empty();
+
+  @override
+  Stream<Map<String, dynamic>> get networkEvents => const Stream.empty();
+
   final _plugins = [
     for (final (id, name, about, data) in [
       ('hello', 'Hello', 'Greets you in a terminal and on a page', 2300),

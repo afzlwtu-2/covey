@@ -1,7 +1,8 @@
 # Implementation status
 
-**CPU button per chat: Default or Least (2027-01-01, not released)**
+**CPU button per chat, Covey feedback on Home · 0.3.35 (2027-01-01)**
 
+- **Covey feedback** is a card on Home for every Covey, and no longer in Agents or Settings; paired devices' lists stay one tap away with the Agents add-on. Home inspected at 360 dp on Waydroid with canned data; widget tests for Home and the device switch.
 - **How it works** (`internal/cpushare`, `internal/agentchat/cpu.go`): on Linux the chat's processes move to `covey-chat-ID.scope` in `coveyspare.slice` (systemd's `CPUWeight=idle`); a job in its own systemd-run unit gets that weight in its unit. Without a user manager, and on Android, the kernel's idle policy.
 - **Real processes on the laptop** (`scripts/cpu_share_e2e.py`, second Covey with its own folder and service, stand-in agent): agent, child, detached process and systemd-run job change at once in both directions; after a restart of Covey the agent ends and the detached work goes on with its setting; after a crash the next Covey ends the agent left behind and no job. On one shared CPU for a second the chat got 1 tick and normal work 77 (`TestNormalWorkWins`).
 - **Waydroid**: button and sheet inspected at 360 dp with canned data; the idle policy tested there with the test program as the shell user, **not from the Covey app itself**.

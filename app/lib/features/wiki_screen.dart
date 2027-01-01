@@ -1139,7 +1139,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Standard · Shizuku · Root', false),
                     ],
                     summary:
-                        'Settings → Diagnostics → Covey feedback keeps the problems and ideas you or an agent wrote down '
+                        'Covey feedback on Home keeps the problems and ideas you or an agent wrote down '
                         'about Covey. It needs no add-on, and nothing is sent anywhere.',
                     rows: const [
                       (
@@ -1149,7 +1149,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'With the Agents add-on',
-                        'Agents → Covey feedback also shows paired devices’ lists, and typing @ in a Covey project '
+                        'It also shows paired devices’ lists, and typing @ in a Covey project '
                             'chat mentions an entry. Agents can write entries there too.',
                       ),
                     ],

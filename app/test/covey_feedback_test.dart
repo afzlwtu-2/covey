@@ -2,7 +2,7 @@
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_thread.dart';
-import 'package:covey/features/chat/covey_feedback.dart';
+import 'package:covey/features/covey_feedback.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,6 +69,39 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(CoveyFeedbackScreen.clearCache);
   tearDown(CoveyFeedbackScreen.clearCache);
+
+  testWidgets('a paired device\'s list is one tap away', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final core = _FeedbackCore()
+      ..reports.add({'id': 7, 'kind': 'bug', 'title': 'Written here'});
+    final client = FakeRequestsClient()..feedbackReports = _sampleFeedback();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoveyFeedbackScreen(
+          core: core,
+          client: client,
+          hosts: const [
+            ChatHost(null, 'This device'),
+            ChatHost('phone', 'POCO'),
+          ],
+          cache: {},
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('Written here'), findsOneWidget);
+    expect(find.byKey(const ValueKey('feedback-add')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('feedback-host-phone')));
+    await _settle(tester);
+    expect(find.text('Written here'), findsNothing);
+    expect(find.text('Composer focus drops while typing'), findsOneWidget);
+    // Written on the device it is about.
+    expect(find.byKey(const ValueKey('feedback-add')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'feedback screen shows done state, toggles done/reopen, mentions, and deletes',

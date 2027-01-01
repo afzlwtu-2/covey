@@ -254,6 +254,7 @@ class FakeCore implements CoreBridge {
   Future<void> restartApp() async {
     restartAppCalls++;
   }
+
   @override
   Future<bool> startPublicShareServer() async => false;
   @override
@@ -1143,6 +1144,31 @@ void main() {
     },
   );
 
+  testWidgets('Covey feedback opens from Home, its only place', (tester) async {
+    final core = FakeCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('home-feedback'));
+    await tester.scrollUntilVisible(
+      tile,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('home-dashboard')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('feedback-add')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agents').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Covey feedback'), findsNothing);
+  });
+
   testWidgets('Five primary areas with folder sync managed in Files', (
     tester,
   ) async {
@@ -1613,7 +1639,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(AppBar, 'Networks'), findsOneWidget);
-      expect(find.text('What runs here for your other devices'), findsOneWidget);
+      expect(
+        find.text('What runs here for your other devices'),
+        findsOneWidget,
+      );
       expect(find.text('Services'), findsOneWidget);
       expect(find.byKey(const ValueKey('agent-stay-online')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('agent-stay-online')));

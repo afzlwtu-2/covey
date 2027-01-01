@@ -20,7 +20,6 @@ import 'keyboard_decoration.dart';
 import 'settings_section.dart';
 import 'chat/chat_client.dart' show ChatClient;
 import 'chat/chat_device_stats.dart' show ChatStatsSettings;
-import 'chat/covey_feedback.dart' show CoveyFeedbackScreen;
 import 'read_aloud.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
@@ -113,7 +112,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
   /// This device's feedback as last read, so reopening shows it at once.
-  final _feedback = <String?, List<Map<String, dynamic>>>{};
   static const _backupEvents = EventChannel('dev.covey/termux_backup');
   Map<String, dynamic> values = {};
   Map<String, dynamic> goRuntime = {};
@@ -1546,27 +1544,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                 ]),
                 section('Diagnostics', Icons.monitor_heart_outlined, [
-                  ListTile(
-                    key: const ValueKey('covey-feedback'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 6,
-                    ),
-                    leading: const Icon(Icons.feedback_outlined),
-                    title: const Text('Covey feedback'),
-                    subtitle: const Text('Note a problem or an idea'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => CoveyFeedbackScreen(
-                          core: widget.core,
-                          cache: _feedback,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Divider(height: 1),
                   toggle(
                     'debug_mode',
                     'Debug & flow tracker',

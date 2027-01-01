@@ -10,7 +10,6 @@ import 'accounts_screen.dart';
 import 'agent_hub.dart' show openAgentHub;
 import 'agents_style.dart';
 import 'chat_client.dart';
-import 'covey_feedback.dart';
 import 'hub_card.dart';
 import 'hub_seats.dart';
 import 'tool_updates.dart';
@@ -42,7 +41,6 @@ class _AgentsTabState extends State<AgentsTab> {
   /// The Hub as this device last read it; the accounts shown are the serving device's.
   SeatHub? _seatHub;
   Timer? _hubPoll;
-  final _feedback = <String?, List<Map<String, dynamic>>>{};
 
   @override
   void initState() {
@@ -124,22 +122,6 @@ class _AgentsTabState extends State<AgentsTab> {
       onTap: () =>
           unawaited(openAgentHub(context, client: client, hosts: hosts)),
     );
-    final feedbackTile = ListTile(
-      key: const ValueKey('agents-feedback'),
-      leading: const Icon(Icons.feedback_outlined),
-      title: const Text('Covey feedback'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => CoveyFeedbackScreen(
-            client: client,
-            core: widget.core,
-            hosts: hosts,
-            cache: _feedback,
-          ),
-        ),
-      ),
-    );
     return AccountsScreen(
       key: const ValueKey('agents-tab'),
       client: client,
@@ -158,7 +140,6 @@ class _AgentsTabState extends State<AgentsTab> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   hubTile,
-                  feedbackTile,
                   ToolUpdatesTile(client: client),
                   if (seatHub != null)
                     HubCard(
@@ -183,7 +164,6 @@ class _AgentsTabState extends State<AgentsTab> {
                 child: Column(
                   children: [
                     hubTile,
-                    feedbackTile,
                     ToolUpdatesTile(client: client),
                   ],
                 ),

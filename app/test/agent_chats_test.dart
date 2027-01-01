@@ -717,28 +717,10 @@ Widget _app(_FakeClient client, {LocalCore? core, ThemeData? theme}) =>
       ),
     );
 
-/// This device's own feedback comes from `covey feedback`, not from the chat server.
-class _FeedbackCore extends LocalCore {
-  @override
-  Future<dynamic> run(List<String> arguments, {String? input}) async =>
-      arguments.first == 'feedback'
-      ? {
-          'reports': [
-            {
-              'id': 7,
-              'kind': 'bug',
-              'title': 'Lost selected device',
-              'detail': 'Open Projects and select another device.',
-            },
-          ],
-        }
-      : super.run(arguments, input: input);
-}
-
-Widget _agentsApp(_FakeClient client, {LocalCore? core}) => MaterialApp(
+Widget _agentsApp(_FakeClient client) => MaterialApp(
   home: Scaffold(
     body: AgentsTab(
-      core: core ?? LocalCore(),
+      core: LocalCore(),
       peers: const [
         {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
       ],
@@ -1399,30 +1381,6 @@ void main() {
       },
     );
   }
-
-  testWidgets('Agents shows feedback details and can switch devices', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final client = _FakeClient();
-    await tester.pumpWidget(_agentsApp(client, core: _FeedbackCore()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agents-feedback')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Lost selected device'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Open Projects and select another device.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('feedback-host-phone')));
-    await tester.pumpAndSettle();
-    expect(client.calls, contains('GET phone/feedback'));
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
 
   testWidgets(
     'wide: sidebar keeps active folder promoted above idle folders stably',

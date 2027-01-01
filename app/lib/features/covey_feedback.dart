@@ -6,11 +6,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/bridge.dart';
-import '../../core/ui_helpers.dart';
-import 'agents_style.dart';
-import 'chat_client.dart';
-import 'chat_limits_panel.dart' show HostChipStrip;
+import '../core/bridge.dart';
+import '../core/ui_helpers.dart';
+import 'addons.dart';
+import 'chat/agents_style.dart';
+import 'chat/chat_client.dart';
+import 'chat/chat_limits_panel.dart' show HostChipStrip;
 
 /// Formats a feedback reference for a chat message; the agent receives the full report with it.
 String feedbackMention(Map report) {
@@ -23,6 +24,38 @@ String feedbackMention(Map report) {
     return 'feedback #$id ($short) ';
   }
   return 'feedback ($short) ';
+}
+
+/// Opens the feedback from Home. Every Covey has its own list; with the Agents add-on paired
+/// devices' lists can be read too.
+Future<void> openCoveyFeedback(
+  BuildContext context, {
+  required CoreBridge core,
+  List<dynamic> peers = const [],
+  String? selfId,
+}) async {
+  final dir = core is LocalCore && hasAddon(core, 'agents')
+      ? core.stateDir
+      : '';
+  final client = dir.isEmpty ? null : ChatClient('$dir/chat.sock');
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => CoveyFeedbackScreen(
+        core: core,
+        client: client,
+        hosts: client == null
+            ? const []
+            : [
+                const ChatHost(null, 'This device'),
+                for (final p in peers.whereType<Map>())
+                  if (p['status'] == 'paired' && p['id'] != selfId)
+                    ChatHost.peer(p),
+              ],
+        cache: CoveyFeedbackScreen._sharedCache,
+      ),
+    ),
+  );
+  client?.close();
 }
 
 class CoveyFeedbackScreen extends StatefulWidget {
