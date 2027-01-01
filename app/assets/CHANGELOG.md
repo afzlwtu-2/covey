@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- **Phones updated from 0.3.25 or older get their add-ons again.** One that Android does not have, the tray icon, kept all the others from being downloaded.
+
 ## 0.3.32
 
 - **Only what is installed shows.** A paired device's permissions, invitations, groups, Networks, Settings, Home, device pages, Files menus and the permission setup no longer offer things of add-ons you did not install. On Android that also goes for the share sheet, Accessibility and the notification categories. The page of a paired device names the add-ons that device does not have instead of offering buttons that fail.

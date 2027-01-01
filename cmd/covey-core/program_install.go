@@ -50,7 +50,14 @@ func neededPackagesOn(target string, ids []string, inside map[string]bool) []nee
 			programs[d.ID] = true
 		}
 	}
+	goos, _, _ := strings.Cut(target, "-")
+	offered := features.CatalogFor(goos)
 	for _, id := range ids {
+		// A phone updated from a Covey with everything inside has the tray icon on, which no
+		// repository has for Android: asking for it would fail the download of all the others.
+		if !slices.ContainsFunc(offered, func(d features.Descriptor) bool { return d.ID == id }) {
+			continue
+		}
 		for d, ok := features.Find(id); ok; d, ok = features.Find(d.Parent) {
 			program, _, _ := strings.Cut(d.ID, ".")
 			if !addonpack.IsProgram(program) || inside[program] || programs[containedIn[program]] {
